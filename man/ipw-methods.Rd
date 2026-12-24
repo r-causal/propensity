@@ -1071,11 +1071,11 @@ treatment. A numerator may condition on any variable the marginal structural
 model already reads, such as a modifier \code{V}: when that model is correctly
 specified in the treatments and \code{V}, \eqn{P(Z | V)} for a discrete treatment
 and \eqn{f(A | V)} for a dose leave the estimator consistent for the same
-effects and only tighten the weights. A numerator conditioning on a variable
-the reported model does not read changes what is estimated rather than the
-precision, because the pseudo-population it builds is one in which that
-variable still predicts the treatment, and the estimates are then read with
-\code{V} or not at all. Estimating the numerator changes nothing only where the
+effects and typically only tighten the weights. A numerator conditioning on a
+variable the reported model does not read changes what is estimated rather
+than the precision, because the pseudo-population it builds is one in which
+that variable still predicts the treatment, and the estimates are then read
+with \code{V} or not at all. Estimating the numerator changes nothing only where the
 reported model is correctly specified in the treatments and the variables
 the numerator reads, as a model saturated in them is: its estimating
 equations then have mean zero whatever the numerator, so the numerator's

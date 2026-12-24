@@ -5,10 +5,11 @@
 * `ipw()` is now an S3 generic owned by causalgenerics and re-exported here,
   with methods for `glm`, `lm`, `multinom`, `joint_wt_models`, and a default;
   register methods against `causalgenerics::ipw()`. `estimand()`,
-  `estimand<-`, and `is_causal_wt()` also come from causalgenerics, with first
-  argument `x` rather than `wt`, as do the `causal_wts` methods, such as
-  `summary()`, that `psw` objects inherit. causalgenerics and deli are new hard
-  dependencies, and generics and tibble move from Suggests to Imports.
+  `estimand<-`, and `is_causal_wt()` also come from causalgenerics, as do the
+  `causal_wts` methods, such as `summary()`, that `psw` objects inherit, and
+  the first argument of `estimand()` and `estimand<-` is now `x` rather than
+  `wt`. causalgenerics, deli, and generics are new hard dependencies, and
+  tibble moves from Suggests to Imports.
 
 * The first argument of `ipw()` is now `wt_mod` rather than `ps_mod`, and the
   result stores the model as `wt_mod`. `.data`, `estimand`, `ps_link`, and
@@ -30,11 +31,12 @@
   `"ate"` and for outcome models of the exposure alone are unchanged.
 
 * The `estimates` table of an `ipw()` result gains a `contrast` column and one
-  counterfactual `mean` row per exposure level, and row labels name the
-  contrast, as in `"rd 1 vs 0"`. `as.data.frame()` now returns the columns
-  `term`, `contrast`, `estimate`, `std.error`, `statistic`, and `p.value`, with
-  `conf.low` and `conf.high` when `conf.int = TRUE`, in place of `effect`,
-  `std.err`, `z`, `ci.lower`, `ci.upper`, and `conf.level`.
+  counterfactual `mean` row per exposure level, and the row labels in `print()`
+  and `names(coef())` name the contrast, as in `"rd 1 vs 0"`.
+  `as.data.frame()` now returns the columns `term`, `contrast`, `estimate`,
+  `std.error`, `statistic`, and `p.value`, with `conf.low` and `conf.high` when
+  `conf.int = TRUE`, in place of `effect`, `std.err`, `z`, `ci.lower`,
+  `ci.upper`, and `conf.level`.
 
 * `ipw()` refuses inputs that 0.1.0 accepted and estimated incorrectly: an
   outcome model with an offset, an outcome family or link it cannot stack (such
@@ -42,6 +44,12 @@
   at some level (such as `y ~ z - 1`), a propensity score model fit with case
   weights or that separates the exposure, and a `.data` whose row count
   disagrees with the models.
+
+* `ipw()` now rebuilds the weights from `wt_mod` and refuses outcome weights
+  that differ from them, such as `w * 2`, `w / mean(w)`, or numeric weights
+  edited by hand and passed with `estimand`
+  (`propensity_ipw_weights_mismatch_error`). It also refuses an unweighted
+  outcome model (`propensity_ipw_weights_missing_error`). 0.1.0 accepted both.
 
 * `wt_ate()` and `wt_cens()` now default `stabilize` to `NULL`, which
   stabilizes a continuous exposure and leaves a binary or categorical one
@@ -71,9 +79,9 @@
 
 * Several corrections change the weights some calls return. The `glm` methods
   inverted the weights when the focal level was the model's reference level;
-  `.focal_level` and `.reference_level` were ignored for 0/1 numeric and
-  logical exposures; and a binary exposure with missing values was counted as
-  having a third level.
+  `.focal_level` and `.reference_level` were ignored for 0/1 exposures stored
+  as double and for logical exposures; and a binary exposure with missing
+  values was counted as having a third level.
 
 * `ps_trunc(method = "ps")` now mirrors a bound supplied alone, so
   `lower = 0.05` bounds a binary score at `[0.05, 0.95]` rather than
@@ -93,6 +101,14 @@
 * Casting or assigning into a `psw`, `ps_trim`, or `ps_trunc` compares the full
   description of the values, so `w[1] <- value` errors when `value` records a
   different estimand, stabilization, or modification.
+
+* Several smaller refusals apply to input 0.1.0 accepted: a non-gaussian
+  `glm()` of a continuous exposure, such as `Gamma("log")`
+  (`propensity_model_family_error`); `.sigma` with a binary exposure
+  (`propensity_sigma_error`); a `ps_link` that disagrees with the model's link;
+  a `ps_trim()` threshold at or above `1/k` for a matrix of `k` columns, which
+  0.1.0 only warned about; and a `stabilize` that is not logical, such as
+  `"yes"`, which 0.1.0 read as `FALSE`.
 
 * propensity now requires R 4.3 or later.
 
@@ -132,8 +148,9 @@
 
 ### Categorical exposures
 
-* `ps_trim()`, `ps_trunc()`, `ps_tilt()`, and `ps_calibrate()` accept a fitted
-  propensity score model, including a `nnet::multinom()` fit.
+* `ps_trim()`, `ps_trunc()`, and `ps_tilt()` accept a fitted propensity score
+  model, including a `nnet::multinom()` fit. `ps_calibrate()` accepts a fitted
+  model of a binary exposure.
 
 * `ps_trunc()` accepts a categorical score matrix with cells of exactly 0 or 1,
   as a separated `nnet::multinom()` fit produces.
@@ -219,7 +236,8 @@
 
 * Combining `psw`, `ps_trim`, `ps_trunc`, and `ps_calib` objects keeps the
   records the inputs agree on and warns when it drops one. Combining with an
-  integer vector gives a numeric result rather than rounding the values.
+  integer vector gives a numeric result rather than failing or truncating the
+  values.
 
 * Comparisons on `psw` and `ps_calib` objects are silent, and
   `broom::tidy(glm_fit, conf.int = TRUE)` works on a model weighted by a `psw`.
@@ -245,16 +263,14 @@
 
 * `ipw()` checks `.data` against the fitted models, including column types,
   factor levels, and missing values, and rebuilds designs under the contrasts
-  and levels the models were fit with, which fixes silently wrong estimates
-  for models fit with non-default contrasts.
+  and levels the models were fit with.
 
 * `ipw()` accepts a transformed outcome response such as `log(y)` with
   `.data`, and refuses matrix responses, rank-deficient designs, and
   unsupported families or links with classed errors. `ps_link` is deprecated,
   since the link is always read from `wt_mod`.
 
-* `ipw()` is faster for `mgcv::gam()` and `nnet::multinom()` models, and
-  categorical weights are faster to compute.
+* Categorical weights are faster to compute.
 
 * `print()` of an `ipw` result formats its columns correctly, and p-values
   below 1e-16 keep their magnitude.

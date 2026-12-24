@@ -794,11 +794,11 @@
 #' model already reads, such as a modifier `V`: when that model is correctly
 #' specified in the treatments and `V`, \eqn{P(Z | V)} for a discrete treatment
 #' and \eqn{f(A | V)} for a dose leave the estimator consistent for the same
-#' effects and only tighten the weights. A numerator conditioning on a variable
-#' the reported model does not read changes what is estimated rather than the
-#' precision, because the pseudo-population it builds is one in which that
-#' variable still predicts the treatment, and the estimates are then read with
-#' `V` or not at all. Estimating the numerator changes nothing only where the
+#' effects and typically only tighten the weights. A numerator conditioning on a
+#' variable the reported model does not read changes what is estimated rather
+#' than the precision, because the pseudo-population it builds is one in which
+#' that variable still predicts the treatment, and the estimates are then read
+#' with `V` or not at all. Estimating the numerator changes nothing only where the
 #' reported model is correctly specified in the treatments and the variables
 #' the numerator reads, as a model saturated in them is: its estimating
 #' equations then have mean zero whatever the numerator, so the numerator's
@@ -3431,8 +3431,9 @@ ipw.default <- function(
       {.cls {class(wt_mod)}}.",
       i = "{.arg wt_mod} must be a fitted propensity score model: a \\
       {.cls glm} for a binary exposure, an {.cls lm} or gaussian \\
-      {.cls glm} for a continuous exposure, or a {.cls multinom} for a \\
-      categorical exposure."
+      {.cls glm} for a continuous exposure, a {.cls multinom} for a \\
+      categorical exposure, or a {.cls joint_wt_models} container of two \\
+      treatment models for a joint intervention."
     ),
     error_class = "propensity_method_error"
   )
