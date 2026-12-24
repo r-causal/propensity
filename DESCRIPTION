@@ -5,11 +5,12 @@ Authors@R:
     person("Malcolm", "Barrett", , "malcolmbarrett@gmail.com", role = c("aut", "cre", "cph"),
            comment = c(ORCID = "0000-0003-0299-5825"))
 Description: Calculates propensity score weights for multiple causal
-    'estimands' across binary, continuous, and categorical exposures.
-    Provides methods for handling extreme propensity scores through
-    trimming, truncation, and calibration. Includes inverse probability
-    weighted estimators that correctly account for propensity score
-    estimation uncertainty.
+    estimands across binary, continuous, and categorical exposures.
+    Provides methods for trimming and truncating extreme propensity
+    scores, bounding extreme weights, and calibrating estimated treatment
+    probabilities. Includes inverse probability weighted estimators whose
+    default standard errors account for the estimation of the propensity
+    score model.
 License: MIT + file LICENSE
 URL: https://r-causal.github.io/propensity/,
     https://github.com/r-causal/propensity
@@ -48,7 +49,7 @@ Suggests:
     withr
 VignetteBuilder:
     knitr
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2
 Config/testthat/edition: 3
 Encoding: UTF-8
 Language: en-US

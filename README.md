@@ -20,7 +20,8 @@ them to estimate causal effects. It supports:
 - Six estimands for binary exposures (ATE, ATT, ATU, ATO, ATM, and
   entropy weights)
 - Binary, categorical, and continuous exposures
-- Trimming, truncation, and calibration for extreme propensity scores
+- Trimming and truncation of extreme propensity scores and weights
+- Calibration of estimated treatment probabilities
 - Inverse probability weighted estimation with standard errors that
   account for propensity score estimation
 
@@ -36,7 +37,7 @@ install.packages("propensity")
 ```
 
 You can install the development version of propensity from
-[r-causal.r-universe.dev](https://r-causal.r-universe.dev/) with:
+[R-universe](https://r-causal.r-universe.dev/) with:
 
 ``` r
 install.packages(
@@ -72,7 +73,8 @@ ps_mod <- glm(z ~ x1, data = dat, family = binomial())
 wts <- wt_ate(ps_mod)
 outcome_mod <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts)
 
-# Step 3: Estimate causal effects with correct standard errors
+# Step 3: Estimate causal effects, with standard errors that account for the
+# propensity score model
 ipw(ps_mod, outcome_mod)
 #> Inverse Probability Weight Estimator
 #> Estimand: ATE 
@@ -102,8 +104,9 @@ Set `se_method = "linearization"` for the influence-function method
 (binary exposures with an exposure-only outcome model).
 
 A continuous exposure follows the same three steps. The propensity score
-model is a model of the dose, such as an `lm()`, and the weights are a
-ratio of densities rather than a function of a propensity score:
+model is a model of the dose, such as an `lm()`. Its conditional density
+at the observed dose is the generalized propensity score, and by default
+`wt_ate()` divides the marginal density of the dose by it:
 
 ``` r
 # A dose, and an outcome that depends on it
@@ -140,14 +143,14 @@ ipw(ps_dose, msm)
 
 Each weight function targets a different population:
 
-| Estimand    | Target population         | Function                       |
-|-------------|---------------------------|--------------------------------|
-| **ATE**     | Entire population         | `wt_ate()`                     |
-| **ATT**     | Treated units             | `wt_att()`                     |
-| **ATU**     | Untreated units           | `wt_atu()` (alias: `wt_atc()`) |
-| **ATO**     | Overlap population        | `wt_ato()`                     |
-| **ATM**     | Matched population        | `wt_atm()`                     |
-| **Entropy** | Entropy-tilted population | `wt_entropy()`                 |
+| Estimand    | Target population           | Function                       |
+|-------------|-----------------------------|--------------------------------|
+| **ATE**     | Entire population           | `wt_ate()`                     |
+| **ATT**     | Treated units               | `wt_att()`                     |
+| **ATU**     | Untreated units             | `wt_atu()` (alias: `wt_atc()`) |
+| **ATO**     | Overlap population          | `wt_ato()`                     |
+| **ATM**     | Evenly matchable population | `wt_atm()`                     |
+| **Entropy** | Entropy-tilted population   | `wt_entropy()`                 |
 
 ATO and ATM weights are bounded by construction, making them a good
 alternative when ATE weights are highly variable.
