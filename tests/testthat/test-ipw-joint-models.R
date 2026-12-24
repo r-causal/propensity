@@ -620,9 +620,15 @@ test_that("a two-model joint fit labels every surface alike", {
   )
   expect_identical(frame$group, res$estimates$group)
 
+  # The tidied table is the frame with the subgroup repeated as `component`,
+  # the name `mice::pool()` keys on.
   tidied <- tidy(res)
   expect_s3_class(tidied, "tbl_df")
-  expect_identical(names(tidied), names(frame))
+  expect_identical(
+    names(tidied),
+    append(names(frame), "component", after = match("group", names(frame)))
+  )
+  expect_identical(tidied[["component"]], tidied[["group"]])
 })
 
 test_that("the conditional reading of a two-model joint fit is the outcome model's", {

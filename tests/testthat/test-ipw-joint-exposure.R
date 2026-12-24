@@ -709,10 +709,17 @@ test_that("the tidiers of a joint fit head the group column after the contrast",
   expect_identical(frame$contrast, res$estimates$contrast)
   expect_identical(frame$group, res$estimates$group)
 
+  # The tidied table is the frame with the subgroup repeated as `component`,
+  # the name `mice::pool()` keys on, since a joint surface repeats a measure and
+  # a contrast across the levels the other treatment is held at.
   tidied <- tidy(res)
   expect_s3_class(tidied, "tbl_df")
-  expect_identical(names(tidied), names(frame))
+  expect_identical(
+    names(tidied),
+    append(names(frame), "component", after = match("group", names(frame)))
+  )
   expect_identical(tidied[["group"]], res$estimates$group)
+  expect_identical(tidied[["component"]], tidied[["group"]])
 
   # There are no ratio rows on the log scale to move, since the surface reports
   # no odds ratio and its log risk ratios are the simple effects and the

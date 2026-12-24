@@ -952,3 +952,125 @@ test_that("pooling grouped results leaves the conditional reading ungrouped", {
   # The flip changes which reading is reported rather than pooling again.
   expect_identical(as_marginal(conditional), grouped)
 })
+
+# ---- mice::pool() over grouped and joint results ----------------------------
+#
+# `mice::pool()` keys the rows it combines on the broom columns it recognizes,
+# `term`, `contrast`, and `component` among them, and not on `group`. A `.by`
+# fit and a joint fit both report the same measure and contrast more than once,
+# distinguished only by the subgroup or the level the other treatment is held
+# at, so a table keyed without that label would average estimates of different
+# quantities and still return numbers. The tidier repeats the label as
+# `component` for these results, and these tests run the whole mice route to pin
+# that every row pools with itself alone.
+
+# Two binary treatments, the second depending on the first, with a covariate
+# missing at random. The joint surface is built from the two-model route, which
+# needs nothing beyond `glm()`.
+mice_joint_data <- function(seed = 3103, n = 400) {
+  withr::local_seed(seed)
+  x1 <- rnorm(n)
+  x2 <- rbinom(n, 1, 0.5)
+  a <- rbinom(n, 1, plogis(0.3 * x1 - 0.4 * x2))
+  e <- rbinom(n, 1, plogis(-0.2 + 0.5 * x1 + 0.3 * x2 - 0.8 * a))
+  y <- rbinom(n, 1, plogis(-0.5 + 0.7 * a + 0.5 * e + 0.6 * x1 + 0.6 * a * e))
+  dat <- data.frame(x1, x2, a, e, y)
+  dat$x1[rbinom(n, 1, plogis(-1.3 + 0.6 * x2)) == 1] <- NA
+  dat
+}
+
+fit_mice_joint <- function(imp) {
+  with(imp, {
+    ps_a <- glm(a ~ x1 + x2, family = binomial())
+    ps_e <- glm(e ~ a * x1 + x2, family = binomial())
+    wts <- wt_joint(
+      wt_ate(ps_a),
+      wt_ate(ps_e),
+      exposure_type = c("binary", "binary")
+    )
+    om <- glm(y ~ a * e + x1, family = quasibinomial(), weights = wts)
+    ipw(joint_wt_models(a = ps_a, e = ps_e), om)
+  })
+}
+
+# Pools `fits` through `mice::pool()` and checks the pooled table row for row
+# against two references: the mean of the matching rows across the imputations,
+# which is the pooled point estimate by definition, and `pool_ipw()`, which keys
+# the rows on the results' own labels and applies the same rules.
+expect_mice_pool_keeps_groups <- function(fits) {
+  tidied <- lapply(fits$analyses, tidy)
+  first <- tidied[[1]]
+  for (other in tidied[-1]) {
+    expect_identical(other$term, first$term)
+    expect_identical(other$contrast, first$contrast)
+    expect_identical(other$group, first$group)
+  }
+
+  pooled <- mice::pool(fits)$pooled
+
+  # One pooled row per reported row, each combining one estimate from each
+  # imputation. Keyed on `term` and `contrast` alone, a grouped table collapses
+  # into fewer rows that each combine several subgroups.
+  expect_identical(nrow(pooled), nrow(first))
+  expect_true(all(pooled$m == length(tidied)))
+  expect_true("component" %in% names(pooled))
+
+  reported <- paste(first$term, first$contrast, first$group, sep = " | ")
+  keys <- paste(
+    as.character(pooled$term),
+    as.character(pooled$contrast),
+    as.character(pooled$component),
+    sep = " | "
+  )
+  expect_setequal(keys, reported)
+  idx <- match(reported, keys)
+
+  estimates <- vapply(tidied, function(t) t$estimate, numeric(nrow(first)))
+  expect_equal(
+    pooled$estimate[idx],
+    rowMeans(estimates),
+    tolerance = 1e-12
+  )
+
+  reference <- pool_ipw(fits)$estimates
+  expect_identical(
+    paste(reference$effect, reference$contrast, reference$group, sep = " | "),
+    reported
+  )
+  expect_equal(pooled$estimate[idx], reference$estimate, tolerance = 1e-10)
+  expect_equal(sqrt(pooled$t[idx]), reference$std.err, tolerance = 1e-10)
+}
+
+test_that("mice::pool() keeps the subgroups of .by results apart", {
+  skip_on_cran()
+  skip_if_not_installed("mice", "3.18.0")
+  imp <- mice_impute(mice_by_data(), seed = 11)
+  fits <- fit_mice_by(imp)
+
+  # Two overall means and three overall measures, two means and two measures in
+  # each of three strata, and two measures for each stratum contrast: five keys
+  # of `term` and `contrast`, repeated across six subgroups.
+  expect_identical(nrow(tidy(fits$analyses[[1]])), 21L)
+  expect_mice_pool_keeps_groups(fits)
+})
+
+test_that("mice::pool() keeps the subgroups of categorical .by results apart", {
+  skip_on_cran()
+  skip_if_not_installed("mice", "3.18.0")
+  skip_if_not_installed("nnet")
+  imp <- mice_impute(mice_by_categorical_data(), seed = 12)
+  expect_mice_pool_keeps_groups(fit_mice_by_categorical(imp))
+})
+
+test_that("mice::pool() keeps the rows of joint results apart", {
+  skip_on_cran()
+  skip_if_not_installed("mice", "3.18.0")
+  imp <- mice_impute(mice_joint_data(), seed = 13)
+  fits <- fit_mice_joint(imp)
+
+  # Four cell means, the simple effects of each treatment at each level of the
+  # other, and the interaction: the interaction rows share their `term` and
+  # `contrast` with the simple effects of the first treatment.
+  expect_identical(nrow(tidy(fits$analyses[[1]])), 14L)
+  expect_mice_pool_keeps_groups(fits)
+})

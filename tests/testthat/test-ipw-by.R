@@ -268,6 +268,10 @@ test_that("an ungrouped binary fit names no subgroups", {
     c("mean 0", "mean 1", "rd 1 vs 0", "log(rr) 1 vs 0", "log(or) 1 vs 0")
   )
   expect_false("group" %in% names(as.data.frame(res)))
+
+  # Nor does its tidied table carry the `component` column a grouped one repeats
+  # its subgroups in, so an ungrouped table is the frame as it stands.
+  expect_identical(names(tidy(res)), names(as.data.frame(res)))
 })
 
 # ---- the shape of a grouped result ------------------------------------------
@@ -695,6 +699,7 @@ test_that("tidy() carries the subgroup column", {
       "term",
       "contrast",
       "group",
+      "component",
       "estimate",
       "std.error",
       "statistic",
@@ -702,6 +707,9 @@ test_that("tidy() carries the subgroup column", {
     )
   )
   expect_identical(tidied$group, res$estimates$group)
+
+  # `component` repeats the subgroup under the name `mice::pool()` keys on.
+  expect_identical(tidied$component, tidied$group)
 })
 
 # ---- refusals ---------------------------------------------------------------

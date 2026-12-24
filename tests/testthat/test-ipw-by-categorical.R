@@ -734,6 +734,7 @@ test_that("tidy() carries the contrast and the subgroup columns", {
       "term",
       "contrast",
       "group",
+      "component",
       "estimate",
       "std.error",
       "statistic",
@@ -742,6 +743,9 @@ test_that("tidy() carries the contrast and the subgroup columns", {
   )
   expect_identical(tidied$contrast, res$estimates$contrast)
   expect_identical(tidied$group, res$estimates$group)
+
+  # `component` repeats the subgroup under the name `mice::pool()` keys on.
+  expect_identical(tidied$component, tidied$group)
 })
 
 # ---- the modifier ------------------------------------------------------------
