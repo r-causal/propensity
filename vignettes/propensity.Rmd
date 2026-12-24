@@ -62,8 +62,12 @@ out the fitted values and exposure for you:
 
 ```{r step2}
 wts <- wt_ate(ps_mod)
-outcome_mod <- glm(y ~ z, data = dat, family = binomial(), weights = wts)
+outcome_mod <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts)
 ```
+
+The outcome model uses `quasibinomial()` because the weights need not be
+integers, which a `binomial()` fit warns about. The family affects only the
+model's own standard errors, which `ipw()` replaces with its own.
 
 `wt_ate()` returns a `psw` object, which is just a numeric vector with some
 extra metadata attached:
@@ -105,15 +109,17 @@ Each estimand targets a different population:
 | ATT | Treated (focal) group | `wt_att()` |
 | ATU | Untreated (reference) group | `wt_atu()` |
 | ATO | Overlap population | `wt_ato()` |
-| ATM | Matched population | `wt_atm()` |
+| ATM | Evenly matchable population | `wt_atm()` |
 | Entropy | Entropy-tilted population | `wt_entropy()` |
 
 `wt_atc()` is an alias for `wt_atu()`.
 
 ATE is the most common choice. ATT and ATU narrow the question to the treated
-or untreated, respectively. ATO, ATM, and entropy weights target overlap
-populations -- they produce bounded weights by construction, which makes them
-a good option when propensity scores are extreme (more on that below).
+or untreated, respectively. ATO, ATM, and entropy weights target populations
+with greater overlap between the treatment groups. ATO and ATM weights are
+bounded by construction, which makes them a good option when propensity scores
+are extreme (more on that below). Entropy weights grow more slowly than ATE
+weights as a score approaches 0 or 1, but they are not bounded.
 
 To switch estimands, just swap the weight function:
 
@@ -125,9 +131,11 @@ wts_ato <- wt_ato(ps_mod)
 
 ## Handling extreme weights
 
-Propensity scores near 0 or 1 produce large weights that can blow up
-your variance. The `summary()` method gives a quick look at the weight
-distribution:
+An ATE weight is large when a unit received a treatment that was unlikely
+given its covariates: a treated unit with a propensity score near 0, or an
+untreated unit with one near 1. A few large weights can substantially increase
+the variance of the effect estimate. The `summary()` method gives a quick look
+at the weight distribution:
 
 ```{r diagnose-weights}
 summary(wts_ate)
@@ -236,15 +244,18 @@ wts_bounded_ate <- wt_trunc(wts_ate)
 
 ### Which approach?
 
-These aren't mutually exclusive. In general: overlap estimands like
-`wt_ato()` are the easiest path if your research question allows it.
-Trimming (followed by `ps_refit()`) is the standard choice for
-near-violations of positivity, but it changes the target population: the
-estimate describes the units the trim keeps, not the whole sample, so report
-it as such. Truncation, with `ps_trunc(method = "adaptive")` on
-the scores or `wt_trunc()` on the weights, is the choice when you must keep
-the full sample. `ipw()` accepts neither trimmed nor truncated weights, so an
-analysis that uses them needs its interval computed another way.
+These aren't mutually exclusive, and none of them is the right choice in
+general: it depends on the population the question is about and on where the
+overlap is poor. An overlap estimand like `wt_ato()` is the simplest path when
+its population answers the research question. Trimming (followed by
+`ps_refit()`) changes the target population: the estimate describes the units
+the trim keeps, not the whole sample, so report it as such. Truncation, with
+`ps_trunc(method = "adaptive")` on the scores or `wt_trunc()` on the weights,
+keeps every unit but can introduce bias. `wt_trunc_sensitivity()` shows how
+the weights change across a grid of bounds, which helps judge how much a
+result depends on the one chosen. `ipw()` accepts neither trimmed nor
+truncated weights, so an analysis that uses them needs its interval computed
+another way.
 
 ## Interpreting results
 
@@ -292,9 +303,10 @@ continuous and categorical treatments.
 ### Continuous exposures
 
 For a continuous exposure, the propensity score model is a model of the dose
-itself, and the weights are a ratio of densities: the marginal density of the
-dose over the conditional density the model fits. `wt_ate()` reads the
-conditional means from an `lm()`, a gaussian `glm()`, an `mgcv::gam()`, or a
+itself. Its conditional density at the observed dose is the generalized
+propensity score (Hirano and Imbens, 2004), and the weights are a ratio of
+densities: the marginal density of the dose over that conditional density.
+`wt_ate()` reads the conditional means from an `lm()`, a gaussian `glm()`, an `mgcv::gam()`, or a
 `MASS::rlm()`, along with the dose the model was fit on. The ratio is
 stabilized by default, since the unstabilized version carries the exposure's
 own units and has a heavy right tail; pass `stabilize = FALSE` to turn that
@@ -333,10 +345,12 @@ msm <- lm(y_dose ~ a, data = dat, weights = wts_dose)
 ipw(ps_dose, msm)
 ```
 
-Two continuous fits have no such system: an `mgcv::gam()` chooses how much to
-smooth from the data, and a `"kernel"` density chooses its bandwidth from the
-residuals. `ipw()` refuses both for the standard error rather than for the
-model, and points at a bootstrap of the whole pipeline written by hand:
+An `mgcv::gam()` dose model is stacked as the penalized least squares it is,
+with its smoothing parameters held at the values the fit chose, so its
+standard errors condition on those values; `?ipw` lists the few additive fits
+it cannot stack. Weights built with a `"kernel"` density have no such system,
+since the bandwidth is chosen from the residuals, and `ipw()` refuses them with
+an error that points at a bootstrap of the whole pipeline written by hand:
 resample the rows, refit the dose model, rebuild the weights with `wt_ate()`,
 and refit the marginal structural model on each resample, then read the spread
 of the slope across the resamples.
@@ -362,10 +376,14 @@ wts_dose_trimmed <- wt_ate(dose_refit, dat$a)
 summary(wts_dose_trimmed)
 ```
 
-Both change the estimand. The bound adds a bias that shrinks only as it
-loosens, and the trim describes only the units it keeps. `ipw()` refuses the
-weights from either, so report an interval computed another way, such as a
-sandwich that holds the weights fixed. A heavy weight can also mean the density
+Either can change the estimand. A bound that moves weights can introduce a
+bias, which for the adaptive bound shrinks as the sample grows and the bound
+loosens; here it moves none, so the weights are unchanged. The trim describes
+only the units it keeps. `ipw()` refuses the weights from either, so report an
+interval computed another way. A bootstrap that repeats the whole pipeline in
+each resample accounts for every step; a sandwich that holds the weights fixed
+does not account for the estimated dose model or for a data-dependent bound.
+A heavy weight can also mean the density
 family is wrong, and then a family that fits the residuals, such as
 `dens_t()` above, is the better remedy. See `?wt_trunc` for when to reach for
 which.
@@ -385,28 +403,36 @@ halfmoon::check_ess(dat, .weights = c(w_dose, w_bounded), .exposure = a)
 For multi-level treatments, pass a matrix or data frame of predicted
 probabilities with one column per level:
 
-```{r categorical-exposure, eval = FALSE}
+```{r categorical-exposure, eval = requireNamespace("nnet", quietly = TRUE)}
+dat$arm <- factor(
+  sample(c("control", "treated", "other"), n, replace = TRUE),
+  levels = c("control", "treated", "other")
+)
+multinom_model <- nnet::multinom(arm ~ x1 + x2, data = dat, trace = FALSE)
+
 # Multinomial propensity scores (one column per treatment level)
 ps_matrix <- predict(multinom_model, type = "probs")
-wt_ate(ps_matrix, exposure, exposure_type = "categorical")
+wt_ate(ps_matrix, dat$arm, exposure_type = "categorical")
 
 # ATT and ATU require specifying the focal level
-wt_att(ps_matrix, exposure, .focal_level = "treated")
+wt_att(ps_matrix, dat$arm, .focal_level = "treated")
 ```
 
 The fitted model itself is also accepted, and reading the levels and the
 exposure off it saves supplying either:
 
-```{r categorical-multinom, eval = FALSE}
+```{r categorical-multinom, eval = requireNamespace("nnet", quietly = TRUE)}
 wt_ate(multinom_model)
 ```
 
 ### Calibration
 
-`ps_calibrate()` adjusts propensity scores so they better reflect treatment
-probabilities. Where trimming and truncation deal with the tails, calibration
-reshapes the whole distribution. It supports logistic calibration (the
-default) and isotonic regression:
+`ps_calibrate()` recalibrates propensity scores so they agree better with the
+observed treatment frequencies. Where trimming and truncation deal with the
+tails, calibration reshapes the whole distribution, and it does not by itself
+make the scores less extreme or the covariates better balanced, so check both
+afterward. It supports logistic calibration (the default) and isotonic
+regression:
 
 ```{r calibrate, eval = FALSE}
 ps_calibrated <- ps_calibrate(ps, dat$z, method = "logistic", smooth = FALSE)
@@ -417,25 +443,36 @@ wts_calibrated <- wt_ate(ps_calibrated, dat$z)
 
 ### Censoring weights
 
-`wt_cens()` calculates inverse probability of censoring weights for survival
-or longitudinal analyses:
+`wt_cens()` calculates weights with the same formula as `wt_ate()` and labels
+the result `"uncensored"`. For a binary indicator coded 1 for remaining
+uncensored, the unstabilized weight of an uncensored unit is the reciprocal of
+its estimated probability of remaining uncensored. The censored units also
+receive a weight, which an analysis of the uncensored units alone does not use:
 
-```{r censoring-weights, eval = FALSE}
-# Model the probability of being uncensored
+```{r censoring-weights}
+dat$uncensored <- rbinom(n, 1, plogis(1 + 0.2 * dat$x1 - 0.3 * dat$x2))
+
+# Model the probability of remaining uncensored
 cens_mod <- glm(uncensored ~ x1 + x2, data = dat, family = binomial())
 wts_cens <- wt_cens(cens_mod)
+estimand(wts_cens)
 
-# Censoring weights use the same formula as ATE weights
-estimand(wts_cens) # "uncensored"
+# The weights of the uncensored units
+summary(wts_cens[dat$uncensored == 1])
 ```
+
+`wt_cens()` does not build risk sets or accumulate probabilities over time,
+so for a longitudinal analysis, fit the censoring model over the risk set at
+each time and multiply the probabilities of remaining uncensored over the
+follow-up before taking the reciprocal.
 
 ### Learning more
 
 See the function reference for details:
 
 - `?wt_ate`: Weight calculation for all estimands
-- `?ps_trim`, `?ps_trunc`, `?ps_calibrate`: Handling extreme propensity
-  scores
+- `?ps_trim`, `?ps_trunc`, `?ps_calibrate`: Trimming, truncating, and
+  calibrating propensity scores
 - `?wt_trunc`: Bounding extreme weights, including those of a continuous
   exposure
 - `?ipw`: Inverse probability weighted estimation
