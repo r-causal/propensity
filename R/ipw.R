@@ -1745,7 +1745,7 @@ ipw.glm <- function(
   # deprecated and then rejected.
   if (!is.null(ps_link)) {
     lifecycle::deprecate_warn(
-      "0.1.0",
+      "0.2.0",
       "ipw(ps_link)",
       details = "The link is always read from `wt_mod`, so `ps_link` can be \\
       dropped."

@@ -67,14 +67,15 @@
 #'
 #' Stabilization multiplies the base weight by an estimate of P(A) (binary) or
 #' f_A(A) (continuous), or by an estimate of either conditional on variables a
-#' model of the exposure reads, which makes the weights less variable. Whether
-#' it also makes an effect estimate more precise depends on the estimator; see
-#' **Effect modification** in [ipw()]. When no `stabilization_score` is
-#' supplied, that estimate is the marginal mean of `.exposure` for a binary or
-#' categorical exposure, and for a continuous exposure the marginal density of
-#' the family `.density` names, evaluated at the population mean of `.exposure`
-#' and at the spread the same estimator gives for it. Stabilization is
-#' supported for ATE and censoring weights (`wt_ate()` and `wt_cens()`) alone.
+#' model of the exposure reads, which typically makes the weights less variable.
+#' Whether it also makes an effect estimate more precise depends on the
+#' estimator; see **Effect modification** in [ipw()]. When no
+#' `stabilization_score` is supplied, that estimate is the marginal mean of
+#' `.exposure` for a binary or categorical exposure, and for a continuous
+#' exposure the marginal density of the family `.density` names, evaluated at
+#' the population mean of `.exposure` and at the spread the same estimator gives
+#' for it. Stabilization is supported for ATE and censoring weights (`wt_ate()`
+#' and `wt_cens()`) alone.
 #'
 #' Whether it is applied is read from the exposure type unless `stabilize` says
 #' so outright. A continuous exposure is stabilized, since the unstabilized
