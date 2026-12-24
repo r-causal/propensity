@@ -171,7 +171,7 @@ dropped that way and whatever order the inputs were given in. The rule is
 applied per operation, so an attribute one operation drops for a
 disagreement can be carried again by a later operation whose operands agree.
 Two density records agree when they name the same family with the same
-parameters and the same numerator and residual spread, so weights built the
+parameters and the same numerator and residual scale, so weights built the
 same way in two calls agree even though each call builds its own copy of the
 function that evaluates the density. A numerator estimated by a fitted model
 is read the same way: two records agree when their models write the same

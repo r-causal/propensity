@@ -23,18 +23,19 @@ numerator of the weights, and what it estimates follows the exposure. A
 \code{\link[=binomial]{binomial()}} fit of a binary exposure reports the probability of the level
 each unit took; an \code{\link[nnet:multinom]{nnet::multinom()}} fit of a categorical exposure reports
 one probability per level, and the numerator is the column named for the
-level each unit took; a model of a dose reports the conditional mean the
-density family is read at, and the numerator is that density.
+level each unit took; a model of a continuous exposure supplies fitted
+conditional means, and the numerator is the density in the family
+\code{.density} names, centered at those means and read at the observed
+exposure, with the scale estimated from the model's residuals.
 The model itself is recorded rather than the numerator it evaluates to,
 because \code{\link[=ipw]{ipw()}} rebuilds that numerator at every value of its parameter
 vector, which takes the model's design and its coefficients.
 
 Where the record is kept differs by exposure type, and this accessor is the
-one place to read it either way. Weights for a continuous exposure are a
-ratio of densities and keep the model inside the density record
-\code{\link[=density_meta]{density_meta()}} returns; weights for a binary or categorical exposure are a
-ratio of probabilities, leave no density record, and keep the model on its
-own. Both come back here.
+one place to read it either way. For a continuous exposure the model is
+kept inside the density record \code{\link[=density_meta]{density_meta()}} returns; weights for a
+binary or categorical exposure leave no density record and keep the model
+in an attribute of its own. Both come back here.
 
 The record describes the numerator rather than the units, so it holds no
 length of its own and survives subsetting, arithmetic, and anything else that
@@ -42,7 +43,7 @@ changes the number of weights. Two sets of weights record the same numerator
 when their models write the same formula and were fit to the same
 coefficients; combining two that record different ones drops the record, with
 a warning of class \code{propensity_metadata_conflict_warning}. Weights stabilized
-without a model were divided by a numerator no model estimated, which is a
+without a model were multiplied by a numerator no model estimated, which is a
 different numerator again: combining those with weights stabilized on a model
 drops the model the same way, and the result is stabilized on nothing it can
 name.

@@ -11,20 +11,23 @@ Calculate propensity score weights for a variety of causal estimands, handle
 extreme propensity scores and weights through trimming and truncation,
 recalibrate estimated treatment probabilities, and estimate causal effects
 with inverse probability weighting. The package supports binary,
-categorical, and continuous exposures.
+categorical, and continuous exposures. For a continuous exposure, \code{\link[=wt_ate]{wt_ate()}}
+and \code{\link[=wt_cens]{wt_cens()}} build weights from estimated densities of the exposure; see
+\code{\link[=dens_normal]{dens_normal()}} for the density families available.
 }
 \section{Weight functions}{
 
 Calculate propensity score weights for different causal estimands:
 \itemize{
-\item \code{\link[=wt_ate]{wt_ate()}}: Average treatment effect (ATE) weights
+\item \code{\link[=wt_ate]{wt_ate()}}: Average treatment effect (ATE) weights, including
+density-ratio weights for a continuous exposure
 \item \code{\link[=wt_att]{wt_att()}}: Average treatment effect on the treated (ATT) weights
 \item \code{\link[=wt_atu]{wt_atu()}}: Average treatment effect on the untreated (ATU) weights
 (\code{wt_atc()} is an alias)
 \item \code{\link[=wt_atm]{wt_atm()}}: Average treatment effect for the evenly matchable (ATM) weights
 \item \code{\link[=wt_ato]{wt_ato()}}: Average treatment effect for the overlap population (ATO) weights
 \item \code{\link[=wt_entropy]{wt_entropy()}}: Entropy weights for the entropy-tilted population
-\item \code{\link[=wt_cens]{wt_cens()}}: Censoring weights
+\item \code{\link[=wt_cens]{wt_cens()}}: Censoring weights, for a binary or continuous variable
 \item \code{\link[=wt_trunc]{wt_trunc()}}: Truncate extreme weights after they are calculated
 }
 }
@@ -33,12 +36,24 @@ Calculate propensity score weights for different causal estimands:
 
 Modify propensity scores before calculating weights:
 \itemize{
-\item \code{\link[=ps_trim]{ps_trim()}}: Trim observations with extreme propensity scores
+\item \code{\link[=ps_trim]{ps_trim()}}: Trim observations with extreme propensity scores, or trim a
+model of a continuous exposure on its conditional density
 \item \code{\link[=ps_trunc]{ps_trunc()}}: Truncate (winsorize) extreme propensity scores
 \item \code{\link[=ps_calibrate]{ps_calibrate()}}: Recalibrate estimated treatment probabilities with
 logistic or isotonic regression; assess covariate balance and the
 resulting weights separately
 \item \code{\link[=ps_refit]{ps_refit()}}: Re-estimate the propensity score model after trimming
+}
+}
+
+\section{Continuous exposures}{
+
+\itemize{
+\item \code{\link[=dens_normal]{dens_normal()}}, \code{\link[=dens_laplace]{dens_laplace()}}, \code{\link[=dens_t]{dens_t()}}, \code{\link[=dens_kernel]{dens_kernel()}},
+\code{\link[=dens_fn]{dens_fn()}}: The conditional density family that continuous weights are
+built from
+\item \code{\link[=density_meta]{density_meta()}}, \code{\link[=exposure_type]{exposure_type()}}, \code{\link[=numerator_model]{numerator_model()}}: Read what a set
+of weights was built from
 }
 }
 

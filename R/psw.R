@@ -86,7 +86,7 @@
 #' applied per operation, so an attribute one operation drops for a
 #' disagreement can be carried again by a later operation whose operands agree.
 #' Two density records agree when they name the same family with the same
-#' parameters and the same numerator and residual spread, so weights built the
+#' parameters and the same numerator and residual scale, so weights built the
 #' same way in two calls agree even though each call builds its own copy of the
 #' function that evaluates the density. A numerator estimated by a fitted model
 #' is read the same way: two records agree when their models write the same
@@ -359,9 +359,9 @@ stabilization_score <- function(wt) {
 #'
 #' @description
 #' Weights carry two records describing the exposure they were built for.
-#' `exposure_type()` returns the type of exposure the weight function was
-#' given, and `density_meta()` returns the record left by weights whose value
-#' is a ratio of densities.
+#' `exposure_type()` returns the exposure type the weights were calculated
+#' for. For a continuous exposure, `density_meta()` returns the density
+#' specification and the other choices the weights were calculated from.
 #'
 #' Both describe the exposure rather than the units, so neither holds a length
 #' of its own: both survive subsetting, arithmetic, and anything else that
@@ -376,9 +376,10 @@ stabilization_score <- function(wt) {
 #' returns `NULL` for weights that were built without an exposure to describe,
 #' such as those written with [psw()] directly.
 #'
-#' `density_meta()` returns a record of what the ratio was built from, and
-#' `NULL` for weights that are not a ratio of densities, which is every set of
-#' weights for a binary or categorical exposure:
+#' `density_meta()` returns `NULL` for weights built without densities, which
+#' is every set of weights for a binary or categorical exposure. For a
+#' continuous exposure it returns a list of class `propensity_density_meta`
+#' with the following elements:
 #'
 #' * `density`, the specification of the conditional density family, as built
 #'   by [dens_normal()] and its relatives.
@@ -395,24 +396,24 @@ stabilization_score <- function(wt) {
 #'   weights stabilized on models that read different terms, or that were fit
 #'   to different values of the same terms, record different numerators and are
 #'   combined the way any other disagreeing records are.
-#' * `sigma`, where the residual spread of the conditional density came from:
-#'   `"pooled"` for the pooled residual root mean square, `"mle"` for a scale
-#'   estimated under the family that reads it, which [dens_t()] and
-#'   [dens_laplace()] take with `sigma_method = "mle"`, and `"supplied"` for a
+#' * `sigma`, the source of the conditional density's residual scale:
+#'   `"pooled"` for the root mean square of the residuals, `"mle"` for a scale
+#'   estimated by maximum likelihood under the family, which [dens_t()] and
+#'   [dens_laplace()] do with `sigma_method = "mle"`, and `"supplied"` for a
 #'   `.sigma` the caller gave. Weights built from a dose model trimmed with
-#'   [ps_trim()] record where the trim's spread came from.
-#' * `sigma_value`, the single spread the weights were read at when it was not
-#'   estimated by the weight function itself: one the caller supplied, or the
-#'   spread a dose model trimmed with [ps_trim()] holds in its record, which is
-#'   recorded whatever its source. It is `NULL` for a spread estimated from the
-#'   residuals, by either estimator, and for one supplied per observation. A
-#'   spread that is one number is a constant the weights can be rebuilt from,
-#'   which is what [ipw()] needs of it; a spread that changes with the
-#'   observation is not, so the record holds where it came from and nothing
-#'   more.
+#'   [ps_trim()] record the source of the scale the trim was read at.
+#' * `sigma_value`, the single scale the weights were read at when the weight
+#'   function did not estimate it: one supplied through `.sigma`, or the scale
+#'   a dose model trimmed with [ps_trim()] holds in its record, which is
+#'   recorded whatever its source. It is `NULL` when the weight function
+#'   estimated the scale from the residuals, by either estimator, and when
+#'   `.sigma` held one value for each observation. A single scale is a constant
+#'   the weights can be rebuilt from, which is what [ipw()] needs of it; a
+#'   scale that changes with the observation is not, so the record holds where
+#'   it came from and nothing more.
 #'
 #' Weights that carry a density record print it under their values, as the
-#' lines `format()` renders: the density family, the numerator, and the spread,
+#' lines `format()` renders: the density family, the numerator, and the scale,
 #' followed by the formula of the model supplied to `stabilize` when a model
 #' estimated the numerator. Weights that carry none, which is every set of
 #' weights for a binary or categorical exposure, print exactly as they always
@@ -475,18 +476,19 @@ density_meta <- function(wt) {
 #' [binomial()] fit of a binary exposure reports the probability of the level
 #' each unit took; an [nnet::multinom()] fit of a categorical exposure reports
 #' one probability per level, and the numerator is the column named for the
-#' level each unit took; a model of a dose reports the conditional mean the
-#' density family is read at, and the numerator is that density.
+#' level each unit took; a model of a continuous exposure supplies fitted
+#' conditional means, and the numerator is the density in the family
+#' `.density` names, centered at those means and read at the observed
+#' exposure, with the scale estimated from the model's residuals.
 #' The model itself is recorded rather than the numerator it evaluates to,
 #' because [ipw()] rebuilds that numerator at every value of its parameter
 #' vector, which takes the model's design and its coefficients.
 #'
 #' Where the record is kept differs by exposure type, and this accessor is the
-#' one place to read it either way. Weights for a continuous exposure are a
-#' ratio of densities and keep the model inside the density record
-#' [density_meta()] returns; weights for a binary or categorical exposure are a
-#' ratio of probabilities, leave no density record, and keep the model on its
-#' own. Both come back here.
+#' one place to read it either way. For a continuous exposure the model is
+#' kept inside the density record [density_meta()] returns; weights for a
+#' binary or categorical exposure leave no density record and keep the model
+#' in an attribute of its own. Both come back here.
 #'
 #' The record describes the numerator rather than the units, so it holds no
 #' length of its own and survives subsetting, arithmetic, and anything else that
@@ -494,7 +496,7 @@ density_meta <- function(wt) {
 #' when their models write the same formula and were fit to the same
 #' coefficients; combining two that record different ones drops the record, with
 #' a warning of class `propensity_metadata_conflict_warning`. Weights stabilized
-#' without a model were divided by a numerator no model estimated, which is a
+#' without a model were multiplied by a numerator no model estimated, which is a
 #' different numerator again: combining those with weights stabilized on a model
 #' drops the model the same way, and the result is stabilized on nothing it can
 #' name.

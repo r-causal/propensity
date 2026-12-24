@@ -34,9 +34,9 @@ one line per choice the record describes.
 }
 \description{
 Weights carry two records describing the exposure they were built for.
-\code{exposure_type()} returns the type of exposure the weight function was
-given, and \code{density_meta()} returns the record left by weights whose value
-is a ratio of densities.
+\code{exposure_type()} returns the exposure type the weights were calculated
+for. For a continuous exposure, \code{density_meta()} returns the density
+specification and the other choices the weights were calculated from.
 
 Both describe the exposure rather than the units, so neither holds a length
 of its own: both survive subsetting, arithmetic, and anything else that
@@ -51,9 +51,10 @@ density record along with it.
 returns \code{NULL} for weights that were built without an exposure to describe,
 such as those written with \code{\link[=psw]{psw()}} directly.
 
-\code{density_meta()} returns a record of what the ratio was built from, and
-\code{NULL} for weights that are not a ratio of densities, which is every set of
-weights for a binary or categorical exposure:
+\code{density_meta()} returns \code{NULL} for weights built without densities, which
+is every set of weights for a binary or categorical exposure. For a
+continuous exposure it returns a list of class \code{propensity_density_meta}
+with the following elements:
 \itemize{
 \item \code{density}, the specification of the conditional density family, as built
 by \code{\link[=dens_normal]{dens_normal()}} and its relatives.
@@ -70,25 +71,25 @@ vector, which takes the model's design and its coefficients. Two sets of
 weights stabilized on models that read different terms, or that were fit
 to different values of the same terms, record different numerators and are
 combined the way any other disagreeing records are.
-\item \code{sigma}, where the residual spread of the conditional density came from:
-\code{"pooled"} for the pooled residual root mean square, \code{"mle"} for a scale
-estimated under the family that reads it, which \code{\link[=dens_t]{dens_t()}} and
-\code{\link[=dens_laplace]{dens_laplace()}} take with \code{sigma_method = "mle"}, and \code{"supplied"} for a
+\item \code{sigma}, the source of the conditional density's residual scale:
+\code{"pooled"} for the root mean square of the residuals, \code{"mle"} for a scale
+estimated by maximum likelihood under the family, which \code{\link[=dens_t]{dens_t()}} and
+\code{\link[=dens_laplace]{dens_laplace()}} do with \code{sigma_method = "mle"}, and \code{"supplied"} for a
 \code{.sigma} the caller gave. Weights built from a dose model trimmed with
-\code{\link[=ps_trim]{ps_trim()}} record where the trim's spread came from.
-\item \code{sigma_value}, the single spread the weights were read at when it was not
-estimated by the weight function itself: one the caller supplied, or the
-spread a dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} holds in its record, which is
-recorded whatever its source. It is \code{NULL} for a spread estimated from the
-residuals, by either estimator, and for one supplied per observation. A
-spread that is one number is a constant the weights can be rebuilt from,
-which is what \code{\link[=ipw]{ipw()}} needs of it; a spread that changes with the
-observation is not, so the record holds where it came from and nothing
-more.
+\code{\link[=ps_trim]{ps_trim()}} record the source of the scale the trim was read at.
+\item \code{sigma_value}, the single scale the weights were read at when the weight
+function did not estimate it: one supplied through \code{.sigma}, or the scale
+a dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} holds in its record, which is
+recorded whatever its source. It is \code{NULL} when the weight function
+estimated the scale from the residuals, by either estimator, and when
+\code{.sigma} held one value for each observation. A single scale is a constant
+the weights can be rebuilt from, which is what \code{\link[=ipw]{ipw()}} needs of it; a
+scale that changes with the observation is not, so the record holds where
+it came from and nothing more.
 }
 
 Weights that carry a density record print it under their values, as the
-lines \code{format()} renders: the density family, the numerator, and the spread,
+lines \code{format()} renders: the density family, the numerator, and the scale,
 followed by the formula of the model supplied to \code{stabilize} when a model
 estimated the numerator. Weights that carry none, which is every set of
 weights for a binary or categorical exposure, print exactly as they always
