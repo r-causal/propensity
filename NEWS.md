@@ -139,7 +139,8 @@
   specification from the new `dens_normal()`, `dens_laplace()`, `dens_t()`,
   `dens_kernel()`, or `dens_fn()`, or a function. `dens_t()` and
   `dens_laplace()` estimate their scale by maximum likelihood unless
-  `sigma_method = "rms"`.
+  `sigma_method = "rms"`. `ps_trim()` takes the same `.density` when it trims
+  a dose model.
 
 * `wt_ate()` and `wt_cens()` gain `numerator`: `"marginal"` (the default) or
   `"integrated"`, which marginalizes the conditional density numerically as
@@ -180,8 +181,9 @@
   refuses truncated weights and names the alternatives.
 
 * `ps_trim()` trims a model of a continuous exposure on its conditional
-  density with `method = "density"` or `method = "resid"`, and `ps_refit()`
-  refits such a trim.
+  density with `method = "density"` or `method = "resid"`, under any `.density`
+  family and an optional single `.sigma`, and `ps_refit()` refits such a trim.
+  Weights built from the trim are read under its density and scale.
 
 * `ps_trunc()` gains `method = "adaptive"` for binary scores.
 
