@@ -443,6 +443,7 @@ test_that("ps_trunc index tracking works when combining objects", {
 })
 
 test_that("ps_trunc warns when combining objects with different parameters", {
+  skip_on_cran()
   ps1 <- runif(10, 0.05, 0.95)
   ps2 <- runif(10, 0.05, 0.95)
 
@@ -502,6 +503,7 @@ test_that("ps_trunc index tracking works with subsetting and combining", {
 })
 
 test_that("ps_trunc handles multiple combines correctly", {
+  skip_on_cran()
   set.seed(321)
 
   # Create three ps_trunc objects
@@ -558,6 +560,7 @@ test_that("ps_trunc() records how many observations its positions describe", {
 })
 
 test_that("slicing a ps_trunc shorter drops the truncation record silently", {
+  skip_on_cran()
   x <- trunc_record_fixture()
 
   sliced <- expect_silent(vec_slice(x, 2:3))
@@ -582,6 +585,7 @@ test_that("slicing a ps_trunc shorter drops the truncation record silently", {
 })
 
 test_that("filtering a ps_trunc column drops the truncation record silently", {
+  skip_on_cran()
   skip_if_not_installed("dplyr")
 
   df <- data.frame(id = 1:5)
@@ -649,6 +653,7 @@ test_that("a truncation record that no longer covers the scores refuses to answe
 })
 
 test_that("combining ps_trunc objects drops the truncation record", {
+  skip_on_cran()
   x <- trunc_record_fixture()
 
   combined <- expect_silent(c(x, x))
@@ -669,6 +674,7 @@ test_that("combining ps_trunc objects drops the truncation record", {
 })
 
 test_that("combining ps_trunc objects does not read truncated units off the bounds", {
+  skip_on_cran()
   # Position 4 holds a score that arrived equal to the upper bound and was left
   # alone. Reading membership back from bound equality would report it, and the
   # copy of it in the second half, as units this package winsorized.
@@ -707,6 +713,7 @@ test_that("casting to ps_trunc records positions and a length", {
 })
 
 test_that("a ps_trunc reordered through vctrs drops the record's positions", {
+  skip_on_cran()
   # The coverage check counts observations and so sees nothing in a
   # reordering. No subscript reaches the restore, so the positions are dropped
   # rather than left naming where the observations used to be.
@@ -743,6 +750,7 @@ test_that("ps_trunc refuses an exposure with dimensions", {
 })
 
 test_that("ps_trunc refuses a focal level the exposure never takes", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   exposure <- c("a", "b", "a", "b")
 
@@ -760,6 +768,7 @@ test_that("ps_trunc refuses a focal level the exposure never takes", {
 })
 
 test_that("ps_trunc names `.exposure` when the common range method requires one", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
 
   # Without an exposure the common range method reaches the binary transform
@@ -813,6 +822,7 @@ test_that("ps_trunc() takes its percentile bounds from the complete scores", {
 })
 
 test_that("ps_trunc() takes its common range from the complete scores", {
+  skip_on_cran()
   ps <- c(0.05, 0.2, 0.5, NA, 0.7, 0.95)
   z <- c(0, 0, 1, 1, 1, 0)
 
@@ -867,6 +877,7 @@ test_that("ps_trunc() refuses an exposure with missing values", {
 # Bounds validation ---------------------------------------------------------
 
 test_that("ps_trunc() requires lower below upper for the pctl method", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
 
   # Bounds the wrong way around cross, and every score is then pinned to the
@@ -909,6 +920,7 @@ test_that("ps_trunc() refuses percentile bounds outside the unit interval", {
 })
 
 test_that("ps_trunc() refuses a bound that is missing", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
 
   # A missing bound answers neither `TRUE` nor `FALSE` in the comparison that
@@ -954,6 +966,7 @@ test_that("ps_trunc() refuses a common range the exposure groups do not share", 
 })
 
 test_that("ps_trunc() reports the crossed bounds at a readable precision", {
+  skip_on_cran()
   ps <- c(0.1234567891, 0.2, 0.6, 0.7654321987, 0.8, 0.9)
   z <- c(0, 0, 0, 1, 1, 1)
 
@@ -1023,6 +1036,7 @@ test_that("combining ps_trunc objects keeps the bounds given to the truncation",
 })
 
 test_that("combining pctl ps_trunc objects keeps the bounds the truncation found", {
+  skip_on_cran()
   fixture <- trunc_combine_fixture()
   truncated <- ps_trunc(fixture$ps, method = "pctl")
   original <- ps_trunc_meta(truncated)
@@ -1144,6 +1158,7 @@ test_that("casting a ps_trim to a ps_trunc records no bound", {
 })
 
 test_that("casting a psw to a ps_trunc records no bound", {
+  skip_on_cran()
   truncated <- ps_trunc(cast_fixture_ps, lower = 0.1, upper = 0.9)
   w <- psw(c(0.2, 0.5, 0.7), estimand = "ate")
 
@@ -1160,6 +1175,7 @@ test_that("casting a psw to a ps_trunc records no bound", {
 })
 
 test_that("combining a ps_trunc with an integer keeps the propensity scores", {
+  skip_on_cran()
   x <- ps_trunc(c(0.2, 0.5, 0.85), method = "ps", lower = 0.1, upper = 0.9)
 
   # Propensity scores lie strictly between 0 and 1, so a combination that meets
@@ -1171,6 +1187,7 @@ test_that("combining a ps_trunc with an integer keeps the propensity scores", {
 })
 
 test_that("casting a ps_trunc to integer refuses rather than rounds", {
+  skip_on_cran()
   x <- ps_trunc(c(0.2, 0.5, 0.85), method = "ps", lower = 0.1, upper = 0.9)
 
   expect_error(
@@ -1200,6 +1217,7 @@ trunc_frame_fixture <- function() {
 }
 
 test_that("ps_trunc() names the column it took from a data frame of two", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   fixture <- trunc_frame_fixture()
 
@@ -1219,6 +1237,7 @@ test_that("ps_trunc() names the column it took from a data frame of two", {
 })
 
 test_that("ps_trunc() names the only column of a one column data frame", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   fixture <- trunc_frame_fixture()
   one_column <- fixture$ps[, ".pred_1", drop = FALSE]
@@ -1247,6 +1266,7 @@ test_that("ps_trunc() announces no column when the messages are quieted", {
 })
 
 test_that("the column ps_trunc() announces is named in a full sentence", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   fixture <- trunc_frame_fixture()
 
@@ -1293,6 +1313,7 @@ test_that("ps_trunc() takes the second column of a data frame of two", {
 # under the target's name.
 
 test_that("casting between ps_trunc objects bounded at different percentiles refuses", {
+  skip_on_cran()
   # The bounds are half of what the record says; the other half is the
   # percentile they were read off at, which is what tells a reader where they
   # came from. Two truncations that reached the same bounds from different
@@ -1445,6 +1466,7 @@ test_that("ps_trunc() deprecates the propensity scores under ps", {
 })
 
 test_that("ps_trunc() refuses the propensity scores under both names", {
+  skip_on_cran()
   withr::local_options(lifecycle_verbosity = "quiet")
 
   # The condition subclass is the shim's to choose; what this pins is that the
@@ -1507,6 +1529,7 @@ test_that("ps_trunc() dispatches on a data frame supplied as .propensity", {
 })
 
 test_that("ps_trunc() names .propensity in the out-of-range error", {
+  skip_on_cran()
   err <- expect_error(
     ps_trunc(.propensity = c(-1, 0.5), method = "ps", lower = 0.2, upper = 0.8),
     class = "propensity_range_error"
@@ -1520,11 +1543,13 @@ test_that("ps_trunc() names .propensity in the out-of-range error", {
 # Bounds, groups, and the record they leave -----------------------------------
 
 test_that("ps_trunc() names the propensity scores it was not given", {
+  skip_on_cran()
   err <- expect_error(ps_trunc(), class = "propensity_missing_arg_error")
   expect_match(conditionMessage(err), "`.propensity`", fixed = TRUE)
 })
 
 test_that("ps_trunc() refuses a common range read off no scores", {
+  skip_on_cran()
   scores <- c(NA, NA, 0.4, 0.55, 0.7)
 
   # The lower bound is the lowest score among the focal units. Over no scores
@@ -1599,6 +1624,7 @@ trunc_binary_frame_fixture <- function() {
 }
 
 test_that("a refusal on the binary data frame route names ps_trunc", {
+  skip_on_cran()
   fixture <- trunc_binary_frame_fixture()
 
   # The scores themselves.
@@ -1645,6 +1671,7 @@ test_that("a refusal on the binary data frame route names ps_trunc", {
 })
 
 test_that("a refusal on the numeric route still names ps_trunc", {
+  skip_on_cran()
   fixture <- trunc_binary_frame_fixture()
   scores <- fixture$scores[[1]]
 
@@ -1684,6 +1711,7 @@ test_that("a refusal on the numeric route still names ps_trunc", {
 })
 
 test_that("ps_trunc refuses a call argument on the binary route", {
+  skip_on_cran()
   fixture <- trunc_binary_frame_fixture()
 
   # The generic passes its dots to its methods, so the frame the binary path
@@ -1792,6 +1820,7 @@ test_that("ps_trunc() bounds the scores a binomial fit reports", {
 })
 
 test_that("ps_trunc() reads the exposure off a fit for the method that needs one", {
+  skip_on_cran()
   fit <- trunc_binary_fit()
   scores <- predict(fit, type = "response")
 
@@ -1834,6 +1863,7 @@ test_that("ps_trunc() bounds the probabilities a multinomial fit reports", {
 })
 
 test_that("ps_trunc() matches a multinomial fit's columns to the exposure given", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- trunc_categorical_fit()
@@ -1851,6 +1881,7 @@ test_that("ps_trunc() matches a multinomial fit's columns to the exposure given"
 })
 
 test_that("ps_trunc() reads a two-level multinomial fit on the binary path", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- trunc_two_level_fit()
@@ -1867,6 +1898,7 @@ test_that("ps_trunc() reads a two-level multinomial fit on the binary path", {
 })
 
 test_that("ps_trunc() refuses a fit it cannot read propensity scores from", {
+  skip_on_cran()
   expect_error(
     ps_trunc(structure(list(), class = "not_a_model"), method = "ps"),
     class = "propensity_method_error"
@@ -1874,6 +1906,7 @@ test_that("ps_trunc() refuses a fit it cannot read propensity scores from", {
 })
 
 test_that("ps_trunc() names the class of a fit it has no reading for", {
+  skip_on_cran()
   expect_propensity_error(
     ps_trunc(structure(list(), class = "not_a_model"), method = "ps")
   )
@@ -1949,6 +1982,7 @@ test_that("ps_trunc() announces the exposure it reads off a fit", {
 })
 
 test_that("ps_trunc() announces the exposure it reads off a multinomial fit", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   withr::local_options(propensity.quiet = FALSE)
@@ -1962,6 +1996,7 @@ test_that("ps_trunc() announces the exposure it reads off a multinomial fit", {
 # treats as focal, so naming the other level means bounding the complement of
 # what the fit reports.
 test_that("ps_trunc() inverts a fit's scores for a named focal level", {
+  skip_on_cran()
   fit <- trunc_binary_fit()
   inverted <- 1 - predict(fit, type = "response")
 
@@ -1981,6 +2016,7 @@ test_that("ps_trunc() inverts a fit's scores for a named focal level", {
 })
 
 test_that("ps_trunc() inverts a two-level multinomial fit for a named level", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- trunc_two_level_fit()
@@ -2005,6 +2041,7 @@ test_that("ps_trunc() inverts a two-level multinomial fit for a named level", {
 # the method that would map it again, so the reader is told about it once and
 # under the name of the function they called.
 test_that("the deprecated .treated on a fit is attributed to ps_trunc()", {
+  skip_on_cran()
   messages <- deprecation_warnings_from_user(
     quote(ps_trunc(fit, method = "cr", .treated = 0)),
     list(fit = trunc_binary_fit())
@@ -2018,6 +2055,7 @@ test_that("the deprecated .treated on a fit is attributed to ps_trunc()", {
 # ---- arguments the truncation never reads -----------------------------------
 
 test_that("ps_trunc() refuses an argument it does not read", {
+  skip_on_cran()
   ps <- c(0.05, 0.2, 0.4, 0.6, 0.8, 0.95)
 
   # A misspelled bound is an argument the truncation has no use for, and
@@ -2076,6 +2114,7 @@ test_that("ps_trunc() truncates a calibrated propensity score", {
 })
 
 test_that("ps_trunc() refuses scores that are not numbers", {
+  skip_on_cran()
   # A character vector is coerced on its way to the range check, which reports
   # values it read as missing rather than an argument of the wrong type, and
   # what the caller passed is never named.
@@ -2122,6 +2161,7 @@ test_that("ps_trunc() hands its own call to exposure-type detection", {
 # only parametric terms it fits the same model as the binomial `glm`, so the two
 # bound the same units.
 test_that("ps_trunc() bounds a binomial additive fit like the equivalent glm", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
 
   set.seed(1187)

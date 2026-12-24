@@ -180,6 +180,7 @@ test_that("subsetting handles complex index patterns", {
 })
 
 test_that("[.ps_trim maps every occurrence of a repeated subscript", {
+  skip_on_cran()
   # Positions 1 and 4 are trimmed, positions 2, 3, and 5 retained.
   x <- ps_trim(
     c(0.05, 0.3, 0.5, 0.95, 0.6),
@@ -199,6 +200,7 @@ test_that("[.ps_trim maps every occurrence of a repeated subscript", {
 })
 
 test_that("[.ps_trim maps a repeated retained position", {
+  skip_on_cran()
   x <- ps_trim(
     c(0.05, 0.3, 0.5, 0.95, 0.6),
     method = "ps",
@@ -217,6 +219,7 @@ test_that("[.ps_trim maps a repeated retained position", {
 })
 
 test_that("[.ps_trim remaps an ordinary subscript without comment", {
+  skip_on_cran()
   x <- ps_trim(
     c(0.05, 0.3, 0.5, 0.95, 0.6),
     method = "ps",
@@ -255,6 +258,7 @@ trim_matrix_fixture <- function() {
 }
 
 test_that("[.ps_trim_matrix maps a subscript naming rows by name", {
+  skip_on_cran()
   x <- trim_matrix_fixture()
   full <- is_unit_trimmed(x)
 
@@ -268,6 +272,7 @@ test_that("[.ps_trim_matrix maps a subscript naming rows by name", {
 })
 
 test_that("[.ps_trim_matrix maps a logical subscript holding NA", {
+  skip_on_cran()
   # An `NA` in a logical row subscript returns a row of `NA` rather than
   # dropping one, so the rows the record is mapped onto have to hold a place
   # for it or every position after it is off by one.

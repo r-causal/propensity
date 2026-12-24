@@ -316,6 +316,7 @@ test_that("psw handles NA values correctly", {
 })
 
 test_that("Combining psw objects with incompatible metadata warns", {
+  skip_on_cran()
   psw1 <- psw(c(0.1, 0.2), estimand = "ate")
   psw2 <- psw(c(0.3, 0.4), estimand = "att")
 

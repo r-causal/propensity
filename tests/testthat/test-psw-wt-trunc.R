@@ -155,6 +155,7 @@ test_that("length-preserving psw arithmetic keeps the weight truncation record",
 })
 
 test_that("a full-length psw subset keeps the weight truncation record", {
+  skip_on_cran()
   w <- wt_truncated_psw()
   meta <- attr(w, "psw_trunc_meta")
 
@@ -185,6 +186,7 @@ test_that("shortening a psw re-indexes the weight truncation record through `[`"
 })
 
 test_that("shortening a psw by a slice drops the record's positions and keeps the flag", {
+  skip_on_cran()
   w <- wt_truncated_psw()
 
   sliced <- expect_silent(vec_slice(w, 1:2))
@@ -204,6 +206,7 @@ test_that("shortening a psw by a slice drops the record's positions and keeps th
 })
 
 test_that("is_unit_wt_truncated() refuses flagged weights with no record", {
+  skip_on_cran()
   w <- psw(c(1, 2, 3), estimand = "ate", wt_truncated = TRUE)
 
   cnd <- expect_error(
@@ -215,6 +218,7 @@ test_that("is_unit_wt_truncated() refuses flagged weights with no record", {
 })
 
 test_that("growing a weight-truncated psw leaves a record that no longer covers it", {
+  skip_on_cran()
   # `[<-` casts the replacement and then leaves base R to preserve the target's
   # attributes, so the record crosses a length change no restore ever sees. It
   # describes five observations and the weights now hold seven.
@@ -234,6 +238,7 @@ test_that("growing a weight-truncated psw leaves a record that no longer covers 
 })
 
 test_that("weights read out of an outcome model's frame refuse the weight query", {
+  skip_on_cran()
   # `model.frame()` drops the `NA`-weighted rows in C and re-attaches the
   # original attributes to the shortened column, so the weights arrive carrying
   # a record written for rows that are gone.
@@ -254,6 +259,7 @@ test_that("weights read out of an outcome model's frame refuse the weight query"
 })
 
 test_that("a psw product carries a weight truncation record only one operand has", {
+  skip_on_cran()
   w <- wt_truncated_psw()
   meta <- attr(w, "psw_trunc_meta")
   cens <- wt_cens(
@@ -289,6 +295,7 @@ test_that("a psw product carries a weight truncation record both operands share"
 })
 
 test_that("a psw product drops conflicting weight truncation records with one warning", {
+  skip_on_cran()
   w <- wt_truncated_psw()
   alt <- alt_wt_truncated_psw()
 
@@ -362,6 +369,7 @@ test_that("weights that differ in weight truncation status do not cast to each o
 })
 
 test_that("combining weight-truncated psw objects keeps the flag and the bound", {
+  skip_on_cran()
   w <- wt_truncated_psw()
 
   out <- expect_silent(c(w, w))
@@ -413,6 +421,7 @@ expect_bound_mismatch <- function(expr) {
 }
 
 test_that("combining weights truncated at different bounds downgrades to numeric", {
+  skip_on_cran()
   w <- wt_truncated_psw()
   alt <- alt_wt_truncated_psw()
 
@@ -428,6 +437,7 @@ test_that("combining weights truncated at different bounds downgrades to numeric
 })
 
 test_that("each bound parameter is compared when weight-truncated psw objects combine", {
+  skip_on_cran()
   w <- wt_truncated_psw()
 
   other_method <- wt_truncated_psw(
@@ -450,6 +460,7 @@ test_that("each bound parameter is compared when weight-truncated psw objects co
 })
 
 test_that("a bound mismatch is caught whichever pair of the fold meets it", {
+  skip_on_cran()
   # vctrs folds the prototype over the inputs two at a time, and the prototype
   # carries no positional record, so the bound the earlier inputs agreed on has
   # to reach the pair that meets the disagreeing one.
@@ -469,6 +480,7 @@ test_that("a bound mismatch is caught whichever pair of the fold meets it", {
 })
 
 test_that("weights bounded differently do not cast to each other", {
+  skip_on_cran()
   # Subassignment casts the value to the target and keeps the target's record,
   # so a value bounded differently would be written under a bound that does not
   # describe it. A prototype carries its inputs' bound without positions, so
@@ -507,6 +519,7 @@ test_that("weights bounded alike combine whichever units the bound moved", {
 })
 
 test_that("a weight-truncated psw with no record agrees with any bound", {
+  skip_on_cran()
   # Weights flagged as truncated with no record, as an earlier combine leaves
   # them, have no bound to disagree with, so only the flag is compared.
   w <- wt_truncated_psw()
@@ -547,6 +560,7 @@ test_that("is_wt_truncated() answers FALSE for anything that is not a psw", {
 })
 
 test_that("is_unit_wt_truncated() refuses anything that is not a psw", {
+  skip_on_cran()
   expect_error(
     is_unit_wt_truncated(c(1, 2)),
     class = "propensity_method_error"

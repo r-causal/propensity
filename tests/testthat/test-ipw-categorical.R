@@ -286,6 +286,7 @@ test_that("ipw() runs categorical ate end to end and auto-detects the estimand",
 # ---- estimates table shape --------------------------------------------------
 
 test_that("ipw() categorical estimates table adds a contrast column", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
 
@@ -324,6 +325,7 @@ test_that("ipw() categorical estimates table adds a contrast column", {
 # ---- point-estimate parity with the plug-in g-computation -------------------
 
 test_that("ipw() categorical point estimates match the plug-in g-computation", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   for (family in c("binomial", "gaussian")) {
     dat <- sim_categorical()
@@ -525,6 +527,7 @@ test_that("ipw() categorical atm and entropy marginal means are the tilt-standar
 })
 
 test_that("ipw() categorical atm and entropy point estimates match the tilt-standardized plug-in", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   for (estimand in c("atm", "entropy")) {
     dat <- sim_categorical()
@@ -784,6 +787,7 @@ test_that("a transformed exposure without .data errors and asks for it", {
 # .data counterpart in test-ipw-se-method.R.
 
 test_that("ipw() categorical rejects a matrix-response outcome model", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   dat$y1 <- rbinom(nrow(dat), 5, 0.4)
@@ -1022,6 +1026,7 @@ test_that("ipw() categorical uses .data when the ps model frame is gone", {
 # ---- guard against a weighted multinom --------------------------------------
 
 test_that("ipw() rejects a multinom fit with case weights", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   ps_mod_wtd <- nnet::multinom(
@@ -1110,6 +1115,7 @@ test_that("ipw() rejects a multinom fit to a matrix response", {
 # ---- guard against an invalid focal level -----------------------------------
 
 test_that("ipw() rejects a focal level that is not an exposure level", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   mods <- fit_categorical_models(dat, "att", focal_level = "b")
@@ -1146,6 +1152,7 @@ test_that("ipw() rejects weights recording an estimand it does not know", {
 # ---- outcome-family validation ----------------------------------------------
 
 test_that("ipw_spec_categorical rejects an unsupported outcome family", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   ps_mod <- fit_ps_multinom(dat)
@@ -1202,6 +1209,7 @@ test_that("categorical mestimation matches a factor outcome response to the nume
 # ---- length-2 .focal_level --------------------------------------------------
 
 test_that("ipw() categorical errors informatively on a length-2 .focal_level", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   mods <- fit_categorical_models(dat, "att", focal_level = "b")
@@ -1221,6 +1229,7 @@ test_that("ipw() categorical errors informatively on a length-2 .focal_level", {
 # ---- non-NULL ps_link -------------------------------------------------------
 
 test_that("ipw() categorical rejects a non-NULL ps_link", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   mods <- fit_categorical_models(dat, "ate")
@@ -1239,6 +1248,7 @@ test_that("ipw() categorical rejects a non-NULL ps_link", {
 # ---- offset guard -----------------------------------------------------------
 
 test_that("ipw() categorical rejects an outcome model with an offset term", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   dat$off <- 0.3 * dat$x1
@@ -1279,6 +1289,7 @@ test_that("ipw() categorical rejects an outcome model with an offset term", {
 # categorical path rejects it with the same classed error.
 
 test_that("ipw() categorical rejects an outcome model that omits the exposure when .data is supplied", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   mods <- fit_categorical_models(dat, "ate")
@@ -1383,6 +1394,7 @@ test_that("ipw() categorical ignores a releveled .data exposure ordering", {
 })
 
 test_that("ipw() categorical rejects a .data exposure value the model never saw", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical_nonalpha()
   mods <- fit_categorical_models(dat, "ate")
@@ -1641,6 +1653,7 @@ test_that("ipw() categorical accepts a no-intercept outcome model adjusted for a
 # adjusted for a covariate" above, which uses exactly that coding.
 
 test_that("ipw() categorical rejects an outcome model whose counterfactual designs are pairwise identical", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   mods <- fit_categorical_models(dat, "ate")
@@ -1688,6 +1701,7 @@ test_that("the categorical indistinguishable-design error names the pinned level
 })
 
 test_that("ipw() categorical rejects pairwise-identical counterfactual designs under an intercept", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   # Adding the intercept back changes nothing about the defect: the "a" and "b"
   # designs still agree in every column, they are just no longer zero anywhere.
@@ -1770,6 +1784,7 @@ fit_numeric_categorical_models <- function(dat, double = FALSE) {
 }
 
 test_that("ipw() categorical rejects an outcome model holding the exposure as a numeric term", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_numeric_categorical()
   mods <- fit_numeric_categorical_models(dat)
@@ -1801,6 +1816,7 @@ test_that("the categorical numeric-exposure error names the exposure and the rem
 })
 
 test_that("ipw() categorical rejects a numeric-term exposure when .data is supplied", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   # Supplying .data changes how the exposure column is recovered but not how the
   # outcome model codes it, so the same error must fire on this route too.
@@ -1817,6 +1833,7 @@ test_that("ipw() categorical rejects a numeric-term exposure when .data is suppl
 })
 
 test_that("ipw() categorical rejects a double-coded exposure in the outcome model", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   # The defect is the numeric coding, not the storage type. A double column
   # reaches the model frame as the same single term an integer column does, so
@@ -2087,6 +2104,7 @@ test_that("ipw() categorical is unchanged by an ordered-factor exposure", {
 # ---- arguments that fall into the dots --------------------------------------
 
 test_that("ipw() multinom rejects arguments that fall into the dots", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
   mods <- fit_categorical_models(dat, "ate")

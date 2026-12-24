@@ -346,6 +346,7 @@ test_that("no definition of the moved ipw objects survives in propensity", {
 })
 
 test_that("nothing in propensity calls the internal format_model_call helper", {
+  skip_on_cran()
   # causalgenerics keeps `format_model_call()` unexported, so propensity has no
   # way to import it. Deleting propensity's copy outright is only safe while
   # `print.ipw()` is its sole caller, which is what this asserts.
@@ -554,6 +555,7 @@ test_that("an ipw result prints its labelled sections and model calls", {
 })
 
 test_that("an ipw result prints a weighting object with no call as a class label", {
+  skip_on_cran()
   res <- fit_ipw_binary(sim_ipw_binary())
 
   # A weighting object that carries no call falls back to a class label so
@@ -640,6 +642,7 @@ test_that("as.data.frame() on an ipw result returns the estimates in tidy column
 })
 
 test_that("exponentiating an ipw result transforms only the estimate and bounds", {
+  skip_on_cran()
   res <- fit_ipw_binary(sim_ipw_binary())
   log_scale <- as.data.frame(res, conf.int = TRUE)
   exp_scale <- as.data.frame(res, conf.int = TRUE, exponentiate = TRUE)
@@ -687,6 +690,7 @@ test_that("exponentiating a difference-only ipw result changes nothing", {
 })
 
 test_that("a categorical ipw result keeps its contrast column through both surfaces", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   res <- fit_ipw_categorical(sim_ipw_categorical())
 

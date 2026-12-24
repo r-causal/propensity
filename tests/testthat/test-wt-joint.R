@@ -303,6 +303,7 @@ test_that("wt_joint() records each component's numerator model", {
 })
 
 test_that("a record holding a dose's model in the slot still reads", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # A product built before the density record was the canonical home holds the
@@ -381,6 +382,7 @@ test_that("wt_joint() records each component's stabilization score", {
 })
 
 test_that("a slice that cannot place it drops a per-observation joint score", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The joint record names the components rather than the units, with the one
@@ -420,6 +422,7 @@ test_that("a slice that cannot place it drops a per-observation joint score", {
 })
 
 test_that("a dropped joint score is marked apart from one never supplied", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # Nulling a component's score leaves the record saying what a component the
@@ -479,6 +482,7 @@ test_that("a dropped joint score is marked apart from one never supplied", {
 })
 
 test_that("a dropped score and a score never supplied are different records", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The mark is part of what the record says about the product, so a record
@@ -507,6 +511,7 @@ test_that("a dropped score and a score never supplied are different records", {
 })
 
 test_that("an unstabilized product keeps no mark of a dropped score", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # A reduced record claims no numerator for any component, so there is nothing
@@ -560,6 +565,7 @@ test_that("wt_joint() marks the product stabilized when any component is", {
 })
 
 test_that("wt_joint() accepts two stabilized continuous components", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # A dose crossed with a dose is a joint intervention like any other, and the
@@ -672,6 +678,7 @@ test_that("arithmetic that leaves the result unstabilized reduces the record", {
 })
 
 test_that("arithmetic between identically stabilized products keeps the record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The reduction belongs to the unstabilized result rather than to every
@@ -748,6 +755,7 @@ test_that("two products built the same way agree on the record", {
 })
 
 test_that("combining products read in different densities drops the record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   normal <- wt_joint(fx$w$a, fx$w$d)
   heavier <- wt_joint(fx$w$a, fx$w$d_t)
@@ -771,6 +779,7 @@ test_that("combining products read in different densities drops the record", {
 })
 
 test_that("combining products over different exposures drops the record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   binary_dose <- wt_joint(fx$w$a, fx$w$d)
   two_doses <- wt_joint(fx$w$d, fx$w$d2)
@@ -791,6 +800,7 @@ test_that("combining products over different exposures drops the record", {
 })
 
 test_that("combining products that stabilize different components drops the record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   plain <- wt_joint(fx$w$a, fx$w$d)
   both <- wt_joint(fx$w$a_stabilized, fx$w$d)
@@ -820,6 +830,7 @@ test_that("combining products that stabilize different components drops the reco
 })
 
 test_that("combining products read with different numerators drops the record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   marginal <- wt_joint(fx$w$a, fx$w$d)
   integrated <- wt_joint(fx$w$a, fx$w$d_integrated)
@@ -868,6 +879,7 @@ test_that("the conflict warning names the record it dropped", {
 })
 
 test_that("combining a product with a plain psw carries the record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   joint <- wt_joint(fx$w$a, fx$w$e)
   plain <- recordless_psw(fx$w$a)
@@ -970,6 +982,7 @@ test_that("wt_joint() refuses a component that records no exposure type", {
 })
 
 test_that("an explicit exposure_type wins over what the components record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # Read off the record, the unstabilized dose is a dose and is refused. Named
@@ -1002,6 +1015,7 @@ test_that("an explicit exposure_type wins over what the components record", {
 })
 
 test_that("the product records each component's density", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # A dose's weights are a ratio of densities, and which ratio they are is what
@@ -1189,6 +1203,7 @@ test_that("wt_joint() refuses an exposure_type that does not name both component
 })
 
 test_that("the unsupported-type refusal is causalgenerics' refusal wrapped", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # Exposure-type vocabulary belongs to causalgenerics, which owns the list of
@@ -1262,6 +1277,7 @@ test_that("is_joint_wt_models() is FALSE for anything else", {
 })
 
 test_that("joint_wt_models() records each model's exposure type", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   fx <- joint_wt_fixture()
   multinom_mods <- joint_wt_multinom_fixture(fx$dat)
@@ -1285,6 +1301,7 @@ test_that("joint_wt_models() records each model's exposure type", {
 })
 
 test_that("joint_wt_models() reads a dose from a robust or an additive model", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   skip_if_not_installed("mgcv")
   fx <- joint_wt_fixture()
@@ -1310,6 +1327,7 @@ test_that("joint_wt_models() reads a dose from a robust or an additive model", {
 })
 
 test_that("the unsupported-model refusal names the dose models it reads", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   withr::local_seed(5302)
   dat <- fx$dat
@@ -1450,6 +1468,7 @@ test_that("joint_wt_models() requires a discrete second model to condition on th
 })
 
 test_that("joint_wt_models() requires a multinomial second model to condition on the first treatment", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   fx <- joint_wt_fixture()
   multinom_mods <- joint_wt_multinom_fixture(fx$dat)
@@ -1464,6 +1483,7 @@ test_that("joint_wt_models() requires a multinomial second model to condition on
 })
 
 test_that("joint_wt_models() requires a continuous second model to condition on the first treatment", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The guardrail is about the factorization, not about the response type.
@@ -1496,6 +1516,7 @@ test_that("joint_wt_models() refuses models that condition on each other", {
 })
 
 test_that("joint_wt_models() refuses a pair in which neither model conditions on the other", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # Written the other way round, the pair that would be accepted in one order is
@@ -1587,6 +1608,7 @@ test_that("joint_wt_models() refuses arguments that do not name exactly two trea
 })
 
 test_that("joint_wt_models() refuses two models named for the same treatment", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # Two factors of one treatment's density is not a crossing, and the container

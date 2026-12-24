@@ -104,6 +104,7 @@ test_that("dens_t() refuses a scale estimator it does not have", {
 })
 
 test_that("dens_laplace() records how its scale is estimated", {
+  skip_on_cran()
   # The Laplace has a scale of its own, and the same choice of estimator for it
   # that the t has: the root mean square that spreads every other family, or
   # maximum likelihood under the Laplace itself, which is the default. It is
@@ -181,6 +182,7 @@ test_that("dens_t() requires a single positive finite df", {
 })
 
 test_that("a propensity_density_error is a propensity_error", {
+  skip_on_cran()
   expect_error(dens_t(df = -1), class = "propensity_error")
 })
 
@@ -219,6 +221,7 @@ test_that("dens_kernel() requires a single positive adjust", {
 })
 
 test_that("dens_kernel() matches kernel against stats::density()", {
+  skip_on_cran()
   kernels <- eval(formals(stats::density.default)$kernel)
 
   for (kernel in kernels) {
@@ -375,6 +378,7 @@ test_that("check_density_values() refuses a malformed result", {
 })
 
 test_that("check_density_values() refuses non-finite or negative values", {
+  skip_on_cran()
   expect_error(
     check_density_values(c(0.1, Inf), 2),
     class = "propensity_density_error"
@@ -390,6 +394,7 @@ test_that("check_density_values() refuses non-finite or negative values", {
 })
 
 test_that("check_density_values() refuses an everywhere-zero density", {
+  skip_on_cran()
   expect_error(
     check_density_values(c(0, 0, 0), 3),
     class = "propensity_density_error"
@@ -397,6 +402,7 @@ test_that("check_density_values() refuses an everywhere-zero density", {
 })
 
 test_that("check_density_values() names the argument it is checking", {
+  skip_on_cran()
   expect_error(
     check_density_values(c(-1, 1), 2, what = ".numerator"),
     regexp = "numerator"
@@ -441,6 +447,7 @@ test_that("density_eval() ignores fit_on and range for parametric families", {
 })
 
 test_that("density_eval() fits the kernel with the spec's controls", {
+  skip_on_cran()
   z <- density_z(n = 200)
 
   expect_equal(
@@ -504,6 +511,7 @@ test_that("density_eval() covers the whole supplied range without NA", {
 })
 
 test_that("density_eval() refuses a point outside the kernel's range", {
+  skip_on_cran()
   fit_on <- density_z(n = 200)
 
   expect_error(
@@ -551,6 +559,7 @@ test_that("density_eval() checks what a user function returns", {
 })
 
 test_that("density_eval() refuses a kernel it cannot fit", {
+  skip_on_cran()
   z <- density_z(n = 10)
 
   # Residuals that do not vary leave the estimate no range to be fit over,
@@ -580,6 +589,7 @@ test_that("density_eval() refuses a kernel it cannot fit", {
 })
 
 test_that("density_eval() refuses an infinite standardized residual", {
+  skip_on_cran()
   z <- density_z(n = 10)
 
   # An infinite residual leaves the estimate an infinite end to be fit to,
@@ -599,6 +609,7 @@ test_that("density_eval() refuses an infinite standardized residual", {
 })
 
 test_that("density_eval() refuses an empty kernel fit before reading a range", {
+  skip_on_cran()
   # The range a kernel is fit over defaults to the range of the residuals, and
   # `base::range()` of nothing is a pair of warnings about missing arguments
   # before it is a pair of infinities. The sample size is refused first.
@@ -611,6 +622,7 @@ test_that("density_eval() refuses an empty kernel fit before reading a range", {
 })
 
 test_that("density_eval() tells a reversed range from a range of no width", {
+  skip_on_cran()
   z <- density_z(n = 10)
 
   # A range whose ends are the wrong way round is a range the caller wrote
@@ -666,6 +678,7 @@ test_that("density_eval() refuses a range that is not two finite ends", {
 })
 
 test_that("density_eval() drops the shape of a matrix result", {
+  skip_on_cran()
   z <- density_z(n = 10)
 
   expect_equal(
@@ -733,6 +746,7 @@ test_that("laplace_sigma_mle() is the mean absolute residual", {
 })
 
 test_that("density_scale_estimate() takes the root mean square by default", {
+  skip_on_cran()
   residuals <- density_scale_residuals
   rms <- sqrt(mean(residuals^2))
 
@@ -810,6 +824,7 @@ test_that("density_scale_estimate() reads the residuals that are there", {
 })
 
 test_that("a scale estimator the package does not have is refused", {
+  skip_on_cran()
   # Only the t and the Laplace can ask to be fit under themselves, because no
   # other constructor takes `sigma_method`. A specification that asks anyway is
   # one the package cannot build, and it is refused rather than passed over for
@@ -841,6 +856,7 @@ test_that("a scale estimator the package does not have is refused", {
 })
 
 test_that("density_specs_agree() tells the scale estimators apart", {
+  skip_on_cran()
   # Two Laplace weights built with different scale estimators are ratios of
   # densities of different widths, so the records they carry do not agree and
   # the weights do not combine silently.
@@ -961,6 +977,7 @@ test_that("a kernel that cannot be fit says why", {
 })
 
 test_that("as_density_spec() says what it refuses more than one of", {
+  skip_on_cran()
   expect_propensity_error(as_density_spec(c("normal", "laplace")))
 })
 

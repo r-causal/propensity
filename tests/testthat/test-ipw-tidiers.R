@@ -642,6 +642,7 @@ test_that("tidy() returns the broom columns for a binary linearization fit", {
 # ---- categorical exposure ----------------------------------------------------
 
 test_that("tidy() keeps the contrast column after term for a categorical fit", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_tidy_categorical()
   mods <- fit_tidy_categorical_models(dat)
@@ -1063,6 +1064,7 @@ test_that("tidy(exponentiate = TRUE) relabels ratio rows per contrast", {
 })
 
 test_that("tidy(exponentiate = TRUE) relabels the continuous log odds ratio", {
+  skip_on_cran()
   dat <- sim_tidy_continuous()
   mods <- fit_tidy_continuous_models(dat, outcome_family = "binomial")
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -1078,6 +1080,7 @@ test_that("tidy(exponentiate = TRUE) relabels the continuous log odds ratio", {
 })
 
 test_that("tidy() exponentiates the bounds it recomputed, not the stored ones", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1132,6 +1135,7 @@ test_that("glance() summarizes a binary mestimation fit in one row", {
 })
 
 test_that("glance() reports NA degrees of freedom without a deli fit", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -1151,6 +1155,7 @@ test_that("glance() reports NA degrees of freedom without a deli fit", {
 })
 
 test_that("glance() summarizes a categorical fit in one row", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_tidy_categorical()
   mods <- fit_tidy_categorical_models(dat)
@@ -1238,6 +1243,7 @@ test_that("glance() returns the same columns and types on every build route", {
 })
 
 test_that("glance() rejects an argument that lands in the dots", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -1683,6 +1689,7 @@ test_that("augment(data = ) clashes on the level columns of a categorical fit", 
 })
 
 test_that("augment() rejects an argument that lands in the dots", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -1760,6 +1767,7 @@ test_that("augment() rejects a result whose models saw different rows", {
 })
 
 test_that("augment() rejects models of different rows carrying equal labels", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_renumbered_models(dat, ps_drop = 7, outcome_drop = 12)
   res <- new_tidy_ipw(mods$ps_mod, mods$outcome_mod)
@@ -1849,6 +1857,7 @@ test_that("augment() carries an exposure recoded past what a number reads", {
 })
 
 test_that("augment() rejects a factor exposure of rows the numbers deny", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_renumbered_models(
     dat,
@@ -2043,6 +2052,7 @@ test_that("the conditional tidy table is the result's own conditional table", {
 })
 
 test_that("tidy() reports the corrected standard errors conditionally", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")

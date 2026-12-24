@@ -112,6 +112,7 @@ test_that("optimal trimming works for categorical exposures", {
 })
 
 test_that("ps_trim preserves all treatment groups", {
+  skip_on_cran()
   set.seed(321)
   n <- 30
   exposure <- factor(c(rep("A", 10), rep("B", 10), rep("C", 10)))
@@ -140,6 +141,7 @@ test_that("ps_trim preserves all treatment groups", {
 })
 
 test_that("ps_trim validates delta < 1/k", {
+  skip_on_cran()
   n <- 50
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
@@ -199,6 +201,7 @@ test_that("ps_trim refuses the density method for a matrix of scores", {
 })
 
 test_that("ps_trim requires exposure for categorical", {
+  skip_on_cran()
   n <- 20
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
   ps_matrix <- ps_matrix / rowSums(ps_matrix)
@@ -228,6 +231,7 @@ test_that("is_ps_trimmed works for matrix objects", {
 })
 
 test_that("is_unit_trimmed works for matrix objects", {
+  skip_on_cran()
   n <- 30
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
@@ -276,6 +280,7 @@ test_that("ps_trim handles parsnip-style column names", {
 })
 
 test_that("ps_trim warns when no column names provided", {
+  skip_on_cran()
   n <- 30
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
 
@@ -294,6 +299,7 @@ test_that("ps_trim warns when no column names provided", {
 })
 
 test_that("ps_trim.ps_trim warns about already trimmed scores", {
+  skip_on_cran()
   n <- 30
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
@@ -352,9 +358,9 @@ psweight_kept_rows <- function(trimmed) {
 }
 
 test_that("ps_trim symmetric trimming matches PSweight for categorical exposures", {
+  skip_on_cran()
   skip_if_not_installed("PSweight")
   skip_if_not_installed("nnet")
-  skip_on_cran()
 
   fixture <- psweight_trim_fixture()
   n <- nrow(fixture$data)
@@ -395,9 +401,9 @@ test_that("ps_trim symmetric trimming matches PSweight for categorical exposures
 })
 
 test_that("ps_trim optimal trimming matches PSweight for multi-category", {
+  skip_on_cran()
   skip_if_not_installed("PSweight")
   skip_if_not_installed("nnet")
-  skip_on_cran()
 
   fixture <- psweight_trim_fixture()
   n <- nrow(fixture$data)
@@ -425,8 +431,8 @@ test_that("ps_trim optimal trimming matches PSweight for multi-category", {
 })
 
 test_that("ps_trim handles edge cases consistently with PSweight", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Test with extreme propensity scores
   set.seed(789)
@@ -707,6 +713,7 @@ test_that("ps_refit preserves column names and order for categorical", {
 })
 
 test_that("ps_refit handles minimal data for categorical exposures", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   # Create minimal data - one observation per category after trimming
@@ -754,6 +761,7 @@ test_that("ps_refit handles minimal data for categorical exposures", {
 })
 
 test_that("wt_ate warns when using trimmed but not refitted categorical PS", {
+  skip_on_cran()
   # Create test data
   set.seed(789)
   n <- 60
@@ -837,6 +845,7 @@ test_that("print methods handle large matrices correctly", {
 })
 
 test_that("print methods respect n parameter", {
+  skip_on_cran()
   set.seed(999)
   n <- 25
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
@@ -939,6 +948,7 @@ categorical_trim_fixture <- function() {
 }
 
 test_that("a refused propensity score matrix names ps_trim", {
+  skip_on_cran()
   fixture <- categorical_trim_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -989,6 +999,7 @@ test_that("a matrix with the wrong number of columns names ps_trim", {
 })
 
 test_that("a refusal on the delegated categorical route names ps_trim", {
+  skip_on_cran()
   fixture <- categorical_trim_fixture()
   valid <- valid_trim_matrix_fixture()
 
@@ -1031,6 +1042,7 @@ test_that("a refusal on the delegated categorical route names ps_trim", {
 })
 
 test_that("a warning on the delegated categorical route names ps_trim", {
+  skip_on_cran()
   fixture <- valid_trim_matrix_fixture()
 
   # A threshold this high leaves one level with no rows, which the matrix
@@ -1053,6 +1065,7 @@ test_that("a warning on the delegated categorical route names ps_trim", {
 })
 
 test_that("ps_trim refuses a call argument that names no frame", {
+  skip_on_cran()
   fixture <- valid_trim_matrix_fixture()
 
   # The generic passes its dots to its methods, so the frame the categorical
@@ -1108,6 +1121,7 @@ test_that("ps_trim trims a matrix with the method left at its default", {
 })
 
 test_that("ps_trim rejects an unsupported matrix method with a package error", {
+  skip_on_cran()
   fixture <- valid_trim_matrix_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -1125,6 +1139,7 @@ test_that("ps_trim rejects an unsupported matrix method with a package error", {
 })
 
 test_that("ps_trim aborts when the categorical threshold reaches 1/k", {
+  skip_on_cran()
   fixture <- valid_trim_matrix_fixture()
 
   # A threshold at or above 1/k cannot be met by every column of a row that
@@ -1210,6 +1225,7 @@ missing_cell_trim_fixture <- function() {
 }
 
 test_that("ps_trim() does not record a row with a missing score as trimmed", {
+  skip_on_cran()
   fixture <- missing_cell_trim_fixture()
 
   # `min(x) > delta` is missing for row 7, which drops it from the retained
@@ -1246,6 +1262,7 @@ test_that("ps_trim() does not record a row with a missing score as trimmed", {
 })
 
 test_that("ps_trim() takes its optimal threshold from the complete rows", {
+  skip_on_cran()
   fixture <- missing_cell_trim_fixture()
 
   # The optimal threshold is a root of a function of the row sums of 1 / e,
@@ -1292,6 +1309,7 @@ four_level_trim_fixture <- function() {
 }
 
 test_that("ps_trim() names the threshold and the limit it reached", {
+  skip_on_cran()
   fixture <- four_level_trim_fixture()
 
   cnd <- rlang::catch_cnd(

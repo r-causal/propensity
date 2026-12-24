@@ -89,6 +89,7 @@ test_that("the adaptive record names the method, both bounds, and the units", {
 })
 
 test_that("the adaptive bound on a vector prints its method and bounds", {
+  skip_on_cran()
   expect_snapshot(print(ps_trunc(adaptive_ps, method = "adaptive")))
 })
 
@@ -170,6 +171,7 @@ test_that("the adaptive score bound agrees with the adaptive weight bound", {
 })
 
 test_that("the score bound also nudges units near the smallest weight", {
+  skip_on_cran()
   # Unit 10 is treated at 0.9 and unit 20 untreated at 0.1, so each has a
   # weight of 1.11. The score bound moves both to the bound on the other side,
   # giving each a weight of c / (c - 1) = 1.595, where the weight bound leaves
@@ -307,6 +309,7 @@ test_that("weights from adaptive scores are labelled as built from truncated sco
 # ---- the record is told apart from "ps" --------------------------------------
 
 test_that("an adaptive bound is not the same truncation as an equal 'ps' bound", {
+  skip_on_cran()
   c20 <- gruber_c(20)
   adaptive <- ps_trunc(adaptive_ps, method = "adaptive")
   fixed <- ps_trunc(
@@ -336,6 +339,7 @@ test_that("an adaptive bound is not the same truncation as an equal 'ps' bound",
 })
 
 test_that("adaptive bounds over different numbers of scores do not combine", {
+  skip_on_cran()
   # Twenty scores put the floor at 1/c(20) = 0.373 and thirty at
   # 1/c(30) = 0.265, so the two are different truncations.
   first <- ps_trunc(adaptive_ps, method = "adaptive")
@@ -370,6 +374,7 @@ test_that("two adaptive bounds over the same number of scores combine", {
 # ---- supplied bounds ---------------------------------------------------------
 
 test_that("bounds supplied to the adaptive method are ignored with a warning", {
+  skip_on_cran()
   plain <- ps_trunc(adaptive_ps, method = "adaptive")
 
   expect_warning(
@@ -406,6 +411,7 @@ test_that("bounds supplied to the adaptive method are ignored with a warning", {
 # ---- too few scores ----------------------------------------------------------
 
 test_that("the adaptive bound needs at least 15 scores", {
+  skip_on_cran()
   # Below c = 2 the floor 1/c lies above the ceiling 1 - 1/c, so there is no
   # interval to bound the scores to. c first exceeds 2 at n = 15.
   expect_lt(gruber_c(14), 2)
@@ -521,6 +527,7 @@ test_that("the adaptive bound reads a two-level multinomial fit as binary", {
 # ---- categorical refusals ----------------------------------------------------
 
 test_that("the adaptive bound refuses a categorical score matrix", {
+  skip_on_cran()
   ps_mat <- matrix(
     c(0.02, 0.49, 0.49, 0.3, 0.4, 0.3, 0.6, 0.2, 0.2),
     ncol = 3,
@@ -543,6 +550,7 @@ test_that("the adaptive bound refuses a categorical score matrix", {
 })
 
 test_that("the adaptive bound refuses a multinomial fit of three levels", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- nnet::multinom(trt ~ x1 + x2, data = adaptive_fit_data, trace = FALSE)

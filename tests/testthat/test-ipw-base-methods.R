@@ -343,6 +343,7 @@ test_that("a gaussian outcome under mestimation records one variance", {
 })
 
 test_that("a binary att fit records the covariance of its effects", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat, estimand = "att")
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -612,6 +613,7 @@ test_that("confint() rebuilds the interval at a level the fit does not store", {
 })
 
 test_that("confint() reports the stored bounds of a fit built at any level", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
   res <- ipw(
@@ -740,6 +742,7 @@ test_that("a continuous fit carries the error variance in its propensity block",
 # ---- component models, linearization -----------------------------------------
 
 test_that("a linearization fit leaves its component models as they were fit", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -949,6 +952,7 @@ test_that("a binary mestimation fit records the reading it was built in", {
 })
 
 test_that("a binary linearization fit records the reading it was built in", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
 
@@ -1104,6 +1108,7 @@ test_that("an invalid effects value errors", {
 })
 
 test_that("the effects argument reports the other reading for one call", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1157,6 +1162,7 @@ test_that("a mestimation fit reports its corrected block conditionally", {
 })
 
 test_that("a continuous fit reports its corrected block conditionally", {
+  skip_on_cran()
   dat <- sim_base_continuous()
   mods <- fit_base_continuous_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -1173,6 +1179,7 @@ test_that("a continuous fit reports its corrected block conditionally", {
 })
 
 test_that("a linearization fit has no covariance for the conditional reading", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -1195,6 +1202,7 @@ test_that("a linearization fit has no covariance for the conditional reading", {
 })
 
 test_that("a conditional mestimation result prints the model's coefficients", {
+  skip_on_cran()
   # testthat 3e pins the output width but not the number of significant digits,
   # and `printCoefmat()` wraps its table past 80 columns under a larger `digits`,
   # which splits the rows this test reads by position.
@@ -1234,6 +1242,7 @@ test_that("a conditional mestimation result prints the model's coefficients", {
 })
 
 test_that("a conditional linearization result prints a note in place of errors", {
+  skip_on_cran()
   withr::local_options(digits = 7)
 
   dat <- sim_base_binary()

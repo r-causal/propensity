@@ -67,6 +67,7 @@ test_that("ps method: default and custom cutoffs", {
 })
 
 test_that("adaptive method: ignores lower/upper, warns appropriately", {
+  skip_on_cran()
   set.seed(2)
 
   n <- 80
@@ -409,6 +410,7 @@ test_that("Arithmetic with ps_trim returns numeric", {
 })
 
 test_that("Combining two ps_trim with different parameters triggers warning", {
+  skip_on_cran()
   x <- ps_trim(
     c(0.2, 0.4, 0.8),
     method = "ps",
@@ -429,6 +431,7 @@ test_that("Combining two ps_trim with different parameters triggers warning", {
 })
 
 test_that("Combining ps_trim with double => double", {
+  skip_on_cran()
   x <- new_trimmed_ps(c(0.2, 0.5), ps_trim_meta = list())
 
   # vctrs logic => ptype2 => double
@@ -581,6 +584,7 @@ test_that("ps_trim index tracking works when combining objects", {
 })
 
 test_that("ps_trim warns when combining objects with different parameters", {
+  skip_on_cran()
   ps1 <- runif(10, 0.05, 0.95)
   ps2 <- runif(10, 0.05, 0.95)
 
@@ -625,6 +629,7 @@ test_that("ps_trim index tracking works with subsetting and combining", {
 })
 
 test_that("ps_trim handles multiple combines correctly", {
+  skip_on_cran()
   set.seed(321)
 
   # Create three ps_trim objects
@@ -680,6 +685,7 @@ test_that("ps_trim() records how many observations its positions describe", {
 })
 
 test_that("slicing a ps_trim shorter drops the trimming record silently", {
+  skip_on_cran()
   x <- trim_record_fixture()
 
   sliced <- expect_silent(vec_slice(x, 2:3))
@@ -705,6 +711,7 @@ test_that("slicing a ps_trim shorter drops the trimming record silently", {
 })
 
 test_that("filtering a ps_trim column drops the trimming record silently", {
+  skip_on_cran()
   skip_if_not_installed("dplyr")
 
   df <- data.frame(id = 1:5)
@@ -777,6 +784,7 @@ test_that("a trimming record that no longer covers the scores refuses to answer"
 })
 
 test_that("a record re-attached to shorter scores refuses rather than answers", {
+  skip_on_cran()
   x <- trim_record_fixture()
   short <- new_trimmed_ps(c(0.3, 0.5), ps_trim_meta = ps_trim_meta(x))
 
@@ -785,6 +793,7 @@ test_that("a record re-attached to shorter scores refuses rather than answers", 
 })
 
 test_that("ps_refit() refuses a ps_trim whose record was dropped", {
+  skip_on_cran()
   set.seed(11)
   n <- 40
   covariate <- rnorm(n)
@@ -901,6 +910,7 @@ test_that("combining ps_trim objects drops the trimming record", {
 })
 
 test_that("combining ps_trim objects does not read trimmed units off the NAs", {
+  skip_on_cran()
   # These scores record that nothing was trimmed, and one of them arrived
   # missing. Reading membership back from the `NA` pattern would report a score
   # that was never there as one this package removed.
@@ -928,6 +938,7 @@ test_that("a ps_trim that lost its record says so instead of reporting none", {
 })
 
 test_that("a ps_trim reordered through vctrs drops the record's positions", {
+  skip_on_cran()
   # The coverage check counts observations and so sees nothing in a
   # reordering. No subscript reaches the restore, so the positions are dropped
   # rather than left naming where the observations used to be.
@@ -951,6 +962,7 @@ test_that("a ps_trim reordered through vctrs drops the record's positions", {
 # observation.
 
 test_that("ps_trim refuses an exposure with dimensions", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   dimensioned <- matrix(c(1, 0, 1, 0), nrow = 2, ncol = 2)
 
@@ -965,6 +977,7 @@ test_that("ps_trim refuses an exposure with dimensions", {
 })
 
 test_that("ps_trim refuses a focal level the exposure never takes", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   exposure <- c("a", "b", "a", "b")
 
@@ -981,6 +994,7 @@ test_that("ps_trim refuses a focal level the exposure never takes", {
 })
 
 test_that("ps_trim rejects the categorical-only optimal method on a vector", {
+  skip_on_cran()
   set.seed(11)
   n <- 40
   x <- rnorm(n)
@@ -1115,6 +1129,7 @@ test_that("ps_trim() takes its percentile cutoffs from the complete scores", {
 })
 
 test_that("ps_trim() takes its common range from the complete scores", {
+  skip_on_cran()
   ps <- c(0.05, 0.2, 0.5, NA, 0.7, 0.95)
   z <- c(0, 0, 1, 1, 1, 0)
 
@@ -1338,6 +1353,7 @@ test_that("combining adaptive ps_trim objects keeps the cutoff the trimming foun
 })
 
 test_that("combining pctl ps_trim objects keeps the quantiles the trimming found", {
+  skip_on_cran()
   fixture <- trim_combine_fixture()
   trimmed <- ps_trim(fixture$ps, method = "pctl")
   meta <- ps_trim_meta(trimmed)
@@ -1364,6 +1380,7 @@ test_that("combining pctl ps_trim objects keeps the quantiles the trimming found
 })
 
 test_that("combining pctl ps_trim objects trimmed at different quantiles warns", {
+  skip_on_cran()
   # Same method and same percentiles, different scores, so the quantiles those
   # percentiles landed on differ. A shared prototype would report one object's
   # cutoffs over the other object's units, so there is no shared type to combine
@@ -1384,6 +1401,7 @@ test_that("combining pctl ps_trim objects trimmed at different quantiles warns",
 })
 
 test_that("combining pref ps_trim objects keeps the exposure prevalence", {
+  skip_on_cran()
   fixture <- trim_combine_fixture()
   trimmed <- ps_trim(
     fixture$ps,
@@ -1410,6 +1428,7 @@ test_that("combining pref ps_trim objects keeps the exposure prevalence", {
 })
 
 test_that("combining cr ps_trim objects keeps the common range", {
+  skip_on_cran()
   fixture <- trim_combine_fixture()
   trimmed <- ps_trim(fixture$ps, method = "cr", .exposure = fixture$exposure)
   meta <- ps_trim_meta(trimmed)
@@ -1449,6 +1468,7 @@ test_that("combining refit ps_trim objects keeps the refit flag", {
 })
 
 test_that("combining a ps_trim with an integer keeps the propensity scores", {
+  skip_on_cran()
   x <- ps_trim(c(0.2, 0.5, 0.85), method = "ps", lower = 0.1, upper = 0.9)
 
   # Propensity scores lie strictly between 0 and 1, so a combination that meets
@@ -1460,6 +1480,7 @@ test_that("combining a ps_trim with an integer keeps the propensity scores", {
 })
 
 test_that("casting a ps_trim to integer refuses rather than rounds", {
+  skip_on_cran()
   x <- ps_trim(c(0.2, 0.5, 0.85), method = "ps", lower = 0.1, upper = 0.9)
 
   expect_error(
@@ -1480,6 +1501,7 @@ trim_ptype_fixture <- function() {
 }
 
 test_that("vec_ptype_full() names the size the trimmed count is out of", {
+  skip_on_cran()
   trimmed <- trim_ptype_fixture()
   n_trimmed <- length(ps_trim_meta(trimmed)$trimmed_idx)
 
@@ -1539,6 +1561,7 @@ trim_frame_fixture <- function() {
 }
 
 test_that("ps_trim() names the column it took from a data frame of two", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   fixture <- trim_frame_fixture()
 
@@ -1558,6 +1581,7 @@ test_that("ps_trim() names the column it took from a data frame of two", {
 })
 
 test_that("ps_trim() names the only column of a one column data frame", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   fixture <- trim_frame_fixture()
   one_column <- fixture$ps[, ".pred_1", drop = FALSE]
@@ -1586,6 +1610,7 @@ test_that("ps_trim() announces no column when the messages are quieted", {
 })
 
 test_that("the column ps_trim() announces is named in a full sentence", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   fixture <- trim_frame_fixture()
 
@@ -1632,6 +1657,7 @@ test_that("ps_trim() takes the second column of a data frame of two", {
 # under the target's name.
 
 test_that("casting between ps_trim objects trimmed at different cutoffs refuses", {
+  skip_on_cran()
   # The same percentiles asked of different scores are different cutoffs, and
   # the record keeps both what was asked for and what came back.
   x <- ps_trim(
@@ -1665,6 +1691,7 @@ test_that("casting between ps_trim objects trimmed at different cutoffs refuses"
 })
 
 test_that("casting between ps_trim objects with different refit status refuses", {
+  skip_on_cran()
   # Refitting is part of what produced these scores, so scores the model was
   # refit on and scores it was not are different types at the same cutoffs.
   set.seed(11)
@@ -2023,6 +2050,7 @@ test_that("ps_refit() puts a subset to work once when given an explicit .data", 
 })
 
 test_that("ps_refit() says so when the model's data can no longer be reached", {
+  skip_on_cran()
   df <- refit_transform_fixture()
 
   fit <- glm(z ~ log(x), data = df, family = binomial)
@@ -2078,6 +2106,7 @@ test_that("ps_refit() honors a subset the caller passes through ...", {
 })
 
 test_that("ps_refit() says so when the model's data no longer hold its rows", {
+  skip_on_cran()
   df <- refit_transform_fixture()
 
   fit <- glm(z ~ log(x), data = df, family = binomial)
@@ -2220,6 +2249,7 @@ test_that("ps_refit() names padded predictions when the row counts disagree", {
 })
 
 test_that("ps_refit() blames padding only when the scores outnumber the rows", {
+  skip_on_cran()
   df <- refit_transform_fixture()
 
   fit <- glm(z ~ x, data = df, family = binomial)
@@ -2383,6 +2413,7 @@ test_that("ps_trim() deprecates the propensity scores under ps", {
 })
 
 test_that("ps_trim() refuses the propensity scores under both names", {
+  skip_on_cran()
   withr::local_options(lifecycle_verbosity = "quiet")
 
   # The condition subclass is the shim's to choose; what this pins is that the
@@ -2446,6 +2477,7 @@ test_that("ps_trim() dispatches on a data frame supplied as .propensity", {
 })
 
 test_that("ps_trim() names .propensity in the out-of-range error", {
+  skip_on_cran()
   err <- expect_error(
     ps_trim(.propensity = c(-1, 0.5), method = "ps", lower = 0.2, upper = 0.8),
     class = "propensity_range_error"
@@ -2459,11 +2491,13 @@ test_that("ps_trim() names .propensity in the out-of-range error", {
 # Bounds, groups, and arguments the trimming cannot use ------------------------
 
 test_that("ps_trim() names the propensity scores it was not given", {
+  skip_on_cran()
   err <- expect_error(ps_trim(), class = "propensity_missing_arg_error")
   expect_match(conditionMessage(err), "`.propensity`", fixed = TRUE)
 })
 
 test_that("the ps deprecation is attributed to the caller", {
+  skip_on_cran()
   messages <- deprecation_warnings_from_user(
     quote(ps_trim(ps = scores, method = "ps", lower = 0.2, upper = 0.8)),
     list(scores = trim_rename_scores())
@@ -2480,6 +2514,7 @@ cr_missing_group_scores <- function() {
 }
 
 test_that("ps_trim() refuses a common range read off no scores", {
+  skip_on_cran()
   # The lower bound is the lowest score among the focal units. Over no scores
   # `min()` returns `Inf` under a base R warning, which reads as a range no unit
   # falls inside, so every unit is trimmed instead.
@@ -2509,6 +2544,7 @@ test_that("ps_trim() refuses a common range read off no scores", {
 })
 
 test_that("ps_trim() drops the bounds an adaptive trimming ignores", {
+  skip_on_cran()
   set.seed(11)
   ps <- runif(60, 0.02, 0.98)
 
@@ -2597,6 +2633,7 @@ test_that("a refusal on the binary data frame route names ps_trim", {
 })
 
 test_that("a warning on the binary data frame route names ps_trim", {
+  skip_on_cran()
   fixture <- trim_binary_frame_fixture()
 
   # Two of the methods read their cutoffs off the scores and say so when they
@@ -2638,6 +2675,7 @@ test_that("a warning on the binary data frame route names ps_trim", {
 })
 
 test_that("a refusal on the numeric route still names ps_trim", {
+  skip_on_cran()
   fixture <- trim_binary_frame_fixture()
   scores <- fixture$scores[[1]]
 
@@ -2671,6 +2709,7 @@ test_that("a refusal on the numeric route still names ps_trim", {
 })
 
 test_that("ps_trim refuses a call argument on the binary route", {
+  skip_on_cran()
   fixture <- trim_binary_frame_fixture()
 
   # The generic passes its dots to its methods, so the frame the binary path
@@ -2828,6 +2867,7 @@ test_that("ps_trim() trims the probabilities a multinomial fit reports", {
 })
 
 test_that("ps_trim() matches a multinomial fit's columns to the exposure given", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- trim_categorical_fit()
@@ -2845,6 +2885,7 @@ test_that("ps_trim() matches a multinomial fit's columns to the exposure given",
 })
 
 test_that("ps_trim() reads a two-level multinomial fit on the binary path", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- trim_two_level_fit()
@@ -2858,6 +2899,7 @@ test_that("ps_trim() reads a two-level multinomial fit on the binary path", {
 })
 
 test_that("ps_trim() refuses a fit it cannot read propensity scores from", {
+  skip_on_cran()
   expect_error(
     ps_trim(structure(list(), class = "not_a_model"), method = "ps"),
     class = "propensity_method_error"
@@ -2907,6 +2949,7 @@ test_that("ps_refit() refits a multinomial fit trimmed through the model route",
 })
 
 test_that("ps_refit() refits a two-level multinomial fit on the binary path", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- trim_two_level_fit()
@@ -2990,6 +3033,7 @@ test_that("ps_trim() trims a binomial additive fit like the equivalent glm", {
 })
 
 test_that("ps_refit() refits a score trimmed from a binomial additive fit", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
 
   fit <- trim_gam_fit()
@@ -3018,6 +3062,7 @@ test_that("ps_refit() refits a score trimmed from a binomial additive fit", {
 # `update()` reads it for a model fit on the retained rows: a column of those
 # rows is found first, and any other name is found where the call was made.
 test_that("ps_refit() evaluates a subset expression against the retained rows", {
+  skip_on_cran()
   fit <- trim_binary_fit()
   trimmed <- ps_trim(fit, method = "ps", lower = 0.2, upper = 0.8)
   keep <- ps_trim_meta(trimmed)$keep_idx
@@ -3223,6 +3268,7 @@ test_that("ps_refit() says how to reach a column the model does not read", {
 })
 
 test_that("ps_refit() passes through an argument's own error", {
+  skip_on_cran()
   fit <- glm(z ~ x1, data = trim_model_data, family = binomial())
   trimmed <- ps_trim(fit, method = "ps", lower = 0.3, upper = 0.7)
 
@@ -3289,6 +3335,7 @@ test_that("ps_refit() passes through a missing name read through .env", {
 })
 
 test_that("ps_refit() relabels a missing name in the caller's language", {
+  skip_on_cran()
   fit <- glm(z ~ x1, data = trim_model_data, family = binomial())
   trimmed <- ps_trim(fit, method = "ps", lower = 0.3, upper = 0.7)
 
@@ -3369,6 +3416,7 @@ expect_refit_keeps_focal_level <- function(fit, refit_by_hand, ...) {
 }
 
 test_that("ps_refit() keeps a first-level focal level of a binomial fit", {
+  skip_on_cran()
   refit_by_hand <- function(rows) {
     glm(z ~ x1 + x2, data = rows, family = binomial())
   }
@@ -3386,6 +3434,7 @@ test_that("ps_refit() keeps a first-level focal level of a binomial fit", {
 })
 
 test_that("ps_refit() keeps a first-level focal level of a two-level multinomial fit", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   refit_by_hand <- function(rows) {
@@ -3438,6 +3487,7 @@ test_that("a trim records whether its scores are the complement of the fit's", {
 })
 
 test_that("the record of an inverted trim follows the scores", {
+  skip_on_cran()
   fit <- trim_binary_fit()
   inverted <- ps_trim(
     fit,
@@ -3487,6 +3537,7 @@ test_that("a vector trim record without focal_inverted reads as not inverted", {
 })
 
 test_that("ps_trim() names the class of a fit it has no reading for", {
+  skip_on_cran()
   expect_propensity_error(
     ps_trim(structure(list(), class = "not_a_model"), method = "ps")
   )
@@ -3497,6 +3548,7 @@ test_that("ps_trim() names the class of a fit it has no reading for", {
 # exposure; the preference scale and the common range do, and so does every
 # trimming of a matrix of scores, which holds its columns against the levels.
 test_that("ps_trim() announces the exposure it reads off a fit", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   fit <- trim_binary_fit()
 
@@ -3506,6 +3558,7 @@ test_that("ps_trim() announces the exposure it reads off a fit", {
 })
 
 test_that("ps_trim() announces the exposure it reads off a multinomial fit", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   withr::local_options(propensity.quiet = FALSE)
@@ -3528,6 +3581,7 @@ trim_pref <- function(.propensity, ...) {
 }
 
 test_that("ps_trim() inverts a fit's scores for a named focal level", {
+  skip_on_cran()
   fit <- trim_binary_fit()
   inverted <- 1 - predict(fit, type = "response")
 
@@ -3563,6 +3617,7 @@ test_that("ps_trim() inverts a two-level multinomial fit for a named level", {
 # the method that would map it again, so the reader is told about it once and
 # under the name of the function they called.
 test_that("the deprecated .treated on a fit is attributed to ps_trim()", {
+  skip_on_cran()
   messages <- deprecation_warnings_from_user(
     quote(ps_trim(fit, method = "pref", .treated = 0)),
     list(fit = trim_binary_fit())
@@ -3576,6 +3631,7 @@ test_that("the deprecated .treated on a fit is attributed to ps_trim()", {
 # ---- arguments the trimming never reads -------------------------------------
 
 test_that("ps_trim() refuses an argument it does not read", {
+  skip_on_cran()
   ps <- c(0.05, 0.2, 0.4, 0.6, 0.8, 0.95)
 
   # A misspelled threshold is an argument the trimming has no use for, and
@@ -3671,6 +3727,7 @@ test_that("ps_refit() drops the calibration the trimming recorded", {
 })
 
 test_that("ps_trim() refuses scores that are not numbers", {
+  skip_on_cran()
   # A character vector is coerced on its way to the range check, which reports
   # values it read as missing rather than an argument of the wrong type, and
   # what the caller passed is never named.

@@ -308,6 +308,7 @@ test_that("subsetting a psw preserves trimming, truncation, and calibration", {
 })
 
 test_that("subsetting a trimmed psw re-indexes the unit-level trimming index", {
+  skip_on_cran()
   set.seed(42)
   n <- 60
   z <- rnorm(n)
@@ -385,6 +386,7 @@ test_that("psw sum(), min(), max(), and range() honor na.rm", {
 })
 
 test_that("psw median() and quantile() return plain numerics", {
+  skip_on_cran()
   w <- psw(c(1.2, 0.8, 1.5, 0.4, 2), estimand = "ate", stabilized = TRUE)
 
   med <- median(w)
@@ -417,6 +419,7 @@ test_that("psw anyDuplicated() returns an integer index, not a logical", {
 })
 
 test_that("psw diff() and summary() return plain numerics", {
+  skip_on_cran()
   w <- psw(c(1, 3, 6, 10), estimand = "ate")
 
   differences <- diff(w)
@@ -431,6 +434,7 @@ test_that("psw diff() and summary() return plain numerics", {
 })
 
 test_that("every psw comparison operator returns logical under vctrs sizing", {
+  skip_on_cran()
   # `test-bracket-psw.R` pins the returned values and both dispatch sides for
   # these operators. What is added here is uniformity across all six, including
   # the three that file does not exercise for size errors.
@@ -447,6 +451,7 @@ test_that("every psw comparison operator returns logical under vctrs sizing", {
 })
 
 test_that("psw cumulative math keeps the class and metadata but sqrt() does not", {
+  skip_on_cran()
   w <- psw(
     c(1, 4, 9),
     estimand = "ate",

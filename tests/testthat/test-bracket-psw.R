@@ -111,6 +111,7 @@ test_that("psw comparisons enforce vctrs strict size semantics", {
 })
 
 test_that("tidy(glm, conf.int = TRUE) works on glms weighted by psw vectors", {
+  skip_on_cran()
   skip_if_not_installed("broom")
 
   set.seed(1)

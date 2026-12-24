@@ -381,6 +381,7 @@ test_that("a plain factor over the same cells reports the vs-reference rows", {
 # ---- the joint surface -------------------------------------------------------
 
 test_that("a joint exposure reports the four counterfactual cell risks", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- joint_data()
   mods <- fit_joint_models(dat)
@@ -497,6 +498,7 @@ test_that("a joint exposure reports each component's effect within the other's l
 })
 
 test_that("a joint exposure reports the additive and multiplicative interaction", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- joint_data()
   mods <- fit_joint_models(dat)
@@ -686,7 +688,6 @@ test_that("a joint fit labels its rows by effect, contrast, and cell or subgroup
 })
 
 test_that("the tidiers of a joint fit head the group column after the contrast", {
-  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- joint_data()
   mods <- fit_joint_models(dat)

@@ -351,6 +351,7 @@ test_that("wt_cens stores a user-supplied stabilization_score", {
 })
 
 test_that("wt_cens records no stabilization_score under default stabilization", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8, 0.3, 0.7)
   exposure <- c(1, 0, 1, 0, 1, 0)
 
@@ -441,6 +442,7 @@ test_that("vector stabilization_score is subset with the weights when `[` shorte
 })
 
 test_that("vector stabilization_score is dropped with a warning when vec_slice shortens a psw", {
+  skip_on_cran()
   score <- c(0.51, 0.52, 0.53, 0.54, 0.55, 0.56)
   w <- stabilized_psw(score)
 
@@ -480,6 +482,7 @@ test_that("vector stabilization_score is carried through length-preserving psw a
 })
 
 test_that("zero-length restores of a vector-score psw keep the score silently", {
+  skip_on_cran()
   score <- c(0.51, 0.52, 0.53, 0.54, 0.55, 0.56)
   w <- stabilized_psw(score)
 
@@ -495,6 +498,7 @@ test_that("zero-length restores of a vector-score psw keep the score silently", 
 })
 
 test_that("concatenating vector-score psw objects warns and drops the score", {
+  skip_on_cran()
   score <- c(0.51, 0.52, 0.53, 0.54, 0.55, 0.56)
   w <- stabilized_psw(score)
 
@@ -751,6 +755,7 @@ test_that("binary att weights mirror atu weights on the other level's probabilit
 })
 
 test_that("binary weights treat a named reference level as its mirror focal level", {
+  skip_on_cran()
   ps <- c(0.2, 0.25, 0.8, 0.4)
   exposure <- factor(c("a", "b", "a", "b"), levels = c("a", "b"))
 
@@ -820,6 +825,7 @@ test_that("binary weights with no focal level resolve the second level as focal"
 })
 
 test_that("binary weights are unchanged when the default focal level is named", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   ps <- c(0.2, 0.25, 0.8, 0.4)
   exposure <- factor(c("a", "b", "a", "b"), levels = c("a", "b"))
@@ -891,6 +897,7 @@ test_that("binary wt_att() gives the focal units weight one under an unused leve
 })
 
 test_that("binary weights refuse a focal level the exposure never takes", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   exposure <- c("control", "treated", "control", "treated")
 
@@ -901,6 +908,7 @@ test_that("binary weights refuse a focal level the exposure never takes", {
 })
 
 test_that("binary weights refuse a reference level the exposure never takes", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   exposure <- c("control", "treated", "control", "treated")
 
@@ -916,6 +924,7 @@ test_that("binary weights refuse a reference level the exposure never takes", {
 })
 
 test_that("binary weights refuse an absent level on 0/1 and logical exposures", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   zero_one <- c(0, 1, 0, 1)
   true_false <- c(FALSE, TRUE, FALSE, TRUE)
@@ -935,6 +944,7 @@ test_that("binary weights refuse an absent level on 0/1 and logical exposures", 
 })
 
 test_that("the refusal of an absent level names the levels the exposure takes", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   exposure <- c("control", "treated", "control", "treated")
 
@@ -944,6 +954,7 @@ test_that("the refusal of an absent level names the levels the exposure takes", 
 })
 
 test_that("the absent-level refusal answers an exposure with nothing observed", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   all_missing <- rep(NA_character_, 4)
 
@@ -961,6 +972,7 @@ test_that("the absent-level refusal answers an exposure with nothing observed", 
 })
 
 test_that("binary weights refuse a `.focal_level` holding more than one value", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   exposure <- c("control", "treated", "control", "treated")
 
@@ -978,6 +990,7 @@ test_that("binary weights refuse a `.focal_level` holding more than one value", 
 })
 
 test_that("binary weights refuse a `.reference_level` holding more than one value", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   exposure <- c("control", "treated", "control", "treated")
 
@@ -995,6 +1008,7 @@ test_that("binary weights refuse a `.reference_level` holding more than one valu
 })
 
 test_that("categorical weights refuse a `.focal_level` holding more than one value", {
+  skip_on_cran()
   exposure <- factor(c("A", "B", "C", "A"))
   ps_matrix <- matrix(
     1 / 3,
@@ -1365,6 +1379,7 @@ test_that("glm wt_entropy() uses the named focal level's fitted probability", {
 })
 
 test_that("glm weights resolve a named reference level to the other level's probability", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   fixture <- focal_glm_fixture()
   e <- 1 - unname(fitted(fixture$model))
@@ -1406,6 +1421,7 @@ test_that("glm weights resolve a named reference level to the other level's prob
 })
 
 test_that("glm weights resolve the deprecated `.treated` to the same focal level", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   fixture <- focal_glm_fixture()
   e <- 1 - unname(fitted(fixture$model))
@@ -1445,6 +1461,7 @@ test_that("glm weights pass fitted values through when the focal level is the de
 })
 
 test_that("glm weights pass fitted values through when the default focal level is named", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   fixture <- focal_glm_fixture()
 
@@ -1565,6 +1582,7 @@ test_that("glm wt_cens() uses the named focal level's fitted probability", {
 })
 
 test_that("glm weights resolve the deprecated `.untreated` to the same reference level", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   fixture <- focal_glm_fixture()
   e <- 1 - unname(fitted(fixture$model))
@@ -1663,6 +1681,7 @@ test_that("stabilized weights use P(A=1) and P(A=0) as numerators", {
 
 
 test_that("ATE errors appropriately for categorical with vector propensity scores", {
+  skip_on_cran()
   # For categorical exposures, propensity scores must be a matrix
   expect_propensity_error(
     wt_ate(
@@ -1674,6 +1693,7 @@ test_that("ATE errors appropriately for categorical with vector propensity score
 })
 
 test_that("wt_ate() with ps_trim issues refit warning if not refit, no warning if refit", {
+  skip_on_cran()
   set.seed(123)
   n <- 100
   x <- rnorm(n)
@@ -1717,6 +1737,7 @@ test_that("wt_ate() with ps_trim issues refit warning if not refit, no warning i
 })
 
 test_that("wt_ate() with ps_trunc adds '; truncated' without refit warning", {
+  skip_on_cran()
   set.seed(234)
   n <- 100
   x <- rnorm(n)
@@ -1742,6 +1763,7 @@ test_that("wt_ate() with ps_trunc adds '; truncated' without refit warning", {
 })
 
 test_that("Other estimands (att, atu, etc.) with ps_trim or ps_trunc", {
+  skip_on_cran()
   set.seed(345)
   n <- 120
   x <- rnorm(n)
@@ -1807,6 +1829,7 @@ test_that("wt_ate() with ps_trunc sets truncated=TRUE in final psw", {
 })
 
 test_that("wt_atu.ps_trim triggers refit check, sets 'atu; trimmed'", {
+  skip_on_cran()
   set.seed(991)
   n <- 60
   x <- rnorm(n)
@@ -1862,6 +1885,7 @@ test_that("wt_atu.ps_trim triggers refit check, sets 'atu; trimmed'", {
 })
 
 test_that("wt_atm.ps_trim triggers refit check, sets 'atm; trimmed'", {
+  skip_on_cran()
   set.seed(992)
   n <- 50
   x <- rnorm(n)
@@ -1906,6 +1930,7 @@ test_that("wt_atm.ps_trim triggers refit check, sets 'atm; trimmed'", {
 })
 
 test_that("wt_ato.ps_trim triggers refit check, sets 'ato; trimmed'", {
+  skip_on_cran()
   set.seed(993)
   n <- 60
   x <- rnorm(n)
@@ -2085,6 +2110,7 @@ test_that("entropy weights handle extreme propensity scores", {
 })
 
 test_that("wt_entropy works with ps_trim objects", {
+  skip_on_cran()
   ps <- c(0.1, 0.3, 0.4, 0.3)
   ps_trimmed <- ps_trim(ps, method = "ps", lower = 0.15, upper = 0.85)
 
@@ -2139,8 +2165,8 @@ test_that("entropy weights error on unsupported exposure types", {
 
 # Comparison with PSWeight package - weights
 test_that("entropy weights match PSweight's raw weights", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Use a simple example where we can verify the calculations
   set.seed(123)
@@ -2191,8 +2217,8 @@ test_that("entropy weights match PSweight's raw weights", {
 
 # Comparison with PSWeight package - estimates
 test_that("entropy weights give same treatment effect estimates as PSweight", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Calculate treatment effect using PSweight
   ps_result <- PSweight::PSweight(
@@ -2234,8 +2260,8 @@ test_that("entropy weights give same treatment effect estimates as PSweight", {
 })
 
 test_that("entropy weighted estimates are reasonable", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Simulate data with known treatment effect
   set.seed(456)
@@ -2701,6 +2727,7 @@ test_that("data frame propensity resolves a 0/1 exposure's focal level by column
 })
 
 test_that("data frame propensity warns when no column matches a named level", {
+  skip_on_cran()
   fixture <- level_named_df_fixture()
   ps_df <- data.frame(x1 = fixture$p_a, x2 = fixture$p_b)
 
@@ -2744,6 +2771,7 @@ test_that("data frame propensity warns when no column matches a named level", {
 })
 
 test_that("data frame propensity warns when only some levels have columns", {
+  skip_on_cran()
   fixture <- level_named_df_fixture()
   ps_df <- data.frame(a = fixture$p_a, other = fixture$p_b)
 
@@ -2800,6 +2828,7 @@ test_that("a level the exposure never takes does not block matching a column", {
 })
 
 test_that("data frame propensity warns when the focal level names two columns", {
+  skip_on_cran()
   fixture <- level_named_df_fixture()
   duplicated_names <- data.frame(fixture$p_a, fixture$p_b, fixture$p_b)
   names(duplicated_names) <- c("a", "a", "b")
@@ -2867,6 +2896,7 @@ test_that("a missing column name is not an ambiguity", {
 })
 
 test_that("a missing column name does not mask a real ambiguity", {
+  skip_on_cran()
   fixture <- level_named_df_fixture()
   na_named <- data.frame(
     fixture$p_a,
@@ -3053,6 +3083,7 @@ test_that("a one column propensity data frame reads silently with a named level"
 })
 
 test_that("data frame propensity fires the deprecated `.treated` exactly once", {
+  skip_on_cran()
   fixture <- level_named_df_fixture()
   ps_df <- data.frame(a = fixture$p_a, b = fixture$p_b)
 
@@ -3083,6 +3114,7 @@ test_that("data frame propensity fires the deprecated `.treated` exactly once", 
 })
 
 test_that("`wt_cens()` resolves a data frame column and its deprecation once", {
+  skip_on_cran()
   # wt_cens() routes through the same data frame helper as the other weight
   # functions, so its exposure is read as a two-level indicator like any other
   # binary exposure, and "a" is the level whose probability is modeled
@@ -3121,6 +3153,7 @@ test_that("`wt_cens()` resolves a data frame column and its deprecation once", {
 })
 
 test_that("`wt_cens()` names itself in the deprecation on the numeric and glm routes", {
+  skip_on_cran()
   fixture <- level_named_df_fixture()
 
   # The numeric method delegates to the ATE machinery by handing it the
@@ -3172,6 +3205,7 @@ test_that("`wt_cens()` names itself in the deprecation on the numeric and glm ro
 })
 
 test_that("continuous exposures refuse a data frame of several columns", {
+  skip_on_cran()
   # A binary exposure names its levels, so a frame of scores can be read against
   # them and a column chosen. A continuous exposure names nothing: a frame of
   # several conditional means offers no way to tell which one the weights are
@@ -3268,6 +3302,7 @@ exposure_type_alerts <- function(expr) {
 }
 
 test_that("the data frame methods announce the exposure type once", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
 
   ps <- c(0.2, 0.8, 0.3, 0.7)
@@ -3310,8 +3345,8 @@ test_that("data frame propensity resolves the focal column before stabilizing", 
 })
 
 test_that("wt_* functions work with parsnip output", {
-  skip_if_not_installed("parsnip")
   skip_on_cran()
+  skip_if_not_installed("parsnip")
 
   # Simulate data
   set.seed(123)
@@ -3551,6 +3586,7 @@ test_that("GLM methods error on non-GLM objects", {
 # Edge case tests for all wt_* functions ----
 
 test_that("wt_* functions handle edge case propensity scores", {
+  skip_on_cran()
   # Edge case: propensity scores at boundaries
   ps_boundary <- c(1e-10, 0.001, 0.5, 0.999, 1 - 1e-10)
   exposure_boundary <- c(0, 0, 1, 1, 1)
@@ -3763,6 +3799,7 @@ test_that("an invalid exposure_type on the data frame method names wt_att()", {
 })
 
 test_that("an invalid exposure_type on the numeric method names wt_ato()", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -3788,6 +3825,7 @@ test_that("an invalid exposure_type on the numeric method names wt_ato()", {
 })
 
 test_that("an invalid exposure_type on the glm method names wt_ate()", {
+  skip_on_cran()
   fixture <- zero_one_glm_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -3981,6 +4019,7 @@ test_that("a categorical matrix rejection names the weight function", {
 })
 
 test_that("a categorical matrix rejection names the weight function, not the caller", {
+  skip_on_cran()
   fixture <- categorical_attribution_fixture()
 
   # The routes above are reached from inside a local function, so a guard that
@@ -3999,6 +4038,7 @@ test_that("a categorical matrix rejection names the weight function, not the cal
 })
 
 test_that("a categorical matrix rejection on the data frame route names the weight function", {
+  skip_on_cran()
   fixture <- categorical_attribution_fixture()
 
   expect_identical(
@@ -4014,6 +4054,7 @@ test_that("a categorical matrix rejection on the data frame route names the weig
 })
 
 test_that("data frame column selection failures name the weight function", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   expect_identical(
@@ -4057,6 +4098,7 @@ test_that("the data frame helper attributes its own type guard to the method", {
 })
 
 test_that("a propensity score out of range on the data frame route names the weight function", {
+  skip_on_cran()
   out_of_range <- data.frame(
     low = c(-1, 2, 0.5, 0.5),
     high = c(2, -1, 0.5, 0.5)
@@ -4088,6 +4130,7 @@ test_that("a propensity score out of range on the data frame route names the wei
 })
 
 test_that("guards on the glm route name the weight function", {
+  skip_on_cran()
   fixture <- zero_one_glm_fixture()
 
   expect_identical(
@@ -4106,6 +4149,7 @@ test_that("guards on the glm route name the weight function", {
 })
 
 test_that("guards on the modified propensity score routes name the weight function", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   expect_identical(
@@ -4130,6 +4174,7 @@ test_that("guards on the modified propensity score routes name the weight functi
 })
 
 test_that("an unsupported exposure type names the weight function on every route", {
+  skip_on_cran()
   continuous <- c(1.5, 2.5, 3.5, 4.5)
   ps <- c(0.2, 0.5, 0.8, 0.4)
 
@@ -4178,6 +4223,7 @@ focal_required_fixture <- function() {
 }
 
 test_that("a missing focal level on a categorical exposure names the weight function", {
+  skip_on_cran()
   fixture <- focal_required_fixture()
 
   # Each generic is called by name inside its own closure, so the frame the
@@ -4214,6 +4260,7 @@ test_that("a missing focal level on a categorical exposure names the weight func
 })
 
 test_that("a missing focal level names the weight function, not the caller", {
+  skip_on_cran()
   fixture <- focal_required_fixture()
 
   wrapping_focal_fn <- function() {
@@ -4292,6 +4339,7 @@ test_that("an exposure with dimensions names the weight function", {
 })
 
 test_that("an exposure with dimensions is refused whatever the levels named", {
+  skip_on_cran()
   ps <- c(0.2, 0.5, 0.8, 0.4)
   dimensioned <- matrix(c(1, 0, 1, 0), nrow = 2, ncol = 2)
 
@@ -4310,6 +4358,7 @@ test_that("an exposure with dimensions is refused whatever the levels named", {
 })
 
 test_that("an exposure with dimensions reports what it was given", {
+  skip_on_cran()
   ps <- c(0.2, 0.5, 0.8, 0.4)
   dimensioned <- matrix(c(1, 0, 1, 0), nrow = 2, ncol = 2)
 
@@ -4323,6 +4372,7 @@ test_that("an exposure with dimensions reports what it was given", {
 })
 
 test_that("a one-dimensional exposure counts its dimension in the singular", {
+  skip_on_cran()
   ps <- c(0.2, 0.5, 0.8, 0.4)
   one_dimensional <- array(c(1, 0, 1, 0), dim = 4)
 
@@ -4332,6 +4382,7 @@ test_that("a one-dimensional exposure counts its dimension in the singular", {
 })
 
 test_that("an exposure that cannot be coded 0/1 names the weight function on every route", {
+  skip_on_cran()
   ps <- c(0.2, 0.5, 0.8, 0.4)
   uncodable <- c(1, 2, 3, 4)
   fixture <- exposure_type_fixture()
@@ -4428,6 +4479,7 @@ test_that("a `call` that is not a call or an environment is rejected", {
 })
 
 test_that("a `call` rejection names the weight function on every route", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   expect_identical(
@@ -4477,6 +4529,7 @@ test_that("a `call` rejection names the weight function on every route", {
 })
 
 test_that("a `call` the caller supplies is used to attribute conditions", {
+  skip_on_cran()
   ps <- c(0.5, 1.5)
   exposure <- c(0, 1)
 
@@ -4504,6 +4557,7 @@ test_that("a `call` the caller supplies is used to attribute conditions", {
 })
 
 test_that("a valid exposure_type still dispatches to the weight formula", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
   ps <- fixture$ps
   exposure <- fixture$exposure
@@ -4612,6 +4666,7 @@ test_that("default methods provide informative errors", {
 # Data frame method tests with various column types ----
 
 test_that("data frame methods handle various column configurations", {
+  skip_on_cran()
   # Data frame with many columns
   ps_multi <- data.frame(
     col1 = runif(10, 0.1, 0.9),
@@ -4682,6 +4737,7 @@ test_that("data frame methods handle various column configurations", {
 # GLM method tests with different families ----
 
 test_that("GLM methods handle non-binomial families appropriately", {
+  skip_on_cran()
   # Gaussian family (for continuous exposures)
   set.seed(123)
   n <- 50
@@ -4714,6 +4770,7 @@ test_that("GLM methods handle non-binomial families appropriately", {
 # Attribute preservation tests ----
 
 test_that("attributes are preserved across all weight methods", {
+  skip_on_cran()
   # Create trimmed propensity scores with attributes
   ps <- runif(20, 0.05, 0.95)
   exposure <- rbinom(20, 1, ps)
@@ -5135,8 +5192,8 @@ test_that("continuous exposure weights have correct properties", {
 # Comparison tests with other packages ----
 
 test_that("ATE weights match WeightIt", {
-  skip_if_not_installed("WeightIt")
   skip_on_cran()
+  skip_if_not_installed("WeightIt")
 
   # Simulate data
   set.seed(123)
@@ -5172,8 +5229,8 @@ test_that("ATE weights match WeightIt", {
 })
 
 test_that("ATT weights match WeightIt", {
-  skip_if_not_installed("WeightIt")
   skip_on_cran()
+  skip_if_not_installed("WeightIt")
 
   # Simulate data
   set.seed(456)
@@ -5209,8 +5266,8 @@ test_that("ATT weights match WeightIt", {
 })
 
 test_that("ATU/ATC weights match WeightIt", {
-  skip_if_not_installed("WeightIt")
   skip_on_cran()
+  skip_if_not_installed("WeightIt")
 
   # Simulate data
   set.seed(789)
@@ -5247,8 +5304,8 @@ test_that("ATU/ATC weights match WeightIt", {
 })
 
 test_that("ATM weights match WeightIt", {
-  skip_if_not_installed("WeightIt")
   skip_on_cran()
+  skip_if_not_installed("WeightIt")
 
   # Simulate data
   set.seed(321)
@@ -5285,8 +5342,8 @@ test_that("ATM weights match WeightIt", {
 })
 
 test_that("ATO weights match WeightIt", {
-  skip_if_not_installed("WeightIt")
   skip_on_cran()
+  skip_if_not_installed("WeightIt")
 
   # Simulate data
   set.seed(654)
@@ -5325,8 +5382,8 @@ test_that("ATO weights match WeightIt", {
 # PSweight comparison tests ----
 
 test_that("ATE weights match PSweight", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Fit propensity score model
   ps_formula <- trt ~ cov1 + cov2 + cov3 + cov4 + cov5 + cov6
@@ -5367,8 +5424,8 @@ test_that("ATE weights match PSweight", {
 })
 
 test_that("Overlap (ATO) weights match PSweight", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Fit propensity score model
   ps_formula <- trt ~ cov1 + cov2 + cov3 + cov4 + cov5 + cov6
@@ -5419,8 +5476,8 @@ test_that("Overlap (ATO) weights match PSweight", {
 })
 
 test_that("Matching (ATM) weights match PSweight", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Fit propensity score model
   ps_formula <- trt ~ cov1 + cov2 + cov3 + cov4 + cov5 + cov6
@@ -5465,8 +5522,8 @@ test_that("Matching (ATM) weights match PSweight", {
 })
 
 test_that("Entropy weights match PSweight for model-fitted scores", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Fit propensity score model
   ps_formula <- trt ~ cov1 + cov2 + cov3 + cov4 + cov5 + cov6
@@ -5504,8 +5561,8 @@ test_that("Entropy weights match PSweight for model-fitted scores", {
 })
 
 test_that("Treated (ATT) weights match PSweight", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Fit propensity score model
   ps_formula <- trt ~ cov1 + cov2 + cov3 + cov4 + cov5 + cov6
@@ -5548,8 +5605,8 @@ test_that("Treated (ATT) weights match PSweight", {
 # Integration tests with other methods ----
 
 test_that("Data frame methods produce same results as WeightIt", {
-  skip_if_not_installed("WeightIt")
   skip_on_cran()
+  skip_if_not_installed("WeightIt")
 
   # Simulate data
   set.seed(111)
@@ -5602,8 +5659,8 @@ test_that("Data frame methods produce same results as WeightIt", {
 })
 
 test_that("GLM methods produce same results as PSweight", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # Fit propensity score model
   ps_model <- glm(
@@ -5704,6 +5761,7 @@ test_that("wt_ate() rejects an invalid stabilization score for a binary exposure
 })
 
 test_that("wt_ate() rejects a stabilization score with dimensions", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   exposure <- c(0, 1, 0, 1)
   score <- matrix(c(0.4, 0.5, 0.6, 0.7), nrow = 2)
@@ -5753,6 +5811,7 @@ test_that("wt_ate() rejects a stabilization score with dimensions", {
 })
 
 test_that("wt_ate() reports a length mismatch before the stabilization score", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   exposure <- c(0, 1, 0)
 
@@ -5784,6 +5843,7 @@ test_that("wt_ate() reports a length mismatch before the stabilization score", {
 })
 
 test_that("wt_cens() rejects an invalid stabilization score", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   exposure <- c(0, 1, 0, 1)
 
@@ -5946,6 +6006,7 @@ test_that("wt_ate() records an integer stabilization score as a double", {
 })
 
 test_that("wt_ate() rejects an invalid stabilization score built on trimmed scores", {
+  skip_on_cran()
   ps <- ps_trim(
     c(0.05, 0.3, 0.5, 0.7, 0.95),
     method = "ps",
@@ -6084,6 +6145,7 @@ test_that("unstabilized continuous ATE weights invert the normalized conditional
 })
 
 test_that("continuous ATE weights fall back to the pooled residual standard deviation", {
+  skip_on_cran()
   fixture <- continuous_sigma_fixture()
   n <- length(fixture$exposure)
 
@@ -6129,6 +6191,7 @@ test_that("continuous ATE weights fall back to the pooled residual standard devi
 })
 
 test_that("wt_ate() on a gaussian model pools the residual standard deviation unless `.sigma` says otherwise", {
+  skip_on_cran()
   fixture <- continuous_sigma_fixture()
   n <- length(fixture$exposure)
   model_data <- data.frame(a = fixture$exposure, x = seq_len(n))
@@ -6174,6 +6237,7 @@ test_that("wt_ate() on a gaussian model pools the residual standard deviation un
 })
 
 test_that("continuous `.sigma` weights record the usual psw metadata", {
+  skip_on_cran()
   fixture <- continuous_sigma_fixture()
 
   stabilized <- wt_ate(
@@ -6226,6 +6290,7 @@ test_that("continuous `.sigma` weights record the usual psw metadata", {
 # pass `exposure_type` by position gets, since `.sigma` holds that position.
 
 test_that("`.sigma` must be numeric", {
+  skip_on_cran()
   fixture <- continuous_sigma_fixture()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   exposure <- c(0, 1, 0, 1)
@@ -6250,6 +6315,7 @@ test_that("`.sigma` must be numeric", {
 })
 
 test_that("`.sigma` must hold one value or one value per observation", {
+  skip_on_cran()
   fixture <- continuous_sigma_fixture()
   n <- length(fixture$exposure)
 
@@ -6310,6 +6376,7 @@ test_that("`.sigma` must hold one value or one value per observation", {
 })
 
 test_that("`.sigma` applies only to continuous exposures", {
+  skip_on_cran()
   ps <- c(0.2, 0.8, 0.3, 0.7)
   exposure <- c(0, 1, 0, 1)
 
@@ -6343,6 +6410,7 @@ test_that("`.sigma` applies only to continuous exposures", {
 })
 
 test_that("`.sigma` must hold usable standard deviations", {
+  skip_on_cran()
   fixture <- continuous_sigma_fixture()
   n <- length(fixture$exposure)
   spread <- function(sigma) {
@@ -6379,6 +6447,7 @@ test_that("`.sigma` must hold usable standard deviations", {
 # ---- deprecations are attributed to the caller ------------------------------
 
 test_that("the .treated deprecation is attributed to the caller", {
+  skip_on_cran()
   messages <- deprecation_warnings_from_user(
     quote(wt_ate(truncated, exposure, .treated = 1)),
     list(

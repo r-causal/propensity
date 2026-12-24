@@ -122,6 +122,7 @@ test_that("continuous weights still equal the recorded normal weights", {
 })
 
 test_that("the normal family reproduces the recorded weights exactly", {
+  skip_on_cran()
   fixture <- readRDS(test_path("fixtures", "continuous-weights-normal.rds"))
 
   for (problem in fixture) {
@@ -386,6 +387,7 @@ test_that("a density other than the default refuses a binary exposure", {
 })
 
 test_that("a density other than the default refuses a categorical exposure", {
+  skip_on_cran()
   exposure <- factor(rep(c("a", "b", "c"), each = 4))
   ps <- matrix(
     rep(c(0.5, 0.3, 0.2), times = 12),
@@ -474,6 +476,7 @@ test_that("the default density is accepted for a categorical exposure", {
 })
 
 test_that("a density other than the default refuses a detected binary exposure", {
+  skip_on_cran()
   set.seed(15)
   ps <- runif(20, 0.2, 0.8)
   trt <- rbinom(20, 1, ps)
@@ -555,6 +558,7 @@ test_that("a density that is not a density is refused", {
 })
 
 test_that("the density cannot be supplied by position", {
+  skip_on_cran()
   # `.density` sits after the dots, so a value meant for it that is written
   # without a name is an unused argument rather than a silent collision with
   # `.sigma` or `exposure_type`.
@@ -588,6 +592,7 @@ continuous_multi_response_fit <- function() {
 }
 
 test_that("a continuous exposure refuses a matrix of conditional means", {
+  skip_on_cran()
   # A continuous exposure has one conditional mean for each unit. A matrix with
   # as many rows as the exposure is long otherwise passes the length check, and
   # the conditional density is then evaluated over every cell of it, giving one
@@ -638,6 +643,7 @@ test_that("a continuous exposure reads one column of conditional means", {
 })
 
 test_that("a multi-response linear model is refused by the model route", {
+  skip_on_cran()
   fit <- continuous_multi_response_fit()
 
   expect_error(
@@ -729,6 +735,7 @@ test_that("the weights record the density family they were built from", {
 })
 
 test_that("the density record travels with the numerator and the spread", {
+  skip_on_cran()
   score <- seq(0.4, 1.6, length.out = continuous_density_data$n)
 
   scored <- density_meta(continuous_density_wt(
@@ -776,6 +783,7 @@ test_that("weights built from the same user density combine", {
 })
 
 test_that("weights built from different densities drop the density record", {
+  skip_on_cran()
   four <- continuous_density_wt(.density = function(z) stats::dt(z, df = 4))
   six <- continuous_density_wt(.density = function(z) stats::dt(z, df = 6))
 
@@ -1444,6 +1452,7 @@ truncated_support_density <- function(limit = 2) {
 }
 
 test_that("a conditional density of zero is refused rather than weighted as infinite", {
+  skip_on_cran()
   exposure <- continuous_density_data$exposure
   mu <- continuous_density_data$mu
 
@@ -1486,6 +1495,7 @@ test_that("a conditional density of zero is refused rather than weighted as infi
 })
 
 test_that("the zero-density refusal reads the way it is written", {
+  skip_on_cran()
   expect_propensity_error(wt_ate(
     continuous_density_data$mu,
     continuous_density_data$exposure,
@@ -1496,6 +1506,7 @@ test_that("the zero-density refusal reads the way it is written", {
 })
 
 test_that("censoring weights refuse a conditional density of zero as well", {
+  skip_on_cran()
   expect_error(
     wt_cens(
       continuous_density_data$mu,
@@ -1526,6 +1537,7 @@ test_that("a weight that is merely large is still a weight", {
 })
 
 test_that("a zero in the numerator is a weight of zero, not a refusal", {
+  skip_on_cran()
   # An exposure the model follows closely, with one unit far out in the
   # marginal distribution and no unit far out in the conditional one. The
   # marginal density is zero at that unit and the conditional density is
@@ -1622,6 +1634,7 @@ test_that("stabilized normal weights report an exposure past the finite-variance
 })
 
 test_that("the finite-variance report reads the way it is written", {
+  skip_on_cran()
   past <- boundary_exposure(1.4)
 
   expect_propensity_warning(wt_ate(
@@ -2094,6 +2107,7 @@ test_that("is_constant() reads a spread against the scale it is on", {
 })
 
 test_that("an exposure that does not vary has no grid to be marginalized over", {
+  skip_on_cran()
   # Every unit took the same dose, so the grid the conditional density is
   # averaged over collapses to a point and the interpolation has nowhere to run.
   # `stats::spline()` reaches that as a base warning about tied points; it is
@@ -2124,6 +2138,7 @@ test_that("an exposure that does not vary has no grid to be marginalized over", 
 })
 
 test_that("the integrated numerator reads only the units with a residual", {
+  skip_on_cran()
   set.seed(24)
   n <- 50
   x <- rnorm(n)
@@ -2219,6 +2234,7 @@ test_that("an integrated numerator refuses a binary exposure", {
 })
 
 test_that("an integrated numerator refuses a categorical exposure", {
+  skip_on_cran()
   exposure <- factor(rep(c("a", "b", "c"), each = 4))
   ps <- matrix(
     rep(c(0.5, 0.3, 0.2), times = 12),
@@ -2288,6 +2304,7 @@ test_that("the default numerator is accepted for every exposure type", {
 })
 
 test_that("an integrated numerator refuses weights that are not stabilized", {
+  skip_on_cran()
   # The integrated numerator is a numerator, so there is nothing for it to be
   # when the weights carry none.
   expect_error(
@@ -2333,6 +2350,7 @@ test_that("an integrated numerator refuses a stabilization score", {
 })
 
 test_that("an integrated numerator refuses a supplied spread", {
+  skip_on_cran()
   # The grid marginalization reads the conditional density at every unit's
   # fitted mean, which a spread the caller supplied rather than the model
   # estimated has no standing to describe.
@@ -2355,6 +2373,7 @@ test_that("an integrated numerator refuses a supplied spread", {
 })
 
 test_that("a numerator that is not a numerator is refused", {
+  skip_on_cran()
   # A mistyped value is corrected by the argument matcher rather than refused on
   # the package's own terms.
   expect_error(
@@ -2432,6 +2451,7 @@ test_that("the refusals of an integrated numerator read the way they should", {
 # ---- positivity of the interpolated numerator -------------------------------
 
 test_that("an interpolated numerator that dips below zero is refused", {
+  skip_on_cran()
   # A density this narrow leaves the marginalized density on the grid close to
   # zero between sharp peaks, and a cubic spline through those points undershoots
   # below zero at three of the observed exposures. The refusal is the ordinary
@@ -2490,6 +2510,7 @@ test_that("integrated weights record the numerator they were built from", {
 })
 
 test_that("weights that disagree on the numerator drop the density record", {
+  skip_on_cran()
   # The two records agree on the family and the spread and differ only on the
   # numerator, and the pair is compatible on every field that decides the type:
   # both are stabilized and neither carries a score. So the combine is a
@@ -2618,6 +2639,7 @@ continuous_modified_scores <- function() {
 }
 
 test_that("the numerator does not reach the weights through a modified score", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   problem <- continuous_modified_scores()
 
@@ -2638,6 +2660,7 @@ test_that("the numerator does not reach the weights through a modified score", {
 })
 
 test_that("censoring weights carry a numerator through their other methods", {
+  skip_on_cran()
   from_frame <- wt_cens(
     data.frame(mu = continuous_density_data$mu),
     continuous_density_data$exposure,
@@ -2680,6 +2703,7 @@ test_that("censoring weights carry a numerator through their other methods", {
 })
 
 test_that("censoring weights do not carry a numerator through a modified score", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   problem <- continuous_modified_scores()
 
@@ -2996,6 +3020,7 @@ test_that("a maximum likelihood scale is fit on the residuals that are there", {
 })
 
 test_that("a spread supplied and a spread estimated under the density are refused together", {
+  skip_on_cran()
   # `.sigma` says the spread is a number of the caller's own, and
   # `sigma_method = "mle"` says it is estimated from the residuals: two
   # instructions about the same quantity, one of which would go unread whichever
@@ -3056,6 +3081,7 @@ test_that("a maximum likelihood scale far below the root mean square is found", 
 })
 
 test_that("a likelihood with no maximum at a positive scale is refused", {
+  skip_on_cran()
   # Residuals a model reproduced exactly say nothing about the spread of the
   # density around it, and once enough of them are exactly zero the likelihood
   # rises the whole way down: there is no scale to return, and how many is
@@ -3457,6 +3483,7 @@ test_that("the numerator model leaves the other stabilizations alone", {
 })
 
 test_that("a numerator model of a dose refuses a binary or a categorical exposure", {
+  skip_on_cran()
   set.seed(4218)
   ps <- runif(20, 0.2, 0.8)
   trt <- rbinom(20, 1, ps)
@@ -3505,6 +3532,7 @@ test_that("a numerator model of a dose refuses a binary or a categorical exposur
 })
 
 test_that("a numerator model is read the way a propensity score model is", {
+  skip_on_cran()
   exposure <- continuous_density_data$exposure
 
   # A fit whose spread changes with its fitted values describes no single
@@ -3545,6 +3573,7 @@ test_that("a numerator model is read the way a propensity score model is", {
 })
 
 test_that("a numerator model fit with case weights is refused", {
+  skip_on_cran()
   # The numerator is a quantity in the sample the weights are being built for,
   # and a fit made under case weights estimates it in a reweighted one. The
   # weights also record the model so that `ipw()` can rebuild the numerator at
@@ -3588,6 +3617,7 @@ test_that("a numerator model fit with case weights is refused", {
 })
 
 test_that("a numerator model and a stabilization score are two numerators", {
+  skip_on_cran()
   # A score the caller computed is itself the numerator of the weights, and a
   # model is a second one; the two together are two instructions about the same
   # quantity, the way a supplied spread and an estimated one are.

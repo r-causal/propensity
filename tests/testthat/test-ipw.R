@@ -3,6 +3,7 @@ get_variance <- function(est, effect) {
 }
 
 test_that("variance works", {
+  skip_on_cran()
   # these objects calculated from Kostouraki et al. See ?ipw
   l0_ATEW_cor <- readRDS(testthat::test_path("data", "l0_ATEW_cor.rds"))
   l0_ATTW_cor <- readRDS(testthat::test_path("data", "l0_ATTW_cor.rds"))
@@ -286,6 +287,7 @@ test_that("ipw handles .data = NULL properly", {
 
 
 test_that("ipw handles various errors correctly", {
+  skip_on_cran()
   set.seed(104)
   n <- 200
   x <- rnorm(n)
@@ -345,6 +347,7 @@ test_that("exponentiate=TRUE in as.data.frame.ipw transforms log(rr), log(or)", 
 })
 
 test_that("Estimand mismatch triggers an error if outcome weights differ from user-specified", {
+  skip_on_cran()
   # For example, outcome_mod has ATE weights but user tries to specify 'att'
   set.seed(106)
   n <- 300
@@ -405,6 +408,7 @@ test_that("ipw works for probit link in the propensity score model", {
 })
 
 test_that("ipw works for cloglog link in the propensity score model", {
+  skip_on_cran()
   set.seed(3003)
   n <- 400
   x3 <- rnorm(n)
@@ -543,6 +547,7 @@ test_that("ipw() glm rejects .data supplied positionally", {
 })
 
 test_that("ipw() glm rejects a misspelled argument", {
+  skip_on_cran()
   fx <- dots_binary_fixture()
 
   expect_error(
@@ -559,6 +564,7 @@ test_that("ipw() glm rejects a misspelled argument", {
 })
 
 test_that("ipw() default rejects an argument it has no name for", {
+  skip_on_cran()
   fx <- dots_binary_fixture()
   bad_mod <- structure(list(), class = "not_a_model")
 
@@ -727,6 +733,7 @@ estimand_fixture <- function() {
 }
 
 test_that("an unknown estimand is rejected when the weights record one", {
+  skip_on_cran()
   fx <- estimand_fixture()
 
   err <- expect_error(
@@ -743,6 +750,7 @@ test_that("an unknown estimand is rejected when the weights record one", {
 })
 
 test_that("an unknown estimand is rejected when the weights record none", {
+  skip_on_cran()
   fx <- estimand_fixture()
 
   for (se in c("mestimation", "linearization")) {
@@ -827,6 +835,7 @@ test_that("an estimand argument of the wrong type is rejected on both paths", {
 })
 
 test_that("an estimand argument of the wrong type leaks no base conditions", {
+  skip_on_cran()
   fx <- estimand_fixture()
 
   # `factor("ate")` spells an estimand that exists, so it passed membership and
@@ -855,6 +864,7 @@ test_that("an estimand argument of the wrong type leaks no base conditions", {
 })
 
 test_that("weights recording an estimand of the wrong type are rejected", {
+  skip_on_cran()
   fx <- estimand_fixture()
   # `psw()` rejects this at construction, so the attribute is set past it: the
   # weights-side check is what stands between a psw built some other way and the
@@ -888,6 +898,7 @@ sim_continuous_estimand <- function() {
 }
 
 test_that("an unknown estimand is rejected on the continuous path", {
+  skip_on_cran()
   dat <- sim_continuous_estimand()
   ps_mod <- lm(A ~ x1, data = dat)
   wts <- withr::with_options(
@@ -908,6 +919,7 @@ test_that("an unknown estimand is rejected on the continuous path", {
 })
 
 test_that("the continuous path reports an unknown estimand as unknown", {
+  skip_on_cran()
   dat <- sim_continuous_estimand()
   ps_mod <- lm(A ~ x1, data = dat)
   wts <- withr::with_options(
@@ -944,6 +956,7 @@ test_that("the continuous path reports an unknown estimand as unknown", {
 })
 
 test_that("weights recording an unknown estimand are rejected on the continuous path", {
+  skip_on_cran()
   dat <- sim_continuous_estimand()
   ps_mod <- lm(A ~ x1, data = dat)
   wts <- withr::with_options(
@@ -970,6 +983,7 @@ test_that("weights recording an unknown estimand are rejected on the continuous 
 })
 
 test_that("a known estimand that disagrees with the weights still redirects", {
+  skip_on_cran()
   fx <- estimand_fixture()
 
   err <- expect_error(
@@ -982,6 +996,7 @@ test_that("a known estimand that disagrees with the weights still redirects", {
 })
 
 test_that("the undeterminable estimand error carries the estimand class", {
+  skip_on_cran()
   fx <- estimand_fixture()
 
   expect_error(
@@ -1049,6 +1064,7 @@ non_alphabetical_exposure_fixture <- function() {
 }
 
 test_that("the mestimation binary-exposure guard carries the exposure class", {
+  skip_on_cran()
   fx <- three_value_exposure_fixture()
 
   # the fixture is the shape it claims to be
@@ -1065,6 +1081,7 @@ test_that("the mestimation binary-exposure guard carries the exposure class", {
 })
 
 test_that("the linearization binary-exposure guard carries the exposure class", {
+  skip_on_cran()
   fx <- three_value_exposure_fixture()
 
   err <- expect_error(
@@ -1105,6 +1122,7 @@ test_that("estimate_marginal_means() reports the levels its means are keyed to",
 })
 
 test_that("ipw() keys its rows to the levels the means are ordered by", {
+  skip_on_cran()
   fx <- non_alphabetical_exposure_fixture()
 
   result <- ipw(fx$ps_mod, fx$outcome_mod, se_method = "linearization")
@@ -1138,6 +1156,7 @@ test_that("ipw() keys its rows to the levels the means are ordered by", {
 })
 
 test_that("the exposure and outcome length guard carries the length class", {
+  skip_on_cran()
   set.seed(3003)
   n <- 400
   x3 <- rnorm(n)

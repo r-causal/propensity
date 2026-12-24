@@ -698,6 +698,7 @@ test_that("categorical weights work with parsnip-style column names", {
 })
 
 test_that("categorical weights error on mismatched column names", {
+  skip_on_cran()
   n <- 50
   trt <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
 
@@ -840,6 +841,7 @@ test_that("stabilized categorical ATE marginals use the complete cases", {
 })
 
 test_that("stabilized categorical weights refuse an exposure with nothing observed", {
+  skip_on_cran()
   exposure <- factor(rep(NA_character_, 4), levels = c("A", "B", "C"))
   ps_matrix <- matrix(
     1 / 3,

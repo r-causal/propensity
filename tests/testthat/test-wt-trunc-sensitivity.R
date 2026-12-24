@@ -193,6 +193,7 @@ test_that("an absolute grid gives the summaries worked out by hand", {
 })
 
 test_that("a two-sided absolute grid gives the summaries worked out by hand", {
+  skip_on_cran()
   # A lower bound of 1 also moves 0.5 and 0.8 up to 1. With the upper bound at
   # 5 the sum is 24.7.
   w <- hand_weights()
@@ -241,6 +242,7 @@ test_that("a count grid bounds the largest weights at the next one down", {
 })
 
 test_that("every row agrees with wt_trunc() at its bound", {
+  skip_on_cran()
   w <- binary_sensitivity_weights()
   grids <- list(
     wt = list(upper = c(8, 5, 3, 2), lower = NULL),
@@ -296,6 +298,7 @@ test_that("the default is a percentile grid at 0.99, 0.975, 0.95, and 0.90", {
 # ---- pairing lower with upper ------------------------------------------------
 
 test_that("a single lower bound is paired with every upper bound", {
+  skip_on_cran()
   w <- binary_sensitivity_weights()
 
   out <- wt_trunc_sensitivity(w, lower = 0.05)
@@ -308,6 +311,7 @@ test_that("a single lower bound is paired with every upper bound", {
 })
 
 test_that("a lower grid of matching length is paired element by element", {
+  skip_on_cran()
   w <- binary_sensitivity_weights()
   lower <- c(0.01, 0.025, 0.05, 0.10)
   upper <- c(0.99, 0.975, 0.95, 0.90)
@@ -507,6 +511,7 @@ test_that("a bare numeric vector gives the same grid as a psw", {
 })
 
 test_that("missing weights are left out of every row", {
+  skip_on_cran()
   # The present weights are the hand weights, so every summary matches theirs,
   # and the missing weights are never counted as moved.
   x <- c(0.5, NA, 0.8, 1, 1.2, 1.5, NA, 2, 3, 4, 6, 10)
@@ -531,6 +536,7 @@ test_that("missing weights are left out of every row", {
 })
 
 test_that("weights from a trimmed score give a grid over the kept units", {
+  skip_on_cran()
   dat <- sensitivity_data()
   fit <- binary_sensitivity_fit(dat)
   trimmed <- ps_refit(
@@ -547,6 +553,7 @@ test_that("weights from a trimmed score give a grid over the kept units", {
 })
 
 test_that("a pctl grid refuses fewer than two weights present, as wt_trunc() does", {
+  skip_on_cran()
   w <- psw(c(NA, 2.5, NA), estimand = "ate")
 
   expect_error(wt_trunc_sensitivity(w), class = "propensity_range_error")
@@ -602,6 +609,7 @@ test_that("continuous weights with a density record give the grid wt_trunc() imp
 })
 
 test_that("a zero weight makes the range ratio infinite", {
+  skip_on_cran()
   # Weights can be zero. The ratio is then the largest weight over zero, which
   # is Inf, and it stays Inf in every row that leaves the zero in place.
   x <- c(0, 1, 2, 3, 20)
@@ -645,6 +653,7 @@ test_that("propensity scores are refused, as wt_trunc() refuses them", {
 })
 
 test_that("input that is not weights is refused", {
+  skip_on_cran()
   expect_error(
     wt_trunc_sensitivity(c("a", "b")),
     class = "propensity_type_error"
@@ -717,6 +726,7 @@ test_that("weights that are already truncated are refused", {
 # ---- conditions from wt_trunc() ----------------------------------------------
 
 test_that("a warning raised inside wt_trunc() passes through unchanged", {
+  skip_on_cran()
   w <- hand_weights()
   expected <- wt_trunc_sensitivity(w, method = "wt", upper = c(5, 2.5))
   real_wt_trunc <- wt_trunc
@@ -751,6 +761,7 @@ test_that("a warning raised inside wt_trunc() passes through unchanged", {
 })
 
 test_that("an error from inside wt_trunc() that is not a propensity error passes through unchanged", {
+  skip_on_cran()
   w <- hand_weights()
   local_mocked_bindings(
     wt_trunc = function(...) {

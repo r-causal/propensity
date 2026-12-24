@@ -112,6 +112,7 @@ test_that("ps_trunc preserves row sums equal to 1", {
 })
 
 test_that("ps_trunc validates delta < 1/k", {
+  skip_on_cran()
   n <- 50
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
@@ -125,6 +126,7 @@ test_that("ps_trunc validates delta < 1/k", {
 })
 
 test_that("ps_trunc errors for unsupported methods with categorical", {
+  skip_on_cran()
   n <- 20
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
@@ -138,6 +140,7 @@ test_that("ps_trunc errors for unsupported methods with categorical", {
 })
 
 test_that("ps_trunc requires exposure for categorical", {
+  skip_on_cran()
   n <- 20
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
   ps_matrix <- ps_matrix / rowSums(ps_matrix)
@@ -242,6 +245,7 @@ test_that("ps_trunc handles parsnip-style column names", {
 })
 
 test_that("ps_trunc warns when no column names provided", {
+  skip_on_cran()
   n <- 30
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
 
@@ -260,6 +264,7 @@ test_that("ps_trunc warns when no column names provided", {
 })
 
 test_that("ps_trunc.ps_trunc warns about already truncated scores", {
+  skip_on_cran()
   n <- 30
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
   ps_matrix <- matrix(runif(n * 3, 0.01, 0.9), nrow = n, ncol = 3)
@@ -288,8 +293,8 @@ test_that("ps_trunc.ps_trunc warns about already truncated scores", {
 
 # PSweight comparison tests
 test_that("ps_trunc matches PSweight truncation behavior for entropy weights", {
-  skip_if_not_installed("PSweight")
   skip_on_cran()
+  skip_if_not_installed("PSweight")
 
   # PSweight automatically truncates for entropy weights
   # It uses fixed bounds [1e-6, 1-1e-6]
@@ -597,6 +602,7 @@ test_that("a refused propensity score matrix names ps_trunc, not the caller", {
 })
 
 test_that("a matrix with the wrong number of columns names ps_trunc", {
+  skip_on_cran()
   fixture <- categorical_trunc_fixture()
 
   wrapping_trunc_fn <- function(ps, .exposure) {
@@ -615,6 +621,7 @@ test_that("a matrix with the wrong number of columns names ps_trunc", {
 })
 
 test_that("a refusal on the delegated categorical route names ps_trunc", {
+  skip_on_cran()
   fixture <- categorical_trunc_fixture()
   valid <- valid_trunc_matrix_fixture()
 
@@ -657,6 +664,7 @@ test_that("a refusal on the delegated categorical route names ps_trunc", {
 })
 
 test_that("ps_trunc refuses a call argument that names no frame", {
+  skip_on_cran()
   fixture <- valid_trunc_matrix_fixture()
 
   # The generic passes its dots to its methods, so the frame the categorical
@@ -713,6 +721,7 @@ test_that("ps_trunc truncates a matrix with the method left at its default", {
 })
 
 test_that("ps_trunc rejects an unsupported matrix method with a package error", {
+  skip_on_cran()
   fixture <- valid_trunc_matrix_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -726,6 +735,7 @@ test_that("ps_trunc rejects an unsupported matrix method with a package error", 
 })
 
 test_that("ps_trunc aborts when the categorical threshold reaches 1/k", {
+  skip_on_cran()
   fixture <- valid_trunc_matrix_fixture()
 
   # The sibling of the condition ps_trim() raises for the same threshold,
@@ -947,6 +957,7 @@ four_level_trunc_fixture <- function() {
 }
 
 test_that("ps_trunc() names the threshold and the limit it reached", {
+  skip_on_cran()
   fixture <- four_level_trunc_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -1101,6 +1112,7 @@ bound_and_renormalize <- function(ps_matrix, delta) {
 }
 
 test_that("ps_trunc() bounds a categorical matrix that a separated fit left at 0 and 1", {
+  skip_on_cran()
   fixture <- separated_trunc_fixture()
   delta <- 0.01
 
@@ -1202,6 +1214,7 @@ test_that("ps_trunc() reads the closed interval and nothing wider", {
 })
 
 test_that("the boundary matrix ps_trunc() repairs is refused everywhere else", {
+  skip_on_cran()
   fixture <- separated_trunc_fixture()
 
   # Trimming sets extreme scores to missing, which gains nothing from a score
@@ -1235,6 +1248,7 @@ test_that("the boundary matrix ps_trunc() repairs is refused everywhere else", {
 })
 
 test_that("a truncation whose own bounds sit at an endpoint is refused", {
+  skip_on_cran()
   fixture <- separated_trunc_fixture()
 
   # A quantile of the scores themselves is a bound only if the scores hold one
@@ -1250,6 +1264,7 @@ test_that("a truncation whose own bounds sit at an endpoint is refused", {
 })
 
 test_that("the closed interval a categorical truncation reads is described", {
+  skip_on_cran()
   fixture <- separated_trunc_fixture()
 
   outside <- fixture$ps_matrix

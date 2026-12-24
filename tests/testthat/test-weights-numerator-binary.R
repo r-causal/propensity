@@ -235,6 +235,7 @@ test_that("a binary numerator model must model the exposure with a binomial fami
 })
 
 test_that("a binary numerator model fit to other observations is refused", {
+  skip_on_cran()
   # A model fit to a different number of observations has one numerator for each
   # of its own units and none for the units here, so it is refused rather than
   # recycled against them.
@@ -256,6 +257,7 @@ test_that("a binary numerator model fit to other observations is refused", {
 })
 
 test_that("a binary numerator model fit with case weights is refused", {
+  skip_on_cran()
   # The refusal a dose's numerator model takes, taken here for the same
   # reasons: the numerator is a probability in the sample the weights are being
   # built for, and a fit made under case weights reports it for a reweighted
@@ -310,6 +312,7 @@ test_that("a binary numerator model and a stabilization score are two numerators
 })
 
 test_that("a numerator model of the wrong exposure type is refused either way", {
+  skip_on_cran()
   # Which numerator a model estimates is a statement about the exposure it
   # models, so a model of a binary exposure names no density for a dose to
   # divide by and a model of a dose names no probability for a binary exposure

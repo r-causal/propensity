@@ -1,9 +1,9 @@
 # Tests comparing propensity package categorical weights to WeightIt and PSweight
 
 test_that("categorical weights match WeightIt for all estimands", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
   skip_if_not_installed("nnet")
-  skip_on_cran()
 
   # Note: WeightIt uses its own multinom_weightit() implementation for multi-category
   # treatments while we use nnet::multinom. Small differences are expected due to
@@ -124,9 +124,9 @@ test_that("categorical weights match WeightIt for all estimands", {
 })
 
 test_that("categorical weights produce same treatment effect estimates as PSweight", {
+  skip_on_cran()
   skip_if_not_installed("PSweight")
   skip_if_not_installed("nnet")
-  skip_on_cran()
 
   # Create test dataset with 3-category treatment
   set.seed(456)
@@ -241,9 +241,9 @@ test_that("categorical weights produce same treatment effect estimates as PSweig
 })
 
 test_that("categorical weights handle 4+ categories correctly", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
   skip_if_not_installed("nnet")
-  skip_on_cran()
 
   # Create test dataset with 4-category treatment
   set.seed(789)
@@ -301,9 +301,9 @@ test_that("categorical weights handle 4+ categories correctly", {
 })
 
 test_that("stabilized categorical ATE weights match WeightIt", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
   skip_if_not_installed("nnet")
-  skip_on_cran()
 
   set.seed(101)
   n <- 200
@@ -356,9 +356,9 @@ test_that("stabilized categorical ATE weights match WeightIt", {
 })
 
 test_that("categorical weights work with parsnip models", {
+  skip_on_cran()
   skip_if_not_installed("parsnip")
   skip_if_not_installed("nnet")
-  skip_on_cran()
 
   set.seed(202)
   n <- 200

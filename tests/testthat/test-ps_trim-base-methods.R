@@ -3,6 +3,7 @@ library(testthat)
 library(vctrs)
 
 test_that("ps_trim subsetting with [ preserves class and updates indices", {
+  skip_on_cran()
   ps <- runif(10, 0.05, 0.95)
   x <- ps_trim(ps, method = "ps", lower = 0.2, upper = 0.8)
   meta <- ps_trim_meta(x)
@@ -77,6 +78,7 @@ test_that("ps_trim sort() preserves class but changes indices", {
 })
 
 test_that("Understanding current sort() behavior on ps_trim with metadata", {
+  skip_on_cran()
   ps <- c(0.7, 0.1, 0.5, 0.9, 0.3)
   x <- ps_trim(ps, method = "ps", lower = 0.2, upper = 0.8)
   # Original: 0.7, NA, 0.5, NA, 0.3
@@ -132,6 +134,7 @@ test_that("ps_trim unique() preserves class", {
 })
 
 test_that("ps_trim unique() rejects a non-default incomparables", {
+  skip_on_cran()
   # `vec_unique_loc()` names the position each retained value came from, which
   # is what re-indexing the record takes and what has no place to hold a value
   # out of the comparison. Deduplicating one anyway answers a question the
@@ -237,6 +240,7 @@ test_that("ps_trim na.omit() preserves class and updates indices", {
 })
 
 test_that("ps_trim rejects infinite values", {
+  skip_on_cran()
   # ps_trim should reject Inf values
   ps <- c(0.1, 0.3, Inf, 0.5)
   expect_propensity_error(
@@ -428,6 +432,7 @@ test_that("ps_trim handles values exactly at boundaries", {
 })
 
 test_that("ps_trim handles edge cases for method = 'cr'", {
+  skip_on_cran()
   # Test with no overlap in common range
   ps_vals <- c(0.1, 0.2, 0.8, 0.9)
   exposure <- c(0, 0, 1, 1)

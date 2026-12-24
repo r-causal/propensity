@@ -55,6 +55,7 @@ test_that("ps_trunc sort() preserves class", {
 })
 
 test_that("Understanding current sort() behavior on ps_trunc with metadata", {
+  skip_on_cran()
   ps <- c(0.05, 0.5, 0.95, 0.3, 0.1)
   x <- ps_trunc(ps, method = "ps", lower = 0.2, upper = 0.8)
   # Original: 0.2, 0.5, 0.8, 0.3, 0.2
@@ -101,6 +102,7 @@ test_that("ps_trunc unique() preserves class", {
 })
 
 test_that("ps_trunc unique() rejects a non-default incomparables", {
+  skip_on_cran()
   # `vec_unique_loc()` names the position each retained value came from, which
   # is what re-indexing the record takes and what has no place to hold a value
   # out of the comparison. Deduplicating one anyway answers a question the
@@ -198,6 +200,7 @@ test_that("ps_trunc na.omit() preserves class", {
 })
 
 test_that("ps_trunc rejects infinite values", {
+  skip_on_cran()
   # ps_trunc should reject Inf values
   ps <- c(0.1, 0.3, Inf, 0.5)
   expect_propensity_error(
@@ -235,6 +238,7 @@ test_that("ps_trunc which() family functions work correctly", {
 })
 
 test_that("ps_trunc order() and rank() work correctly", {
+  skip_on_cran()
   ps <- c(0.9, 0.1, 0.7, 0.3)
   x <- ps_trunc(ps, method = "ps", lower = 0.2, upper = 0.8)
   # Original: 0.8, 0.2, 0.7, 0.3

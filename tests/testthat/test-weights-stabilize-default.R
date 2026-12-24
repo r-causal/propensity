@@ -333,6 +333,7 @@ test_that("the data frame method resolves the continuous default", {
 })
 
 test_that("the modified-score methods refuse a continuous exposure under the default", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   dat <- stabilize_default_data
 

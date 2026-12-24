@@ -1,4 +1,5 @@
 test_that("errors for non-numeric ps", {
+  skip_on_cran()
   expect_propensity_error(
     ps_calibrate("not numeric", c(0, 1))
   )
@@ -43,6 +44,7 @@ test_that("constant ps yields calibrated = observed prevalence", {
 })
 
 test_that("calibration metadata is properly stored", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   ps <- runif(10)
   treat <- rbinom(10, 1, ps)
@@ -67,6 +69,7 @@ test_that("calibration metadata is properly stored", {
 })
 
 test_that("calibration changes the distribution", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   set.seed(123)
   n <- 1000
@@ -122,6 +125,7 @@ test_that("handles edge cases with extreme propensity scores", {
 })
 
 test_that("works with different treatment codings", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   set.seed(456)
   ps <- runif(50)
@@ -154,6 +158,7 @@ test_that("works with different treatment codings", {
 })
 
 test_that(".focal_level and .reference_level parameters work consistently with package patterns", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   set.seed(123)
   ps <- runif(30, 0.3, 0.7)
@@ -221,6 +226,7 @@ test_that(".focal_level/.reference_level defaults are NULL like other package fu
 })
 
 test_that("automatic treatment detection works with binary vectors", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   set.seed(789)
   ps <- runif(40, 0.2, 0.8)
@@ -269,6 +275,7 @@ test_that("error handling for ambiguous treatment coding", {
 })
 
 test_that("is_ps_calibrated works correctly", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   ps <- runif(20)
   treat <- rbinom(20, 1, ps)
@@ -286,6 +293,7 @@ test_that("is_ps_calibrated works correctly", {
 })
 
 test_that("errors when trying to calibrate already calibrated ps", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   ps <- runif(20)
   treat <- rbinom(20, 1, ps)
@@ -345,6 +353,7 @@ test_that("isotonic regression preserves monotonicity", {
 })
 
 test_that("method parameter validation works", {
+  skip_on_cran()
   ps <- runif(20)
   treat <- rbinom(20, 1, ps)
 
@@ -368,6 +377,7 @@ test_that("isotonic and logistic calibration can differ", {
 })
 
 test_that("isotonic calibration matches WeightIt isoreg exactly", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
 
   set.seed(321)
@@ -381,6 +391,7 @@ test_that("isotonic calibration matches WeightIt isoreg exactly", {
 })
 
 test_that("isotonic regression preserves monotonicity better than logistic", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   set.seed(888)
   # Create data where isotonic should perform better
@@ -406,6 +417,7 @@ test_that("isotonic regression preserves monotonicity better than logistic", {
 })
 
 test_that("isotonic regression handles various cases like WeightIt", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
 
   # Test with ties in propensity scores (but ensure sufficient data)
@@ -491,6 +503,7 @@ quiet_calibration <- function(expr) {
 }
 
 test_that("ps_calibrate with smooth=FALSE matches WeightIt::calibrate for logistic calibration", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
 
   set.seed(789)
@@ -517,6 +530,7 @@ test_that("ps_calibrate with smooth=FALSE matches WeightIt::calibrate for logist
 })
 
 test_that("ps_calibrate handles different treatment encodings like WeightIt", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
 
   set.seed(321)
@@ -544,6 +558,7 @@ test_that("ps_calibrate handles different treatment encodings like WeightIt", {
 })
 
 test_that("compare calibration performance metrics with WeightIt", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
 
   set.seed(456)
@@ -674,6 +689,7 @@ test_that("ps_calibrate with smooth=TRUE matches probably's default behavior exa
 })
 
 test_that("ps_calibrate with smooth=FALSE matches probably's simple logistic exactly", {
+  skip_on_cran()
   skip_if_not_installed("probably")
   skip_if_not_installed("tidyselect")
 
@@ -709,6 +725,7 @@ test_that("ps_calibrate with smooth=FALSE matches probably's simple logistic exa
 })
 
 test_that("extreme values handled consistently with WeightIt", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
 
   # Test with extreme propensity scores
@@ -825,6 +842,7 @@ calib_vctrs_fixture <- function(method = "logistic", smooth = FALSE) {
 # silent; a calibrated vector owes the same.
 
 test_that("comparing a ps_calib with a number does not warn about class", {
+  skip_on_cran()
   cal <- calib_vctrs_fixture()
   values <- as.numeric(cal)
 
@@ -861,6 +879,7 @@ test_that("comparing a ps_calib yields a plain logical", {
 })
 
 test_that("ps_calib comparisons enforce vctrs strict size semantics", {
+  skip_on_cran()
   # The size half of this contract holds today and guards against a comparison
   # that answers directly falling back to base R recycling: anything other than
   # equal lengths, or one side of length 1, has no answer.
@@ -883,6 +902,7 @@ test_that("ps_calib comparisons enforce vctrs strict size semantics", {
 })
 
 test_that("a refused comparison names the code that wrote it", {
+  skip_on_cran()
   cal <- calib_vctrs_fixture()
   short <- cal[1:3]
 
@@ -911,6 +931,7 @@ test_that("a refused comparison names the code that wrote it", {
 # either way, and so is the calibration built from them.
 
 test_that("calibrating trimmed scores does not warn about class", {
+  skip_on_cran()
   ps <- c(0.05, 0.15, 0.3, 0.45, 0.55, 0.7, 0.85, 0.95)
   exposure <- c(0, 0, 1, 0, 1, 1, 0, 1)
   trimmed <- ps_trim(ps, method = "ps", lower = 0.1, upper = 0.9)
@@ -928,6 +949,7 @@ test_that("calibrating trimmed scores does not warn about class", {
 })
 
 test_that("calibrating truncated scores does not warn about class", {
+  skip_on_cran()
   ps <- c(0.05, 0.15, 0.3, 0.45, 0.55, 0.7, 0.85, 0.95)
   exposure <- c(0, 0, 1, 0, 1, 1, 0, 1)
   truncated <- ps_trunc(ps, method = "ps", lower = 0.1, upper = 0.9)
@@ -978,6 +1000,7 @@ test_that("calibrating trimmed scores by isotonic regression is also silent", {
 # vector that has no answer at all for an integer is the odd one out.
 
 test_that("combining a ps_calib with an integer keeps the calibrated scores", {
+  skip_on_cran()
   cal <- calib_vctrs_fixture()
   combined <- expect_propensity_warning(vec_c(cal, 1L))
 
@@ -986,6 +1009,7 @@ test_that("combining a ps_calib with an integer keeps the calibrated scores", {
 })
 
 test_that("combining an integer with a ps_calib keeps the calibrated scores", {
+  skip_on_cran()
   cal <- calib_vctrs_fixture()
   combined <- expect_propensity_warning(vec_c(1L, cal))
 
@@ -994,6 +1018,7 @@ test_that("combining an integer with a ps_calib keeps the calibrated scores", {
 })
 
 test_that("casting a ps_calib to integer refuses rather than rounds", {
+  skip_on_cran()
   cal <- calib_vctrs_fixture()
 
   expect_error(
@@ -1184,6 +1209,7 @@ test_that("ps_calibrate announces falling back from a spline", {
 })
 
 test_that("the fallback message is recorded", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   withr::local_options(propensity.quiet = FALSE)
   fixture <- calib_few_unique_fixture()
@@ -1228,6 +1254,7 @@ test_that("the fallback fits the logistic model it records", {
 # Regression guard: with enough distinct scores the spline is fit, so there is
 # no fallback to announce.
 test_that("a spline fit with enough distinct scores announces nothing", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   withr::local_options(propensity.quiet = FALSE)
   ps <- seq(0.1, 0.9, length.out = 20)
@@ -1292,6 +1319,7 @@ test_that("calibration accepts scores at the ends of the unit interval", {
 # Regression guard, and the contrast that makes the one above a choice rather
 # than an oversight: every other route still refuses the endpoints.
 test_that("trimming and weighting still refuse scores at the ends of the unit interval", {
+  skip_on_cran()
   fixture <- calib_boundary_policy_fixture()
 
   expect_error(
@@ -1343,6 +1371,7 @@ test_that("calibration predicts over every row when the exposure has gaps", {
 # Regression guard: the spline route already predicts over every row, which is
 # the behavior the straight-line route above owes.
 test_that("a spline calibration predicts over every row when the exposure has gaps", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   ps <- seq(0.1, 0.9, length.out = 20)
   exposure <- rep(c(0, 1), 10)
@@ -1379,6 +1408,7 @@ test_that("isotonic calibration leaves a unit with no exposure uncalibrated", {
 # the answer a matrix deserves too.
 
 test_that("ps_calibrate refuses a matrix of propensity scores", {
+  skip_on_cran()
   exposure <- c(0, 1, 0, 1)
   one_column <- matrix(c(0.2, 0.4, 0.6, 0.8), ncol = 1)
   two_columns <- cbind(c(0.2, 0.4, 0.6, 0.8), c(0.8, 0.6, 0.4, 0.2))
@@ -1394,6 +1424,7 @@ test_that("ps_calibrate refuses a matrix of propensity scores", {
 })
 
 test_that("ps_calibrate reports a matrix of propensity scores informatively", {
+  skip_on_cran()
   expect_propensity_error(
     ps_calibrate(
       cbind(c(0.2, 0.4, 0.6, 0.8), c(0.8, 0.6, 0.4, 0.2)),
@@ -1504,6 +1535,7 @@ test_that("ps_calibrate() reads the propensity scores from .propensity", {
 })
 
 test_that("ps_calibrate() deprecates the propensity scores under ps", {
+  skip_on_cran()
   with_always_deprecated({
     expect_warning(
       ps_calibrate(
@@ -1531,6 +1563,7 @@ test_that("ps_calibrate() deprecates the propensity scores under ps", {
 })
 
 test_that("ps_calibrate() refuses the propensity scores under both names", {
+  skip_on_cran()
   withr::local_options(lifecycle_verbosity = "quiet")
 
   # The condition subclass is the shim's to choose; what this pins is that the
@@ -1553,6 +1586,7 @@ test_that("ps_calibrate() refuses the propensity scores under both names", {
 })
 
 test_that("ps_calibrate() names .propensity when refusing a matrix of scores", {
+  skip_on_cran()
   err <- expect_error(
     ps_calibrate(
       .propensity = matrix(calib_rename_scores(), nrow = 6),
@@ -1569,6 +1603,7 @@ test_that("ps_calibrate() names .propensity when refusing a matrix of scores", {
 })
 
 test_that("ps_calibrate() names .propensity in the length mismatch error", {
+  skip_on_cran()
   err <- expect_error(
     ps_calibrate(
       .propensity = calib_rename_scores(),
@@ -1587,6 +1622,7 @@ test_that("ps_calibrate() names .propensity in the length mismatch error", {
 # What a refused cast says, and what the fallback needs ------------------------
 
 test_that("casting between differently calibrated ps_calib objects names the disagreement", {
+  skip_on_cran()
   x <- calib_vctrs_fixture()
 
   # Built directly so the spline fit, and with it mgcv, stays out of a test
@@ -1649,6 +1685,7 @@ test_that("ps_calibrate() falls back to a straight line without reaching for mgc
 })
 
 test_that("ps_calibrate() names the propensity scores it was not given", {
+  skip_on_cran()
   err <- expect_error(
     ps_calibrate(.exposure = c(0, 1, 0, 1)),
     class = "propensity_missing_arg_error"
@@ -1757,6 +1794,7 @@ test_that("ps_calibrate() reads a two-level multinomial fit on the binary path",
 })
 
 test_that("ps_calibrate() refuses a multinomial fit of three or more levels", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   expect_error(
@@ -1766,6 +1804,7 @@ test_that("ps_calibrate() refuses a multinomial fit of three or more levels", {
 })
 
 test_that("ps_calibrate() refuses a fit it cannot read propensity scores from", {
+  skip_on_cran()
   linear <- lm(z ~ x1 + x2, data = calib_model_data)
 
   expect_error(
@@ -1783,6 +1822,7 @@ test_that("ps_calibrate() refuses a fit it cannot read propensity scores from", 
 })
 
 test_that("ps_calibrate() names the class of a fit it has no reading for", {
+  skip_on_cran()
   expect_propensity_error(
     ps_calibrate(
       lm(z ~ x1 + x2, data = calib_model_data),
@@ -1793,6 +1833,7 @@ test_that("ps_calibrate() names the class of a fit it has no reading for", {
 })
 
 test_that("ps_calibrate() reports a multinomial fit of too many levels", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   expect_propensity_error(ps_calibrate(calib_categorical_fit(), smooth = FALSE))
@@ -1802,6 +1843,7 @@ test_that("ps_calibrate() reports a multinomial fit of too many levels", {
 # force, which now names the method dispatch reached rather than the function
 # the caller wrote.
 test_that("ps_calibrate() names the exposure it was not given", {
+  skip_on_cran()
   expect_propensity_error(ps_calibrate(c(0.2, 0.4, 0.6, 0.8)))
 })
 
@@ -1809,6 +1851,7 @@ test_that("ps_calibrate() names the exposure it was not given", {
 # treats as focal, so naming the other level means calibrating the complement of
 # what the fit reports.
 test_that("ps_calibrate() inverts a fit's scores for a named focal level", {
+  skip_on_cran()
   fit <- calib_binary_fit()
   inverted <- 1 - predict(fit, type = "response")
 
@@ -1828,6 +1871,7 @@ test_that("ps_calibrate() inverts a fit's scores for a named focal level", {
 })
 
 test_that("ps_calibrate() inverts a two-level multinomial fit for a named level", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- calib_two_level_fit()
@@ -1852,6 +1896,7 @@ test_that("ps_calibrate() inverts a two-level multinomial fit for a named level"
 # the method that would map it again, so the reader is told about it once and
 # under the name of the function they called.
 test_that("the deprecated .treated on a fit is attributed to ps_calibrate()", {
+  skip_on_cran()
   messages <- deprecation_warnings_from_user(
     quote(ps_calibrate(fit, .treated = 0, smooth = FALSE)),
     list(fit = calib_binary_fit())

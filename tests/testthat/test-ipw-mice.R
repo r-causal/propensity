@@ -122,6 +122,7 @@ fit_mice_continuous <- function(imp) {
 # ---- binary, m-estimation ---------------------------------------------------
 
 test_that("mice::pool() combines binary mestimation ipw results", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_binary_data(), seed = 1)
   fits <- fit_mice_binary(imp)

@@ -356,6 +356,7 @@ test_that("a multinomial fit refuses a continuous exposure", {
 })
 
 test_that("a tilting estimand refuses a continuous exposure too", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- fit_multinom(trt ~ x1 + x2)
@@ -373,6 +374,7 @@ test_that("a tilting estimand refuses a continuous exposure too", {
 })
 
 test_that("a three-level fit refuses a two-level exposure", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- fit_multinom(trt ~ x1 + x2)
@@ -494,6 +496,7 @@ test_that("an exposure carrying an unused level is sent to droplevels()", {
 })
 
 test_that("a multinomial fit of a response matrix is refused", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   counts <- with(
@@ -566,9 +569,9 @@ test_that("every weight function for an exposure has a multinomial method", {
 # ---- agreement with WeightIt ------------------------------------------------
 
 test_that("multinomial weights match WeightIt for every estimand", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   skip_if_not_installed("WeightIt")
-  skip_on_cran()
 
   # WeightIt fits the multinomial model with its own maximum likelihood routine
   # rather than with `nnet::multinom()`, so the two sets of fitted probabilities

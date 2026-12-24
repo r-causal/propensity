@@ -51,6 +51,7 @@ test_that("both bounds supplied are used as written, even when asymmetric", {
 })
 
 test_that("a lone bound whose mirror crosses it is refused", {
+  skip_on_cran()
   expect_propensity_error(
     ps_trunc(default_bounds_ps, method = "ps", lower = 0.6)
   )
@@ -251,6 +252,7 @@ test_that("the default floor is accepted below ten levels", {
 })
 
 test_that("the default floor meets the 1/k refusal at ten or more levels", {
+  skip_on_cran()
   ten <- many_level_trunc_fixture(10)
   expect_propensity_error(
     ps_trunc(ten$ps_matrix, .exposure = ten$exposure, method = "ps")

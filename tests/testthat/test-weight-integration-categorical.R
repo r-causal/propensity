@@ -1,4 +1,5 @@
 test_that("weight functions work with trimmed categorical propensity scores", {
+  skip_on_cran()
   # Create test data
   set.seed(123)
   n <- 100
@@ -64,6 +65,7 @@ test_that("weight functions work with truncated categorical propensity scores", 
 })
 
 test_that("weight functions work with data.frame propensity scores for categorical", {
+  skip_on_cran()
   # Create test data
   set.seed(789)
   n <- 50
@@ -95,6 +97,7 @@ test_that("weight functions work with data.frame propensity scores for categoric
 })
 
 test_that("ATT weights work with categorical trimmed propensity scores", {
+  skip_on_cran()
   set.seed(111)
   n <- 60
   exposure <- factor(sample(

@@ -303,6 +303,7 @@ test_that("continuous weights record where the residual spread came from", {
 })
 
 test_that("continuous weights record a single supplied spread as its value", {
+  skip_on_cran()
   # A spread that is one number describes the conditional density of every unit,
   # so it is a constant the ratio can be rebuilt from and the record keeps it.
   # A pooled spread is a function of the data rather than a number the caller
@@ -320,6 +321,7 @@ test_that("continuous weights record a single supplied spread as its value", {
 })
 
 test_that("combining weights spread by different numbers drops the density", {
+  skip_on_cran()
   # Two records that agree on everything but the number the spread was fixed at
   # describe two different ratios, so the combination is described by neither.
   first <- continuous_records_psw(.sigma = 0.12)
@@ -338,6 +340,7 @@ test_that("combining weights spread by different numbers drops the density", {
 })
 
 test_that("combining weights stabilized on different models drops the density", {
+  skip_on_cran()
   # A numerator model is compared by what it says rather than by identity, the
   # way the density specification is: a fit carries the frame it was made in
   # and the call that made it, so the same numerator fit in two calls would
@@ -375,6 +378,7 @@ test_that("combining weights stabilized on different models drops the density", 
 })
 
 test_that("continuous censoring weights record both", {
+  skip_on_cran()
   w <- muffle_variance_warning(wt_cens(
     records_mu,
     records_exposure,
@@ -495,6 +499,7 @@ test_that("printing continuous weights writes the density record under them", {
 })
 
 test_that("the footer tells apart weights whose values print alike", {
+  skip_on_cran()
   # Two sets of weights built from different families carry the same estimand
   # and, to a reader of the numbers, much the same weights. What each is a ratio
   # of is the difference between them, and it is the footer that says so.
@@ -540,6 +545,7 @@ test_that("the footer follows the record through a shorter slice", {
 })
 
 test_that("weights that lost the record print no footer", {
+  skip_on_cran()
   first <- continuous_records_psw(.sigma = 0.12)
   second <- continuous_records_psw(.sigma = 0.2)
 
@@ -554,6 +560,7 @@ test_that("weights that lost the record print no footer", {
 })
 
 test_that("the printed weights read as they are pinned", {
+  skip_on_cran()
   # The whole of what printing writes, for weights that carry a record and for
   # weights that do not: the footer is user-visible output, and the header and
   # the values under it are what they were before there was one.
@@ -589,6 +596,7 @@ test_that("the records survive operations that change the length", {
 })
 
 test_that("the records survive a model frame", {
+  skip_on_cran()
   # An outcome model shortens its weights column for the rows it drops, in C,
   # and re-attaches the original variable's attributes to the result. Both
   # records describe the exposure rather than the units, so both mean the same
@@ -646,6 +654,7 @@ test_that("the records survive arithmetic", {
 })
 
 test_that("arithmetic that leaves the result unstabilized drops the numerator", {
+  skip_on_cran()
   # A numerator is what the weights were divided into, and a product only half
   # of which was divided by it was not. The merge already drops the
   # stabilization status and the score there, and the numerator fields of the
@@ -763,6 +772,7 @@ test_that("combining weights whose densities disagree drops the density", {
 })
 
 test_that("combining a binary and a continuous psw drops both records", {
+  skip_on_cran()
   binary <- wt_ate(
     records_binary_ps,
     records_binary_exposure,
@@ -791,6 +801,7 @@ test_that("combining a binary and a continuous psw drops both records", {
 })
 
 test_that("a dropped record stays dropped however the inputs are ordered", {
+  skip_on_cran()
   # vctrs settles the common type two inputs at a time, so a third input meets a
   # prototype the earlier pair has already taken the record off. Carrying it
   # back from an input that has nothing left to disagree with would make the
@@ -818,6 +829,7 @@ test_that("a dropped record stays dropped however the inputs are ordered", {
 # ---- the records are not part of the type -----------------------------------
 
 test_that("weights that differ only in these records cast to each other", {
+  skip_on_cran()
   # A cast asks whether one set of weights can be read as another's type. The
   # type is what the weights are: their estimand, their stabilization, and which
   # modification of the propensity scores they were built from. What exposure
@@ -879,6 +891,7 @@ test_that("weights from a trimmed propensity score carry the records", {
 })
 
 test_that("weights from a truncated propensity score carry the records", {
+  skip_on_cran()
   # The same holds for a conditional mean bounded as if it were a propensity
   # score.
   truncated <- ps_trunc(records_mu, method = "ps", lower = 0.25, upper = 0.8)
@@ -905,6 +918,7 @@ test_that("weights from a truncated propensity score carry the records", {
 })
 
 test_that("weights from a calibrated propensity score carry the records", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   # Calibration maps propensity scores onto the observed rate of a two-level
   # exposure, so the calibrated route is a binary one and has only the exposure
@@ -928,6 +942,7 @@ test_that("weights from a calibrated propensity score carry the records", {
 })
 
 test_that("weights from a calibrated score that was trimmed carry the calibration", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   # Trimming and truncation read the scores a calibrated object holds and
   # record the calibration in their own metadata, so the weights built from one

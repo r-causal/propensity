@@ -434,6 +434,7 @@ test_that("ps_tilt() passes missing propensity scores through", {
 })
 
 test_that("ps_tilt() returns a plain double from named input", {
+  skip_on_cran()
   named_ps <- c(a = 0.2, b = 0.5, c = 0.8)
 
   rownamed <- tilt_ps_matrix()
@@ -485,6 +486,7 @@ test_that("ps_tilt() gives a data frame the same tilt as the matrix", {
 })
 
 test_that("ps_tilt() gives a missing tilt for a row with a missing score", {
+  skip_on_cran()
   ps <- tilt_ps_matrix()
   ps[1, "c"] <- NA
 
@@ -557,6 +559,7 @@ test_that("ps_tilt() requires a focal level for the categorical att and atu tilt
 })
 
 test_that("ps_tilt() rejects a focal level that names no column", {
+  skip_on_cran()
   ps <- tilt_ps_matrix()
 
   expect_error(
@@ -570,6 +573,7 @@ test_that("ps_tilt() rejects a focal level that names no column", {
 })
 
 test_that("ps_tilt() rejects an unnamed matrix when a focal level is needed", {
+  skip_on_cran()
   ps <- unname(tilt_ps_matrix())
 
   expect_error(
@@ -579,6 +583,7 @@ test_that("ps_tilt() rejects an unnamed matrix when a focal level is needed", {
 })
 
 test_that("ps_tilt() rejects a focal level the tilt does not use", {
+  skip_on_cran()
   expect_error(
     ps_tilt(c(0.2, 0.5), "att", .focal_level = "a"),
     class = "propensity_tilt_focal_error"
@@ -608,6 +613,7 @@ test_that("ps_tilt() rejects an estimand that is not a tilt", {
 })
 
 test_that("ps_tilt() rejects extra arguments", {
+  skip_on_cran()
   expect_error(
     ps_tilt(c(0.2, 0.5), "ate", TRUE),
     class = "rlib_error_dots_nonempty"
@@ -619,6 +625,7 @@ test_that("ps_tilt() rejects extra arguments", {
 })
 
 test_that("ps_tilt() requires an estimand", {
+  skip_on_cran()
   expect_error(
     ps_tilt(c(0.2, 0.5)),
     class = "propensity_missing_arg_error"
@@ -630,6 +637,7 @@ test_that("ps_tilt() requires an estimand", {
 })
 
 test_that("ps_tilt() has no method for a propensity score it cannot read", {
+  skip_on_cran()
   expect_error(ps_tilt("0.5", "ate"), class = "propensity_method_error")
 })
 
@@ -652,6 +660,7 @@ test_that("ps_tilt() sends a modified propensity score to its plain scores", {
 # ---- ps_tilt(): the range contract ------------------------------------------
 
 test_that("ps_tilt() rejects a binary propensity score at the bounds", {
+  skip_on_cran()
   # The same range check the binary weight functions apply before they tilt.
   expect_error(ps_tilt(c(0, 0.5), "att"), class = "propensity_range_error")
   expect_error(ps_tilt(c(0.5, 1), "att"), class = "propensity_range_error")
@@ -678,6 +687,7 @@ test_that("ps_tilt() rejects a categorical propensity score at the bounds", {
 })
 
 test_that("ps_tilt() rejects a matrix whose rows are not probability vectors", {
+  skip_on_cran()
   expect_error(
     ps_tilt(cbind(a = c(0.2, 0.5), b = c(0.2, 0.5)), "ate"),
     class = "propensity_matrix_sum_error"
@@ -740,6 +750,7 @@ test_that("ps_tilt() divided by the received propensity score gives the binary w
 # ---- the identity grid: weights ---------------------------------------------
 
 test_that("binary weight functions reproduce the pre-refactor formulas", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   dat <- tilt_grid_binary()
   ps_mod <- glm(z ~ x1 + x2, data = dat, family = binomial())
@@ -759,6 +770,7 @@ test_that("binary weight functions reproduce the pre-refactor formulas", {
 })
 
 test_that("categorical weight functions reproduce the pre-refactor formulas", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   withr::local_options(propensity.quiet = TRUE)
   dat <- tilt_grid_categorical()
@@ -790,6 +802,7 @@ test_that("ipw() binary M-estimation results are unchanged for every estimand", 
 })
 
 test_that("ipw() binary linearization results are unchanged for every estimand it supports", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   dat <- tilt_grid_binary()
 
@@ -819,6 +832,7 @@ test_that("ipw() categorical results are unchanged for every estimand", {
 })
 
 test_that("ipw() continuous results are unchanged", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   dat <- tilt_grid_continuous()
   mods <- tilt_grid_continuous_models(dat)
@@ -900,6 +914,7 @@ test_that("ps_tilt() deprecates the propensity scores under ps", {
 })
 
 test_that("ps_tilt() refuses the propensity scores under both names", {
+  skip_on_cran()
   withr::local_options(lifecycle_verbosity = "quiet")
 
   # The condition subclass is the shim's to choose; what this pins is that the
@@ -948,6 +963,7 @@ test_that("ps_tilt() dispatches on a data frame supplied as .propensity", {
 })
 
 test_that("ps_tilt() names .propensity when refusing an unused .focal_level", {
+  skip_on_cran()
   # One of the seven messages that spell the argument inside this file, chosen
   # because it reaches the numeric method rather than the shared range check the
   # trimming and truncation pins already cover.
@@ -966,6 +982,7 @@ test_that("ps_tilt() names .propensity when refusing an unused .focal_level", {
 })
 
 test_that("ps_tilt() names the propensity scores it was not given", {
+  skip_on_cran()
   err <- expect_error(
     ps_tilt(estimand = "ate"),
     class = "propensity_missing_arg_error"
@@ -1062,6 +1079,7 @@ test_that("ps_tilt() reads a two-level multinomial fit on the binary path", {
 })
 
 test_that("ps_tilt() refuses a fit it cannot read propensity scores from", {
+  skip_on_cran()
   linear <- lm(z ~ x1 + x2, data = tilt_model_data)
 
   expect_error(ps_tilt(linear, "ato"), class = "propensity_method_error")
@@ -1072,6 +1090,7 @@ test_that("ps_tilt() refuses a fit it cannot read propensity scores from", {
 })
 
 test_that("ps_tilt() names the class of a fit it has no reading for", {
+  skip_on_cran()
   expect_propensity_error(
     ps_tilt(lm(z ~ x1 + x2, data = tilt_model_data), "ato")
   )

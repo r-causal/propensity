@@ -69,6 +69,7 @@ test_that("vec_cast works for psw and double", {
 })
 
 test_that("vec_cast works for psw and integer with precision checks", {
+  skip_on_cran()
   x <- psw(c(1, 2, 3), estimand = "ate")
 
   # Cast to integer
@@ -326,6 +327,7 @@ test_that("casting between psw objects describing the same weights succeeds", {
 })
 
 test_that("assigning weights for another estimand into a psw refuses", {
+  skip_on_cran()
   w <- psw(c(1, 2), estimand = "ate")
 
   expect_error(
@@ -420,6 +422,7 @@ test_that("combining a psw with an integer keeps the weights", {
 })
 
 test_that("a psw and an integer meet in the doubles", {
+  skip_on_cran()
   w <- psw(c(1.5, 2.5), estimand = "ate")
 
   expect_warning(
@@ -436,6 +439,7 @@ test_that("a psw and an integer meet in the doubles", {
 })
 
 test_that("casting a psw to integer refuses rather than rounds", {
+  skip_on_cran()
   # Regression guard. The common type moving to double is about where the two
   # meet on their own; a cast the caller wrote still answers for the loss.
   expect_error(
@@ -726,6 +730,7 @@ test_that("a full-length psw subset keeps the trimming record", {
 })
 
 test_that("length-preserving psw arithmetic keeps truncation and calibration records", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   truncated <- truncated_psw()
   trunc_meta <- ps_trunc_meta(truncated)
@@ -753,6 +758,7 @@ test_that("shortening a psw with `[` re-indexes the trimming record", {
 })
 
 test_that("shortening a psw by a slice drops the trimming record's positions silently", {
+  skip_on_cran()
   w <- trimmed_psw()
 
   sliced <- expect_silent(vec_slice(w, 1:2))
@@ -845,6 +851,7 @@ test_that("combining calibrated psw objects keeps a calibration record they shar
 })
 
 test_that("combining psw objects keeps a calibration record only one records", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   calibrated <- calibrated_psw()
   calib_meta <- ps_calib_meta(calibrated)
@@ -864,6 +871,7 @@ test_that("combining psw objects keeps a calibration record only one records", {
 })
 
 test_that("combining psw objects drops calibration records that disagree", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   smoothed <- calibrated_psw()
   unsmoothed <- unsmoothed_calibrated_psw()
@@ -889,6 +897,7 @@ test_that("combining psw objects drops calibration records that disagree", {
 })
 
 test_that("a psw product drops calibration records that disagree", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   out <- collect_warning_classes(calibrated_psw() * unsmoothed_calibrated_psw())
   expect_identical(out$classes, "propensity_metadata_conflict_warning")
@@ -897,6 +906,7 @@ test_that("a psw product drops calibration records that disagree", {
 })
 
 test_that("a cast into a calibrated psw carries the calibration record", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   calibrated <- calibrated_psw()
 
@@ -905,6 +915,7 @@ test_that("a cast into a calibrated psw carries the calibration record", {
 })
 
 test_that("a ps_calib keeps its record at any length", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   calibrated <- ps_calibrate(
     c(0.14, 0.22, 0.31, 0.4, 0.48, 0.55, 0.62, 0.7, 0.78, 0.86),
@@ -926,6 +937,7 @@ test_that("a ps_calib keeps its record at any length", {
 })
 
 test_that("a zero-length psw restore keeps the trimming record silently", {
+  skip_on_cran()
   w <- trimmed_psw()
   meta <- ps_trim_meta(w)
 
@@ -947,6 +959,7 @@ test_that("a zero-length psw restore keeps the trimming record silently", {
 })
 
 test_that("slicing a psw with a score and a trimming record warns only for the score", {
+  skip_on_cran()
   score <- c(0.51, 0.52, 0.53, 0.54, 0.55)
   w <- trimmed_psw(stabilization_score = score)
   expect_identical(stabilization_score(w), score)
@@ -983,6 +996,7 @@ test_that("the trimmed flag survives operations that drop the trimming record", 
 })
 
 test_that("casting to a psw drops the trimming record's positions silently", {
+  skip_on_cran()
   w <- trimmed_psw()
   meta <- ps_trim_meta(w)
 
@@ -1081,6 +1095,7 @@ test_that("a binary focal level survives psw arithmetic and shortening slices", 
 })
 
 test_that("is_unit_trimmed() aborts on a trimmed psw with no trimming record", {
+  skip_on_cran()
   # Without the record there is no way to tell a retained unit from a trimmed
   # one, and reporting every unit as retained is a wrong answer rather than a
   # missing one.
@@ -1101,6 +1116,7 @@ test_that("is_unit_trimmed() aborts on a trimmed psw with no trimming record", {
 })
 
 test_that("is_refit() aborts on a trimmed psw with no trimming record", {
+  skip_on_cran()
   w <- psw(c(1, 2, 3), estimand = "ate", trimmed = TRUE)
 
   cnd <- expect_error(is_refit(w), class = "propensity_missing_meta_error")
@@ -1114,6 +1130,7 @@ test_that("is_refit() aborts on a trimmed psw with no trimming record", {
 })
 
 test_that("weights read out of an outcome model's frame refuse the positional query", {
+  skip_on_cran()
   # The route the silence design turns on, and the one no subscript in the
   # user's code goes near. `model.frame()` drops the `NA`-weighted rows in C and
   # re-attaches the original variable's attributes to the shortened column, so
@@ -1183,6 +1200,7 @@ test_that("a psw answers a positional query wherever its ps_trim does", {
 })
 
 test_that("growing a psw by subassignment leaves a record that no longer covers it", {
+  skip_on_cran()
   # `[<-` casts the replacement and then leaves base R to preserve the target's
   # attributes, so the record crosses a length change no restore ever sees. It
   # describes five observations and the weights now hold seven.
@@ -1235,6 +1253,7 @@ test_that("is_unit_truncated() answers once per unit of an untruncated psw", {
 })
 
 test_that("growing a truncated psw leaves a record that no longer covers it", {
+  skip_on_cran()
   # `[<-` casts the replacement and then leaves base R to preserve the target's
   # attributes, so the truncation record crosses a length change no restore
   # ever sees, exactly as the trimming record does. It describes five
@@ -1331,6 +1350,7 @@ test_that("a psw product carries a modification record only one operand has", {
 })
 
 test_that("a psw product carries truncation and calibration records one operand has", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   truncated <- truncated_psw()
   trunc_meta <- ps_trunc_meta(truncated)
@@ -1346,6 +1366,7 @@ test_that("a psw product carries truncation and calibration records one operand 
 })
 
 test_that("a psw product carries a modification record both operands share", {
+  skip_on_cran()
   w <- trimmed_psw()
   meta <- ps_trim_meta(w)
 
@@ -1360,6 +1381,7 @@ test_that("a psw product carries a modification record both operands share", {
 })
 
 test_that("a psw product drops conflicting trimming records with one warning", {
+  skip_on_cran()
   w <- trimmed_psw()
   alt <- alt_trimmed_psw()
   expect_false(identical(ps_trim_meta(w), ps_trim_meta(alt)))
@@ -1429,6 +1451,7 @@ test_that("a psw product carries a stabilization score both operands record", {
 })
 
 test_that("a psw product carries a stabilization score only when it is stabilized", {
+  skip_on_cran()
   x <- psw(
     c(1, 2, 3),
     estimand = "ate",
@@ -1457,6 +1480,7 @@ test_that("a psw product carries a stabilization score only when it is stabilize
 })
 
 test_that("a psw product drops conflicting stabilization scores with one warning", {
+  skip_on_cran()
   x <- psw(
     c(1, 2, 3),
     estimand = "ate",
@@ -1513,6 +1537,7 @@ test_that("a psw product carries categorical attributes the operands share", {
 })
 
 test_that("a psw product drops a conflicting focal category and keeps the rest", {
+  skip_on_cran()
   a <- categorical_psw()
   b <- categorical_psw(.focal_level = "B")
 
@@ -1583,6 +1608,7 @@ test_that("a psw product records an estimand only one operand names", {
 })
 
 test_that("combining psw objects drops the modification records' positions", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   w <- trimmed_psw()
 
@@ -1645,6 +1671,7 @@ test_that("combining psw objects carries categorical attributes the inputs share
 })
 
 test_that("combining psw objects drops a conflicting focal category", {
+  skip_on_cran()
   a <- categorical_psw()
   b <- categorical_psw(.focal_level = "B")
 
@@ -1733,6 +1760,7 @@ test_that("the record of what an operation dropped stays off its result", {
 })
 
 test_that("a conflict warning is attributed to the operation the caller wrote", {
+  skip_on_cran()
   a <- categorical_psw()
   b <- categorical_psw(.focal_level = "B")
 
@@ -1856,6 +1884,7 @@ test_that("psw() rejects a stabilization score that is not positive and finite",
 })
 
 test_that("psw() rejects a non-numeric stabilization score", {
+  skip_on_cran()
   scored <- function(score) {
     psw(c(1, 2, 3), estimand = "ate", stabilization_score = score)
   }
@@ -1947,6 +1976,7 @@ test_that("an integer and a double stabilization score are the same score", {
 })
 
 test_that("a psw prototype records a score for observations it does not hold", {
+  skip_on_cran()
   # A zero-length psw carries metadata for observations that have not arrived,
   # so there is no length for a per-observation score to be checked against.
   # Data cast to it is not the data the score was recorded for, so the score is

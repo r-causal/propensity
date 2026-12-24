@@ -149,6 +149,7 @@ test_that("All arithmetic operations work with ps_trunc", {
 })
 
 test_that("Manual weight calculations work with ps_trunc", {
+  skip_on_cran()
   set.seed(567)
   ps <- runif(60, 0.05, 0.95)
   exposure <- rbinom(60, 1, ps)

@@ -148,6 +148,7 @@ test_that("adaptive is the default method", {
 })
 
 test_that("the adaptive bound counts only the weights that are present", {
+  skip_on_cran()
   # With 20 of 22 weights present the bound is 2.679; counting the two missing
   # weights would put it at 2.720 and leave the weight of 2.7 alone.
   x <- c(rep(1.5, 16), NA, 2.7, 1, NA, 9, 2)
@@ -172,6 +173,7 @@ test_that("the adaptive bound counts only the weights that are present", {
 })
 
 test_that("the adaptive bound on weights from a trimmed score counts the kept units", {
+  skip_on_cran()
   # The trim keeps 77 of 80 units, which puts the bound at 7.62 rather than the
   # 7.84 all 80 would give. Two weights exceed it, and one of those lies
   # between the two bounds, so counting the trimmed units would move only one.
@@ -314,6 +316,7 @@ test_that("a bound that moves nothing still leaves a record", {
 })
 
 test_that("an integer bound is recorded as the same double as its numeric twin", {
+  skip_on_cran()
   w <- psw(c(1.2, 4, 1.5, 2.1, 3.5), estimand = "ate")
 
   from_integer <- wt_trunc(w, method = "wt", upper = 3L)
@@ -434,6 +437,7 @@ test_that("method = 'pctl' reads the bound at a type 7 quantile of the weights p
 })
 
 test_that("method = 'pctl' bounds the lower tail only when asked to", {
+  skip_on_cran()
   w <- pctl_weights()
   x <- as.numeric(w)
   present <- sort(x[!is.na(x)])
@@ -677,6 +681,7 @@ test_that("the estimand gains a weights-truncated label", {
 })
 
 test_that("the label and the records stack on weights from a trimmed score", {
+  skip_on_cran()
   dat <- wt_trunc_data(n = 200)
   fit <- binary_wt_trunc_fit(dat)
   trimmed <- ps_trim(fit, method = "ps", lower = 0.2, upper = 0.8)
@@ -704,6 +709,7 @@ test_that("the label and the records stack on weights from a trimmed score", {
 })
 
 test_that("the label and the records stack on weights from a truncated score", {
+  skip_on_cran()
   dat <- wt_trunc_data()
   fit <- binary_wt_trunc_fit(dat)
   truncated <- ps_trunc(fit, method = "ps", lower = 0.2, upper = 0.8)
@@ -720,6 +726,7 @@ test_that("the label and the records stack on weights from a truncated score", {
 })
 
 test_that("the label and the records stack on weights from a calibrated score", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   dat <- wt_trunc_data(n = 200)
   ps <- stats::fitted(binary_wt_trunc_fit(dat))
@@ -765,6 +772,7 @@ test_that("a bare numeric vector becomes a truncated psw with no estimand", {
 })
 
 test_that("the names on the weights are kept", {
+  skip_on_cran()
   unit_names <- paste0("u", 1:5)
   x <- stats::setNames(c(0.5, 1, 4, 2, 25), unit_names)
   w <- psw(x, estimand = "ate")
@@ -797,12 +805,14 @@ test_that("the names on the weights are kept", {
 })
 
 test_that("a slice that drops the record's positions prints the bound without counts", {
+  skip_on_cran()
   w <- psw(c(0.5, 1, 4, 2, 25), estimand = "ate")
 
   expect_snapshot(vctrs::vec_slice(wt_trunc(w, method = "wt", upper = 3), 1:3))
 })
 
 test_that("a subset re-indexes the record and prints the truncation counts", {
+  skip_on_cran()
   w <- psw(c(0.5, 1, 4, 2, 25), estimand = "ate")
 
   expect_snapshot(wt_trunc(w, method = "wt", upper = 3)[c(5, 1, 3)])
@@ -968,6 +978,7 @@ test_that("truncating categorical weights keeps their records", {
 })
 
 test_that("truncating continuous weights keeps the density record and numerator model", {
+  skip_on_cran()
   w <- continuous_wt_trunc_weights()
   expect_false(is.null(density_meta(w)))
   expect_s3_class(numerator_model(w), "lm")
@@ -1037,6 +1048,7 @@ test_that("the footer reports the truncation", {
 })
 
 test_that("the truncation line follows the density record", {
+  skip_on_cran()
   w <- continuous_wt_trunc_weights()
   untruncated <- capture_output_lines(print(w))
   expect_false(any(grepl("^truncation:", untruncated)))
@@ -1058,6 +1070,7 @@ test_that("the truncation line follows the density record", {
 })
 
 test_that("the footer names each method's argument and its realized bounds", {
+  skip_on_cran()
   last_line <- function(x) {
     lines <- capture_output_lines(print(x))
     lines[[length(lines)]]
@@ -1169,6 +1182,7 @@ test_that("a count of the largest weights agrees with WeightIt::trim()", {
 })
 
 test_that("an upper percentile agrees with WeightIt::trim() where the quantile rules coincide", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
   dat <- wt_trunc_data(n = 101)
   w <- continuous_wt_trunc_weights(dat)

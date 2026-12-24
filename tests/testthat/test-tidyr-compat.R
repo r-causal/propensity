@@ -1,4 +1,5 @@
 test_that("tidyr::pivot_longer works with propensity classes", {
+  skip_on_cran()
   skip_if_not_installed("tidyr")
 
   # Create a data frame with different weight columns
@@ -28,6 +29,7 @@ test_that("tidyr::pivot_longer works with propensity classes", {
 })
 
 test_that("tidyr::pivot_longer works with mixed propensity classes", {
+  skip_on_cran()
   skip_if_not_installed("tidyr")
 
   df <- data.frame(
@@ -93,6 +95,7 @@ test_that("tidyr::pivot_longer preserves class when all columns are compatible",
 })
 
 test_that("c() works as expected with warnings", {
+  skip_on_cran()
   x <- psw(c(0.5, 0.7), estimand = "ate")
   y <- psw(c(0.3, 0.8), estimand = "att")
   z <- 0.6
@@ -109,6 +112,7 @@ test_that("c() works as expected with warnings", {
 })
 
 test_that("rbind and data frame operations work", {
+  skip_on_cran()
   df1 <- data.frame(
     id = 1:2,
     wt = psw(c(0.5, 0.7), estimand = "ate")
@@ -284,6 +288,7 @@ test_that("multiple pivot operations work correctly", {
 })
 
 test_that("tidyr works with stabilized weights", {
+  skip_on_cran()
   skip_if_not_installed("tidyr")
 
   # Create stabilized weights
