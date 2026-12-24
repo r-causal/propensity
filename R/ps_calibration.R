@@ -100,10 +100,13 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   length as `.propensity`.
 #' @param method Calibration method. One of:
 #'   \describe{
-#'     \item{`"logistic"`}{(Default) Logistic calibration, also called Platt
-#'       scaling. Fits a logistic regression of `.exposure` on `.propensity`,
-#'       yielding a smooth, parametric correction. Works well with small
-#'       samples and when the bias in `.propensity` is approximately monotone.}
+#'     \item{`"logistic"`}{(Default) Logistic calibration. Fits a binomial
+#'       model of `.exposure` on `.propensity`. With the default
+#'       `smooth = TRUE` the model is a binomial GAM with a spline in
+#'       `.propensity`, a flexible smooth correction; with `smooth = FALSE` it
+#'       is a logistic regression linear in `.propensity`, a form of Platt
+#'       scaling, which works well with small samples and when the bias in
+#'       `.propensity` is approximately monotone.}
 #'     \item{`"isoreg"`}{Isotonic regression. Fits a non-parametric,
 #'       monotone step function. More flexible than logistic calibration
 #'       because it makes no distributional assumption, but needs larger

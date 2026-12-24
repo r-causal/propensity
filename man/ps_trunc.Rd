@@ -366,7 +366,7 @@ Gruber, S., Phillips, R. V., Lee, H., & van der Laan, M. J. (2022).
 Data-adaptive selection of the propensity score truncation level for
 inverse-probability-weighted and targeted maximum likelihood estimators of
 marginal point treatment effects. \emph{American Journal of Epidemiology},
-191(9), 1640--1651.
+191(9), 1640--1651. \doi{10.1093/aje/kwac087}
 
 Walker, A. M., Patrick, A. R., Lauer, M. S., et al. (2013). A tool for
 assessing the feasibility of comparative effectiveness research.

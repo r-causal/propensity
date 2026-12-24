@@ -3,9 +3,10 @@
 #' @description
 #' propensity provides tools for propensity score analysis in causal inference.
 #' Calculate propensity score weights for a variety of causal estimands, handle
-#' extreme propensity scores through trimming, truncation, and calibration, and
-#' estimate causal effects with inverse probability weighting. The package
-#' supports binary, categorical, and continuous exposures.
+#' extreme propensity scores and weights through trimming and truncation,
+#' recalibrate estimated treatment probabilities, and estimate causal effects
+#' with inverse probability weighting. The package supports binary,
+#' categorical, and continuous exposures.
 #'
 #' @section Weight functions:
 #' Calculate propensity score weights for different causal estimands:
@@ -17,12 +18,15 @@
 #' * [wt_ato()]: Average treatment effect for the overlap population (ATO) weights
 #' * [wt_entropy()]: Entropy weights for the entropy-tilted population
 #' * [wt_cens()]: Censoring weights
+#' * [wt_trunc()]: Truncate extreme weights after they are calculated
 #'
 #' @section Propensity score modifications:
-#' Handle extreme propensity scores before calculating weights:
+#' Modify propensity scores before calculating weights:
 #' * [ps_trim()]: Trim observations with extreme propensity scores
 #' * [ps_trunc()]: Truncate (winsorize) extreme propensity scores
-#' * [ps_calibrate()]: Calibrate propensity scores to improve balance
+#' * [ps_calibrate()]: Recalibrate estimated treatment probabilities with
+#'   logistic or isotonic regression; assess covariate balance and the
+#'   resulting weights separately
 #' * [ps_refit()]: Re-estimate the propensity score model after trimming
 #'
 #' @section Estimation:

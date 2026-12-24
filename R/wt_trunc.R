@@ -9,10 +9,12 @@
 #' score to bound.
 #'
 #' @param .weights A [psw] vector, such as one returned by [wt_ate()], or a
-#'   numeric vector of weights. A numeric vector is returned as a [psw] vector
-#'   with no estimand. Propensity scores, including those returned by
-#'   [ps_trim()], [ps_trunc()], and [ps_calibrate()], are refused with an error
-#'   of class `propensity_type_error`: build weights from them first.
+#'   numeric vector of weights. A numeric vector is read as weights and returned
+#'   as a [psw] vector with no estimand; nothing distinguishes a plain vector of
+#'   propensity scores from one of weights, so make sure it holds weights. The
+#'   modified scores returned by [ps_trim()], [ps_trunc()], and [ps_calibrate()]
+#'   are propensity scores and are refused with an error of class
+#'   `propensity_type_error`: build weights from them first.
 #' @param method The rule that sets the bound:
 #'   * `"adaptive"` (default): an upper bound of \eqn{\sqrt{n} \log(n) / 5}
 #'     (Gruber et al., 2022), where \eqn{n} is the number of weights present.
@@ -85,10 +87,12 @@
 #' operation that changes the length of the weights; see [psw].
 #'
 #' The estimand gains the label `"; weights truncated"`, as in
-#' `"ate; weights truncated"`. A truncated weight targets a different quantity
-#' from the weight before truncation: any fixed bound introduces a bias (Ma and
-#' Wang, 2020; Gruber et al., 2022), and an interval computed with the
-#' truncated weights held fixed is an interval for that quantity. A weight
+#' `"ate; weights truncated"`. A bound that moves weights generally changes the
+#' quantity estimated, introducing a bias relative to the estimand of the
+#' untruncated weights in exchange for less variable weights (Ma and Wang, 2020;
+#' Gruber et al., 2022); how large that bias is depends on the bound, the
+#' weights it moves, and the outcomes of the units that carry them. A bound
+#' that no weight exceeds changes no weight. A weight
 #' truncation does not describe the same operation as truncating the propensity
 #' score, which is labeled `"; truncated"` and reported by [is_ps_truncated()].
 #'
@@ -108,10 +112,13 @@
 #'
 #' [ipw()] does not accept weights whose values were truncated, because its
 #' standard errors do not account for the bound. An analysis with truncated
-#' weights needs an interval built another way: one computed with the weights
-#' held fixed, which conditions on the bound applied, or a bootstrap that
-#' repeats the truncation in every resample, which a percentile bound in
-#' particular needs, since that bound is itself estimated from the weights.
+#' weights needs an interval built another way. A sandwich computed with the
+#' weights held fixed conditions on the bound applied, and it also ignores the
+#' estimation of the propensity score model, which can make it too wide or too
+#' narrow (see **Standard errors as a diagnostic** in [ipw()]). A bootstrap
+#' that refits the propensity score model and repeats the truncation in every
+#' resample accounts for both, and a percentile bound in particular needs it,
+#' since that bound is itself estimated from the weights.
 #'
 #' To see how much a truncation changed the effective sample size, add the
 #' weights before and after it to a data frame as separate columns and pass
@@ -124,10 +131,11 @@
 #' [ps_trim()] with `method = "density"` or `method = "resid"` sets aside the
 #' units whose observed dose is implausible under the dose model, and
 #' [ps_refit()] refits the model on the units that remain; see **Trimming a
-#' dose model** in [ps_trim()]. Both change the estimand. A fixed bound
-#' introduces a bias that does not vanish however large the sample, while a
-#' bound that loosens with the sample, as `"adaptive"` does, leaves the
-#' estimand alone in the limit. A trim describes only the units it keeps.
+#' dose model** in [ps_trim()]. Both can change the estimand. A fixed bound
+#' that some weights in the population exceed introduces a bias that does not
+#' vanish however large the sample, while a bound that loosens with the sample,
+#' as `"adaptive"` does, leaves the estimand alone in the limit. A trim
+#' describes only the units it keeps.
 #' `wt_trunc()` applies to weights from any density family, and so does
 #' `"density"`; `"resid"` accepts the normal, t, and Laplace families only.
 #' [ipw()] refuses the weights from either tool.
@@ -178,11 +186,11 @@
 #' Data-adaptive selection of the propensity score truncation level for
 #' inverse-probability-weighted and targeted maximum likelihood estimators of
 #' marginal point treatment effects. *American Journal of Epidemiology*,
-#' 191(9), 1640--1651.
+#' 191(9), 1640--1651. \doi{10.1093/aje/kwac087}
 #'
 #' Ma, X., & Wang, J. (2020). Robust inference using inverse probability
 #' weighting. *Journal of the American Statistical Association*, 115(532),
-#' 1851--1860.
+#' 1851--1860. \doi{10.1080/01621459.2019.1660173}
 #'
 #' @seealso [is_wt_truncated()] and [is_unit_wt_truncated()] to read the
 #'   record, [ps_trunc()] to bound propensity scores instead, and [ps_trim()]

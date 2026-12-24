@@ -177,9 +177,11 @@ the linearization route with the correction for having estimated the
 propensity score dropped, so it reports the sandwich the weighted outcome
 model computes for itself: the delta-method reading of
 \code{sandwich::vcovHC(outcome_mod, type = "HC0")}, exactly. Ignoring that the
-weights were estimated generally understates the variance, and understates
-it most where the weights are least stable, so this is offered for reading
-beside one of the other two rather than in place of it. A result fit this
+weights were estimated can move the standard error in either direction: for
+the \code{ate} with a correctly specified propensity score model fit by maximum
+likelihood it is conservative, while for the \code{att}, \code{ato}, and \code{atm} it can
+be too small or too large. This is offered for reading beside one of the
+other two rather than in place of it. A result fit this
 way says so when printed and marks the tables it coerces to; see
 \strong{Standard errors as a diagnostic} below.
 
@@ -618,11 +620,13 @@ run group-major.
 
 The stratum rows and the stratum contrasts report the risk difference and the
 log risk ratio for a binary outcome, and the difference in means for a
-continuous one. They report no odds ratio. An odds ratio is noncollapsible,
-so a difference of two of them moves with the outcome distribution in each
-stratum whether or not the effect does, and reporting it as effect
-modification would invite exactly the reading it does not support. The
-overall rows keep all three measures.
+continuous one. They report no odds ratio. An odds ratio is noncollapsible:
+each stratum's marginal odds ratio depends on how the other risk factors for
+the outcome are distributed within it, so two strata whose conditional odds
+ratios are the same can report different marginal ones. The risk difference
+and the risk ratio are collapsible, so a difference between strata on either
+scale is not produced by that mechanism. The overall rows keep all three
+measures.
 
 Three requirements apply. The modifier must be a factor or a character vector
 with no missing values: a missing value names no subgroup, and a continuous
@@ -645,16 +649,19 @@ as specified, so such a model forces the same effect on every stratum up to
 the covariate distribution each one has, and the modification it reports is a
 property of the model rather than of the data. The fit still returns.
 
-Stabilizing the weights on the modifier is worth doing here. A stabilized
-weight divides by the propensity score and multiplies by a numerator, and the
-numerator may condition on any variable the outcome model the effects are
-computed from already reads, without changing what is estimated. The modifier
-is such a variable by construction, so a numerator conditioning on it leaves
-the estimator consistent for the same stratum effects and changes only how
-variable the weights are. That is where it pays: the part of the exposure's
+The weights may be stabilized on the modifier. A stabilized weight divides by
+the propensity score and multiplies by a numerator, and the numerator may
+condition on any variable the outcome model the effects are computed from
+already reads, without changing what is estimated. The modifier is such a
+variable by construction, so a numerator conditioning on it leaves the
+estimator consistent for the same stratum effects. The part of the exposure's
 variation the modifier explains cancels between the numerator and the
-propensity score, and the weights tighten by more than the default numerator
-tightens them.
+propensity score, so the weights themselves are less variable than under the
+default numerator. Whether the estimates are more precise depends on the
+outcome model: in a model saturated in the exposure and the modifier, such as
+\code{y ~ a * v}, any numerator that depends on those two alone is constant within
+each cell and divides out, so the estimates and their standard errors are the
+ones the unstabilized weights give.
 
 The converse is the constraint, and it is the reason this is a statement
 about the model rather than a free choice. A numerator conditioning on a
@@ -684,8 +691,9 @@ standard errors are the ones the unstabilized weights give.
 A stabilized fit reporting effects within the strata of a modifier, and
 carrying the default numerator, warns with class
 \code{propensity_ipw_by_stabilizer_warning} and returns: the default numerator
-conditions on nothing, which is consistent for the same stratum effects and
-leaves precision on the table. A numerator model the caller supplied is read
+conditions on nothing, which is consistent for the same stratum effects but
+tightens the weights by nothing the modifier explains. A numerator model the
+caller supplied is read
 the same way, since a fitted model carries the terms it read: one that never
 reads the modifier warns with the same class, naming the terms it was built
 on, and one that reads the modifier, on its own or through a transformation
@@ -696,9 +704,12 @@ Every reported row is a parameter of one stacked system solved on one sample,
 so the covariance couples them: \code{\link[stats:vcov]{stats::vcov()}} reports nonzero entries
 between the overall rows, the stratum rows, and the stratum contrasts, and
 the standard error of a stratum contrast accounts for the two strata having
-been estimated together. Fitting each stratum on its own subset would report
-the same stratum effects with no covariance between them, leaving the
-difference between two strata untestable.
+been estimated together, through the propensity score model and the outcome
+model they share. Fitting the models separately within each stratum is a
+different analysis: each stratum's models are fit to its units alone, so the
+estimates generally differ from these, and a comparison between strata then
+needs the covariance of the separate estimates, which for fits sharing no
+units and no parameters is zero.
 }
 
 \section{Joint exposures}{
@@ -730,9 +741,10 @@ treatments, so the difference between the first treatment's two simple
 effects is the difference between the second treatment's two, and reporting
 both would be one quantity under two labels.
 
-No odds ratio is reported anywhere on this surface. It is noncollapsible, so
-neither a simple effect reported beside one nor a difference of two of them
-says what it appears to.
+No odds ratio is reported on this surface. The simple effects and the
+interaction are reported on the risk difference and log risk ratio scales,
+which are collapsible; the cell risks are reported, and any marginal odds
+ratio between two cells is a function of them.
 
 Every row is a parameter of the same stacked system, so the covariance
 couples them: the interaction covaries with each simple effect it is built
@@ -1454,11 +1466,16 @@ so what comes back is the HC0 sandwich itself rather than a finite-sample
 rescaling of it.
 
 This is offered as a diagnostic and not as an inference. It ignores that the
-weights were estimated, and the correction it drops is generally what a
-propensity score model contributes to the variance, so the standard errors it
-reports generally understate it, and understate it most where the weights are
-least stable. Use \code{"mestimation"} or \code{"linearization"} to report a standard
-error. Reach for the diagnostic to see what the propensity correction is
+weights were estimated, and the correction it drops can push the variance
+either way. For the \code{ate} with a correctly specified propensity score model
+fit by maximum likelihood, estimating the score reduces the asymptotic
+variance, so the fixed-weight standard errors are conservative (Lunceford and
+Davidian 2004; Williamson et al. 2014). For the \code{att}, \code{ato}, and \code{atm}, whose
+weights carry the propensity score in their numerator as well, there is no
+such ordering, and the fixed-weight standard errors can be smaller or larger
+than the ones that account for the estimation (Reifeis and Hudgens 2022).
+Use \code{"mestimation"} or \code{"linearization"} to report a standard error. Reach
+for the diagnostic to see what the propensity correction is
 worth on a given fit, by reading it beside one of them.
 
 A result fit this way carries the class \code{"ipw_diagnostic_se"} ahead of
@@ -1590,12 +1607,11 @@ differ in kind. A fixed bound (\code{"wt"}, or \code{"adaptive"}, which depends 
 the sample size) is known before the weights are seen, while a percentile
 bound (\code{"pctl"}, or \code{"count"}, which bounds at an observed weight) is estimated
 from the weights it modifies and would need an estimating equation of its own.
-Only the fixed case is a candidate for support, and relaxing the refusal for
-it first requires a simulation that measures the coverage of the M-estimation
-interval with the bound inside the stack. Until then, rebuild the weights
-without \code{\link[=wt_trunc]{wt_trunc()}} and report the M-estimation interval, or fit the outcome
-model with the truncated weights and report a fixed-weight sandwich, stating
-that it conditions on the bound.
+\code{ipw()} supports neither. To report an interval, rebuild the weights without
+\code{\link[=wt_trunc]{wt_trunc()}} and report the M-estimation interval, or fit the outcome model
+with the truncated weights and report a fixed-weight sandwich, stating that
+it conditions on the bound and ignores the estimation of the propensity
+score model, or bootstrap the whole analysis, truncation included.
 
 An outcome model fit without weights also errors on either method. The
 outcome model must not carry an offset term on either method, since neither
@@ -1829,6 +1845,14 @@ different types of propensity score weights. \emph{Statistics in Medicine}.
 Lunceford JK, Davidian M. Stratification and weighting via the propensity
 score in estimation of causal treatment effects: a comparative study.
 \emph{Statistics in Medicine}. 2004;23(19):2937--2960. \doi{10.1002/sim.1903}
+
+Williamson EJ, Forbes A, White IR. Variance reduction in randomised trials by
+inverse probability weighting using the propensity score. \emph{Statistics in
+Medicine}. 2014;33(5):721--737. \doi{10.1002/sim.5991}
+
+Reifeis SA, Hudgens MG. On variance of the treatment effect in the treated
+when estimated by inverse probability weighting. \emph{American Journal of
+Epidemiology}. 2022;191(6):1092--1097. \doi{10.1093/aje/kwac014}
 
 Shu D, Young JG, Toh S, Wang R. Variance estimation in inverse probability
 weighted Cox models. \emph{Biometrics}. 2020. \doi{10.1111/biom.13332}

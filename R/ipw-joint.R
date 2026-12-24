@@ -26,9 +26,9 @@
 
 # The plan a declared exposure is reported under, or NULL when the exposure
 # declares no crossing. `forms` is the set of effect measures the contrast rows
-# report, which is the whole-sample set with the odds ratio removed: an odds
-# ratio is noncollapsible, so neither a simple effect reported beside one nor a
-# difference of two of them says what it appears to.
+# report, which is the whole-sample set with the odds ratio removed. The
+# surface reports the collapsible scales, and the cell risks it reports
+# determine any marginal odds ratio between two cells.
 #
 # The plan is positions and labels and nothing numeric, so the seed, the psi
 # rows, and the estimates table all read the one description of the surface

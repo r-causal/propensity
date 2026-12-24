@@ -66,9 +66,9 @@ check_ipw_by_exposure <- function(.by, call = rlang::caller_env()) {
       exposure coefficient rather than a set of standardized means, so there \\
       is no effect within a subgroup for it to report.",
       i = "Omit {.arg .by} to report the overall effect.",
-      i = "Fitting each subgroup on its own subset reports a coefficient per \\
-      subgroup, but no covariance between them, so the difference between two \\
-      subgroups cannot be tested from those fits."
+      i = "To compare subgroups, fit the propensity score and outcome models \\
+      within each subgroup. Those fits share no units, so the variance of a \\
+      difference between two subgroups is the sum of their variances."
     ),
     error_class = "propensity_ipw_by_exposure_error",
     call = call
@@ -150,9 +150,9 @@ ipw_resolve_by <- function(
       character(0)
     },
     indicators = indicators,
-    # An odds ratio is noncollapsible, so a difference of two of them is not the
-    # difference in effect it reads as. The whole-sample rows keep it and the
-    # stratum rows report the collapsible measures alone.
+    # An odds ratio is noncollapsible, so two strata with the same conditional
+    # odds ratio can report different marginal ones. The whole-sample rows keep
+    # it and the stratum rows report the collapsible measures alone.
     contrasts = setdiff(contrasts, "log(or)")
   )
 }

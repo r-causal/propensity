@@ -63,7 +63,10 @@
   dose model are refused as other trimmed weights are.
 
 * Breaking change: weights for a continuous exposure can no longer be built
-  from a trimmed, truncated, or calibrated score. A conditional mean whose
+  from a score trimmed, truncated, or calibrated on the probability scale.
+  Weights from a dose model trimmed with `ps_trim(method = "density")` or
+  `ps_trim(method = "resid")`, described above, are unaffected. A conditional
+  mean whose
   values happened to fall in (0, 1) could be passed through `ps_trim()`,
   `ps_trunc()`, or `ps_calibrate()` as if it were a propensity score and then
   weighted with `wt_ate()` or `wt_cens()`, which selected or moved units by
@@ -519,10 +522,11 @@
   correction for having estimated the propensity score dropped, so the point
   estimates are unchanged and only the standard errors move, and what it reports
   is the delta-method reading of `sandwich::vcovHC(outcome_mod, type = "HC0")`,
-  exactly. Dropping that correction generally understates the variance, and
-  understates it most where the weights are least stable, so this is offered for
-  reading beside `"mestimation"` or `"linearization"` rather than in place of
-  either: it says what the propensity correction is worth on a given fit. A
+  exactly. Dropping that correction can move the standard errors either way:
+  they are conservative for the ATE with a correctly specified propensity score
+  model fit by maximum likelihood, and can be too small or too large for the
+  ATT, ATO, and ATM. This is offered for reading beside `"mestimation"` or
+  `"linearization"` rather than in place of either: it says what the propensity correction is worth on a given fit. A
   result fit this way carries the class `ipw_diagnostic_se`, prints one line
   naming the method, and marks the tables `as.data.frame()` and `tidy()` build
   with an `ipw_se_diagnostic` attribute. Every requirement of the linearization
@@ -582,13 +586,15 @@
   conditional density is estimated from the residuals of the propensity score
   model. Every family, the t included, has always been spread by the root mean
   square of those residuals, which is the maximum likelihood estimator of the
-  spread of a normal density but not of the scale of a t: the scale of a t is
-  smaller than its standard deviation by a factor that depends on the degrees of
-  freedom, and the root mean square is pulled outward by the large residuals a
-  heavy tail produces, which is what the family was chosen to accommodate.
-  `sigma_method = "mle"` now estimates the scale under the t itself, by the
-  score each residual enters through a bounded term of, so a residual far out
-  in the tail moves the estimate by less than it moves the root mean square. It
+  spread of a normal density but not of the scale of a t: with more than two
+  degrees of freedom the scale of a t is smaller than its standard deviation by
+  a factor that depends on the degrees of freedom, and with two or fewer the t
+  has no finite variance. The root mean square is pulled outward by the large
+  residuals a heavy tail produces, which is what the family was chosen to
+  accommodate. `sigma_method = "mle"` now estimates the scale under the t
+  itself, from a score to which each residual contributes a bounded term, so a
+  residual far out in the tail moves the estimate by less than it moves the
+  root mean square. It
   spreads both densities of the ratio: the marginal density that stabilizes the
   weights is read at the exposure's own mean and at the scale the same
   estimator gives for it. Weights built that way record `sigma = "mle"` in
@@ -1260,12 +1266,12 @@
   g-computation restricted to that stratum, which means it is the effect in that
   stratum's own covariate distribution, and every row is a parameter of the same
   stacked system, so the standard error of a difference between strata accounts
-  for the two having been estimated together. Fitting each stratum on its own
-  subset reports the same stratum effects with no covariance between them, which
-  leaves that difference untestable. The stratum rows and their contrasts report
-  the risk difference and the log risk ratio but no odds ratio, since an odds
-  ratio is noncollapsible and a difference of two of them moves with the outcome
-  distribution in each stratum whether or not the effect does. `.by` requires
+  for the covariance their shared propensity score and outcome models induce.
+  The stratum rows and their contrasts report the risk difference and the log
+  risk ratio but no odds ratio, since an odds ratio is noncollapsible: two strata
+  with the same conditional odds ratio can have different marginal odds ratios
+  when the other risk factors for the outcome are distributed differently in
+  them. `.by` requires
   `se_method = "mestimation"` and a binary or categorical exposure.
 
 * `ipw()` now reports a joint intervention on two discrete treatments. Cross
@@ -3011,12 +3017,13 @@
   attribute on the returned weights, readable with the new `stabilization_score()`
   accessor.
 
-* A per-observation `stabilization_score` is now dropped, with a new
-  `propensity_stabilization_score_warning`, when an operation changes a `psw`
-  vector to a different, non-zero length, since the score cannot be re-indexed
-  to the observations that remain. A scalar score, length-preserving operations
-  such as arithmetic, and zero-length results such as `w[0]`, which leave no
-  observations for a score to line up against, are unaffected.
+* A per-observation `stabilization_score` is carried in the order of the
+  units: subsetting with `[` subsets it with the weights, and elementwise
+  arithmetic keeps it. Any other operation that changes a `psw` vector to a
+  different, non-zero length, such as `c()`, drops it with a new
+  `propensity_stabilization_score_warning`, since the score may no longer line
+  up with the weights. A scalar score and zero-length results such as `w[0]`,
+  which leave no observations for a score to line up against, are unaffected.
 
 * Fixed `broom::tidy(glm_fit, conf.int = TRUE)` failing on GLMs weighted by
   `psw` vectors. `confint.glm()` builds profile-likelihood intervals via

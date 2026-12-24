@@ -2165,8 +2165,8 @@ ipw_spec_categorical <- function(
   # A declared crossing replaces the vs-reference rows with the joint surface,
   # written in the two treatments rather than in the cells. It comes after the
   # contrasts because the measures its rows report are the whole-sample ones
-  # without the odds ratio, which is noncollapsible and says nothing usable
-  # about either a simple effect or an interaction.
+  # without the odds ratio, which the surface omits in favor of the
+  # collapsible scales.
   joint <- ipw_joint_plan(declared, setdiff(contrasts, "log(or)"))
 
   # Before `.by` is resolved, so the combination is refused rather than

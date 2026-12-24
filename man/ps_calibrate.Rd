@@ -39,10 +39,13 @@ length as \code{.propensity}.}
 
 \item{method}{Calibration method. One of:
 \describe{
-\item{\code{"logistic"}}{(Default) Logistic calibration, also called Platt
-scaling. Fits a logistic regression of \code{.exposure} on \code{.propensity},
-yielding a smooth, parametric correction. Works well with small
-samples and when the bias in \code{.propensity} is approximately monotone.}
+\item{\code{"logistic"}}{(Default) Logistic calibration. Fits a binomial
+model of \code{.exposure} on \code{.propensity}. With the default
+\code{smooth = TRUE} the model is a binomial GAM with a spline in
+\code{.propensity}, a flexible smooth correction; with \code{smooth = FALSE} it
+is a logistic regression linear in \code{.propensity}, a form of Platt
+scaling, which works well with small samples and when the bias in
+\code{.propensity} is approximately monotone.}
 \item{\code{"isoreg"}}{Isotonic regression. Fits a non-parametric,
 monotone step function. More flexible than logistic calibration
 because it makes no distributional assumption, but needs larger

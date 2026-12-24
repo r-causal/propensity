@@ -8,9 +8,10 @@
 \description{
 propensity provides tools for propensity score analysis in causal inference.
 Calculate propensity score weights for a variety of causal estimands, handle
-extreme propensity scores through trimming, truncation, and calibration, and
-estimate causal effects with inverse probability weighting. The package
-supports binary, categorical, and continuous exposures.
+extreme propensity scores and weights through trimming and truncation,
+recalibrate estimated treatment probabilities, and estimate causal effects
+with inverse probability weighting. The package supports binary,
+categorical, and continuous exposures.
 }
 \section{Weight functions}{
 
@@ -24,16 +25,19 @@ Calculate propensity score weights for different causal estimands:
 \item \code{\link[=wt_ato]{wt_ato()}}: Average treatment effect for the overlap population (ATO) weights
 \item \code{\link[=wt_entropy]{wt_entropy()}}: Entropy weights for the entropy-tilted population
 \item \code{\link[=wt_cens]{wt_cens()}}: Censoring weights
+\item \code{\link[=wt_trunc]{wt_trunc()}}: Truncate extreme weights after they are calculated
 }
 }
 
 \section{Propensity score modifications}{
 
-Handle extreme propensity scores before calculating weights:
+Modify propensity scores before calculating weights:
 \itemize{
 \item \code{\link[=ps_trim]{ps_trim()}}: Trim observations with extreme propensity scores
 \item \code{\link[=ps_trunc]{ps_trunc()}}: Truncate (winsorize) extreme propensity scores
-\item \code{\link[=ps_calibrate]{ps_calibrate()}}: Calibrate propensity scores to improve balance
+\item \code{\link[=ps_calibrate]{ps_calibrate()}}: Recalibrate estimated treatment probabilities with
+logistic or isotonic regression; assess covariate balance and the
+resulting weights separately
 \item \code{\link[=ps_refit]{ps_refit()}}: Re-estimate the propensity score model after trimming
 }
 }

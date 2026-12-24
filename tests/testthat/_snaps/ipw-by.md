@@ -17,7 +17,7 @@
       ! `ipw()` does not support `.by` for continuous exposures.
       x A continuous exposure reports the marginal structural model's own exposure coefficient rather than a set of standardized means, so there is no effect within a subgroup for it to report.
       i Omit `.by` to report the overall effect.
-      i Fitting each subgroup on its own subset reports a coefficient per subgroup, but no covariance between them, so the difference between two subgroups cannot be tested from those fits.
+      i To compare subgroups, fit the propensity score and outcome models within each subgroup. Those fits share no units, so the variance of a difference between two subgroups is the sum of their variances.
 
 # .by refuses a selection that does not name exactly one modifier
 

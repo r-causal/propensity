@@ -17,6 +17,7 @@ Crump
 Cui
 D'Agostino
 Davidian
+EJ
 Elkan
 Estimand
 Estimands
@@ -32,6 +33,7 @@ Hajek
 Hernán
 Hirano
 Hotz
+Hudgens
 IPTW
 IPW
 Imbens
@@ -55,6 +57,8 @@ Platt
 README
 Rachet
 Raton
+Recalibrate
+Reifeis
 Rosenbaum
 SIGKDD
 Shu
@@ -62,6 +66,7 @@ Stefanski
 Subassignment
 Toh
 Unstabilized
+VanderWeele
 Wal
 Wasserman
 WeightIt
@@ -86,6 +91,7 @@ estimand
 estimand's
 estimands
 et
+exchangeability
 exponentiate
 exponentiates
 exponentiating
@@ -117,7 +123,10 @@ preprint
 ps
 quasibinomial
 quasipoisson
+randomised
 rebuilder
+recalibrate
+recalibrates
 recentered
 recentering
 redescend

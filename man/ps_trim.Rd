@@ -488,7 +488,7 @@ if (rlang::is_installed("nnet")) {
 \references{
 Branson, Z., Kennedy, E. H., Balakrishnan, S., & Wasserman, L. (2024).
 Causal effect estimation after propensity score trimming with continuous
-treatments. \emph{arXiv preprint} arXiv:2309.00706.
+treatments. \emph{arXiv preprint}. \doi{10.48550/arXiv.2309.00706}
 
 Crump, R. K., Hotz, V. J., Imbens, G. W., & Mitnik, O. A. (2009). Dealing
 with limited overlap in estimation of average treatment effects.

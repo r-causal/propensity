@@ -103,9 +103,11 @@ new_density_spec <- function(
 #' is the maximum likelihood estimator of the spread of a normal density.
 #'
 #' It is not the maximum likelihood estimator of the scale of a heavier-tailed
-#' family. The scale of such a family is smaller than its standard deviation,
-#' and the root mean square is pulled outward by the large residuals a heavy
-#' tail produces, which is what the family was chosen to accommodate.
+#' family. The scale of the Laplace family, and of a t family with more than
+#' two degrees of freedom, is smaller than its standard deviation; a t with two
+#' or fewer degrees of freedom has no finite variance at all. The root mean
+#' square is pulled outward by the large residuals a heavy tail produces, which
+#' is what the family was chosen to accommodate.
 #' `sigma_method = "mle"` estimates the scale under the family itself, and both
 #' `dens_laplace()` and `dens_t()` take it by default, since the spread the
 #' density is divided by is the scale parameter of the family reading it. For

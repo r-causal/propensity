@@ -16,10 +16,17 @@
 #' - `wt_entropy()`: **Entropy-weighted Average Treatment Effect** --
 #'   the entropy-tilted population.
 #' - `wt_cens()`: **Inverse probability of censoring weights** -- uses the
-#'   same formula as `wt_ate()` but labels the estimand `"uncensored"`. Use
-#'   these to adjust for censoring in survival analysis, not for treatment
-#'   weighting. Remaining uncensored is a two-level event, so `wt_cens()`
-#'   supports binary and continuous exposures only.
+#'   same formula as `wt_ate()` but labels the estimand `"uncensored"`. For a
+#'   binary indicator coded 1 for remaining uncensored, the unstabilized weight
+#'   of an uncensored unit is the reciprocal of its estimated probability of
+#'   remaining uncensored; censored units receive a weight too, which an
+#'   analysis of the uncensored units does not use. `wt_cens()` does not build
+#'   risk sets or accumulate probabilities over follow-up, so for a
+#'   longitudinal analysis supply the cumulative probability of remaining
+#'   uncensored over the risk set the analysis uses. It accepts binary and
+#'   continuous variables and refuses categorical ones; a continuous variable
+#'   is weighted exactly as `wt_ate()` weights a continuous exposure, as a
+#'   ratio of densities.
 #'
 #' `.propensity` accepts a numeric vector of predicted probabilities, a
 #' `data.frame` or matrix of per-level probabilities, a fitted propensity score
@@ -60,7 +67,9 @@
 #'
 #' Stabilization multiplies the base weight by an estimate of P(A) (binary) or
 #' f_A(A) (continuous), or by an estimate of either conditional on variables a
-#' model of the exposure reads, reducing variance. When no `stabilization_score` is
+#' model of the exposure reads, which makes the weights less variable. Whether
+#' it also makes an effect estimate more precise depends on the estimator; see
+#' **Effect modification** in [ipw()]. When no `stabilization_score` is
 #' supplied, that estimate is the marginal mean of `.exposure` for a binary or
 #' categorical exposure, and for a continuous exposure the marginal density of
 #' the family `.density` names, evaluated at the population mean of `.exposure`
@@ -654,10 +663,11 @@
 #'   observation. Every value must be positive and finite, and any other length
 #'   or value is refused with an error of class
 #'   `propensity_stabilization_score_error`. A per-observation score is recorded
-#'   on the result and is dropped, with a warning, by any operation that changes
-#'   the length of the weight vector, since it cannot be re-indexed for the new
-#'   length. Ignored when stabilization is off, whether because `stabilize` is
-#'   `FALSE` or because the exposure type resolves the default that way.
+#'   on the result in the order of the units: subsetting with `[` subsets it
+#'   with the weights, elementwise arithmetic keeps it, and any other operation
+#'   that changes the length of the weights drops it with a warning, since the
+#'   score may no longer line up with them; see [psw]. Ignored when
+#'   stabilization is off, whether because `stabilize` is `FALSE` or because the exposure type resolves the default that way.
 #' @param .propensity_col Column to use when `.propensity` is a data frame
 #'   with a binary or continuous exposure. Accepts a column name (quoted or
 #'   unquoted) or numeric index. For a binary exposure the selected column is
@@ -710,11 +720,12 @@
 #' wt_ate(ps, trt)
 #' wt_att(ps, trt)
 #' wt_atu(ps, trt)
+#' wt_atc(ps, trt) # an alias of wt_atu()
 #' wt_atm(ps, trt)
 #' wt_ato(ps, trt)
 #' wt_entropy(ps, trt)
 #'
-#' # Stabilized ATE weights (reduces variance)
+#' # Stabilized ATE weights, multiplied by the marginal treatment probabilities
 #' wt_ate(ps, trt, stabilize = TRUE)
 #'
 #' # Inspect the result
@@ -778,6 +789,8 @@
 #' wt_ate(ps_df, exposure, .propensity_col = "treated")
 #'
 #' # -- Censoring weights -----------------------------------------------
+#' # cens_ps is the probability of remaining uncensored, and cens_ind is 1 for
+#' # the units that remained uncensored
 #' cens_ps <- runif(50, 0.6, 0.95)
 #' cens_ind <- rbinom(50, 1, cens_ps)
 #' wt_cens(cens_ps, cens_ind)

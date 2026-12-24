@@ -245,6 +245,18 @@
 #' # Coerce a plain numeric vector
 #' as_psw(c(1.0, 2.0), estimand = "att")
 #'
+#' # The low-level constructor, which checks types but not values
+#' new_psw(c(1.2, 0.8, 1.5), estimand = "ate")
+#'
+#' # A stabilization score recorded on the weights
+#' w_stab <- psw(
+#'   c(1.2, 0.8, 1.5),
+#'   estimand = "ate",
+#'   stabilized = TRUE,
+#'   stabilization_score = 0.5
+#' )
+#' stabilization_score(w_stab)
+#'
 #' # Arithmetic preserves the psw class
 #' w / sum(w)
 #'
