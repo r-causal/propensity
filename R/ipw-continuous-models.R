@@ -1299,9 +1299,11 @@ ipw_continuous_spread <- function(meta, call = rlang::caller_env()) {
   )
 }
 
-# A kernel estimate is fit to the residuals of the propensity score model, and
-# its bandwidth is chosen from them, so the density is not a function of the
-# parameters that the sandwich could differentiate. What is unavailable is the
+# A kernel estimate is binned on a grid whose range depends on the residuals of
+# the propensity score model and interpolated linearly, and by default its
+# bandwidth is chosen from those residuals too, so the density is not a smooth
+# function of the parameters that the sandwich differentiates, even at a fixed
+# numeric bandwidth. What is unavailable is the
 # standard error method rather than the weights, which are exactly what they
 # claim to be, so the refusal says so and points at a bootstrap.
 check_ipw_continuous_density <- function(

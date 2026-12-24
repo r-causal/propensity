@@ -731,10 +731,10 @@
 #' A set of fits made under `na.action = na.exclude` is reconciled with the
 #' frame they were given by restricting `.data` to the rows they analyzed.
 #'
-#' The dose model contributes its coefficients and the conditional variance its
-#' density ratio divides by, all as parameters of the same stacked system. Each
-#' component's stabilizing numerator is estimated in a block of its own; see
-#' **Stabilizing numerators, one per component**.
+#' The dose model contributes its coefficients and the conditional scale its
+#' conditional density is read at, all as parameters of the same stacked system.
+#' Each component's stabilizing numerator is estimated in a block of its own;
+#' see **Stabilizing numerators, one per component**.
 #'
 #' ### Stabilizing numerators, one per component
 #'
@@ -749,7 +749,7 @@
 #' passed to [wt_ate()]'s `stabilize` contributes that model instead: one
 #' parameter per coefficient for a binary component, one run of them per
 #' non-reference level for a categorical one, and for a dose one per coefficient
-#' plus one for the spread its density is read at. A dose stabilized with
+#' plus one for the scale its density is read at. A dose stabilized with
 #' `numerator = "integrated"` is built from the dose block and the data alone and
 #' contributes nothing, and an unstabilized discrete component contributes
 #' nothing either.
@@ -839,7 +839,7 @@
 #' with class `propensity_ipw_data_error` under it, `.data` or no `.data`. A
 #' fixed scalar `.sigma` is a known constant, so the dose block is its
 #' coefficients alone and none of that number's uncertainty is
-#' carried. A spread supplied for each observation has no counterpart in the
+#' carried. A scale supplied for each observation has no counterpart in the
 #' system and errors with class `propensity_ipw_sigma_error`.
 #'
 #' A component built with a `stabilization_score` is rebuilt from the score
@@ -860,11 +860,12 @@
 #' `propensity_ipw_stabilization_score_error`.
 #'
 #' Dose weights built with a `"kernel"` density are refused with class
-#' `propensity_ipw_se_method_unavailable_error`. The bandwidth is not a function
-#' of the parameters that the sandwich could differentiate, and the package has
-#' no second method to fall back on, so the refusal points at building the dose
-#' weights from a density the stacked system can write, or at bootstrapping the
-#' whole fit by hand.
+#' `propensity_ipw_se_method_unavailable_error`. A kernel estimate is binned on
+#' a grid whose range depends on the residuals and interpolated linearly, so it
+#' is not a smooth function of the parameters the sandwich differentiates. The
+#' package has no second method to fall back on, so the refusal points at
+#' building the dose weights from a density the stacked system can write, or at
+#' bootstrapping the whole fit by hand.
 #'
 #' # Variance estimation
 #'
@@ -980,9 +981,10 @@
 #'
 #' ## Continuous propensity score models
 #'
-#' A continuous exposure's weights are a ratio of densities centered on the
-#' conditional mean the propensity score model fits, so the stacked system
-#' carries that model's own score. Four classes supply one: an [stats::lm()],
+#' A continuous exposure's weights are built from the generalized propensity
+#' score, the conditional density of the exposure centered on the conditional
+#' mean the propensity score model fits, so the stacked system carries that
+#' model's own score. Four classes supply one: an [stats::lm()],
 #' a gaussian [stats::glm()] fit with an identity or a log link, a
 #' [MASS::rlm()] fit with one of the psi functions MASS supplies, and a
 #' gaussian [mgcv::gam()] fit with one of the same two links. A model fit with a
@@ -1009,7 +1011,7 @@
 #' as a known constant. It solves an equation of its own that the stacked system
 #' does not write, so none of its sampling variability is propagated, and the
 #' standard errors are those of a psi score read at a scale treated as fixed.
-#' The spread of the conditional density is a separate quantity, and comes from
+#' The scale of the conditional density is a separate quantity, and comes from
 #' the estimator its family asks for, there as for every other class.
 #'
 #' [MASS::psi.bisquare()] and [MASS::psi.hampel()] redescend, and that is worth
@@ -1023,11 +1025,11 @@
 #' a bootstrap of the whole fit if that behavior is what you need.
 #'
 #' Weights built with `.sigma = fit$s`, the robust scale, are read as the fixed
-#' spread they are, but that combination is usually a poor choice: the robust
-#' scale resists the very residuals the density is meant to spread over, so on
+#' scale they are, but that combination is usually a poor choice: the robust
+#' scale resists the very residuals the density is meant to cover, so on
 #' contaminated data the conditional density is far narrower than the residuals
-#' are, and the ratio can collapse onto an effective sample size of about one.
-#' Leave `.sigma` unset unless you have a reason to hold the spread at a
+#' are, and the weights can collapse onto an effective sample size of about
+#' one. Leave `.sigma` unset unless you have a reason to hold the scale at a
 #' particular value.
 #'
 #' Three robust fits are refused. One fit with a psi function of the caller's
@@ -1085,33 +1087,33 @@
 #'    simulation found it for a correctly specified [stats::glm()] on the same
 #'    data.
 #'
-#' Every density [wt_ate()] builds a ratio in is stacked as it was built: the
+#' Every density [wt_ate()] builds weights from is stacked as it was built: the
 #' normal, Laplace, and Student t families, and a density you wrote yourself,
 #' under either the marginal or the integrated numerator. `ipw()` reads the
-#' family, the numerator, and the spread off the record the weights carry and
-#' rebuilds the same ratio at each value of the parameter vector, so the weights
-#' it differentiates are the weights the outcome model was fit with. A marginal
-#' numerator contributes the exposure's two marginal moments to the parameter
-#' vector; an integrated one is built from the propensity score block and the
-#' data alone and contributes none. That numerator is the conditional density
-#' averaged over the units the propensity score model was fit to, read at points
-#' spanning their exposure, so it is rebuilt over those rows even where `.data`
-#' leaves the rest of the system standing on fewer of them. Rebuilding it needs
-#' the design those rows enter through, which `.data` cannot stand in for: a
-#' propensity score model that keeps no model frame, made inside a function whose
-#' frame is gone, errors with class `propensity_ipw_data_error` under
-#' `numerator = "integrated"`, and the remedy is to refit it where its data is
-#' available. Weights carrying no such record, including any written with [psw()]
-#' by hand, are read as the normal ratio the package built before the record
-#' existed.
+#' family, the numerator, and the scale off the record the weights carry and
+#' rebuilds the same weights at each value of the parameter vector, so the
+#' weights it differentiates are the weights the outcome model was fit with. A
+#' marginal numerator contributes the exposure's two marginal moments to the
+#' parameter vector; an integrated one is built from the propensity score block
+#' and the data alone and contributes none. That numerator is the conditional
+#' density averaged over the units the propensity score model was fit to, read
+#' at points spanning their exposure, so it is rebuilt over those rows even
+#' where `.data` leaves the rest of the system standing on fewer of them.
+#' Rebuilding it needs the design those rows enter through, which `.data` cannot
+#' stand in for: a propensity score model that keeps no model frame, made inside
+#' a function whose frame is gone, errors with class `propensity_ipw_data_error`
+#' under `numerator = "integrated"`, and the remedy is to refit it where its
+#' data is available. Weights carrying no such record, including any written
+#' with [psw()] by hand, are read as weights built from the normal density, as
+#' the package built them before the record existed.
 #'
 #' A numerator estimated by a model the caller passed to [wt_ate()]'s
 #' `stabilize` contributes that model: one parameter per coefficient, named
 #' with a `stab_` prefix so the terms it shares with the propensity score model
-#' stay apart from it, and one for the spread its density is read at,
+#' stay apart from it, and one for the scale its density is read at,
 #' `sigma2_n`. That parameter holds a squared scale rather than a variance,
 #' which are the same number only for a family whose scale is its standard
-#' deviation. Its score, and the equation that spread is the root of, which is
+#' deviation. Its score, and the equation that scale is the root of, which is
 #' the residual moment or the family's own score depending on what the density
 #' asks for, are stacked alongside the propensity score model's, so the
 #' standard errors account for the numerator having been fitted, which is what
@@ -1139,9 +1141,11 @@
 #' class `propensity_ipw_data_error`, and the remedy is to supply `.data`.
 #'
 #' One choice is refused for the standard error rather than for the model. A
-#' `"kernel"` density chooses its bandwidth from the residuals of the propensity
-#' score model, which is not a function of the parameters that the sandwich
-#' could differentiate, so weights built from it have no closed-form standard
+#' `"kernel"` density is binned on a grid whose range depends on the residuals
+#' of the propensity score model and interpolated linearly, and by default its
+#' bandwidth is chosen from those residuals too, so it is not a smooth function
+#' of the parameters the sandwich differentiates, even at a fixed numeric
+#' bandwidth. Weights built from it therefore have no closed-form standard
 #' error and raise an error of class
 #' `propensity_ipw_se_method_unavailable_error`. The package offers no
 #' resampling method of its own, so the remedy the refusal names is a bootstrap
@@ -1400,19 +1404,19 @@
 #' model. The outcome model weights must match the values implied by the
 #' propensity score model; a mismatch errors, on both standard error methods.
 #'
-#' For a continuous exposure that requirement bears on the spread of the
-#' conditional density. `ipw()` stacks a single conditional spread alongside
-#' the propensity score coefficients, by the moment the pooled spread is the
-#' root of or, for a density built with `sigma_method = "mle"`, by the score of
-#' the family it names, so the weights it rebuilds are the ones [wt_ate()]
+#' For a continuous exposure that requirement bears on the scale of the
+#' conditional density. `ipw()` stacks a single conditional scale alongside the
+#' propensity score coefficients, by the moment the pooled root mean square is
+#' the root of or, for a density built with `sigma_method = "mle"`, by the score
+#' of the family it names, so the weights it rebuilds are the ones [wt_ate()]
 #' produces when no `.sigma` is given. A single `.sigma` is taken instead as a
 #' known constant: the weights are rebuilt at the number that was supplied, and
 #' the stacked system carries none of that number's uncertainty, which is what
-#' fixing a spread says. Weights built with an observation-level `.sigma`, such
+#' fixing a scale says. Weights built with an observation-level `.sigma`, such
 #' as `influence(model)$sigma`, are a different function of the data with no
-#' counterpart in the stacked system, and are refused before anything is
-#' solved, with an error of class `propensity_ipw_sigma_error`. Rebuild the
-#' weights with the pooled default or with one number to use `ipw()`.
+#' counterpart in the stacked system, and are refused before anything is solved,
+#' with an error of class `propensity_ipw_sigma_error`. Rebuild the weights with
+#' the pooled default or with one number to use `ipw()`.
 #'
 #' It bears on a `stabilization_score` in the same way. A score written per
 #' observation is one value per unit. Subsetting or reordering the weights with

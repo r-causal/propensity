@@ -187,7 +187,7 @@ untruncated, and at 81\% it changed almost nothing (it applied in 0.2\% of
 replications, leaving coverage and RMSE unchanged). A density trim at
 \code{lower = 0.01} covered 0.843 at 64\%, below the untruncated weights.
 
-With t(4) or Laplace residuals, or a residual spread that varied with a
+With t(4) or Laplace residuals, or a residual variance that varied with a
 covariate, the normal density fit some units badly. The bound then helped
 little (coverage 0.822, 0.906, and 0.644, against 0.788, 0.881, and 0.618
 untruncated), while the 1\% density trim covered \strong{0.989}, \strong{0.980}, and

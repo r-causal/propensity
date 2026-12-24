@@ -76,8 +76,8 @@ continuous exposure. Units whose conditional density at their observed
 dose falls below its \code{lower} quantile are trimmed. Default:
 \code{lower = 0.01}.
 \item \strong{\code{"resid"}}: Bound on the absolute standardized residual of a
-continuous exposure. Units more than \code{upper} spreads from their
-predicted dose are trimmed. \code{upper} has no default.
+continuous exposure. Units more than \code{upper} times the residual scale
+from their predicted dose are trimmed. \code{upper} has no default.
 }
 
 \code{"density"} and \code{"resid"} need the residuals and the family of the model
@@ -136,12 +136,12 @@ takes is an error. Automatically detected if not supplied.}
 
 \item{...}{Additional arguments passed to methods.}
 
-\item{.sigma}{For \code{"density"} and \code{"resid"}, a single residual spread to
+\item{.sigma}{For \code{"density"} and \code{"resid"}, a single residual scale to
 read the conditional density at, recorded as \code{"supplied"}. With none
-supplied, the spread is the one the density family estimates from the
+supplied, the scale is the one the density family estimates from the
 residuals, as in \code{\link[=wt_ate]{wt_ate()}}: the root mean square, unless the family
-estimates a scale of its own. A spread for each unit is refused with an
-error of class \code{propensity_sigma_error}, and a spread supplied with a
+estimates a scale of its own. A scale for each unit is refused with an
+error of class \code{propensity_sigma_error}, and a scale supplied with a
 family that estimates its own scale is refused with an error of class
 \code{propensity_density_error}. The other methods refuse any \code{.sigma} with an
 error of class \code{propensity_sigma_error}.}
@@ -183,7 +183,7 @@ including for every vector of scores supplied directly
 
 A trim of a dose model records \code{method}, \code{lower} (\code{"density"}, else
 \code{NULL}), \code{upper} (\code{"resid"}, else \code{NULL}), \code{threshold} (the realized floor
-on the conditional density), \code{sigma} (the spread it was read at),
+on the conditional density), \code{sigma} (the scale it was read at),
 \code{sigma_kind} (\code{"pooled"}, \code{"mle"}, or \code{"supplied"}), \code{density} (the
 density specification), \code{keep_idx}, \code{trimmed_idx}, and \code{n_obs}.
 }
@@ -266,7 +266,7 @@ For a dose, the generalized propensity score is the conditional density
 \eqn{f(a \mid x)} (Hirano and Imbens, 2004), and a unit whose observed dose
 has a small conditional density gets a large weight, as a unit with a
 propensity score near 0 does for a binary exposure. Both methods read the
-fitted conditional mean \code{mu}, the spread \code{sigma} of the residuals under the
+fitted conditional mean \code{mu}, the scale \code{sigma} of the residuals under the
 family in \code{.density}, the standardized residual \code{z = (a - mu) / sigma}, and
 the conditional density \code{f = g(z) / sigma}, where \code{g} is the family's
 standardized density. \code{"density"} keeps the units whose \code{f} is at least its
@@ -292,29 +292,28 @@ rather than the same population. A dose-response curve fit to the trimmed
 sample is a curve for the units it keeps.
 
 After trimming, \code{\link[=ps_refit]{ps_refit()}} refits the conditional mean on the retained
-rows and re-estimates the spread there under the recorded family, and
-\code{\link[=wt_ate]{wt_ate()}} builds the weights from the refit under the family and spread
+rows and re-estimates the scale there under the recorded family, and
+\code{\link[=wt_ate]{wt_ate()}} builds the weights from the refit under the family and scale
 the record holds. \code{\link[=ipw]{ipw()}} refuses those weights, as it refuses every
 weight built from a trimmed score.
 
-The other way to hold down extreme weights for a dose is \code{\link[=wt_trunc]{wt_trunc()}},
-which bounds the weights and keeps every unit; see \strong{Truncating weights or
-trimming the density} there for the simulation results behind this
-summary. With a density family that fits the residuals, a density trim at
-\code{lower = 0.01} did not help: at an effective sample size of 64\% of the
-sample, its interval covered 0.843, against 0.933 for the untrimmed
-weights under the same fixed-weight interval. A loose bound on the weights
-left that coverage where it was and lowered the root mean squared error.
-With heavy-tailed residuals read through a normal density, or a residual
-spread the model left out, the trim covered 0.979 to 0.989, against 0.618
-to 0.881 for the untrimmed weights and 0.644 to 0.906 for the bound,
-because it removed the units the misspecified density fit worst. Two
-cautions go with those numbers. The trim's intervals were computed on the
-trimmed sample, held the weights fixed, and were conservative, and its bias
-was measured against the effect in the full population, so part of that
-bias is the change of estimand. \code{"resid"} was not simulated; the results
-carry over to it only because a bound on the standardized residual is a
-floor on the conditional density.
+The other way to hold down extreme weights for a dose is \code{\link[=wt_trunc]{wt_trunc()}}, which
+bounds the weights and keeps every unit; see \strong{Truncating weights or trimming
+the density} there for the simulation results behind this summary. With a
+density family that fits the residuals, a density trim at \code{lower = 0.01} did
+not help: at an effective sample size of 64\% of the sample, its interval
+covered 0.843, against 0.933 for the untrimmed weights under the same
+fixed-weight interval. A loose bound on the weights left that coverage where
+it was and lowered the root mean squared error. With heavy-tailed residuals
+read through a normal density, or a residual variance that varied with a
+covariate, the trim covered 0.979 to 0.989, against 0.618 to 0.881 for the
+untrimmed weights and 0.644 to 0.906 for the bound, because it removed the
+units the misspecified density fit worst. Two cautions go with those numbers.
+The trim's intervals were computed on the trimmed sample, held the weights
+fixed, and were conservative, and its bias was measured against the effect in
+the full population, so part of that bias is the change of estimand.
+\code{"resid"} was not simulated; the results carry over to it only because a
+bound on the standardized residual is a floor on the conditional density.
 
 A family that fits the residuals is the better repair where it applies.
 Under heavy tails, \code{\link[=dens_t]{dens_t()}} with 4 degrees of freedom at its default

@@ -61,8 +61,8 @@
 #'     dose falls below its `lower` quantile are trimmed. Default:
 #'     `lower = 0.01`.
 #'   * **`"resid"`**: Bound on the absolute standardized residual of a
-#'     continuous exposure. Units more than `upper` spreads from their
-#'     predicted dose are trimmed. `upper` has no default.
+#'     continuous exposure. Units more than `upper` times the residual scale
+#'     from their predicted dose are trimmed. `upper` has no default.
 #'
 #'   `"density"` and `"resid"` need the residuals and the family of the model
 #'   that fit the exposure's conditional mean, so they accept only a dose model
@@ -114,12 +114,12 @@
 #'   the same consequence for `.propensity`, and a level the exposure never
 #'   takes is an error. Automatically detected if not supplied.
 #' @param ... Additional arguments passed to methods.
-#' @param .sigma For `"density"` and `"resid"`, a single residual spread to
+#' @param .sigma For `"density"` and `"resid"`, a single residual scale to
 #'   read the conditional density at, recorded as `"supplied"`. With none
-#'   supplied, the spread is the one the density family estimates from the
+#'   supplied, the scale is the one the density family estimates from the
 #'   residuals, as in [wt_ate()]: the root mean square, unless the family
-#'   estimates a scale of its own. A spread for each unit is refused with an
-#'   error of class `propensity_sigma_error`, and a spread supplied with a
+#'   estimates a scale of its own. A scale for each unit is refused with an
+#'   error of class `propensity_sigma_error`, and a scale supplied with a
 #'   family that estimates its own scale is refused with an error of class
 #'   `propensity_density_error`. The other methods refuse any `.sigma` with an
 #'   error of class `propensity_sigma_error`.
@@ -201,7 +201,7 @@
 #' \eqn{f(a \mid x)} (Hirano and Imbens, 2004), and a unit whose observed dose
 #' has a small conditional density gets a large weight, as a unit with a
 #' propensity score near 0 does for a binary exposure. Both methods read the
-#' fitted conditional mean `mu`, the spread `sigma` of the residuals under the
+#' fitted conditional mean `mu`, the scale `sigma` of the residuals under the
 #' family in `.density`, the standardized residual `z = (a - mu) / sigma`, and
 #' the conditional density `f = g(z) / sigma`, where `g` is the family's
 #' standardized density. `"density"` keeps the units whose `f` is at least its
@@ -227,29 +227,28 @@
 #' sample is a curve for the units it keeps.
 #'
 #' After trimming, [ps_refit()] refits the conditional mean on the retained
-#' rows and re-estimates the spread there under the recorded family, and
-#' [wt_ate()] builds the weights from the refit under the family and spread
+#' rows and re-estimates the scale there under the recorded family, and
+#' [wt_ate()] builds the weights from the refit under the family and scale
 #' the record holds. [ipw()] refuses those weights, as it refuses every
 #' weight built from a trimmed score.
 #'
-#' The other way to hold down extreme weights for a dose is [wt_trunc()],
-#' which bounds the weights and keeps every unit; see **Truncating weights or
-#' trimming the density** there for the simulation results behind this
-#' summary. With a density family that fits the residuals, a density trim at
-#' `lower = 0.01` did not help: at an effective sample size of 64% of the
-#' sample, its interval covered 0.843, against 0.933 for the untrimmed
-#' weights under the same fixed-weight interval. A loose bound on the weights
-#' left that coverage where it was and lowered the root mean squared error.
-#' With heavy-tailed residuals read through a normal density, or a residual
-#' spread the model left out, the trim covered 0.979 to 0.989, against 0.618
-#' to 0.881 for the untrimmed weights and 0.644 to 0.906 for the bound,
-#' because it removed the units the misspecified density fit worst. Two
-#' cautions go with those numbers. The trim's intervals were computed on the
-#' trimmed sample, held the weights fixed, and were conservative, and its bias
-#' was measured against the effect in the full population, so part of that
-#' bias is the change of estimand. `"resid"` was not simulated; the results
-#' carry over to it only because a bound on the standardized residual is a
-#' floor on the conditional density.
+#' The other way to hold down extreme weights for a dose is [wt_trunc()], which
+#' bounds the weights and keeps every unit; see **Truncating weights or trimming
+#' the density** there for the simulation results behind this summary. With a
+#' density family that fits the residuals, a density trim at `lower = 0.01` did
+#' not help: at an effective sample size of 64% of the sample, its interval
+#' covered 0.843, against 0.933 for the untrimmed weights under the same
+#' fixed-weight interval. A loose bound on the weights left that coverage where
+#' it was and lowered the root mean squared error. With heavy-tailed residuals
+#' read through a normal density, or a residual variance that varied with a
+#' covariate, the trim covered 0.979 to 0.989, against 0.618 to 0.881 for the
+#' untrimmed weights and 0.644 to 0.906 for the bound, because it removed the
+#' units the misspecified density fit worst. Two cautions go with those numbers.
+#' The trim's intervals were computed on the trimmed sample, held the weights
+#' fixed, and were conservative, and its bias was measured against the effect in
+#' the full population, so part of that bias is the change of estimand.
+#' `"resid"` was not simulated; the results carry over to it only because a
+#' bound on the standardized residual is a floor on the conditional density.
 #'
 #' A family that fits the residuals is the better repair where it applies.
 #' Under heavy tails, [dens_t()] with 4 degrees of freedom at its default
@@ -393,7 +392,7 @@
 #'
 #'   A trim of a dose model records `method`, `lower` (`"density"`, else
 #'   `NULL`), `upper` (`"resid"`, else `NULL`), `threshold` (the realized floor
-#'   on the conditional density), `sigma` (the spread it was read at),
+#'   on the conditional density), `sigma` (the scale it was read at),
 #'   `sigma_kind` (`"pooled"`, `"mle"`, or `"supplied"`), `density` (the
 #'   density specification), `keep_idx`, `trimmed_idx`, and `n_obs`.
 #'
@@ -2819,7 +2818,7 @@ check_refit_not_truncated <- function(x, call = rlang::caller_env()) {
 #'   `FALSE` for the result.
 #'
 #'   For a trimmed dose model, the retained values are the refit model's
-#'   conditional means, and the spread in the record is re-estimated from the
+#'   conditional means, and the scale in the record is re-estimated from the
 #'   retained residuals under the recorded density family, unless the trim was
 #'   made at a `.sigma` the caller supplied, which is kept. The recorded
 #'   threshold describes the cut that was made and is left as it was, so the

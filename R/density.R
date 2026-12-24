@@ -51,8 +51,9 @@ new_density_spec <- function(
 #' of [wt_ate()], [wt_cens()], or [ps_trim()]. Those arguments also accept the
 #' strings `"normal"`, `"laplace"`, and `"kernel"`, which stand for
 #' `dens_normal()`, `dens_laplace()`, and `dens_kernel()` with their default
-#' arguments, and a bare function of one argument, which is wrapped with
-#' `dens_fn()`.
+#' arguments, and a bare function, which is wrapped with `dens_fn()`. Any
+#' function of at least one argument is accepted: the standardized values are
+#' passed as its first argument, and nothing is passed to the others.
 #'
 #' * `dens_normal()` specifies the standard normal density, the default.
 #' * `dens_laplace()` specifies the standard Laplace density,
@@ -66,15 +67,19 @@ new_density_spec <- function(
 #'   square of the residuals instead.
 #' * `dens_kernel()` specifies a kernel density estimate of the standardized
 #'   residuals, fit with [stats::density()] and interpolated at each
-#'   observation. It assumes no parametric family. The estimate is not a
-#'   differentiable function of the model's parameters, so [ipw()] refuses
-#'   weights built from it with an error of class
+#'   observation. It assumes no parametric family. The estimate is computed by
+#'   binning the residuals on a grid whose range depends on the residuals and
+#'   interpolating linearly between the grid points, so it is not a smooth
+#'   function of the model's parameters even at a fixed numeric `bw`, and a
+#'   bandwidth chosen by rule depends on the residuals as well. [ipw()]
+#'   therefore refuses weights built from it with an error of class
 #'   `propensity_ipw_se_method_unavailable_error`. To put an interval around
 #'   such an estimate, bootstrap the whole procedure: refit the exposure model,
 #'   rebuild the weights, and refit the outcome model in each resample.
 #' * `dens_fn()` specifies a density you write yourself. The function is called
-#'   on a vector of standardized values and must return one non-negative,
-#'   finite density value for each of them, not all of them zero.
+#'   with a vector of standardized values as its first argument and must return
+#'   one non-negative, finite density value for each of them, not all of them
+#'   zero.
 #'
 #' @param df Degrees of freedom for Student's t, a single positive, finite
 #'   number.

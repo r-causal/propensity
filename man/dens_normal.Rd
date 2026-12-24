@@ -78,8 +78,9 @@ Each constructor returns a specification to pass to the \code{.density} argument
 of \code{\link[=wt_ate]{wt_ate()}}, \code{\link[=wt_cens]{wt_cens()}}, or \code{\link[=ps_trim]{ps_trim()}}. Those arguments also accept the
 strings \code{"normal"}, \code{"laplace"}, and \code{"kernel"}, which stand for
 \code{dens_normal()}, \code{dens_laplace()}, and \code{dens_kernel()} with their default
-arguments, and a bare function of one argument, which is wrapped with
-\code{dens_fn()}.
+arguments, and a bare function, which is wrapped with \code{dens_fn()}. Any
+function of at least one argument is accepted: the standardized values are
+passed as its first argument, and nothing is passed to the others.
 \itemize{
 \item \code{dens_normal()} specifies the standard normal density, the default.
 \item \code{dens_laplace()} specifies the standard Laplace density,
@@ -93,15 +94,19 @@ estimated by maximum likelihood; \code{sigma_method = "rms"} uses the root mean
 square of the residuals instead.
 \item \code{dens_kernel()} specifies a kernel density estimate of the standardized
 residuals, fit with \code{\link[stats:density]{stats::density()}} and interpolated at each
-observation. It assumes no parametric family. The estimate is not a
-differentiable function of the model's parameters, so \code{\link[=ipw]{ipw()}} refuses
-weights built from it with an error of class
+observation. It assumes no parametric family. The estimate is computed by
+binning the residuals on a grid whose range depends on the residuals and
+interpolating linearly between the grid points, so it is not a smooth
+function of the model's parameters even at a fixed numeric \code{bw}, and a
+bandwidth chosen by rule depends on the residuals as well. \code{\link[=ipw]{ipw()}}
+therefore refuses weights built from it with an error of class
 \code{propensity_ipw_se_method_unavailable_error}. To put an interval around
 such an estimate, bootstrap the whole procedure: refit the exposure model,
 rebuild the weights, and refit the outcome model in each resample.
 \item \code{dens_fn()} specifies a density you write yourself. The function is called
-on a vector of standardized values and must return one non-negative,
-finite density value for each of them, not all of them zero.
+with a vector of standardized values as its first argument and must return
+one non-negative, finite density value for each of them, not all of them
+zero.
 }
 }
 \section{The scale of the conditional density}{

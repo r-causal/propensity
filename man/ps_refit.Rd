@@ -62,7 +62,7 @@ score held with predictions from the refit model, so a score trimmed after
 \code{FALSE} for the result.
 
 For a trimmed dose model, the retained values are the refit model's
-conditional means, and the spread in the record is re-estimated from the
+conditional means, and the scale in the record is re-estimated from the
 retained residuals under the recorded density family, unless the trim was
 made at a \code{.sigma} the caller supplied, which is kept. The recorded
 threshold describes the cut that was made and is left as it was, so the

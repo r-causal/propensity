@@ -356,10 +356,11 @@
 #' describes the shape of the residuals rather than the estimand. A heavier tail
 #' than the normal's, such as [dens_t()] or `"laplace"`, can hold down the
 #' weight of a unit whose exposure the model fits poorly, and `"kernel"` assumes
-#' no shape at all, at the cost of a density that is not a differentiable
-#' function of the model's parameters, so [ipw()] refuses weights built from
-#' it. A numerator model
-#' supplied to `stabilize` is read in the same family. A `stabilization_score`
+#' no shape at all, at a cost: the kernel estimate is binned on a grid whose
+#' range depends on the residuals and interpolated linearly, so it is not a
+#' smooth function of the model's parameters, and [ipw()] refuses weights built
+#' from it. A numerator model supplied to `stabilize` is read in the same
+#' family. A `stabilization_score`
 #' replaces the numerator outright and `stabilize = FALSE` leaves it out, so
 #' under either the family describes the denominator alone. Under
 #' `numerator = "integrated"` it describes both again, the numerator there being
@@ -563,10 +564,14 @@
 #'   with such a trim would be a second scale for the same density and is
 #'   refused with an error of class `propensity_sigma_error`.
 #'
-#'   `.sigma` must be numeric, with positive, finite values, and applies only
-#'   to continuous exposures; anything else is refused with an error of class
-#'   `propensity_sigma_error`. It is the third argument, so a value meant for
-#'   `exposure_type` and supplied without a name arrives here: name
+#'   `.sigma` applies only to continuous exposures and must be numeric. A value
+#'   missing for some observations but not all leaves those observations'
+#'   weights missing, the way a missing score does; every other value must be
+#'   positive and finite. A `.sigma` of another type, one supplied for another
+#'   exposure type, one missing for every observation, and one holding a `NaN`
+#'   or a value at or below zero or without a bound are refused with an error of
+#'   class `propensity_sigma_error`. It is the third argument, so a value meant
+#'   for `exposure_type` and supplied without a name arrives here: name
 #'   `exposure_type` when you supply it. A `.sigma` together with a density
 #'   built with `sigma_method = "mle"`, which estimates the scale from the
 #'   residuals, are two instructions about the same quantity and are refused

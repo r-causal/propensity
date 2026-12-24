@@ -295,10 +295,14 @@ at, and weights built from it are read at that scale, which
 with such a trim would be a second scale for the same density and is
 refused with an error of class \code{propensity_sigma_error}.
 
-\code{.sigma} must be numeric, with positive, finite values, and applies only
-to continuous exposures; anything else is refused with an error of class
-\code{propensity_sigma_error}. It is the third argument, so a value meant for
-\code{exposure_type} and supplied without a name arrives here: name
+\code{.sigma} applies only to continuous exposures and must be numeric. A value
+missing for some observations but not all leaves those observations'
+weights missing, the way a missing score does; every other value must be
+positive and finite. A \code{.sigma} of another type, one supplied for another
+exposure type, one missing for every observation, and one holding a \code{NaN}
+or a value at or below zero or without a bound are refused with an error of
+class \code{propensity_sigma_error}. It is the third argument, so a value meant
+for \code{exposure_type} and supplied without a name arrives here: name
 \code{exposure_type} when you supply it. A \code{.sigma} together with a density
 built with \code{sigma_method = "mle"}, which estimates the scale from the
 residuals, are two instructions about the same quantity and are refused
@@ -883,10 +887,11 @@ The numerator and the denominator take the same family, so the choice
 describes the shape of the residuals rather than the estimand. A heavier tail
 than the normal's, such as \code{\link[=dens_t]{dens_t()}} or \code{"laplace"}, can hold down the
 weight of a unit whose exposure the model fits poorly, and \code{"kernel"} assumes
-no shape at all, at the cost of a density that is not a differentiable
-function of the model's parameters, so \code{\link[=ipw]{ipw()}} refuses weights built from
-it. A numerator model
-supplied to \code{stabilize} is read in the same family. A \code{stabilization_score}
+no shape at all, at a cost: the kernel estimate is binned on a grid whose
+range depends on the residuals and interpolated linearly, so it is not a
+smooth function of the model's parameters, and \code{\link[=ipw]{ipw()}} refuses weights built
+from it. A numerator model supplied to \code{stabilize} is read in the same
+family. A \code{stabilization_score}
 replaces the numerator outright and \code{stabilize = FALSE} leaves it out, so
 under either the family describes the denominator alone. Under
 \code{numerator = "integrated"} it describes both again, the numerator there being

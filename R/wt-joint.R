@@ -107,15 +107,16 @@ joint_wt_response <- function(model) {
 #'
 #' # Stabilization
 #'
-#' A continuous component must be stabilized. The unstabilized density ratio
-#' \eqn{1 / f(A | L)} has a heavy right tail on its own, and multiplying it by a
-#' second weight inherits that tail, leaving the product with no usable
-#' variance. A continuous component is stabilized unless it was built with
+#' A continuous component must be stabilized. The unstabilized weight
+#' \eqn{1 / f(A | L)}, the reciprocal of the generalized propensity score, has
+#' a heavy right tail on its own, and multiplying it by a second weight
+#' inherits that tail, leaving the product with no usable variance. A
+#' continuous component is stabilized unless it was built with
 #' `stabilize = FALSE`, so the requirement is met by default. A binary or
 #' categorical component needs no stabilization and is accepted either way.
 #'
-#' Any numerator that stabilizes the ratio satisfies the requirement, and any
-#' density the ratio is read in is accepted: a component built with
+#' Any numerator that stabilizes the weight satisfies the requirement, and any
+#' density the weight is built from is accepted: a component built with
 #' `numerator = "integrated"`, with a heavier-tailed `.density`, or with a
 #' `stabilization_score` of its own is stabilized as much as the default
 #' marginal one is. What each component was built with is recorded per component
@@ -170,7 +171,7 @@ joint_wt_response <- function(model) {
 #'   \item{`stabilized`}{Whether each component was stabilized, in order.}
 #'   \item{`density`}{Each component's density record, as [density_meta()]
 #'     returns it, in order. A component weighting a discrete exposure is
-#'     `NULL`, since its weights are no ratio of densities.}
+#'     `NULL`, since its weights are not built from densities.}
 #'   \item{`numerator_model`}{Each component's numerator model, as
 #'     [numerator_model()] returns it, in order, for the components that have
 #'     nowhere else to keep one. A component weighting a continuous exposure
