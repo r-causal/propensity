@@ -35,121 +35,149 @@ new_density_spec <- function(
 #' Density specifications for continuous exposures
 #'
 #' @description
-#' Weights for a continuous exposure are a ratio of densities. Both densities
-#' are evaluated on the standardized residual
-#' \eqn{z_i = (A_i - \mu_i) / \sigma}, where \eqn{A_i} is the exposure,
-#' \eqn{\mu_i} the fitted conditional mean, and \eqn{\sigma} the residual
-#' spread, so a specification describes a density on a standardized scale rather
-#' than on the scale of the exposure itself.
+#' Weights for a continuous exposure are built from the conditional density of
+#' the exposure given the covariates, the generalized propensity score, and by
+#' default from the marginal density of the exposure as well. A density
+#' specification names the family those densities are read in. Each family is
+#' written on a standardized scale rather than on the scale of the exposure: the
+#' conditional density is evaluated at the standardized residual
+#' \eqn{z_i = (A_i - \mu_i) / \sigma}, where \eqn{A_i} is the observed
+#' exposure, \eqn{\mu_i} its fitted conditional mean, and \eqn{\sigma} the
+#' residual scale. The default marginal numerator instead standardizes the
+#' observed exposure by its own mean and scale; see **Continuous exposures** in
+#' [wt_ate()].
 #'
-#' These constructors name the family and record the parameters that identify
-#' it. Pass one to the `.density` argument of [wt_ate()] or [wt_cens()], which
-#' also accept the strings `"normal"`, `"laplace"`, and `"kernel"` for the
-#' families that need no parameters, and a bare function of one argument, which
-#' is wrapped with `dens_fn()`.
+#' Each constructor returns a specification to pass to the `.density` argument
+#' of [wt_ate()], [wt_cens()], or [ps_trim()]. Those arguments also accept the
+#' strings `"normal"`, `"laplace"`, and `"kernel"`, which stand for
+#' `dens_normal()`, `dens_laplace()`, and `dens_kernel()` with their default
+#' arguments, and a bare function of one argument, which is wrapped with
+#' `dens_fn()`.
 #'
-#' * `dens_normal()` is the standard normal density, the default.
-#' * `dens_laplace()` is the standard Laplace density,
-#'   \eqn{\exp(-|z|) / 2}, which puts more mass in the tails than the normal.
-#'   Its scale is estimated under the Laplace itself, where it is the mean
-#'   absolute residual, or by the root mean square of the residuals, which is
-#'   the spread every family without an estimator of its own is read at.
-#' * `dens_t()` is Student's t density with `df` degrees of freedom, heavier
-#'   tailed still, and heavier the smaller `df` is. Its scale is estimated
-#'   under the t itself, by maximum likelihood, or by the root mean square of
-#'   the residuals.
-#' * `dens_kernel()` is a kernel density estimate of the standardized
-#'   residuals, fit with [stats::density()] and interpolated to each
-#'   observation. It assumes no family at all, at the cost of a density that
-#'   is not a smooth function of the model's parameters: weights built from it
-#'   have no closed-form standard error, and [ipw()] reports none for them at
-#'   all. Bootstrap the whole fit by hand to put an interval around such an
-#'   estimate.
-#' * `dens_fn()` is a density you write yourself.
+#' * `dens_normal()` specifies the standard normal density, the default.
+#' * `dens_laplace()` specifies the standard Laplace density,
+#'   \eqn{\exp(-|z|) / 2}, which has heavier tails than the normal. By default
+#'   its scale is estimated by maximum likelihood, which for the Laplace is the
+#'   mean absolute residual; `sigma_method = "rms"` uses the root mean square
+#'   of the residuals instead.
+#' * `dens_t()` specifies Student's t density with `df` degrees of freedom.
+#'   Smaller values of `df` give heavier tails. By default its scale is
+#'   estimated by maximum likelihood; `sigma_method = "rms"` uses the root mean
+#'   square of the residuals instead.
+#' * `dens_kernel()` specifies a kernel density estimate of the standardized
+#'   residuals, fit with [stats::density()] and interpolated at each
+#'   observation. It assumes no parametric family. The estimate is not a
+#'   differentiable function of the model's parameters, so [ipw()] refuses
+#'   weights built from it with an error of class
+#'   `propensity_ipw_se_method_unavailable_error`. To put an interval around
+#'   such an estimate, bootstrap the whole procedure: refit the exposure model,
+#'   rebuild the weights, and refit the outcome model in each resample.
+#' * `dens_fn()` specifies a density you write yourself. The function is called
+#'   on a vector of standardized values and must return one non-negative,
+#'   finite density value for each of them, not all of them zero.
 #'
 #' @param df Degrees of freedom for Student's t, a single positive, finite
 #'   number.
-#' @param sigma_method How the spread of the conditional density is estimated
-#'   from the residuals of the propensity score model, either `"rms"`, the root
-#'   mean square, or `"mle"`, the scale estimated under the family itself, which
-#'   both `dens_laplace()` and `dens_t()` take by default. See the section
+#' @param sigma_method How the scale of the conditional density is estimated
+#'   from the residuals of the exposure model. `"mle"`, the default, estimates
+#'   it by maximum likelihood under the family itself. `"rms"` uses the root
+#'   mean square of the residuals. See **The scale of the conditional density**
 #'   below.
 #' @param bw The bandwidth passed to [stats::density()]: a single positive
 #'   number, or the name of one of its selection rules
 #'   (`"nrd0"`, `"nrd"`, `"ucv"`, `"bcv"`, `"SJ"`, `"SJ-ste"`, or `"SJ-dpi"`).
-#' @param adjust A single positive number the bandwidth is multiplied by, as in
-#'   [stats::density()]. Values above 1 smooth the estimate further.
+#'   A number is a bandwidth on the standardized scale the kernel is fit on.
+#' @param adjust A single positive number that multiplies the bandwidth, as in
+#'   [stats::density()]. Values greater than 1 smooth the estimate more.
 #' @param kernel The smoothing kernel, one of the kernels [stats::density()]
 #'   accepts.
-#' @param n The number of grid points [stats::density()] evaluates, at least 2.
-#'   The estimate is interpolated between them, so a larger `n` follows the
-#'   shape of the residuals more closely.
-#' @param f A function of one argument, the standardized residual, returning one
-#'   non-negative, finite density value for each element it is given.
+#' @param n A whole number of at least 2: the number of grid points at which
+#'   [stats::density()] evaluates the estimate. The estimate is interpolated
+#'   linearly between them, so a larger `n` gives a finer interpolation; it
+#'   does not change how much the estimate is smoothed.
+#' @param f A function whose first argument is a vector of standardized values,
+#'   returning one non-negative, finite density value for each of them.
 #'
-#' @return An object of class `propensity_density`: a list with the elements
-#'   `family`, the name of the family; `params`, the parameters that identify
-#'   it, which is an empty list for a family that takes none; and `fn`, the
-#'   function that evaluates the density, which is `NULL` for `dens_kernel()`.
-#'   `dens_t()` and `dens_laplace()` carry a fourth element, `sigma_method`,
-#'   the name of the estimator their scale is read with.
+#' @return A density specification of class `propensity_density`, a list with
+#'   the elements:
+#'   * `family`: the name of the family, one of `"normal"`, `"laplace"`, `"t"`,
+#'     `"kernel"`, or `"function"`.
+#'   * `params`: a list of the parameters that identify the family, empty for a
+#'     family that takes none.
+#'   * `fn`: the function that evaluates the density, or `NULL` for
+#'     `dens_kernel()`, whose density is fit when the residuals are known.
+#'   * `sigma_method`: the scale estimator, present only for `dens_t()` and
+#'     `dens_laplace()`.
 #'
-#' @section The spread of the conditional density:
+#' @section The scale of the conditional density:
 #'
-#' Both densities are evaluated on a residual standardized by a spread, and for
-#' the conditional density that spread is estimated from the residuals of the
-#' propensity score model. A family with no scale estimator of its own takes
-#' the root mean square of those residuals, which is `sigma_method = "rms"` and
-#' is the maximum likelihood estimator of the spread of a normal density.
+#' The conditional density is evaluated at residuals standardized by a scale
+#' \eqn{\sigma}, which is estimated from the residuals of the exposure model
+#' unless `.sigma` supplies it. A family with no scale estimator of its own
+#' uses the root mean square of those residuals, \eqn{\sqrt{\mathrm{mean}(r_i^2)}},
+#' which is the maximum likelihood estimate of the scale of a normal density
+#' centered at the fitted means.
 #'
-#' It is not the maximum likelihood estimator of the scale of a heavier-tailed
-#' family. The scale of the Laplace family, and of a t family with more than
-#' two degrees of freedom, is smaller than its standard deviation; a t with two
-#' or fewer degrees of freedom has no finite variance at all. The root mean
-#' square is pulled outward by the large residuals a heavy tail produces, which
-#' is what the family was chosen to accommodate.
-#' `sigma_method = "mle"` estimates the scale under the family itself, and both
-#' `dens_laplace()` and `dens_t()` take it by default, since the spread the
-#' density is divided by is the scale parameter of the family reading it. For
-#' `dens_laplace()` it is the mean absolute residual. For `dens_t()` it is the
-#' root of
+#' For the Laplace and Student's t families the root mean square is not the
+#' maximum likelihood estimate of the scale. The Laplace density, and a t
+#' density with more than two degrees of freedom, has a standard deviation
+#' larger than its scale parameter, and a t density with two or fewer degrees of
+#' freedom has no finite variance at all. The root mean square is also pulled
+#' upward by the large residuals that a heavy tail produces, which are the
+#' residuals these families are chosen to accommodate.
+#'
+#' Both `dens_laplace()` and `dens_t()` therefore use `sigma_method = "mle"` by
+#' default, which estimates the scale parameter by maximum likelihood under the
+#' family itself. For `dens_laplace()` the estimate is the mean absolute
+#' residual. For `dens_t()` it is the root of
 #' \eqn{\sum_i \left[(\nu + 1) r_i^2 / (\nu \sigma^2 + r_i^2)\right] = n},
-#' where \eqn{r_i} is the residual and \eqn{\nu} is `df`. Each residual enters
-#' that sum through a bounded term, so a residual far out in the tail moves the
-#' estimate by less than it moves the root mean square. Prefer it when the
-#' residuals are heavy tailed, which is the case these families are for; the two
-#' estimators answer the same question, and answer it alike, as `df` grows and
-#' the t approaches the normal.
+#' where \eqn{r_i} is the residual of observation \eqn{i}, \eqn{\nu} is `df`,
+#' and \eqn{n} is the number of residuals. Each residual contributes a bounded
+#' term to that sum, so a residual far out in the tail moves the estimate less
+#' than it moves the root mean square. As `df` grows, the t density approaches
+#' the normal and its maximum likelihood scale approaches the root mean square.
+#' When so many residuals are exactly zero that the likelihood has no maximum at
+#' a positive scale, which takes a share of at least \eqn{\nu / (\nu + 1)} of
+#' them, the estimate is refused with an error of class
+#' `propensity_density_error`; use `sigma_method = "rms"` or supply `.sigma`
+#' instead.
 #'
-#' `dens_normal()` offers no such choice, because the root mean square is
-#' already its maximum likelihood estimator. Neither do `dens_kernel()` and
-#' `dens_fn()`: a kernel is fit to the standardized residuals and divided by the
-#' same spread, so the spread cancels up to the grid the estimate is
-#' interpolated on, and a density you write yourself names no family an
-#' estimator could be derived from.
+#' `dens_normal()`, `dens_kernel()`, and `dens_fn()` take no `sigma_method` and
+#' always use the root mean square. For the normal it is already the maximum
+#' likelihood estimate. A density you write yourself names no family an
+#' estimator could be derived from. A kernel is fit to the standardized
+#' residuals and divided by the same scale. Under one of the bandwidth selection
+#' rules the bandwidth scales with the residuals, so the scale cancels up to the
+#' grid the estimate is interpolated on; a numeric `bw` is a bandwidth on the
+#' standardized scale, and there the scale does change the estimate.
 #'
-#' The choice describes both densities of the ratio. The marginal density that
-#' stabilizes the weights is the exposure's own, read at the exposure's mean and
-#' at the spread the same estimator gives for it, so the two halves of the ratio
-#' are densities of the same width. A scale estimated by maximum likelihood is
-#' recorded by [density_meta()] as `sigma = "mle"`, and [ipw()] estimates it
-#' alongside the propensity score model's coefficients, solving the equation it
-#' is the root of as part of its stacked system so that the standard errors
-#' account for it. Supplying a `.sigma` says the spread is a number of your own
-#' rather than one estimated from the residuals, so the two cannot be given
-#' together.
+#' The same estimator is used for the default marginal numerator. The marginal
+#' density is read at the mean of the exposure and at the scale the same
+#' estimator gives for the exposure's deviations from that mean, so the marginal
+#' scale and the conditional scale are estimated the same way from different
+#' quantities, and generally differ in value. A scale estimated by maximum
+#' likelihood is recorded by [density_meta()] as `sigma = "mle"`, and [ipw()]
+#' estimates it alongside the exposure model's coefficients, solving the
+#' equation it is the root of as part of its stacked system so that the standard
+#' errors account for it. A `.sigma` you supply replaces the estimate, so it
+#' cannot be combined with `sigma_method = "mle"`.
 #'
 #' @examples
 #' dens_normal()
 #'
+#' # Student's t with four degrees of freedom
 #' dens_t(df = 4)
 #'
-#' dens_t(df = 4, sigma_method = "mle")
+#' # The scale estimator is recorded beside the parameters: maximum likelihood
+#' # by default, or the root mean square of the residuals
+#' dens_t(df = 4)$sigma_method
+#' dens_t(df = 4, sigma_method = "rms")$sigma_method
+#' dens_laplace(sigma_method = "rms")$sigma_method
 #'
-#' dens_laplace(sigma_method = "rms")
-#'
+#' # A kernel estimate smoothed more than the default bandwidth rule
 #' dens_kernel(adjust = 1.5)
 #'
+#' # A density you write yourself
 #' dens_fn(function(z) stats::dt(z, df = 4))
 #'
 #' @name dens_normal
