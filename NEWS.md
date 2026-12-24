@@ -48,8 +48,9 @@
 * `ipw()` now rebuilds the weights from `wt_mod` and refuses outcome weights
   that differ from them, such as `w * 2`, `w / mean(w)`, or numeric weights
   edited by hand and passed with `estimand`
-  (`propensity_ipw_weights_mismatch_error`). It also refuses an unweighted
-  outcome model (`propensity_ipw_weights_missing_error`). 0.1.0 accepted both.
+  (`propensity_ipw_weights_mismatch_error`), which 0.1.0 accepted. It also
+  refuses an unweighted outcome model (`propensity_ipw_weights_missing_error`),
+  which 0.1.0 accepted when `estimand` was supplied.
 
 * `wt_ate()` and `wt_cens()` now default `stabilize` to `NULL`, which
   stabilizes a continuous exposure and leaves a binary or categorical one
@@ -107,8 +108,11 @@
   (`propensity_model_family_error`); `.sigma` with a binary exposure
   (`propensity_sigma_error`); a `ps_link` that disagrees with the model's link;
   a `ps_trim()` threshold at or above `1/k` for a matrix of `k` columns, which
-  0.1.0 only warned about; and a `stabilize` that is not logical, such as
-  `"yes"`, which 0.1.0 read as `FALSE`.
+  0.1.0 only warned about; and a `stabilize` in `wt_ate()` or `wt_cens()`
+  other than `TRUE`, `FALSE`, `NULL`, or a fitted `lm()`, `glm()`, or
+  `nnet::multinom()` model of the exposure, such as `"yes"`, `1`, `NA`, or
+  `c(TRUE, TRUE)`, which 0.1.0 read as `FALSE`
+  (`propensity_stabilize_error`).
 
 * propensity now requires R 4.3 or later.
 
