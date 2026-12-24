@@ -623,6 +623,7 @@ test_that("a zero weight makes the range ratio infinite", {
 
 test_that("propensity scores are refused, as wt_trunc() refuses them", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   dat <- sensitivity_data(n = 200)
   ps <- stats::fitted(binary_sensitivity_fit(dat))
   scores <- list(

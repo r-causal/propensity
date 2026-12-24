@@ -22,6 +22,7 @@ test_that("ps_refit() refuses a truncated score vector and says why", {
 
 test_that("ps_refit() refuses a truncated score matrix and says why", {
   skip_on_cran()
+  skip_if_not_installed("nnet")
   set.seed(6)
   n <- 90
   x <- rnorm(n)

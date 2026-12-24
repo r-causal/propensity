@@ -1897,6 +1897,7 @@ test_that("the unknown-subclass error names the classes that are supported", {
 
 test_that("ipw() refuses a propensity model fit without a formula", {
   skip_on_cran()
+  skip_if_not_installed("MASS")
   dat <- sim_continuous()
 
   # A robust fit through the matrix interface records no formula and no terms.

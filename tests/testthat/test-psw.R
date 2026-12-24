@@ -726,6 +726,7 @@ test_that("a full-length psw subset keeps the trimming record", {
 })
 
 test_that("length-preserving psw arithmetic keeps truncation and calibration records", {
+  skip_if_not_installed("mgcv")
   truncated <- truncated_psw()
   trunc_meta <- ps_trunc_meta(truncated)
   out <- expect_silent(truncated * 1)
@@ -795,6 +796,7 @@ unsmoothed_calibrated_psw <- function() {
 }
 
 test_that("shortening a psw keeps the calibration record", {
+  skip_if_not_installed("mgcv")
   calibrated <- calibrated_psw()
   calib_meta <- ps_calib_meta(calibrated)
 
@@ -810,6 +812,7 @@ test_that("shortening a psw keeps the calibration record", {
 })
 
 test_that("arithmetic on a shortened calibrated psw keeps the calibration record", {
+  skip_if_not_installed("mgcv")
   calibrated <- calibrated_psw()
   calib_meta <- ps_calib_meta(calibrated)
 
@@ -819,6 +822,7 @@ test_that("arithmetic on a shortened calibrated psw keeps the calibration record
 })
 
 test_that("combining calibrated psw objects keeps a calibration record they share", {
+  skip_if_not_installed("mgcv")
   calibrated <- calibrated_psw()
   calib_meta <- ps_calib_meta(calibrated)
 
@@ -841,6 +845,7 @@ test_that("combining calibrated psw objects keeps a calibration record they shar
 })
 
 test_that("combining psw objects keeps a calibration record only one records", {
+  skip_if_not_installed("mgcv")
   calibrated <- calibrated_psw()
   calib_meta <- ps_calib_meta(calibrated)
   unrecorded <- psw(
@@ -859,6 +864,7 @@ test_that("combining psw objects keeps a calibration record only one records", {
 })
 
 test_that("combining psw objects drops calibration records that disagree", {
+  skip_if_not_installed("mgcv")
   smoothed <- calibrated_psw()
   unsmoothed <- unsmoothed_calibrated_psw()
   expect_false(
@@ -883,6 +889,7 @@ test_that("combining psw objects drops calibration records that disagree", {
 })
 
 test_that("a psw product drops calibration records that disagree", {
+  skip_if_not_installed("mgcv")
   out <- collect_warning_classes(calibrated_psw() * unsmoothed_calibrated_psw())
   expect_identical(out$classes, "propensity_metadata_conflict_warning")
   expect_null(ps_calib_meta(out$value))
@@ -890,6 +897,7 @@ test_that("a psw product drops calibration records that disagree", {
 })
 
 test_that("a cast into a calibrated psw carries the calibration record", {
+  skip_if_not_installed("mgcv")
   calibrated <- calibrated_psw()
 
   cast <- expect_silent(vec_cast(c(1, 2, 3), vec_ptype(calibrated)))
@@ -897,6 +905,7 @@ test_that("a cast into a calibrated psw carries the calibration record", {
 })
 
 test_that("a ps_calib keeps its record at any length", {
+  skip_if_not_installed("mgcv")
   calibrated <- ps_calibrate(
     c(0.14, 0.22, 0.31, 0.4, 0.48, 0.55, 0.62, 0.7, 0.78, 0.86),
     c(0, 1, 0, 0, 1, 0, 1, 1, 0, 1)
@@ -1322,6 +1331,7 @@ test_that("a psw product carries a modification record only one operand has", {
 })
 
 test_that("a psw product carries truncation and calibration records one operand has", {
+  skip_if_not_installed("mgcv")
   truncated <- truncated_psw()
   trunc_meta <- ps_trunc_meta(truncated)
   out <- expect_silent(truncated * psw(rep(1, 5), estimand = "cens"))
@@ -1573,6 +1583,7 @@ test_that("a psw product records an estimand only one operand names", {
 })
 
 test_that("combining psw objects drops the modification records' positions", {
+  skip_if_not_installed("mgcv")
   w <- trimmed_psw()
 
   out <- expect_silent(c(w, w))

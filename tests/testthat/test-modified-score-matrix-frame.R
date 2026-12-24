@@ -1,4 +1,5 @@
 skip_on_cran()
+skip_if_not_installed("nnet")
 
 # A modified score matrix as a data frame -------------------------------------
 

@@ -905,6 +905,7 @@ test_that("weights from a truncated propensity score carry the records", {
 })
 
 test_that("weights from a calibrated propensity score carry the records", {
+  skip_if_not_installed("mgcv")
   # Calibration maps propensity scores onto the observed rate of a two-level
   # exposure, so the calibrated route is a binary one and has only the exposure
   # type to record.
@@ -927,6 +928,7 @@ test_that("weights from a calibrated propensity score carry the records", {
 })
 
 test_that("weights from a calibrated score that was trimmed carry the calibration", {
+  skip_if_not_installed("mgcv")
   # Trimming and truncation read the scores a calibrated object holds and
   # record the calibration in their own metadata, so the weights built from one
   # were built from calibrated scores and say so, exactly as the weights built

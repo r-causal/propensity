@@ -43,6 +43,7 @@ test_that("constant ps yields calibrated = observed prevalence", {
 })
 
 test_that("calibration metadata is properly stored", {
+  skip_if_not_installed("mgcv")
   ps <- runif(10)
   treat <- rbinom(10, 1, ps)
 
@@ -66,6 +67,7 @@ test_that("calibration metadata is properly stored", {
 })
 
 test_that("calibration changes the distribution", {
+  skip_if_not_installed("mgcv")
   set.seed(123)
   n <- 1000
   # Generate miscalibrated propensity scores
@@ -120,6 +122,7 @@ test_that("handles edge cases with extreme propensity scores", {
 })
 
 test_that("works with different treatment codings", {
+  skip_if_not_installed("mgcv")
   set.seed(456)
   ps <- runif(50)
   treat_num <- rbinom(50, 1, ps)
@@ -151,6 +154,7 @@ test_that("works with different treatment codings", {
 })
 
 test_that(".focal_level and .reference_level parameters work consistently with package patterns", {
+  skip_if_not_installed("mgcv")
   set.seed(123)
   ps <- runif(30, 0.3, 0.7)
 
@@ -217,6 +221,7 @@ test_that(".focal_level/.reference_level defaults are NULL like other package fu
 })
 
 test_that("automatic treatment detection works with binary vectors", {
+  skip_if_not_installed("mgcv")
   set.seed(789)
   ps <- runif(40, 0.2, 0.8)
 
@@ -246,6 +251,7 @@ test_that("automatic treatment detection works with binary vectors", {
 
 test_that("error handling for ambiguous treatment coding", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   set.seed(456)
   ps <- runif(20, 0.3, 0.7)
 
@@ -263,6 +269,7 @@ test_that("error handling for ambiguous treatment coding", {
 })
 
 test_that("is_ps_calibrated works correctly", {
+  skip_if_not_installed("mgcv")
   ps <- runif(20)
   treat <- rbinom(20, 1, ps)
 
@@ -279,6 +286,7 @@ test_that("is_ps_calibrated works correctly", {
 })
 
 test_that("errors when trying to calibrate already calibrated ps", {
+  skip_if_not_installed("mgcv")
   ps <- runif(20)
   treat <- rbinom(20, 1, ps)
 
@@ -373,6 +381,7 @@ test_that("isotonic calibration matches WeightIt isoreg exactly", {
 })
 
 test_that("isotonic regression preserves monotonicity better than logistic", {
+  skip_if_not_installed("mgcv")
   set.seed(888)
   # Create data where isotonic should perform better
   n <- 100

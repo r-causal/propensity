@@ -720,6 +720,7 @@ test_that("the label and the records stack on weights from a truncated score", {
 })
 
 test_that("the label and the records stack on weights from a calibrated score", {
+  skip_if_not_installed("mgcv")
   dat <- wt_trunc_data(n = 200)
   ps <- stats::fitted(binary_wt_trunc_fit(dat))
   calibrated <- expect_silent(ps_calibrate(ps, dat$z))
@@ -830,6 +831,7 @@ test_that("wt_trunc() refuses a matrix of weights", {
 
 test_that("wt_trunc() refuses propensity scores", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   # A trimmed, truncated, or calibrated score is a score rather than a weight.
   # The refusal points to building weights from it first, or to bounding the
   # score itself with `ps_trunc()`.
@@ -949,6 +951,7 @@ test_that("truncating binary weights keeps their records", {
 })
 
 test_that("truncating categorical weights keeps their records", {
+  skip_if_not_installed("nnet")
   w <- categorical_wt_trunc_weights()
   bound <- stats::quantile(as.numeric(w), 0.9, names = FALSE)
   by_hand <- winsorize_by_hand(w, upper_value = bound)

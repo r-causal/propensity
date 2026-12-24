@@ -3405,6 +3405,7 @@ test_that("ps_refit() keeps a first-level focal level of a two-level multinomial
 })
 
 test_that("a trim records whether its scores are the complement of the fit's", {
+  skip_if_not_installed("nnet")
   fit <- trim_binary_fit()
   scores <- predict(fit, type = "response")
 

@@ -315,6 +315,7 @@ zero_event_fit <- function() {
 }
 
 test_that("ipw() warns in its own terms when the equations have no unique root", {
+  skip_if_not_installed("MASS")
   mods <- zero_event_fit()
 
   expect_warning(
@@ -324,6 +325,7 @@ test_that("ipw() warns in its own terms when the equations have no unique root",
 })
 
 test_that("the unsolved-equations warning names the effects it applies to", {
+  skip_if_not_installed("MASS")
   mods <- zero_event_fit()
 
   raised <- new.env(parent = emptyenv())
@@ -344,6 +346,7 @@ test_that("the unsolved-equations warning names the effects it applies to", {
 })
 
 test_that("the unsolved-equations warning replaces the solver's own", {
+  skip_if_not_installed("MASS")
   mods <- zero_event_fit()
 
   raised <- new.env(parent = emptyenv())
@@ -360,6 +363,7 @@ test_that("the unsolved-equations warning replaces the solver's own", {
 })
 
 test_that("the unsolved-equations warning is raised once per fit", {
+  skip_if_not_installed("MASS")
   mods <- zero_event_fit()
 
   raised <- new.env(parent = emptyenv())
@@ -376,6 +380,7 @@ test_that("the unsolved-equations warning is raised once per fit", {
 })
 
 test_that("the unsolved-equations warning leaves the estimates in the output", {
+  skip_if_not_installed("MASS")
   mods <- zero_event_fit()
 
   res <- suppressWarnings(
@@ -388,6 +393,7 @@ test_that("the unsolved-equations warning leaves the estimates in the output", {
 })
 
 test_that("the unsolved-equations warning reads in the user's terms", {
+  skip_if_not_installed("MASS")
   mods <- zero_event_fit()
 
   # The row labels name the effect measure and the contrast together, so the
@@ -1004,6 +1010,7 @@ test_that("healthy fits clear the degenerate-standard-error threshold by orders"
 })
 
 test_that("every reported row of a degenerate fit carries the signature", {
+  skip_if_not_installed("MASS")
   threshold <- 1 / sqrt(.Machine$double.eps)
   fits <- list()
 

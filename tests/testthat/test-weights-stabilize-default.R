@@ -333,6 +333,7 @@ test_that("the data frame method resolves the continuous default", {
 })
 
 test_that("the modified-score methods refuse a continuous exposure under the default", {
+  skip_if_not_installed("mgcv")
   dat <- stabilize_default_data
 
   # A conditional mean that happens to lie in (0, 1) can be modified as if it

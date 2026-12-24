@@ -1,4 +1,5 @@
 test_that("wt_atc is an alias for wt_atu", {
+  skip_if_not_installed("mgcv")
   ps <- c(0.1, 0.3, 0.4, 0.3)
   exposure <- c(0, 0, 1, 0)
 
@@ -2396,6 +2397,7 @@ weights_and_refit_warning <- function(weight_fn, ...) {
 
 test_that("a modified score in a data frame keeps its record for a binary exposure", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   set.seed(41)
   n <- 60
   x <- rnorm(n)

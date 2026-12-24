@@ -210,6 +210,7 @@ wt_trunc_ipw_joint_exposure <- function() {
 # ---- the fixtures bound weights as the tests assume --------------------------
 
 test_that("every fixture carries weights that wt_trunc() moved", {
+  skip_if_not_installed("nnet")
   fixtures <- list(
     binary = wt_trunc_ipw_binary(),
     continuous_stabilized = wt_trunc_ipw_continuous(stabilize = TRUE),
@@ -310,6 +311,7 @@ test_that("an adaptive bound that moved no weight is still refused", {
 })
 
 test_that("ipw() refuses weight-truncated categorical weights", {
+  skip_if_not_installed("nnet")
   fx <- wt_trunc_ipw_categorical()
 
   expect_error(
@@ -328,6 +330,7 @@ test_that("ipw() refuses weight-truncated joint weights", {
 })
 
 test_that("ipw() refuses weight-truncated weights for a declared joint exposure", {
+  skip_if_not_installed("nnet")
   fx <- wt_trunc_ipw_joint_exposure()
   expect_true(causalgenerics::is_joint_exposure(fx$dat$joint))
 
@@ -340,6 +343,7 @@ test_that("ipw() refuses weight-truncated weights for a declared joint exposure"
 # ---- the refusal comes before the estimand is read ---------------------------
 
 test_that("the weight-truncation refusal fires before estimand parsing", {
+  skip_if_not_installed("nnet")
   # A deliberately wrong estimand argument must not win over the guard.
   binary <- wt_trunc_ipw_binary()
   expect_error(
@@ -436,6 +440,7 @@ test_that("score-truncated weights that were also weight-truncated meet the scor
 })
 
 test_that("calibrated weights that were also weight-truncated meet the calibration refusal", {
+  skip_if_not_installed("mgcv")
   fx <- wt_trunc_ipw_binary("calib")
   expect_true(is_ps_calibrated(fx$wts))
   expect_true(is_wt_truncated(fx$wts))
@@ -463,6 +468,7 @@ test_that("the weight-truncation refusal names both honest routes", {
 })
 
 test_that("the weight-truncation refusal reads the same on every route", {
+  skip_if_not_installed("nnet")
   continuous <- wt_trunc_ipw_continuous()
   categorical <- wt_trunc_ipw_categorical()
   joint <- wt_trunc_ipw_joint()

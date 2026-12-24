@@ -314,6 +314,7 @@ test_that("truncated weights error on both SE paths", {
 })
 
 test_that("calibrated weights error on both SE paths", {
+  skip_if_not_installed("mgcv")
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_calibrated(dat, ps_mod)

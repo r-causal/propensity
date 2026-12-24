@@ -853,6 +853,7 @@ test_that("the density reaches the weights through a data frame", {
 
 test_that("a density does not reach the weights through a modified score", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   set.seed(13)
   n <- 40
   x <- rnorm(n)
@@ -965,6 +966,7 @@ test_that("censoring weights carry a density through their other methods", {
 
 test_that("censoring weights do not carry a density through a modified score", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   set.seed(17)
   n <- 40
   x <- rnorm(n)
@@ -1036,6 +1038,7 @@ test_that("censoring weights do not carry a density through a modified score", {
 
 test_that("the modified-score methods refuse an exposure they resolve as continuous", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   set.seed(19)
   n <- 40
   x <- rnorm(n)
@@ -1067,6 +1070,7 @@ test_that("the modified-score methods refuse an exposure they resolve as continu
 
 test_that("a modified score in a data frame is refused for a continuous exposure", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   set.seed(23)
   n <- 40
   x <- rnorm(n)
@@ -1153,6 +1157,7 @@ test_that("a modified score in a data frame is refused for a continuous exposure
 
 test_that("a malformed exposure_type on a modified score is reported as malformed", {
   skip_on_cran()
+  skip_if_not_installed("mgcv")
   set.seed(29)
   n <- 40
   x <- rnorm(n)
@@ -2613,6 +2618,7 @@ continuous_modified_scores <- function() {
 }
 
 test_that("the numerator does not reach the weights through a modified score", {
+  skip_if_not_installed("mgcv")
   problem <- continuous_modified_scores()
 
   for (modification in names(problem$scores)) {
@@ -2674,6 +2680,7 @@ test_that("censoring weights carry a numerator through their other methods", {
 })
 
 test_that("censoring weights do not carry a numerator through a modified score", {
+  skip_if_not_installed("mgcv")
   problem <- continuous_modified_scores()
 
   for (modification in names(problem$scores)) {
