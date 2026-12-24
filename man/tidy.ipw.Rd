@@ -93,6 +93,13 @@ belongs to, such as \code{"0"} or \code{"b"}; the pair of levels an effect measu
 compares, such as \code{"1 vs 0"} or \code{"b vs a"}; or the coefficient name on a
 surface whose rows are named after their coefficients. Present only where
 a row reports one.}
+\item{\code{group}}{Where in the result the row belongs: \code{"overall"} for the
+whole sample, a stratum such as \code{"v = a"} or a pair of strata such as
+\code{"v = b vs v = a"} for a \code{.by} result, and the level the other treatment
+is held at, or the pair of them an interaction compares, for a joint
+result. Present only for those results.}
+\item{\code{component}}{The same label as \code{group}, under the name
+\code{\link[mice:pool]{mice::pool()}} keys rows on. Present only where \code{group} is.}
 \item{\code{estimate}}{The estimated effect.}
 \item{\code{std.error}}{The standard error of the estimate.}
 \item{\code{statistic}}{The z statistic, the estimate over its standard error.}
@@ -127,6 +134,17 @@ interval is the only thing rebuilt, and only when the requested \code{conf.level
 differs from the level the result was fit at. The one thing the frame carries
 that the tibble does not is the covariance it attaches as an attribute, a
 tidied table being its columns.
+
+The one column the tibble adds is \code{component}, and only for a result whose
+rows are named by subgroup: a \code{.by} result, and a joint result, whose simple
+effects are named by the level the other treatment is held at. Such a result
+reports the same \code{term} and \code{contrast} in several rows, which \code{group} alone
+tells apart. \code{component} repeats \code{group} under the name \code{\link[mice:pool]{mice::pool()}} keys
+its rows on, along with \code{term} and \code{contrast}, so that pooling a set of these
+results through mice combines each row with the same row of the other
+imputations rather than averaging the subgroups together. mice does not key
+on \code{group}. A result whose rows name no subgroup has no \code{group} column and
+gains no \code{component} column, so its tidied table is the frame as it stands.
 
 \code{conf.int}, \code{conf.level}, and \code{exponentiate} are the arguments this method
 shares with that surface, so the surface validates them, in both readings and

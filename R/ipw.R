@@ -1255,13 +1255,14 @@
 #'
 #' [pool_ipw()] is the recommended verb. It reads the results themselves rather
 #' than a tidied table of them, so the effect labels survive, a categorical
-#' result keeps the contrast each row reports, and the complete-data degrees of
-#' freedom fall back to the outcome models whenever a result records none of its
-#' own. That fallback is written for the condition rather than for one route: a
-#' fit under `se_method = "linearization"` or `se_method = "robust"` records
-#' none, and so does a result another package built on the same class from
-#' estimating equations that report no residual degrees of freedom. It also
-#' takes the smallest degrees of freedom across the pooled results, which is the
+#' result keeps the contrast each row reports, a `.by` or joint result keeps the
+#' subgroup each row belongs to, and the complete-data degrees of freedom fall
+#' back to the outcome models whenever a result records none of its own. That
+#' fallback is written for the condition rather than for one route: a fit under
+#' `se_method = "linearization"` or `se_method = "robust"` records none, and so
+#' does a result another package built on the same class from estimating
+#' equations that report no residual degrees of freedom. It also takes the
+#' smallest degrees of freedom across the pooled results, which is the
 #' conservative choice when they differ.
 #' [`tidy()`][tidy.ipw_pooled()] and [`glance()`][glance.ipw_pooled()] report
 #' what it returns.
@@ -1269,26 +1270,33 @@
 #' `mice::pool()` also works, for every exposure type, and is the right choice
 #' when a result has to travel through the same pipeline as other analyses. Four
 #' things are worth knowing about that route. It reaches the result through
-#' [`tidy()`][tidy.ipw()], which pools a categorical result grouped by `term` and
-#' `contrast` together, a grouping mice has supported since 3.15.0.
-#' `mice::pool()` groups correctly but its `summary()` prints only `term`, so a
-#' categorical pooled table shows each effect measure repeated with no contrast
-#' label beside it, and the labels have to be read off `pooled$pooled` instead.
-#' A result that records no complete-data degrees of freedom of its own, a fit
-#' under `se_method = "linearization"` or `se_method = "robust"` among them,
-#' leaves the pooled degrees of freedom missing unless `dfcom` is passed
-#' explicitly, as in
-#' `mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))`. Every
-#' result of that kind has to be told, where [pool_ipw()] reads the outcome
-#' models for all of them unasked. That remedy is what the package's requirement
-#' of mice 3.18.0 or later is for: mice 3.17.0 introduced a regression in the
-#' `dfcom` argument of `pool()`, and 3.18.0 is the version that repairs it. And
-#' the `exponentiate` argument of
-#' `summary()` on a pooled `mipo` is not the one these methods take: a `mipo`
-#' records no scale for the rows it holds, so it exponentiates every one of them,
-#' returning a risk difference as its exponential and still labeling the row
-#' `rd`. [`tidy()`][tidy.ipw_pooled()] and the pooled result's own frame
-#' exponentiate the rows reported on the log scale alone and relabel those.
+#' [`tidy()`][tidy.ipw()] and combines the rows that share their `term`,
+#' `contrast`, and `component`, the broom names it reads, so a categorical
+#' result pools grouped by `term` and `contrast` together, a grouping mice has
+#' supported since 3.15.0. A `.by` result and a joint result report the same
+#' `term` and `contrast` in several rows, which only their `group` column tells
+#' apart, and mice does not read `group`. [`tidy()`][tidy.ipw()] repeats that
+#' label in a `component` column, a key mice has read since 3.8.0, so each
+#' subgroup, and each level the other treatment is held at, pools on its own
+#' rather than being averaged with the others. `mice::pool()` groups correctly
+#' but its `summary()` prints only `term`, so a categorical or grouped pooled
+#' table shows each effect measure repeated with no contrast or subgroup label
+#' beside it, and the labels have to be read off `pooled$pooled` instead, where
+#' the subgroup is named `component`. A result that records no complete-data
+#' degrees of freedom of its own, a fit under `se_method = "linearization"` or
+#' `se_method = "robust"` among them, leaves the pooled degrees of freedom
+#' missing unless `dfcom` is passed explicitly, as in
+#' `mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))`.
+#' Every result of that kind has to be told, where [pool_ipw()] reads the
+#' outcome models for all of them unasked. That remedy is what the package's
+#' requirement of mice 3.18.0 or later is for: mice 3.17.0 introduced a
+#' regression in the `dfcom` argument of `pool()`, and 3.18.0 is the version
+#' that repairs it. And the `exponentiate` argument of `summary()` on a pooled
+#' `mipo` is not the one these methods take: a `mipo` records no scale for the
+#' rows it holds, so it exponentiates every one of them, returning a risk
+#' difference as its exponential and still labeling the row `rd`.
+#' [`tidy()`][tidy.ipw_pooled()] and the pooled result's own frame exponentiate
+#' the rows reported on the log scale alone and relabel those.
 #'
 #' To pool the conditional reading, record it inside the same expression with
 #' [as_conditional()], and the pooled result reports the outcome models'

@@ -17,6 +17,17 @@
 #' that the tibble does not is the covariance it attaches as an attribute, a
 #' tidied table being its columns.
 #'
+#' The one column the tibble adds is `component`, and only for a result whose
+#' rows are named by subgroup: a `.by` result, and a joint result, whose simple
+#' effects are named by the level the other treatment is held at. Such a result
+#' reports the same `term` and `contrast` in several rows, which `group` alone
+#' tells apart. `component` repeats `group` under the name [mice::pool()] keys
+#' its rows on, along with `term` and `contrast`, so that pooling a set of these
+#' results through mice combines each row with the same row of the other
+#' imputations rather than averaging the subgroups together. mice does not key
+#' on `group`. A result whose rows name no subgroup has no `group` column and
+#' gains no `component` column, so its tidied table is the frame as it stands.
+#'
 #' `conf.int`, `conf.level`, and `exponentiate` are the arguments this method
 #' shares with that surface, so the surface validates them, in both readings and
 #' before either is assembled. A value it refuses is reported under the
@@ -108,6 +119,13 @@
 #'     compares, such as `"1 vs 0"` or `"b vs a"`; or the coefficient name on a
 #'     surface whose rows are named after their coefficients. Present only where
 #'     a row reports one.}
+#'   \item{`group`}{Where in the result the row belongs: `"overall"` for the
+#'     whole sample, a stratum such as `"v = a"` or a pair of strata such as
+#'     `"v = b vs v = a"` for a `.by` result, and the level the other treatment
+#'     is held at, or the pair of them an interaction compares, for a joint
+#'     result. Present only for those results.}
+#'   \item{`component`}{The same label as `group`, under the name
+#'     [mice::pool()] keys rows on. Present only where `group` is.}
 #'   \item{`estimate`}{The estimated effect.}
 #'   \item{`std.error`}{The standard error of the estimate.}
 #'   \item{`statistic`}{The z statistic, the estimate over its standard error.}
@@ -237,6 +255,16 @@ tidy.ipw <- function(
   # is an attribute rather than a column, and a tidied table is its columns.
   out <- tibble::as_tibble(frame)
   attr(out, "ipw_vcov") <- NULL
+
+  # `mice::pool()` keys the rows it combines on `term`, `contrast`, and
+  # `component`, among other broom names, but not on `group`. A result whose
+  # rows are named by subgroup repeats a term and a contrast across subgroups,
+  # so without a key mice reads, it would average different subgroups' estimates
+  # together and still return numbers. The label is repeated rather than moved,
+  # so the table keeps every column the frame reports.
+  if ("group" %in% names(out)) {
+    out <- tibble::add_column(out, component = out$group, .after = "group")
+  }
 
   out
 }

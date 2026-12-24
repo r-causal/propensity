@@ -210,7 +210,12 @@
   `outcome_mod` carry their block of the joint sandwich.
 
 * `pool_ipw()` is re-exported for multiple imputation and pools both readings
-  of its results.
+  of its results. `mice::pool()` also pools them, through `tidy()`; for a
+  `.by` or joint result, `tidy()` repeats the `group` column as `component`,
+  which `mice::pool()` keys rows on, so each subgroup pools on its own rather
+  than being averaged with the others. `summary()` of the pooled object shows
+  `term` alone, so the contrast and subgroup labels are read from its `pooled`
+  table.
 
 * `ipw()` warns when standard errors collapse to zero, when the estimating
   equations have no unique root, and when a contrast is undefined along the
