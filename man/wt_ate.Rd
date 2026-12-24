@@ -692,8 +692,8 @@ limiting case says it from the other end: with \code{V} the whole set of
 confounders the numerator is the denominator, the weights collapse toward 1,
 and the weighting has nothing left to do that the model is not already doing.
 The useful case is a numerator conditioning on an effect modifier the
-reported model reads anyway, which makes the weights less variable without
-changing what a correctly specified model estimates.
+reported model reads anyway, which typically makes the weights less variable
+without changing what a correctly specified model estimates.
 
 Handing the model over rather than the numbers it evaluates to is what lets
 \code{\link[=ipw]{ipw()}} estimate it: the model's own estimating equations join the stacked

@@ -1052,16 +1052,20 @@ too.
 What a numerator may condition on is a statement about the reported model
 rather than a free choice, and it is the same statement here as for a single
 treatment. A numerator may condition on any variable the marginal structural
-model already reads, such as a modifier \code{V}: \eqn{P(Z | V)} for a discrete
-treatment and \eqn{f(A | V)} for a dose leave the estimator consistent for
-the same effects and only tighten the weights. A numerator conditioning on a
-variable the reported model does not read changes what is estimated rather
-than the precision, because the pseudo-population it builds is one in which
-that variable still predicts the treatment, and the estimates are then read
-with \code{V} or not at all. The accounting a stacked numerator adds has something
-to say only where the reported model is not saturated in the variables the
-numerator reads: a numerator that divides out of every cell of the reported
-model moves neither the estimates nor their standard errors.
+model already reads, such as a modifier \code{V}: when that model is correctly
+specified in the treatments and \code{V}, \eqn{P(Z | V)} for a discrete treatment
+and \eqn{f(A | V)} for a dose leave the estimator consistent for the same
+effects and only tighten the weights. A numerator conditioning on a variable
+the reported model does not read changes what is estimated rather than the
+precision, because the pseudo-population it builds is one in which that
+variable still predicts the treatment, and the estimates are then read with
+\code{V} or not at all. Estimating the numerator changes nothing only where the
+reported model is correctly specified in the treatments and the variables
+the numerator reads, as a model saturated in them is: its estimating
+equations then have mean zero whatever the numerator, so the numerator's
+estimation adds nothing to the asymptotic variance. Where the model is
+misspecified in them, the accounting a stacked numerator adds carries the
+numerator's sampling error into the standard errors.
 }
 
 \subsection{The dose model and the ratio its weights are}{

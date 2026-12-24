@@ -1,4 +1,4 @@
-# the weight-truncation refusal names both honest routes
+# the weight-truncation refusal names the rebuild and bootstrap routes and the fixed-weight caveat
 
     Code
       expr

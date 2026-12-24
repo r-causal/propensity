@@ -453,7 +453,7 @@ test_that("calibrated weights that were also weight-truncated meet the calibrati
 
 # ---- the message -------------------------------------------------------------
 
-test_that("the weight-truncation refusal names both honest routes", {
+test_that("the weight-truncation refusal names the rebuild and bootstrap routes and the fixed-weight caveat", {
   fx <- wt_trunc_ipw_binary()
 
   cnd <- rlang::catch_cnd(ipw(fx$ps_mod, fx$outcome_mod, .data = fx$dat))
@@ -462,6 +462,7 @@ test_that("the weight-truncation refusal names both honest routes", {
   expect_match(msg, "truncated propensity score weights", fixed = TRUE)
   expect_match(msg, "wt_trunc()", fixed = TRUE)
   expect_match(msg, "M-estimation", fixed = TRUE)
+  expect_match(msg, "bootstrap", fixed = TRUE)
   expect_match(msg, "fixed-weight", fixed = TRUE)
 
   expect_propensity_error(ipw(fx$ps_mod, fx$outcome_mod, .data = fx$dat))
