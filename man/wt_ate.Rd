@@ -211,9 +211,11 @@ wt_cens(
 )
 }
 \arguments{
-\item{.propensity}{Propensity scores in one of several forms:
+\item{.propensity}{Propensity scores, or for a continuous exposure the
+fitted conditional means of the exposure, in one of several forms:
 \itemize{
-\item A \strong{numeric vector} of predicted probabilities (binary/continuous).
+\item A \strong{numeric vector} of predicted probabilities for a binary exposure,
+or of fitted conditional means for a continuous one.
 \item A \strong{data frame} or \strong{matrix} with one column per exposure level. Both
 shapes are read the same way, for categorical exposures and for binary
 ones alike, including the choice of column described under
@@ -228,7 +230,8 @@ than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}.
 \item A fitted \strong{propensity score model} -- fitted values are extracted
 automatically. For a binary exposure that is a \code{\link[=glm]{glm()}} fit with
-\code{\link[=binomial]{binomial()}} or \code{quasibinomial()}. For a continuous exposure it is a
+\code{\link[=binomial]{binomial()}} or \code{quasibinomial()}. For a continuous exposure, which
+only \code{wt_ate()} and \code{wt_cens()} accept, it is a
 model of the conditional mean: \code{\link[=lm]{lm()}}, a \code{\link[=glm]{glm()}} fit with \code{\link[=gaussian]{gaussian()}}
 under any of its links, an \code{\link[mgcv:gam]{mgcv::gam()}} fit with \code{\link[=gaussian]{gaussian()}}, or a
 \code{\link[MASS:rlm]{MASS::rlm()}}. For a categorical exposure it is an \code{\link[nnet:multinom]{nnet::multinom()}},
@@ -271,42 +274,45 @@ case it is the model's response. Missing values are not counted as a level
 of their own,
 and are carried through to the weights as missing.}
 
-\item{.sigma}{The residual spread of the conditional density for continuous
-exposures: a single standard deviation applied to every unit, or one for
-each observation (e.g., \code{influence(model)$sigma}). Optional: with none
-supplied, including when \code{.propensity} is a fitted model, the conditional
-density uses the spread its family estimates from the residuals of
-\code{.exposure} around \code{.propensity}, the pooled root mean square unless the
-family estimates a scale of its own.
+\item{.sigma}{The residual scale of the conditional density for continuous
+exposures: a single number applied to every unit, or one for each
+observation (e.g., \code{influence(model)$sigma}). Optional: with none
+supplied, including when \code{.propensity} is a fitted model, the scale is
+estimated from the residuals of \code{.exposure} around \code{.propensity}, by the
+pooled root mean square unless the family estimates a scale of its own.
 
-The two shapes differ downstream. A single spread is a constant the weights
-can be rebuilt from, so it is recorded in \code{density_meta()} as \code{sigma_value}
-and \code{\link[=ipw]{ipw()}} reads it as a spread held fixed, propagating none of its
-uncertainty. A spread supplied for each observation is a function of the
-data that nothing rebuilds, so the record holds where it came from and
-nothing more, and \code{\link[=ipw]{ipw()}} refuses such weights; see \strong{Continuous
-exposures} in Details.
+The two shapes differ downstream. A single number is a constant the
+weights can be rebuilt from, so it is recorded in \code{density_meta()} as
+\code{sigma_value}, and \code{\link[=ipw]{ipw()}} reads it as a scale held fixed, propagating
+none of its uncertainty. A scale supplied for each observation is a
+function of the data that nothing rebuilds, so the record holds where it
+came from and nothing more, and \code{\link[=ipw]{ipw()}} refuses such weights; see
+\strong{Continuous exposures} in Details.
 
-A dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} holds the spread its trim was read
-at, and weights built from it are read at that spread, which
+A dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} holds the scale its trim was read
+at, and weights built from it are read at that scale, which
 \code{density_meta()} records as \code{sigma_value} as well. A \code{.sigma} supplied
-with such a trim would be a second spread for the same density and is
+with such a trim would be a second scale for the same density and is
 refused with an error of class \code{propensity_sigma_error}.
 
-Must be numeric, and applies only to continuous exposures. \code{.sigma} sits in
-the third position, which is where a value meant for \code{exposure_type}
-arrives when it is supplied without a name, so anything else is refused
-with an error of class \code{propensity_sigma_error}. A spread you supply and a
-density built with \code{sigma_method = "mle"}, which estimates one from the
+\code{.sigma} must be numeric, with positive, finite values, and applies only
+to continuous exposures; anything else is refused with an error of class
+\code{propensity_sigma_error}. It is the third argument, so a value meant for
+\code{exposure_type} and supplied without a name arrives here: name
+\code{exposure_type} when you supply it. A \code{.sigma} together with a density
+built with \code{sigma_method = "mle"}, which estimates the scale from the
 residuals, are two instructions about the same quantity and are refused
-together with an error of class \code{propensity_density_error}.}
+with an error of class \code{propensity_density_error}.}
 
-\item{exposure_type}{Type of exposure: \code{"auto"} (default), \code{"binary"},
-\code{"categorical"}, or \code{"continuous"}. \code{"auto"} detects the type from
-\code{.exposure}. Not every weight function answers every type; see \strong{Exposure
-types} in Details for which does which. Naming a type a function does not
-support, or supplying an exposure detection reads as one, is an error of
-class \code{causalgenerics_unsupported_exposure_type}.}
+\item{exposure_type}{The exposure type: \code{"auto"} (the default),
+\code{"binary"}, \code{"categorical"}, or \code{"continuous"}. With \code{"auto"} the type is
+detected from \code{.exposure}. Only \code{wt_ate()} and \code{wt_cens()} support
+continuous exposures, and \code{wt_cens()} does not support categorical ones;
+see \strong{Exposure types} in Details. An unsupported type, whether named or
+detected, is an error of class \code{causalgenerics_unsupported_exposure_type}.
+A fitted \code{\link[=lm]{lm()}} passed to a weight function other than \code{wt_ate()} and
+\code{wt_cens()} is refused before its exposure is read, with an error of class
+\code{propensity_method_error}.}
 
 \item{.focal_level}{The value of \code{.exposure} representing the focal
 (treated) group. Every binary coding honors it: 0/1 numeric, logical,
@@ -330,11 +336,12 @@ marginal probability of the exposure a unit took (binary or categorical) or
 of its density (continuous), and what that estimate is. It takes one of
 three forms:
 \itemize{
-\item A logical. \code{TRUE} and \code{FALSE} ask for stabilization or its absence
-outright, and an unstabilized continuous exposure reports that its
-weights are not the recommended ones. \code{NULL}, the default, reads the
-answer from the exposure type: a continuous exposure is stabilized, and a
-binary or categorical exposure is not.
+\item A logical or \code{NULL}. \code{TRUE} stabilizes the weights and \code{FALSE} leaves
+them unstabilized. \code{NULL}, the default, reads the answer from the
+exposure type: a continuous exposure is stabilized, and a binary or
+categorical exposure is not. Unstabilized weights for a continuous
+exposure are built, with an informational message that they are not
+recommended; \code{options(propensity.quiet = TRUE)} silences it.
 \item A fitted model of the exposure, which stabilizes the weights on what that
 model estimates rather than on the marginal probability or density of the
 exposure.
@@ -344,9 +351,8 @@ is its fitted probability of the level each unit took, so the weights
 are \eqn{P(A = a_i \mid V_i) / f(a_i \mid X_i)} for the variables
 \eqn{V} the numerator model reads. For a continuous exposure the
 numerator is the family \code{.density} names, read at the model's fitted mean
-and the spread its own residuals leave under that family, so the weights
-are
-\eqn{f(A \mid V) / f(A \mid X)}. For a categorical exposure the model is
+and at the scale the same estimator gives for the model's own residuals,
+so the weights are \eqn{f(A \mid V) / f(A \mid X)}. For a categorical exposure the model is
 an \code{\link[nnet:multinom]{nnet::multinom()}} fit and the numerator is its fitted probability of
 the level each unit took, read from the column named for that level, so
 the weights are \eqn{P(Z = z_i \mid V_i) / f(z_i \mid X_i)}. The
@@ -388,7 +394,8 @@ would move the population they target rather than their variance. See
 
 \item{stabilization_score}{Optional stabilization multiplier to use instead
 of the default described under \strong{Stabilization}: the marginal mean of
-\code{.exposure}, or its marginal normal density for a continuous exposure.
+\code{.exposure}, or for a continuous exposure its marginal density in the
+family \code{.density} names.
 Either a single value
 applied to every weight or a numeric vector holding one value per
 observation, which is multiplied into the weights observation by
@@ -412,18 +419,21 @@ specification built by \code{\link[=dens_normal]{dens_normal()}}, \code{\link[=d
 residual, which is wrapped with \code{\link[=dens_fn]{dens_fn()}}.
 
 A function is called on the whole vector of standardized residuals at once
-rather than on one residual at a time, and is called a second time on the
-standardized exposure when the marginal numerator stabilizes the weights.
-Each call must return one finite, non-negative value for each value it was
-given, not every one of them zero. Anything else is refused with an error of
-class \code{propensity_density_error}, which is also what a family other than the
-default gets for a binary or categorical exposure, whose weights are not a
-ratio of densities. The default is accepted for every exposure type and
+rather than on one residual at a time, and is called a second time for the
+numerator: on the standardized exposure under the marginal numerator, on
+the residuals around the numerator model's fitted means under a numerator
+model, and under \code{numerator = "integrated"} on the standardized grid,
+which holds 50 values for each unit. Each call must return one finite,
+non-negative value for each value it was given, not every one of them
+zero. Anything else is refused with an error of class
+\code{propensity_density_error}, which is also what a family other than the
+default gets for a binary or categorical exposure, whose weights are not
+built from densities. The default is accepted for every exposure type and
 ignored outside a continuous one.
 
-\code{.density} sits after \code{...} and so can only be supplied by name. The family
-the weights were built from is recorded on the result and read back with
-\code{\link[=density_meta]{density_meta()}}.
+\code{.density} comes after \code{...} and so can only be supplied by name. The
+family the weights were built from is recorded on the result and read back
+with \code{\link[=density_meta]{density_meta()}}.
 
 Weights built from a dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} are read under the
 family the trim recorded, whatever the default says. A \code{.density} that
@@ -431,23 +441,26 @@ names another family, other parameters, or another \code{sigma_method} is
 refused with an error of class \code{propensity_density_error}.}
 
 \item{numerator}{How the marginal density that stabilizes a continuous
-exposure's weights is obtained, described under \strong{Stabilization} in
-Details. Either \code{"marginal"}, the default, which reads the family
-\code{.density} names at the mean of \code{.exposure} and the spread the same
-estimator gives for it, both over the rows the propensity model kept, or
-\code{"integrated"}, which averages the
-conditional density
-over the units on a grid spanning \code{.exposure} and interpolates the result
-back to each observed exposure.
+exposure's weights is estimated:
+\itemize{
+\item \code{"marginal"}, the default, reads the family \code{.density} names at the mean
+of \code{.exposure} and at the scale the same estimator gives for the
+exposure's deviations from that mean, both computed over the rows the
+propensity model kept.
+\item \code{"integrated"} averages the conditional densities of the units at each
+point of a grid spanning \code{.exposure}, then interpolates that average at
+each observed exposure.
+}
 
-\code{"integrated"} describes a continuous exposure alone, and needs a
-conditional density to marginalize: it is refused with an error of class
-\code{propensity_numerator_error} for a binary or categorical exposure, with
-\code{stabilize = FALSE}, with a \code{stabilization_score}, and with any \code{.sigma}.
-The default is accepted for every exposure type and ignored outside a
-continuous one.
+See \strong{Stabilization} in Details. \code{"integrated"} describes a continuous
+exposure alone, and needs a conditional density to marginalize: it is
+refused with an error of class \code{propensity_numerator_error} for a binary
+or categorical exposure, with \code{stabilize = FALSE}, with a
+\code{stabilization_score}, with a numerator model supplied to \code{stabilize}, and
+with any \code{.sigma}. The default is accepted for every exposure type and
+ignored outside a continuous one.
 
-\code{numerator} sits after \code{...} and so can only be supplied by name. The
+\code{numerator} comes after \code{...} and so can only be supplied by name. The
 numerator the weights were built from is recorded on the result and read
 back with \code{\link[=density_meta]{density_meta()}}.}
 
@@ -494,11 +507,16 @@ these attributes:
 \item \code{calibrated}: logical, whether the propensity scores were calibrated.
 \item \code{exposure_type}: character, the type of exposure the weights were built
 for, read back with \code{\link[=exposure_type]{exposure_type()}}.
-\item \code{density_meta}: for a continuous exposure, whose weights are a ratio of
-densities, the record of that ratio: the density family, the numerator
-that stabilized the weights, and where the residual spread came from.
-Read back with \code{\link[=density_meta]{density_meta()}}, and \code{NULL} for a binary or categorical
-exposure.
+\item \code{density_meta}: for a continuous exposure, the record of how the
+weights were built from densities: the density family, the numerator
+that stabilized the weights (or \code{"none"}), where the residual scale came
+from, the single scale they were read at when there was one, and any
+numerator model. Read back with \code{\link[=density_meta]{density_meta()}}. \code{NULL} for a binary or
+categorical exposure.
+\item \code{numerator_model}: for a binary or categorical exposure, the model
+supplied to \code{stabilize}, or \code{NULL}. Read back with \code{\link[=numerator_model]{numerator_model()}},
+which also reads a continuous exposure's model out of the density
+record.
 }
 }
 \description{
@@ -530,10 +548,11 @@ is weighted exactly as \code{wt_ate()} weights a continuous exposure, as a
 ratio of densities.
 }
 
-\code{.propensity} accepts a numeric vector of predicted probabilities, a
-\code{data.frame} or matrix of per-level probabilities, a fitted propensity score
-model, or a modified propensity score created by \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}},
-\code{\link[=ps_refit]{ps_refit()}}, or \code{\link[=ps_calibrate]{ps_calibrate()}}.
+\code{.propensity} accepts a numeric vector of predicted probabilities (or, for a
+continuous exposure, fitted conditional means), a \code{data.frame} or matrix of
+per-level probabilities, a fitted propensity score model, or a modified
+propensity score created by \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}}, \code{\link[=ps_refit]{ps_refit()}}, or
+\code{\link[=ps_calibrate]{ps_calibrate()}}.
 
 All functions return a \code{\link{psw}} object -- a numeric vector that tracks the
 estimand, stabilization status, and any trimming or truncation applied.
@@ -559,53 +578,60 @@ fit of only two levels reports a single probability and is read as a model
 of a binary exposure. Those per-level probabilities are the generalized
 propensity score of a multi-valued exposure (Imbens, 2000), and weighting
 by them is the multi-arm inverse probability estimator (Feng et al., 2012).
-\item \strong{Continuous}: \code{.exposure} is a numeric vector. \code{.propensity} is a
-vector of conditional means (fitted values). Weights are a ratio of
-densities, whose family is chosen by \code{.density}, and are stabilized
-unless \code{stabilize = FALSE} asks otherwise.
+\item \strong{Continuous}: \code{.exposure} is a numeric vector of observed exposures, and
+\code{.propensity} holds their fitted conditional means given the covariates,
+or a model those means are read from. \code{.density} specifies the family of
+the conditional density. By default the weights are stabilized: the
+marginal density of the exposure divided by its conditional density, both
+evaluated at the observed exposure. \code{stabilize = FALSE} gives the inverse
+of the conditional density instead.
 \item \strong{Auto} (default): Detects the exposure type from \code{.exposure}.
 }
 }
 
 \subsection{Stabilization}{
 
-Stabilization multiplies the base weight by an estimate of P(A) (binary) or
-f_A(A) (continuous), or by an estimate of either conditional on variables a
-model of the exposure reads, which typically makes the weights less variable.
-Whether it also makes an effect estimate more precise depends on the
-estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. When no
+Stabilization multiplies the base weight by an estimated probability of the
+level each unit took, for a binary or categorical exposure, or by an
+estimated density at the exposure each unit took, for a continuous one. The
+estimate may be marginal, such as \eqn{P(A)} or \eqn{f_A(A)}, or conditional
+on variables \eqn{V} that a model of the exposure reads, such as
+\eqn{f_{A|V}(A \mid V)}. Stabilization typically makes the weights less
+variable. Whether it also makes an effect estimate more precise depends on
+the estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. When no
 \code{stabilization_score} is supplied, that estimate is the marginal mean of
 \code{.exposure} for a binary or categorical exposure, and for a continuous
-exposure the marginal density of the family \code{.density} names, evaluated at
-the population mean of \code{.exposure} and at the spread the same estimator gives
-for it. Stabilization is supported for ATE and censoring weights (\code{wt_ate()}
-and \code{wt_cens()}) alone.
+exposure the marginal density in the family \code{.density} names, evaluated at
+the sample mean of \code{.exposure} over the rows the propensity model kept and at
+the scale the same estimator gives for it. Stabilization is supported for ATE
+and censoring weights (\code{wt_ate()} and \code{wt_cens()}) alone.
 
 Whether it is applied is read from the exposure type unless \code{stabilize} says
 so outright. A continuous exposure is stabilized, since the unstabilized
-ratio carries the exposure's own units and is not a form of the weights the
-package recommends; a binary or categorical exposure is left unstabilized,
-and \code{stabilize = TRUE} asks for it there.
+weight, the inverse of a density, carries the exposure's units and is not a
+form of the weights the package recommends; a binary or categorical exposure
+is left unstabilized, and \code{stabilize = TRUE} asks for it there.
 
 For a continuous exposure, \code{numerator} chooses how that marginal density is
-arrived at. \code{"marginal"}, the default, reads the family \code{.density} names at
-the mean of \code{.exposure} and the spread the same estimator gives for it, both
-over the rows the propensity model kept, which are the rows the weights
-describe: a model that dropped rows leaves \code{.propensity} missing at them,
-and those rows carry no weight. Those two moments are parameters of the
-weights, and \code{\link[=ipw]{ipw()}} estimates them alongside the rest of its parameter
-vector, so the standard errors account for the numerator having been
-estimated. \code{"integrated"} marginalizes the conditional density numerically
-instead: it averages \eqn{f_{A|X}(t \mid X_i)} over the units at each of 50
-points spanning \code{.exposure}, then interpolates that average back to each
-observed exposure with a cubic spline. It estimates no parameters of its
-own, and it is what WeightIt has done since version 2.0.0.
+estimated. \code{"marginal"}, the default, reads the family \code{.density} names at
+the mean of \code{.exposure} and at the scale the same estimator gives for the
+exposure's deviations from that mean. Both are computed over the rows the
+propensity model kept, which are the rows the weights describe: a model that
+dropped rows leaves \code{.propensity} missing at them, and those rows carry no
+weight. The mean and the scale are parameters of the weights, and \code{\link[=ipw]{ipw()}}
+estimates them alongside the rest of its parameter vector, so its standard
+errors account for the numerator having been estimated. \code{"integrated"}
+marginalizes the conditional density numerically instead: it averages
+\eqn{f_{A|X}(t \mid X_i)} over the units at each of 50 points \eqn{t}
+spanning \code{.exposure}, then interpolates that average back to each observed
+exposure with a cubic spline. It estimates no parameters of its own, and it
+is what WeightIt has done since version 2.0.0.
 
-The two agree whenever the family is normal and the fitted conditional means
-are themselves normal, since an average of normal densities centered on
-normally distributed means is again a normal density. They separate as
-those means grow skewed or bimodal, or as the family's tails grow heavier
-than the normal's.
+The two estimate the same density in large samples when the family is normal
+and the fitted conditional means are themselves normally distributed, since
+an average of normal densities centered on normally distributed means is
+again a normal density. They separate as those means grow skewed or bimodal,
+or as the family's tails grow heavier than the normal's.
 
 The marginal numerator is the default because it is the published convention
 (Robins et al., 2000; Naimi et al., 2014) and because it held up: in a
@@ -666,9 +692,9 @@ carrying \eqn{P(A = 1 \mid V)}, which is the mistake the
 \code{stabilization_score} form has to be written around by hand.
 
 For a continuous exposure they are \eqn{f(A \mid V) / f(A \mid X)}: the
-family \code{.density} names, read at the numerator model's fitted mean and the
-spread its own residuals leave under that family, over the same family read
-at the propensity score model's.
+family \code{.density} names, read at the numerator model's fitted mean and at
+the scale the same estimator gives for that model's residuals, over the same
+family read at the propensity score model's fitted mean and residual scale.
 
 For a categorical exposure they are
 \eqn{P(Z = z_i \mid V_i) / f(z_i \mid X_i)}: the multinomial model's fitted
@@ -736,9 +762,12 @@ before computing weights.
 \item Calibrating weights with \code{\link[=ps_calibrate]{ps_calibrate()}}.
 \item Stabilizing ATE and censoring weights: a continuous exposure is stabilized
 by default, and a binary or categorical one is with \code{stabilize = TRUE}.
-\item Choosing a heavier-tailed \code{.density} for a continuous exposure, which
-holds down the weight of a unit whose exposure the propensity score model
+\item Choosing a heavier-tailed \code{.density} for a continuous exposure, which can
+hold down the weight of a unit whose exposure the propensity score model
 fits poorly.
+\item For a continuous exposure, which has no propensity score in (0, 1) to
+truncate, trimming the exposure model on its conditional density with
+\code{ps_trim(method = "density")}, or bounding the weights with \code{\link[=wt_trunc]{wt_trunc()}}.
 }
 
 See the \href{https://CRAN.R-project.org/package=halfmoon}{halfmoon} package
@@ -803,25 +832,39 @@ moment constraints rather than tilting a fitted propensity score.
 
 \subsection{Continuous exposures}{
 
-Weights use the density ratio
-\eqn{w = f_A(A) / f_{A|X}(A \mid X)}, where \eqn{f_A} is the marginal
-density of the exposure and \eqn{f_{A|X}} is the conditional density the
-propensity model estimates. Only \code{wt_ate()} and \code{wt_cens()} support
-continuous exposures.
+Only \code{wt_ate()} and \code{wt_cens()} support continuous exposures. By default
+both build the stabilized weight
+\eqn{w_i = f_A(A_i) / f_{A|X}(A_i \mid X_i)}, where \eqn{f_A(A_i)} is the
+marginal density of the exposure at the observed exposure and
+\eqn{f_{A|X}(A_i \mid X_i)} is the generalized propensity score (Hirano and
+Imbens, 2004): the conditional density of the exposure given the covariates,
+evaluated at the observed exposure.
 
-Both densities are read on a standardized residual. The conditional density
-is evaluated at \eqn{z_i = (A_i - \hat{A}_i) / \sigma}, where
+The two densities are evaluated at different standardized values:
+\itemize{
+\item The conditional density at \eqn{z_i = (A_i - \hat{A}_i) / \sigma}, where
 \eqn{\hat{A}_i} is the fitted conditional mean in \code{.propensity} and
-\eqn{\sigma} is the residual spread; the marginal density is evaluated at
-\eqn{z^A_i = (A_i - \bar{A}) / s_A}, where \eqn{\bar{A}} is the mean of
-\code{.exposure} over the rows the propensity model kept and \eqn{s_A} is the
-spread the same estimator gives for it, the standard deviation unless the
-family estimates a scale of its own. Both moments are read over those rows
-whether the spread was pooled from the model's own residuals or supplied
-through \code{.sigma}, so the two halves of the ratio describe one set of units.
-Each density is then divided by the spread that standardized it, the
-Jacobian of that change of variable, which returns both to the exposure's
-own units so that each integrates to one:
+\eqn{\sigma} is the residual scale.
+\item The marginal density at \eqn{z^A_i = (A_i - \bar{A}) / s_A}, where
+\eqn{\bar{A}} is the mean of \code{.exposure} over the rows the propensity
+model kept and \eqn{s_A} is the scale the same estimator gives for the
+deviations from it: the root mean square deviation of \code{.exposure} from
+\eqn{\bar{A}} (the standard deviation with divisor \eqn{n} rather than
+\eqn{n - 1}), unless the family estimates a scale of its own.
+}
+
+Both moments are read over those rows whether the conditional scale was
+estimated from the model's own residuals or supplied through \code{.sigma}, so
+the two halves of the ratio describe one set of units. A dose model trimmed
+with \code{\link[=ps_trim]{ps_trim()}} and not refit is the exception: its conditional density is
+read at the scale the trim recorded, which was estimated over every unit
+before any was set aside, while the marginal moments are read over the units
+it kept. \code{\link[=ps_refit]{ps_refit()}} re-estimates the conditional scale over the kept units.
+
+Each standardized density is then divided by the scale that standardized it,
+the Jacobian of that change of variable, which returns both to the units of
+the exposure so that each integrates to one. For a standardized density
+\eqn{g}, the weight is
 
 \deqn{w_i = \frac{g(z^A_i) / s_A}{g(z_i) / \sigma}}
 
@@ -837,20 +880,25 @@ own units so that each integrates to one:
 
 The numerator and the denominator take the same family, so the choice
 describes the shape of the residuals rather than the estimand. A heavier tail
-than the normal's, such as \code{\link[=dens_t]{dens_t()}} or \code{"laplace"}, holds down the weight
-of a unit whose exposure the model fits poorly, and \code{"kernel"} assumes no
-shape at all, at the cost of a density that is not a smooth function of the
-model's parameters. A \code{stabilization_score} replaces the numerator outright
-and \code{stabilize = FALSE} leaves it out, so under either the family describes
-the denominator alone. Under \code{numerator = "integrated"} it describes both
-again, the numerator there being the same conditional density averaged over
-the units rather than the same family read at the exposure's own moments;
-see \strong{Stabilization}.
+than the normal's, such as \code{\link[=dens_t]{dens_t()}} or \code{"laplace"}, can hold down the
+weight of a unit whose exposure the model fits poorly, and \code{"kernel"} assumes
+no shape at all, at the cost of a density that is not a differentiable
+function of the model's parameters, so \code{\link[=ipw]{ipw()}} refuses weights built from
+it. A numerator model
+supplied to \code{stabilize} is read in the same family. A \code{stabilization_score}
+replaces the numerator outright and \code{stabilize = FALSE} leaves it out, so
+under either the family describes the denominator alone. Under
+\code{numerator = "integrated"} it describes both again, the numerator there being
+the same conditional density averaged over the units rather than the same
+family read at the exposure's own moments; see \strong{Stabilization}.
 
 A unit whose exposure or fitted conditional mean is missing has no
 standardized residual, and so no weight: the density is asked only about the
-units that have one, and a kernel is fit on those. A propensity score
-\code{\link[=ps_trim]{ps_trim()}} set aside is the ordinary way this arises.
+units that have one, and a kernel is fit on those. A dose model trimmed with
+\code{\link[=ps_trim]{ps_trim()}} is the ordinary way this arises: the units it set aside have no
+fitted mean. The trimmed object holds the fitted means but not the exposure,
+so \code{.exposure} must be supplied when weights are built from it, or from its
+\code{\link[=ps_refit]{ps_refit()}}.
 
 The conditional means in \code{.propensity} can be read from the model that fit
 them. \code{wt_ate()} and \code{wt_cens()} take a fitted \code{\link[=lm]{lm()}}, a \code{\link[=glm]{glm()}} fit with
@@ -874,41 +922,41 @@ exposure is held to the same rule from the other side: only \code{\link[=binomia
 a conditional mean is refused there whatever its fitted values happen to fall
 on, a linear probability model included.
 
-\eqn{\sigma} is the spread the family \code{.density} names asks for, read from
-the residuals of the propensity score model. For a family with no scale
-estimator of its own that is the pooled root mean square
-\eqn{\sqrt{\mathrm{mean}((A - \hat{A})^2)}}; for \code{\link[=dens_t]{dens_t()}} and
-\code{\link[=dens_laplace]{dens_laplace()}} it is the maximum likelihood scale of the family itself,
-which both take by default. \code{sigma_method = "rms"} asks either of them for
-the root mean square instead; see \strong{The spread of the conditional density}
-in \code{\link[=dens_t]{dens_t()}}'s documentation. \code{.sigma} supplies a spread of your own, a
-single standard deviation or one for each unit, which the model methods do
-not do on their own, and is refused alongside a family that estimates its
-own scale, being a second instruction about the same quantity. A family that
-estimates its own scale spreads both densities of the ratio, so the marginal
-density is read at that scale too and the two halves are densities of one
-width rather than two.
+The conditional scale \eqn{\sigma} is estimated from the residuals of the
+propensity score model. The default estimator is the pooled root mean square
+\eqn{\sqrt{\mathrm{mean}((A - \hat{A})^2)}}, except for \code{\link[=dens_t]{dens_t()}} and
+\code{\link[=dens_laplace]{dens_laplace()}}, which estimate the scale by maximum likelihood under their
+own family by default; \code{sigma_method = "rms"} in either constructor uses the
+root mean square instead. See \strong{The scale of the conditional density} in
+\code{\link[=dens_t]{dens_t()}} for details. \code{.sigma} supplies a scale of your own, a single
+number or one for each unit, which the model methods do not do on their own.
+It is refused alongside a density built with \code{sigma_method = "mle"}, which
+would estimate the same quantity. Under the default marginal numerator the
+same estimator is applied separately to the deviations of the exposure from
+its mean, giving \eqn{s_A}; the conditional scale comes from the model's
+residuals, so the two are estimated the same way from different quantities
+and generally differ.
 
-Every model class is spread that same way, \code{\link[MASS:rlm]{MASS::rlm()}} included. \code{rlm}
-reports a robust scale estimate of its own in \code{fit$s}, which resists the
-extreme residuals rather than pooling all of them; pass \code{.sigma = fit$s} to
-be spread by it instead. That is rarely what you want on the data a robust
-fit is used for: the scale resists the very residuals the conditional density
-is meant to spread over, so the ratio can concentrate on a handful of units.
-\code{\link[=ipw]{ipw()}} stacks a robust fit's own score with that scale held fixed as a known
-constant, and reads \code{.sigma = fit$s} as a fixed spread in the same way,
-propagating the uncertainty of neither.
+Every model class has its scale estimated the same way, \code{\link[MASS:rlm]{MASS::rlm()}}
+included. \code{rlm} reports a robust scale estimate of its own in \code{fit$s}, which
+resists the extreme residuals rather than pooling all of them; pass
+\code{.sigma = fit$s} to use it instead. That is rarely what you want on the data
+a robust fit is used for: the scale resists the very residuals the
+conditional density is meant to cover, so the ratio can concentrate on a
+handful of units. \code{\link[=ipw]{ipw()}} stacks a robust fit's own score with that scale
+held fixed as a known constant, and reads \code{.sigma = fit$s} as a fixed scale
+in the same way, propagating the uncertainty of neither.
 
-\code{\link[=ipw]{ipw()}} models the conditional density with a single conditional variance,
+\code{\link[=ipw]{ipw()}} models the conditional density with a single conditional scale,
 estimated jointly with the rest of the parameter vector, by the moment the
-pooled spread is the root of or, for a density built with
+pooled root mean square is the root of or, for a density built with
 \code{sigma_method = "mle"}, by the score of the family it names. A single
 \code{.sigma} is taken instead as a known constant: the weights are rebuilt at the
 number that was supplied, and the stacked system carries none of that
 number's uncertainty. An observation-level \code{.sigma} is a different function
 of the data with no counterpart in that estimating equation, and is refused
 before anything is solved, with an error of class
-\code{propensity_ipw_sigma_error}. Build weights with the pooled default, or with
+\code{propensity_ipw_sigma_error}. Build weights with the default scale, or with
 one number, when the outcome model is headed for \code{\link[=ipw]{ipw()}}.
 
 A conditional density of exactly zero at a unit's own exposure is the
@@ -916,7 +964,7 @@ continuous counterpart of a propensity score of exactly 0 or 1: the weight it
 leaves is infinite, and every estimate built from it is undefined. It is
 refused with an error of class \code{propensity_density_error} naming the
 observations it happened at. A light-tailed family at an outlying residual
-and a kernel read past the range it was fit on both reach it, so the remedy
+reaches it, as does a density you write with bounded support, so the remedy
 is a family with heavier tails, such as \code{\link[=dens_t]{dens_t()}} or \code{\link[=dens_kernel]{dens_kernel()}}. A zero
 in the numerator is not refused: a marginal density of zero is a weight of
 zero, which is a weight like any other.
@@ -930,11 +978,13 @@ message of class \code{propensity_density_variance_message}; the weights are
 still returned, and the report is informational because a well-fitting
 model reaches the boundary in ordinary use. Explaining more of the exposure
 lowers \eqn{\sigma^2} while the marginal variance is fixed by the data, so
-a better fit tightens the boundary rather than escaping it; a
-heavier-tailed family sits at a different one, and an unstabilized weight
-has no boundary at all. The boundary is a property of the normal family read
-against the exposure's own marginal density, so nothing is reported for an
-unstabilized weight, a supplied \code{stabilization_score}, \code{numerator = "integrated"}, another family, or an observation-level \code{.sigma}.
+a better fit tightens the boundary rather than escaping it, and a
+heavier-tailed family sits at a different one. The boundary is a property of
+the normal family read against the exposure's own marginal density, so
+nothing is reported for an unstabilized weight, a supplied
+\code{stabilization_score}, a numerator model supplied to \code{stabilize},
+\code{numerator = "integrated"}, another family, or an observation-level
+\code{.sigma}.
 }
 
 \subsection{Categorical exposures}{
@@ -997,15 +1047,15 @@ wt_ate(ps_model)
 dose <- 1 + 0.5 * x1 - 0.3 * x2 + rnorm(100)
 dose_model <- lm(dose ~ x1 + x2)
 
-# The exposure is read from the model, and a continuous exposure is
-# stabilized without being asked
+# The exposure is read from the model, and the weights are stabilized, the
+# default for a continuous exposure
 w_dose <- wt_ate(dose_model)
 
-# A tail heavier than the normal's holds down the weight of a unit whose
+# A tail heavier than the normal's can hold down the weight of a unit whose
 # dose the model fits poorly
 wt_ate(dose_model, .density = dens_t(df = 4))
 
-# The stabilizing numerator can marginalize the conditional density over the
+# The stabilizing numerator can average the conditional density over the
 # units instead of reading the same family at the exposure's own moments
 w_int <- wt_ate(
   dose_model,
@@ -1014,14 +1064,15 @@ w_int <- wt_ate(
 )
 
 # It can also be the conditional density a second model estimates, which is
-# worth having when the model the estimates are read from also reads the
-# variables that model conditions on
+# useful when the outcome model also includes the variables that model
+# conditions on
 num_model <- lm(dose ~ x1)
 w_cond <- wt_ate(dose_model, stabilize = num_model)
 
-# What each set of weights records about the ratio it is
+# What each set of weights records about how it was built
 density_meta(w_dose)
 density_meta(w_int)
+density_meta(w_cond)
 
 # -- Data frame input ------------------------------------------------
 ps_df <- data.frame(
