@@ -1432,7 +1432,7 @@
   the contrast together where a categorical exposure reports one row per
   contrast. `glance()` reports the counts through the same accessors, so the
   two surfaces cannot disagree. This raises the causalgenerics requirement to
-  0.1.0.9000.
+  0.2.0.
 
 * Under `se_method = "mestimation"` the `wt_mod` and `outcome_mod` an `ipw()`
   result holds now carry their block of the joint sandwich, so `vcov()` on either
