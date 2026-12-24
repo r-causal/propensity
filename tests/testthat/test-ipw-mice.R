@@ -1039,6 +1039,20 @@ expect_mice_pool_keeps_groups <- function(fits) {
   )
   expect_equal(pooled$estimate[idx], reference$estimate, tolerance = 1e-10)
   expect_equal(sqrt(pooled$t[idx]), reference$std.err, tolerance = 1e-10)
+  expect_equal(pooled$df[idx], reference$df, tolerance = 1e-10)
+
+  # The pooled table is ordered by `term`, then `contrast`, then `component`,
+  # each in the order its values first appear, rather than in the order the
+  # results report their rows.
+  first_seen <- function(x) match(x, unique(x))
+  expect_identical(
+    order(
+      first_seen(first$term),
+      first_seen(first$contrast),
+      first_seen(first$group)
+    ),
+    match(keys, reported)
+  )
 }
 
 test_that("mice::pool() keeps the subgroups of .by results apart", {
@@ -1071,6 +1085,34 @@ test_that("mice::pool() keeps the rows of joint results apart", {
   # Four cell means, the simple effects of each treatment at each level of the
   # other, and the interaction: the interaction rows share their `term` and
   # `contrast` with the simple effects of the first treatment.
+  expect_identical(nrow(tidy(fits$analyses[[1]])), 14L)
+  expect_mice_pool_keeps_groups(fits)
+})
+
+# The declared-exposure route to the same surface: the two treatments crossed
+# into one categorical exposure and weighted by one multinomial propensity score
+# model, refit on each completed dataset.
+fit_mice_joint_exposure <- function(imp) {
+  with(imp, {
+    joint <- causalgenerics::joint_exposure(a = a, e = e)
+    ps <- nnet::multinom(joint ~ x1 + x2, trace = FALSE)
+    wts <- wt_ate(
+      predict(ps, type = "probs"),
+      joint,
+      exposure_type = "categorical"
+    )
+    om <- glm(y ~ joint + x1, family = quasibinomial(), weights = wts)
+    ipw(ps, om)
+  })
+}
+
+test_that("mice::pool() keeps the rows of declared joint results apart", {
+  skip_on_cran()
+  skip_if_not_installed("mice", "3.18.0")
+  skip_if_not_installed("nnet")
+  imp <- mice_impute(mice_joint_data(), seed = 14)
+  fits <- fit_mice_joint_exposure(imp)
+
   expect_identical(nrow(tidy(fits$analyses[[1]])), 14L)
   expect_mice_pool_keeps_groups(fits)
 })

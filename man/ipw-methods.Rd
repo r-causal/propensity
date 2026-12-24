@@ -1566,11 +1566,14 @@ rather than being averaged with the others. \code{mice::pool()} groups correctly
 but its \code{summary()} prints only \code{term}, so a categorical or grouped pooled
 table shows each effect measure repeated with no contrast or subgroup label
 beside it, and the labels have to be read off \code{pooled$pooled} instead, where
-the subgroup is named \code{component}. A result that records no complete-data
-degrees of freedom of its own, a fit under \code{se_method = "linearization"} or
-\code{se_method = "robust"} among them, leaves the pooled degrees of freedom
-missing unless \code{dfcom} is passed explicitly, as in
-\code{mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))}.
+the subgroup is named \code{component}. That table is sorted by \code{term}, then
+\code{contrast}, then \code{component}, each in the order its values first appear,
+rather than kept in the order the result reports its rows, so a grouped table
+lists every subgroup's mean of one level before the next level's. A result
+that records no complete-data degrees of freedom of its own, a fit under
+\code{se_method = "linearization"} or \code{se_method = "robust"} among them, leaves
+the pooled degrees of freedom missing unless \code{dfcom} is passed explicitly, as
+in \code{mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))}.
 Every result of that kind has to be told, where \code{\link[=pool_ipw]{pool_ipw()}} reads the
 outcome models for all of them unasked. That remedy is what the package's
 requirement of mice 3.18.0 or later is for: mice 3.17.0 introduced a

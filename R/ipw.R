@@ -1282,11 +1282,14 @@
 #' but its `summary()` prints only `term`, so a categorical or grouped pooled
 #' table shows each effect measure repeated with no contrast or subgroup label
 #' beside it, and the labels have to be read off `pooled$pooled` instead, where
-#' the subgroup is named `component`. A result that records no complete-data
-#' degrees of freedom of its own, a fit under `se_method = "linearization"` or
-#' `se_method = "robust"` among them, leaves the pooled degrees of freedom
-#' missing unless `dfcom` is passed explicitly, as in
-#' `mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))`.
+#' the subgroup is named `component`. That table is sorted by `term`, then
+#' `contrast`, then `component`, each in the order its values first appear,
+#' rather than kept in the order the result reports its rows, so a grouped table
+#' lists every subgroup's mean of one level before the next level's. A result
+#' that records no complete-data degrees of freedom of its own, a fit under
+#' `se_method = "linearization"` or `se_method = "robust"` among them, leaves
+#' the pooled degrees of freedom missing unless `dfcom` is passed explicitly, as
+#' in `mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))`.
 #' Every result of that kind has to be told, where [pool_ipw()] reads the
 #' outcome models for all of them unasked. That remedy is what the package's
 #' requirement of mice 3.18.0 or later is for: mice 3.17.0 introduced a

@@ -159,12 +159,15 @@ marginal reading is the table of causal contrasts described above. The
 conditional reading is the outcome model's coefficient surface: one row per
 coefficient, with the standard errors of the block of the joint estimation
 that carries the uncertainty of having estimated the weights from the same
-data. The two readings return the same columns in the same order, with one
-exception: the \code{contrast} column belongs to the marginal reading. A binary
-and a categorical result both carry it there, naming the exposure level each
-mean row belongs to and the pair of levels each effect measure compares, and
-the conditional reading of either returns the same table one column narrower.
-A coefficient names neither a level nor a pair of them.
+data. The two readings return the same columns in the same order, with three
+exceptions, all of which belong to the marginal reading: \code{contrast}, and the
+\code{group} and \code{component} columns of a result whose rows are named by subgroup.
+A binary and a categorical result both carry \code{contrast} there, naming the
+exposure level each mean row belongs to and the pair of levels each effect
+measure compares, and a \code{.by} or joint result carries \code{group} and \code{component}
+beside it. The conditional reading of any of them returns the same table
+without those columns. A coefficient names neither a level nor a pair of
+them, and it is not estimated within a subgroup.
 }
 \examples{
 set.seed(123)
