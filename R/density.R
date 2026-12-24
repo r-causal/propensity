@@ -114,9 +114,9 @@ new_density_spec <- function(
 #' The conditional density is evaluated at residuals standardized by a scale
 #' \eqn{\sigma}, which is estimated from the residuals of the exposure model
 #' unless `.sigma` supplies it. A family with no scale estimator of its own
-#' uses the root mean square of those residuals, \eqn{\sqrt{\mathrm{mean}(r_i^2)}},
-#' which is the maximum likelihood estimate of the scale of a normal density
-#' centered at the fitted means.
+#' uses the root mean square of those residuals,
+#' \eqn{\sqrt{\mathrm{mean}(r_i^2)}}, which is the maximum likelihood estimate
+#' of the scale of a normal density centered at the fitted means.
 #'
 #' For the Laplace and Student's t families the root mean square is not the
 #' maximum likelihood estimate of the scale. The Laplace density, and a t

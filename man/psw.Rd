@@ -132,9 +132,9 @@ combine without conflict.
 
 Weights built by \code{\link[=wt_ate]{wt_ate()}} and its relatives also record the exposure they
 were built for: \code{exposure_type} names its type, and \code{density_meta} describes
-the ratio of densities that weights for a continuous exposure are. Both are
-read back with \code{\link[=exposure_type]{exposure_type()}} and \code{\link[=density_meta]{density_meta()}}, and both describe the
-exposure rather than the units, so neither carries a length of its own.
+the densities that weights for a continuous exposure were built from. Both
+are read back with \code{\link[=exposure_type]{exposure_type()}} and \code{\link[=density_meta]{density_meta()}}, and both describe
+the exposure rather than the units, so neither carries a length of its own.
 
 A zero-length \code{psw} is a prototype: it records what a result built from it
 will carry rather than describing observations of its own, so a

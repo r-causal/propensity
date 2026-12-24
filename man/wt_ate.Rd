@@ -352,10 +352,11 @@ are \eqn{P(A = a_i \mid V_i) / f(a_i \mid X_i)} for the variables
 \eqn{V} the numerator model reads. For a continuous exposure the
 numerator is the family \code{.density} names, read at the model's fitted mean
 and at the scale the same estimator gives for the model's own residuals,
-so the weights are \eqn{f(A \mid V) / f(A \mid X)}. For a categorical exposure the model is
-an \code{\link[nnet:multinom]{nnet::multinom()}} fit and the numerator is its fitted probability of
-the level each unit took, read from the column named for that level, so
-the weights are \eqn{P(Z = z_i \mid V_i) / f(z_i \mid X_i)}. The
+so the weights are \eqn{f(A \mid V) / f(A \mid X)}. For a categorical
+exposure the model is an \code{\link[nnet:multinom]{nnet::multinom()}} fit and the numerator is its
+fitted probability of the level each unit took, read from the column
+named for that level, so the weights are
+\eqn{P(Z = z_i \mid V_i) / f(z_i \mid X_i)}. The
 multinomial fit has to report a probability for every level the exposure
 has, matched by name rather than by position.
 
@@ -544,8 +545,8 @@ risk sets or accumulate probabilities over follow-up, so for a
 longitudinal analysis supply the cumulative probability of remaining
 uncensored over the risk set the analysis uses. It accepts binary and
 continuous variables and refuses categorical ones; a continuous variable
-is weighted exactly as \code{wt_ate()} weights a continuous exposure, as a
-ratio of densities.
+is weighted exactly as \code{wt_ate()} weights a continuous exposure, from its
+conditional density.
 }
 
 \code{.propensity} accepts a numeric vector of predicted probabilities (or, for a

@@ -48,9 +48,9 @@
 #'
 #' Weights built by [wt_ate()] and its relatives also record the exposure they
 #' were built for: `exposure_type` names its type, and `density_meta` describes
-#' the ratio of densities that weights for a continuous exposure are. Both are
-#' read back with [exposure_type()] and [density_meta()], and both describe the
-#' exposure rather than the units, so neither carries a length of its own.
+#' the densities that weights for a continuous exposure were built from. Both
+#' are read back with [exposure_type()] and [density_meta()], and both describe
+#' the exposure rather than the units, so neither carries a length of its own.
 #'
 #' A zero-length `psw` is a prototype: it records what a result built from it
 #' will carry rather than describing observations of its own, so a
