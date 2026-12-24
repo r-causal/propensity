@@ -6,6 +6,7 @@
 \alias{ipw.multinom}
 \alias{ipw.lm}
 \alias{ipw.glm}
+\alias{ipw.default}
 \title{Inverse Probability Weighted Estimation}
 \usage{
 \method{ipw}{joint_wt_models}(
@@ -54,6 +55,18 @@
   ...,
   .data = NULL,
   .by = NULL,
+  estimand = NULL,
+  ps_link = NULL,
+  conf_level = 0.95,
+  se_method = c("mestimation", "linearization", "robust"),
+  effects = c("marginal", "conditional")
+)
+
+\method{ipw}{default}(
+  wt_mod,
+  outcome_mod,
+  ...,
+  .data = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -439,6 +452,9 @@ log, and \code{ipw()} reports the single exposure coefficient of that model. A
 \code{\link[MASS:rlm]{MASS::rlm()}} fit with one of the psi functions MASS supplies and an
 \code{\link[mgcv:gam]{mgcv::gam()}} fit of a gaussian family are read as the equations their own
 coefficients solve; every other subclass errors.
+
+The \code{default} method refuses a \code{wt_mod} of any other class with an error of
+class \code{propensity_method_error} naming the classes the other methods accept.
 }
 \section{Workflow}{
 \code{ipw()} is designed around a three-step workflow:

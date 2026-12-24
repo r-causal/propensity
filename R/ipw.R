@@ -3407,6 +3407,11 @@ check_ipw_linearization_outcome <- function(
   invisible(TRUE)
 }
 
+#' @description
+#' The `default` method refuses a `wt_mod` of any other class with an error of
+#' class `propensity_method_error` naming the classes the other methods accept.
+#'
+#' @name ipw-methods
 #' @exportS3Method causalgenerics::ipw default
 ipw.default <- function(
   wt_mod,

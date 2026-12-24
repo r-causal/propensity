@@ -815,6 +815,9 @@
 #' ps_mat <- predict(cat_model, type = "probs")
 #' wt_ate(ps_mat, dose_level, exposure_type = "categorical")
 #'
+#' # Stabilized, multiplied by the share of units at each level
+#' wt_ate(ps_mat, dose_level, exposure_type = "categorical", stabilize = TRUE)
+#'
 #' # A multinomial model of the exposure on a modifier stabilizes the weights on
 #' # the probability of the level each unit took given that modifier
 #' v <- rbinom(100, 1, 0.5)

@@ -17,6 +17,11 @@ A named list with truncation metadata, including:
 \item \code{lower_bound}, \code{upper_bound} -- the applied bounds
 \item \code{truncated_idx} -- integer positions of values that were winsorized
 \item \code{n_obs} -- the number of observations those positions describe
+\item \code{lower_pctl}, \code{upper_pctl} -- for \code{method = "pctl"}, the percentiles
+the bounds were read at
+\item \code{is_matrix} -- \code{TRUE} for a categorical score matrix, whose single
+threshold under \code{method = "ps"} is \code{lower_bound}, with \code{upper_bound}
+\code{NA}
 }
 
 \code{truncated_idx} and \code{n_obs} are absent when an operation that changed the

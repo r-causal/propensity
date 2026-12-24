@@ -354,6 +354,10 @@ if (rlang::is_installed("nnet")) {
   trt <- factor(sample(c("a", "b", "c"), n, replace = TRUE))
   multinomial_fit <- nnet::multinom(trt ~ x, trace = FALSE)
   ps_trunc(multinomial_fit, method = "ps")
+
+  # The same bounds from the fitted matrix, which needs the exposure
+  ps_mat <- predict(multinomial_fit, type = "probs")
+  ps_trunc(ps_mat, method = "ps", .exposure = trt)
 }
 
 }

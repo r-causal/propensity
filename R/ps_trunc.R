@@ -335,6 +335,10 @@
 #'   trt <- factor(sample(c("a", "b", "c"), n, replace = TRUE))
 #'   multinomial_fit <- nnet::multinom(trt ~ x, trace = FALSE)
 #'   ps_trunc(multinomial_fit, method = "ps")
+#'
+#'   # The same bounds from the fitted matrix, which needs the exposure
+#'   ps_mat <- predict(multinomial_fit, type = "probs")
+#'   ps_trunc(ps_mat, method = "ps", .exposure = trt)
 #' }
 #'
 #' @export
@@ -1343,6 +1347,11 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
 #'   * `lower_bound`, `upper_bound` -- the applied bounds
 #'   * `truncated_idx` -- integer positions of values that were winsorized
 #'   * `n_obs` -- the number of observations those positions describe
+#'   * `lower_pctl`, `upper_pctl` -- for `method = "pctl"`, the percentiles
+#'     the bounds were read at
+#'   * `is_matrix` -- `TRUE` for a categorical score matrix, whose single
+#'     threshold under `method = "ps"` is `lower_bound`, with `upper_bound`
+#'     `NA`
 #'
 #'   `truncated_idx` and `n_obs` are absent when an operation that changed the
 #'   number of observations dropped the record; see [ps_trunc()].
