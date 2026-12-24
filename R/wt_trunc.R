@@ -132,7 +132,8 @@
 #' units whose observed dose is implausible under the dose model, and
 #' [ps_refit()] refits the model on the units that remain; see **Trimming a
 #' dose model** in [ps_trim()]. Both can change the estimand. A fixed bound
-#' that some weights in the population exceed introduces a bias that does not
+#' that some weights in the population exceed generally introduces a bias that
+#' does not
 #' vanish however large the sample, while a bound that loosens with the sample,
 #' as `"adaptive"` does, leaves the estimand alone in the limit. A trim
 #' describes only the units it keeps.

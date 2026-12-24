@@ -399,7 +399,8 @@ on the result in the order of the units: subsetting with \code{[} subsets it
 with the weights, elementwise arithmetic keeps it, and any other operation
 that changes the length of the weights drops it with a warning, since the
 score may no longer line up with them; see \link{psw}. Ignored when
-stabilization is off, whether because \code{stabilize} is \code{FALSE} or because the exposure type resolves the default that way.}
+stabilization is off, whether because \code{stabilize} is \code{FALSE} or because
+the exposure type resolves the default that way.}
 
 \item{...}{These dots are for future extensions and must be empty.}
 
@@ -622,9 +623,10 @@ rather than turned into a negative weight.
 
 The default numerator conditions on nothing, and \code{stabilization_score}
 replaces it with one of your own, which leaves \code{numerator} nothing to
-choose: the two cannot be supplied together. The case that pays is a
-numerator conditioning on a variable the model the estimates are read from
-also reads, such as an effect modifier. Fit that numerator and evaluate it at
+choose: the two cannot be supplied together. A numerator conditioning on a
+variable the model the estimates are read from also reads, such as an
+effect modifier, typically makes the weights less variable than the default
+does. Fit that numerator and evaluate it at
 the exposure each unit actually took, which is the shape the default already
 has:
 
@@ -689,8 +691,9 @@ et al., 2000; Cole & Hernán, 2008; Hernán & Robins, 2020, Chapter 12). The
 limiting case says it from the other end: with \code{V} the whole set of
 confounders the numerator is the denominator, the weights collapse toward 1,
 and the weighting has nothing left to do that the model is not already doing.
-The case that pays is a numerator conditioning on an effect modifier the
-reported model reads anyway.
+The useful case is a numerator conditioning on an effect modifier the
+reported model reads anyway, which makes the weights less variable without
+changing what a correctly specified model estimates.
 
 Handing the model over rather than the numbers it evaluates to is what lets
 \code{\link[=ipw]{ipw()}} estimate it: the model's own estimating equations join the stacked

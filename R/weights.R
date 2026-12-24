@@ -119,9 +119,10 @@
 #'
 #' The default numerator conditions on nothing, and `stabilization_score`
 #' replaces it with one of your own, which leaves `numerator` nothing to
-#' choose: the two cannot be supplied together. The case that pays is a
-#' numerator conditioning on a variable the model the estimates are read from
-#' also reads, such as an effect modifier. Fit that numerator and evaluate it at
+#' choose: the two cannot be supplied together. A numerator conditioning on a
+#' variable the model the estimates are read from also reads, such as an
+#' effect modifier, typically makes the weights less variable than the default
+#' does. Fit that numerator and evaluate it at
 #' the exposure each unit actually took, which is the shape the default already
 #' has:
 #'
@@ -188,8 +189,9 @@
 #' limiting case says it from the other end: with `V` the whole set of
 #' confounders the numerator is the denominator, the weights collapse toward 1,
 #' and the weighting has nothing left to do that the model is not already doing.
-#' The case that pays is a numerator conditioning on an effect modifier the
-#' reported model reads anyway.
+#' The useful case is a numerator conditioning on an effect modifier the
+#' reported model reads anyway, which makes the weights less variable without
+#' changing what a correctly specified model estimates.
 #'
 #' Handing the model over rather than the numbers it evaluates to is what lets
 #' [ipw()] estimate it: the model's own estimating equations join the stacked
@@ -667,7 +669,8 @@
 #'   with the weights, elementwise arithmetic keeps it, and any other operation
 #'   that changes the length of the weights drops it with a warning, since the
 #'   score may no longer line up with them; see [psw]. Ignored when
-#'   stabilization is off, whether because `stabilize` is `FALSE` or because the exposure type resolves the default that way.
+#'   stabilization is off, whether because `stabilize` is `FALSE` or because
+#'   the exposure type resolves the default that way.
 #' @param .propensity_col Column to use when `.propensity` is a data frame
 #'   with a binary or continuous exposure. Accepts a column name (quoted or
 #'   unquoted) or numeric index. For a binary exposure the selected column is

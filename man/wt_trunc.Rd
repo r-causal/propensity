@@ -162,7 +162,8 @@ For a continuous exposure there are two ways to hold down extreme weights.
 units whose observed dose is implausible under the dose model, and
 \code{\link[=ps_refit]{ps_refit()}} refits the model on the units that remain; see \strong{Trimming a
 dose model} in \code{\link[=ps_trim]{ps_trim()}}. Both can change the estimand. A fixed bound
-that some weights in the population exceed introduces a bias that does not
+that some weights in the population exceed generally introduces a bias that
+does not
 vanish however large the sample, while a bound that loosens with the sample,
 as \code{"adaptive"} does, leaves the estimand alone in the limit. A trim
 describes only the units it keeps.

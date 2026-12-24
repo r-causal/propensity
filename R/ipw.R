@@ -396,16 +396,18 @@
 #' The weights may be stabilized on the modifier. A stabilized weight divides by
 #' the propensity score and multiplies by a numerator, and the numerator may
 #' condition on any variable the outcome model the effects are computed from
-#' already reads, without changing what is estimated. The modifier is such a
-#' variable by construction, so a numerator conditioning on it leaves the
-#' estimator consistent for the same stratum effects. The part of the exposure's
-#' variation the modifier explains cancels between the numerator and the
-#' propensity score, so the weights themselves are less variable than under the
-#' default numerator. Whether the estimates are more precise depends on the
-#' outcome model: in a model saturated in the exposure and the modifier, such as
-#' `y ~ a * v`, any numerator that depends on those two alone is constant within
-#' each cell and divides out, so the estimates and their standard errors are the
-#' ones the unstabilized weights give.
+#' already reads, without changing what is estimated, provided that model is
+#' correctly specified in the exposure and those variables; a misspecified model
+#' reports coefficients that depend on the weights, numerator included. The
+#' modifier is such a variable by construction, so a numerator conditioning on
+#' it leaves the estimator consistent for the same stratum effects. The part of
+#' the exposure's variation the modifier explains cancels between the numerator
+#' and the propensity score, so the weights themselves are typically less
+#' variable than under the default numerator. Whether the estimates are more
+#' precise depends on the outcome model: in a model saturated in the exposure
+#' and the modifier, such as `y ~ a * v`, any numerator that depends on those
+#' two alone is constant within each cell and divides out, so the estimates and
+#' their standard errors are the ones the unstabilized weights give.
 #'
 #' The converse is the constraint, and it is the reason this is a statement
 #' about the model rather than a free choice. A numerator conditioning on a
@@ -923,15 +925,20 @@
 #' fixed. What a dose's numerator contributes is described under **Continuous
 #' propensity score models**.
 #'
-#' Reading an estimated numerator as known would be conservative for these
-#' weights rather than wrong, since stabilization is offered for the `ate`
-#' estimand alone (Lunceford and Davidian 2004; Kostouraki et al. 2024), and
-#' Shu et al. (2020) stack the numerator and the denominator of stabilized
-#' weights for that reason. Stacking the multinomial score therefore tightens
-#' the inference rather than rescuing it. Neither result isolates the
-#' numerator's own contribution, and Kostouraki et al.'s tutorial is written for
-#' a binary exposure, so what they give is the direction of the correction
-#' rather than a bound on its size.
+#' Reading an estimated numerator as known is not the conservative choice that
+#' reading an estimated propensity score as known is for the `ate` (Lunceford
+#' and Davidian 2004). That result concerns the denominator of the weights and
+#' does not carry over to the numerator. What the numerator's estimation
+#' contributes depends on the reported model. Where that model is correctly
+#' specified in the exposure and the variables the numerator reads, as any
+#' model saturated in them is, its estimating equations have mean zero whatever
+#' the numerator, so estimating the numerator adds nothing to the asymptotic
+#' variance and the standard errors agree with the ones a known numerator
+#' gives. Where it is not, the coefficients the model reports depend on the
+#' numerator, the numerator's sampling error passes into them, and a standard
+#' error that reads the numerator as known can be too small. Stacking the
+#' numerator's score, as Shu et al. (2021) do for the numerator and the
+#' denominator of stabilized weights, accounts for it in either case.
 #'
 #' A numerator model's design is one of the designs `ipw()` rebuilds when
 #' `.data` is supplied: it is rebuilt over the rows every model read and under
@@ -1202,13 +1209,13 @@
 #' either way. For the `ate` with a correctly specified propensity score model
 #' fit by maximum likelihood, estimating the score reduces the asymptotic
 #' variance, so the fixed-weight standard errors are conservative (Lunceford and
-#' Davidian 2004; Williamson et al. 2014). For the `att`, `ato`, and `atm`, whose
-#' weights carry the propensity score in their numerator as well, there is no
-#' such ordering, and the fixed-weight standard errors can be smaller or larger
-#' than the ones that account for the estimation (Reifeis and Hudgens 2022).
-#' Use `"mestimation"` or `"linearization"` to report a standard error. Reach
-#' for the diagnostic to see what the propensity correction is
-#' worth on a given fit, by reading it beside one of them.
+#' Davidian 2004; Williamson et al. 2014). For the `att`, `ato`, and `atm`,
+#' whose weights carry the propensity score in their numerator as well, there is
+#' no such ordering, and the fixed-weight standard errors can be smaller or
+#' larger than the ones that account for the estimation (Reifeis and Hudgens
+#' 2022). Use `"mestimation"` or `"linearization"` to report a standard error.
+#' Reach for the diagnostic to see what the propensity correction is worth on a
+#' given fit, by reading it beside one of them.
 #'
 #' A result fit this way carries the class `"ipw_diagnostic_se"` ahead of
 #' `"ipw"`, and printing it writes one line naming the method, so the numbers
@@ -1488,7 +1495,8 @@
 #' Epidemiology*. 2022;191(6):1092--1097. \doi{10.1093/aje/kwac014}
 #'
 #' Shu D, Young JG, Toh S, Wang R. Variance estimation in inverse probability
-#' weighted Cox models. *Biometrics*. 2020. \doi{10.1111/biom.13332}
+#' weighted Cox models. *Biometrics*. 2021;77(3):1101--1117.
+#' \doi{10.1111/biom.13332}
 #'
 #' Robins JM, Hernán MA, Brumback B. Marginal structural models and causal
 #' inference in epidemiology. *Epidemiology*. 2000;11(5):550--560.
@@ -2414,9 +2422,11 @@ check_ipw_weights <- function(wts, call = rlang::caller_env()) {
         parameters, so the stacked sandwich would report an interval for the \\
         truncated estimand without saying so.",
         i = "Rebuild the weights without {.fun wt_trunc} and report the \\
-        M-estimation interval, or fit {.arg outcome_mod} with the truncated \\
-        weights and report the fixed-weight sandwich yourself, stating that it \\
-        conditions on the bound."
+        M-estimation interval, or bootstrap the whole analysis with the \\
+        truncation repeated in each resample.",
+        i = "A fixed-weight sandwich of {.arg outcome_mod} fit with the \\
+        truncated weights conditions on the bound and ignores the estimation \\
+        of the propensity score model, so state both if you report one."
       ),
       error_class = "propensity_ipw_wt_truncated_error",
       call = call

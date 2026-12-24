@@ -57,17 +57,19 @@
 
 * `ipw()` refuses weights bounded with `wt_trunc()` on every exposure route,
   with the dedicated error class `propensity_ipw_wt_truncated_error`. The
-  message names the two supported alternatives: rebuild the weights without
-  the truncation and report the M-estimation interval, or report a
-  fixed-weight sandwich that conditions on the bound. Weights from a trimmed
+  message names the alternatives: rebuild the weights without the truncation
+  and report the M-estimation interval, or bootstrap the whole analysis with
+  the truncation repeated in each resample. It notes that a fixed-weight
+  sandwich conditions on the bound and ignores the estimation of the
+  propensity score model. Weights from a trimmed
   dose model are refused as other trimmed weights are.
 
 * Breaking change: weights for a continuous exposure can no longer be built
   from a score trimmed, truncated, or calibrated on the probability scale.
   Weights from a dose model trimmed with `ps_trim(method = "density")` or
   `ps_trim(method = "resid")`, described above, are unaffected. A conditional
-  mean whose
-  values happened to fall in (0, 1) could be passed through `ps_trim()`,
+  mean whose values happened to fall in (0, 1) could be passed through
+  `ps_trim()`,
   `ps_trunc()`, or `ps_calibrate()` as if it were a propensity score and then
   weighted with `wt_ate()` or `wt_cens()`, which selected or moved units by
   their predicted dose and said nothing about positivity. Those six weight
@@ -526,12 +528,13 @@
   they are conservative for the ATE with a correctly specified propensity score
   model fit by maximum likelihood, and can be too small or too large for the
   ATT, ATO, and ATM. This is offered for reading beside `"mestimation"` or
-  `"linearization"` rather than in place of either: it says what the propensity correction is worth on a given fit. A
-  result fit this way carries the class `ipw_diagnostic_se`, prints one line
-  naming the method, and marks the tables `as.data.frame()` and `tidy()` build
-  with an `ipw_se_diagnostic` attribute. Every requirement of the linearization
-  route applies, and the categorical, continuous, and joint treatment routes
-  refuse the diagnostic as they refuse linearization.
+  `"linearization"` rather than in place of either: it says what the
+  propensity correction is worth on a given fit. A result fit this way carries
+  the class `ipw_diagnostic_se`, prints one line naming the method, and marks
+  the tables `as.data.frame()` and `tidy()` build with an `ipw_se_diagnostic`
+  attribute. Every requirement of the linearization route applies, and the
+  categorical, continuous, and joint treatment routes refuse the diagnostic as
+  they refuse linearization.
 
 * The density record of weights stabilized on a numerator model now reads a
   long formula back the way a formula is written. `deparse()` breaks a formula
@@ -1268,11 +1271,11 @@
   stacked system, so the standard error of a difference between strata accounts
   for the covariance their shared propensity score and outcome models induce.
   The stratum rows and their contrasts report the risk difference and the log
-  risk ratio but no odds ratio, since an odds ratio is noncollapsible: two strata
-  with the same conditional odds ratio can have different marginal odds ratios
-  when the other risk factors for the outcome are distributed differently in
-  them. `.by` requires
-  `se_method = "mestimation"` and a binary or categorical exposure.
+  risk ratio but no odds ratio, since an odds ratio is noncollapsible: two
+  strata with the same conditional odds ratio can have different marginal odds
+  ratios when the other risk factors for the outcome are distributed differently
+  in them. `.by` requires `se_method = "mestimation"` and a binary or
+  categorical exposure.
 
 * `ipw()` now reports a joint intervention on two discrete treatments. Cross
   them with `causalgenerics::joint_exposure()`, which records the crossing on the
