@@ -1,4 +1,4 @@
-# propensity 0.1.0.9000 (development version)
+# propensity 0.2.0
 
 * New `wt_trunc()` bounds extreme weights on the scale of the weights
   themselves, so it applies to weights for any exposure type, including the
