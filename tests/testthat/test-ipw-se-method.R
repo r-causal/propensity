@@ -1,5 +1,3 @@
-skip_on_cran()
-
 # Tests for the user-facing se_method switch on ipw.glm and the modified-weight
 # guards. The linearization reference estimates below were computed from the
 # seeded fixture while ipw() was linearization-only and pin that path exactly.
@@ -209,6 +207,7 @@ se_method_outcome_no_intercept_lm <- function(dat, ps_mod) {
 }
 
 test_that("ipw() defaults to the mestimation SE method and returns a fit", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -226,6 +225,7 @@ test_that("ipw() defaults to the mestimation SE method and returns a fit", {
 })
 
 test_that("ipw(se_method = 'linearization') matches the pre-change output", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -243,6 +243,7 @@ test_that("ipw(se_method = 'linearization') matches the pre-change output", {
 })
 
 test_that("the two SE methods share point estimates but differ in SEs", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -269,6 +270,7 @@ test_that("the two SE methods share point estimates but differ in SEs", {
 })
 
 test_that("an invalid se_method value errors", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -280,6 +282,7 @@ test_that("an invalid se_method value errors", {
 })
 
 test_that("trimmed weights error on both SE paths", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_trimmed(dat, ps_mod)
@@ -297,6 +300,7 @@ test_that("trimmed weights error on both SE paths", {
 })
 
 test_that("truncated weights error on both SE paths", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_truncated(dat, ps_mod)
@@ -314,6 +318,7 @@ test_that("truncated weights error on both SE paths", {
 })
 
 test_that("calibrated weights error on both SE paths", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
@@ -332,6 +337,7 @@ test_that("calibrated weights error on both SE paths", {
 })
 
 test_that("an outcome model with an offset term errors before estimation", {
+  skip_on_cran()
   dat <- se_method_data()
   dat$off <- 0.3 * dat$x1
   ps_mod <- se_method_ps_mod(dat)
@@ -350,6 +356,7 @@ test_that("an outcome model with an offset term errors before estimation", {
 })
 
 test_that("the modified-weight guard fires before estimand parsing", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_trimmed(dat, ps_mod)
@@ -363,6 +370,7 @@ test_that("the modified-weight guard fires before estimand parsing", {
 })
 
 test_that("mismatched weights error on both standard error paths", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   ps <- predict(ps_mod, type = "response")
@@ -394,6 +402,7 @@ test_that("mismatched weights error on both standard error paths", {
 })
 
 test_that("a case-weighted binary propensity model errors on the mestimation path", {
+  skip_on_cran()
   dat <- se_method_data()
   case_weights <- rep(c(1, 2), length.out = nrow(dat))
   ps_mod <- glm(
@@ -420,6 +429,7 @@ test_that("a case-weighted binary propensity model errors on the mestimation pat
 })
 
 test_that("stabilized ATE weights work end to end on the default path", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
@@ -442,6 +452,7 @@ test_that("stabilized ATE weights work end to end on the default path", {
 })
 
 test_that("as.data.frame(exponentiate = TRUE) matches across SE methods", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -460,6 +471,7 @@ test_that("as.data.frame(exponentiate = TRUE) matches across SE methods", {
 })
 
 test_that("ipw() print output is stable per SE method", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -483,6 +495,7 @@ test_that("ipw() print output is stable per SE method", {
 })
 
 test_that("a marginal linear outcome model works on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_marginal_lm(dat, ps_mod)
@@ -496,6 +509,7 @@ test_that("a marginal linear outcome model works on the linearization path", {
 })
 
 test_that("a marginal quasibinomial outcome model works on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -509,6 +523,7 @@ test_that("a marginal quasibinomial outcome model works on the linearization pat
 })
 
 test_that("a covariate-adjusted outcome model still works on the mestimation path", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_adjusted_lm(dat, ps_mod)
@@ -522,6 +537,7 @@ test_that("a covariate-adjusted outcome model still works on the mestimation pat
 })
 
 test_that("a covariate-adjusted linear outcome model errors on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_adjusted_lm(dat, ps_mod)
@@ -534,6 +550,7 @@ test_that("a covariate-adjusted linear outcome model errors on the linearization
 })
 
 test_that("a covariate-adjusted linear outcome model errors on the linearization path with .data", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_adjusted_lm(dat, ps_mod)
@@ -546,6 +563,7 @@ test_that("a covariate-adjusted linear outcome model errors on the linearization
 })
 
 test_that("a covariate-adjusted quasibinomial outcome model errors on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_adjusted_glm(dat, ps_mod)
@@ -558,6 +576,7 @@ test_that("a covariate-adjusted quasibinomial outcome model errors on the linear
 })
 
 test_that("an exposure-covariate interaction outcome model errors on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_interaction_lm(dat, ps_mod)
@@ -570,6 +589,7 @@ test_that("an exposure-covariate interaction outcome model errors on the lineari
 })
 
 test_that("an outcome model whose every term involves the exposure still errors when adjusted", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_exposure_interaction_lm(dat, ps_mod)
@@ -582,6 +602,7 @@ test_that("an outcome model whose every term involves the exposure still errors 
 })
 
 test_that("a formula-offset outcome model errors on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data()
   dat$off <- 0.3 * dat$x1
   ps_mod <- se_method_ps_mod(dat)
@@ -597,6 +618,7 @@ test_that("a formula-offset outcome model errors on the linearization path", {
 })
 
 test_that("an offset-argument outcome model errors on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data()
   dat$off <- 0.3 * dat$x1
   ps_mod <- se_method_ps_mod(dat)
@@ -623,6 +645,7 @@ test_that("an offset-argument outcome model errors on the linearization path", {
 # outcome model works on the linearization path", which must keep passing.
 
 test_that("a no-intercept outcome model errors on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_no_intercept(dat, ps_mod)
@@ -643,6 +666,7 @@ test_that("a no-intercept outcome model errors on the linearization path", {
 })
 
 test_that("a no-intercept outcome model errors on the linearization path without .data", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_no_intercept(dat, ps_mod)
@@ -675,6 +699,7 @@ se_method_factor_models <- function(dat, intercept = TRUE) {
 }
 
 test_that("a saturated factor no-intercept outcome model errors on the linearization path", {
+  skip_on_cran()
   # The documented contract is that EVERY no-intercept outcome model is rejected
   # here, including the saturated factor codings the M-estimation path accepts.
   # The tests above use `y ~ z - 1`, whose cell mean under no exposure really is
@@ -716,6 +741,7 @@ test_that("a saturated factor no-intercept outcome model errors on the lineariza
 })
 
 test_that("a no-intercept linear outcome model errors on the linearization path", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_no_intercept_lm(dat, ps_mod)
@@ -729,6 +755,7 @@ test_that("a no-intercept linear outcome model errors on the linearization path"
 })
 
 test_that("the no-intercept rejection names the intercept and the SE method", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_no_intercept(dat, ps_mod)
@@ -855,6 +882,7 @@ se_link_models <- function(dat, link) {
 }
 
 test_that("the hand-coded linearization RD SE reproduces the logit path and reference", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -883,6 +911,7 @@ test_that("the hand-coded linearization RD SE reproduces the logit path and refe
 })
 
 test_that("probit linearization RD SE matches the generalized score correction", {
+  skip_on_cran()
   dat <- se_link_data("probit")
   mods <- se_link_models(dat, "probit")
 
@@ -898,6 +927,7 @@ test_that("probit linearization RD SE matches the generalized score correction",
 })
 
 test_that("cloglog linearization RD SE matches the generalized score correction", {
+  skip_on_cran()
   dat <- se_link_data("cloglog")
   mods <- se_link_models(dat, "cloglog")
 
@@ -913,6 +943,7 @@ test_that("cloglog linearization RD SE matches the generalized score correction"
 })
 
 test_that("probit linearization RD SE agrees with mestimation", {
+  skip_on_cran()
   dat <- se_link_data("probit")
   mods <- se_link_models(dat, "probit")
 
@@ -941,6 +972,7 @@ test_that("probit linearization RD SE agrees with mestimation", {
 # ---- outcome-family validation on the linearization path --------------------
 
 test_that("the linearization path rejects an unsupported outcome family", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   ps <- predict(ps_mod, type = "response")
@@ -965,6 +997,7 @@ test_that("the linearization path rejects an unsupported outcome family", {
 # ---- factor outcome response on the linearization path ----------------------
 
 test_that("linearization matches a factor outcome response with finite SEs", {
+  skip_on_cran()
   dat <- se_method_data()
   dat$yf <- factor(ifelse(dat$y == 1, "yes", "no"), levels = c("no", "yes"))
   ps_mod <- se_method_ps_mod(dat)
@@ -1104,6 +1137,7 @@ factor_row_labels <- function(levels, contrasts) {
 }
 
 test_that("linearization recodes a factor exposure to match the numeric fit", {
+  skip_on_cran()
   arms <- factor_numeric_arms(factor_exposure_data(), "trt", wt_ate)
   ref <- ipw(arms$ps_num, arms$om_num, se_method = "linearization")$estimates
 
@@ -1147,6 +1181,7 @@ test_that("linearization recodes a factor exposure to match the numeric fit", {
 })
 
 test_that("linearization recodes a reversed-level factor exposure to match the numeric fit", {
+  skip_on_cran()
   # Levels c("treated", "control"): the second sorted level is "control", so the
   # recode codes control as 1. A fix hardcoding a label or level order fails.
   arms <- factor_numeric_arms(factor_exposure_data(), "trt_rev", wt_ate)
@@ -1169,6 +1204,7 @@ test_that("linearization recodes a reversed-level factor exposure to match the n
 })
 
 test_that("linearization recodes a factor exposure for the att estimand", {
+  skip_on_cran()
   # att_derivative branches on exposure == 1, which is FALSE for every unit of a
   # factor exposure, so the recode must precede the derivative as well.
   arms <- factor_numeric_arms(factor_exposure_data(), "trt", wt_att)
@@ -1185,6 +1221,7 @@ test_that("linearization recodes a factor exposure for the att estimand", {
 })
 
 test_that("mestimation matches a factor exposure to the numeric fit", {
+  skip_on_cran()
   for (factor_col in c("trt", "trt_rev")) {
     arms <- factor_numeric_arms(factor_exposure_data(), factor_col, wt_ate)
     res_fac <- ipw(
@@ -1226,6 +1263,7 @@ test_that("mestimation matches a factor exposure to the numeric fit", {
 # with finite SEs").
 
 test_that("linearization rejects the atu estimand with a classed error", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   wts <- withr::with_options(list(propensity.quiet = TRUE), wt_atu(ps_mod))
@@ -1239,6 +1277,7 @@ test_that("linearization rejects the atu estimand with a classed error", {
 })
 
 test_that("linearization rejects the entropy estimand with a classed error", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   wts <- withr::with_options(list(propensity.quiet = TRUE), wt_entropy(ps_mod))
@@ -1252,6 +1291,7 @@ test_that("linearization rejects the entropy estimand with a classed error", {
 })
 
 test_that("the linearization atu rejection names the SE method", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   wts <- withr::with_options(list(propensity.quiet = TRUE), wt_atu(ps_mod))
@@ -1266,6 +1306,7 @@ test_that("the linearization atu rejection names the SE method", {
 # ---- more-than-two-level exposure on the linearization path ------------------
 
 test_that("a more-than-two-level exposure on the linearization path aborts informatively", {
+  skip_on_cran()
   # The linearization path routes the extracted exposure through
   # estimate_marginal_means, whose two-level abort places call = call inside the
   # c() message vector instead of passing it to abort, so a >2-level exposure
@@ -1324,6 +1365,7 @@ matrix_lhs_models <- function() {
 }
 
 test_that("a matrix-response propensity model errors consistently on both SE paths", {
+  skip_on_cran()
   m <- matrix_lhs_models()
   for (se in c("mestimation", "linearization")) {
     expect_error(
@@ -1335,6 +1377,7 @@ test_that("a matrix-response propensity model errors consistently on both SE pat
 })
 
 test_that("the matrix-response propensity model error names the matrix response", {
+  skip_on_cran()
   m <- matrix_lhs_models()
   expect_snapshot(
     error = TRUE,
@@ -1343,6 +1386,7 @@ test_that("the matrix-response propensity model error names the matrix response"
 })
 
 test_that("a matrix response is named as one when the model frame is gone", {
+  skip_on_cran()
   # The shape is read from the model frame where there is one, and a fit made
   # with model = FALSE whose data are gone has none. The formula still says
   # cbind, so the report stays the matrix one rather than falling to the wording
@@ -1372,6 +1416,7 @@ test_that("a matrix response is named as one when the model frame is gone", {
 })
 
 test_that("the matrix-response propensity guard carries the response class", {
+  skip_on_cran()
   # A matrix response is a statement about the shape of a model's left-hand
   # side, not about the semantics of the exposure. The guards that are about
   # exposure semantics keep propensity_ipw_exposure_error, so the two families
@@ -1427,6 +1472,7 @@ matrix_outcome_models <- function() {
 }
 
 test_that("a matrix-response outcome model errors on its shape without .data", {
+  skip_on_cran()
   m <- matrix_outcome_models()
 
   # the fixture is the shape it claims to be
@@ -1479,6 +1525,7 @@ transformed_response_outcome <- function(response, dat, wts) {
 }
 
 test_that("a transformed single-column outcome response is not a matrix response", {
+  skip_on_cran()
   # `log(y)` and friends make the formula's left-hand side a call rather than a
   # symbol, which is what the propensity guard rejects and what an early version
   # of this guard rejected too. They are ordinary single-column responses and
@@ -1505,6 +1552,7 @@ test_that("a transformed single-column outcome response is not a matrix response
 })
 
 test_that("a scale-transformed outcome response matches its precomputed column", {
+  skip_on_cran()
   # The log and sqrt pair above leaves a plain vector in the model frame.
   # `scale()` leaves a one-column matrix there instead, so it is the shape the
   # precomputed cross-check has nothing to say about yet, and it is excluded
@@ -1527,6 +1575,7 @@ test_that("a scale-transformed outcome response matches its precomputed column",
 })
 
 test_that("the matrix-response outcome model error names the outcome model", {
+  skip_on_cran()
   m <- matrix_outcome_models()
 
   expect_snapshot(
@@ -1536,6 +1585,7 @@ test_that("the matrix-response outcome model error names the outcome model", {
 })
 
 test_that("a matrix-response outcome model errors on its shape with .data", {
+  skip_on_cran()
   # The .data route fails differently today, asking for a "cbind" column, so it
   # is pinned separately rather than folded into the test above.
   m <- matrix_outcome_models()
@@ -1566,6 +1616,7 @@ test_that("a matrix-response outcome model errors on its shape with .data", {
 # reference to compare a binomial one against.
 
 test_that("a log-transformed outcome response through .data matches the model-frame route", {
+  skip_on_cran()
   m <- transformed_response_models()
   outcome_mod <- transformed_response_outcome("log(y)", m$dat, m$wts)
 
@@ -1579,6 +1630,7 @@ test_that("a log-transformed outcome response through .data matches the model-fr
 })
 
 test_that("a sqrt-transformed outcome response through .data matches the model-frame route", {
+  skip_on_cran()
   m <- transformed_response_models()
   outcome_mod <- transformed_response_outcome("sqrt(y)", m$dat, m$wts)
 
@@ -1595,6 +1647,7 @@ test_that("a sqrt-transformed outcome response through .data matches the model-f
 })
 
 test_that("a scale-transformed outcome response through .data matches the model-frame route", {
+  skip_on_cran()
   m <- transformed_response_models()
   outcome_mod <- transformed_response_outcome("scale(y)", m$dat, m$wts)
 
@@ -1616,6 +1669,7 @@ test_that("a scale-transformed outcome response through .data matches the model-
 })
 
 test_that("a covariate missing from .data is reported as the missing column", {
+  skip_on_cran()
   # Guard for the pins above: the report has to keep working for a column that
   # really is absent, not go quiet along with the spurious ones.
   m <- transformed_response_models()
@@ -1634,6 +1688,7 @@ test_that("a covariate missing from .data is reported as the missing column", {
 })
 
 test_that("a .data missing the outcome column names the response, not its transformation", {
+  skip_on_cran()
   m <- transformed_response_models()
   outcome_mod <- transformed_response_outcome("log(y)", m$dat, m$wts)
   without_y <- m$dat[setdiff(names(m$dat), "y")]
@@ -1650,6 +1705,7 @@ test_that("a .data missing the outcome column names the response, not its transf
 })
 
 test_that("a response the formula's environment holds is still a missing column", {
+  skip_on_cran()
   # The response is evaluated rather than looked up, with the formula's own
   # environment as the enclosure, so a `.data` missing the column reaches
   # whatever that environment happens to bind and estimates on it with nothing
@@ -1736,6 +1792,7 @@ se_score_lin_rd <- function(dat, ps_mod, wts) {
 }
 
 test_that("linearization threads a covariate-correlated stabilization score through the weight derivatives", {
+  skip_on_cran()
   dat <- se_method_data()
   # A score correlated with a propensity score covariate, so omitting it from the
   # weight derivatives misstates the propensity score correction rather than
@@ -1761,6 +1818,7 @@ test_that("linearization threads a covariate-correlated stabilization score thro
 })
 
 test_that("linearization matches the hand-coded SE for a unit stabilization score", {
+  skip_on_cran()
   dat <- se_method_data()
   # A recorded score of 1 leaves the weights and their derivatives at their
   # unstabilized values, so threading the score must not move this analysis.
@@ -1785,6 +1843,7 @@ test_that("linearization matches the hand-coded SE for a unit stabilization scor
 })
 
 test_that("linearization default stabilization reproduces the unstabilized SE", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   ps <- as.double(predict(ps_mod, type = "response"))
@@ -1811,6 +1870,7 @@ test_that("linearization default stabilization reproduces the unstabilized SE", 
 })
 
 test_that("linearization is unchanged by a scalar stabilization score", {
+  skip_on_cran()
   # The companion to the default-stabilizer pin above, for a score supplied as a
   # single number rather than computed per group. One constant scales every
   # weight and the weight total identically, so it cancels from the Hajek ratio
@@ -1852,6 +1912,7 @@ test_that("linearization is unchanged by a scalar stabilization score", {
 })
 
 test_that("linearization is silent for weights carrying a vector stabilization score", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   ps <- predict(ps_mod, type = "response")
@@ -1890,6 +1951,7 @@ test_that("linearization is silent for weights carrying a vector stabilization s
 # ---- printCoefmat column formatting -----------------------------------------
 
 test_that("print.ipw formats the z column as a test statistic, not a coefficient", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -1956,6 +2018,7 @@ se_method_ps_mod_gone <- function(dat) {
 }
 
 test_that("linearization errors with the supply-.data hint when the ps fit frame is gone", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_gone <- se_method_ps_mod_gone(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_gone)
@@ -1969,6 +2032,7 @@ test_that("linearization errors with the supply-.data hint when the ps fit frame
 })
 
 test_that("linearization reconstructs the ps design from .data when the fit frame is gone", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_gone <- se_method_ps_mod_gone(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_gone)
@@ -1990,6 +2054,7 @@ test_that("linearization reconstructs the ps design from .data when the fit fram
 })
 
 test_that("linearization estimates are unchanged when redundant .data is supplied", {
+  skip_on_cran()
   # A normal, reconstructable ps fit: rebuilding the design from .data must
   # produce the same design and so the same estimates. Guards the rebuild against
   # drifting when .data is redundant.
@@ -2008,6 +2073,7 @@ test_that("linearization estimates are unchanged when redundant .data is supplie
 })
 
 test_that("linearization errors when .data has fewer rows than the fitted models", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -2061,6 +2127,7 @@ se_method_ps_factor_models <- function(dat) {
 }
 
 test_that("linearization rejects a numeric .data column where the ps model fit a factor", {
+  skip_on_cran()
   mods <- se_method_ps_factor_models(se_method_data())
   expect_identical(mods$ps_mod$xlevels$grp, c("lo", "mid", "hi"))
 
@@ -2086,6 +2153,7 @@ test_that("linearization rejects a numeric .data column where the ps model fit a
 })
 
 test_that("linearization accepts a character .data column where the ps model fit a factor", {
+  skip_on_cran()
   # The guard must not widen to every column whose type differs from the fit's.
   # `model.frame()` re-levels a character column against the recorded levels, so
   # the rebuilt design is the fitted one and the estimates match the factor
@@ -2135,6 +2203,7 @@ test_that("linearization accepts a character .data column where the ps model fit
 # through the weight derivatives".
 
 test_that("linearization rejects a .data whose covariates disagree with the fitted weights", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -2158,6 +2227,7 @@ test_that("linearization rejects a .data whose covariates disagree with the fitt
 })
 
 test_that("linearization rejects stabilized weights whose score was dropped", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   ps <- as.double(predict(ps_mod, type = "response"))
@@ -2295,6 +2365,7 @@ se_link_deprecations <- function(expr) {
 }
 
 test_that("linearization rejects a ps_link that differs from the model's link", {
+  skip_on_cran()
   dat <- se_method_data()
 
   # Both directions, so the guard cannot be written as a rule about logit.
@@ -2332,6 +2403,7 @@ test_that("linearization rejects a ps_link that differs from the model's link", 
 })
 
 test_that("the ps_link mismatch error names both links", {
+  skip_on_cran()
   dat <- se_method_data()
   mods <- se_link_fit(dat, "logit")
 
@@ -2353,6 +2425,7 @@ test_that("the ps_link mismatch error names both links", {
 })
 
 test_that("mestimation reports a mismatched ps_link as a weights mismatch", {
+  skip_on_cran()
   # The deliberate boundary between the two paths, pinned so neither drifts into
   # the other. The membership guard checks only that the link is one this package
   # supports, and a supported-but-wrong link passes it. What catches the misuse
@@ -2386,6 +2459,7 @@ test_that("mestimation reports a mismatched ps_link as a weights mismatch", {
 })
 
 test_that("linearization deprecates a ps_link equal to the model's link", {
+  skip_on_cran()
   dat <- se_method_data()
 
   # Naming the link the model was already fit with asks for exactly what the
@@ -2428,6 +2502,7 @@ test_that("linearization deprecates a ps_link equal to the model's link", {
 })
 
 test_that("mestimation deprecates a ps_link equal to the model's link", {
+  skip_on_cran()
   dat <- se_method_data()
   mods <- se_link_fit(dat, "logit")
 
@@ -2450,6 +2525,7 @@ test_that("mestimation deprecates a ps_link equal to the model's link", {
 })
 
 test_that("omitting ps_link deprecates nothing on either path", {
+  skip_on_cran()
   dat <- se_method_data()
   mods <- se_link_fit(dat, "logit")
 
@@ -2513,6 +2589,7 @@ se_method_outcome_focal_control <- function(dat, ps_mod, wt_fun) {
 }
 
 test_that("linearization rejects att weights focal on the first exposure level", {
+  skip_on_cran()
   dat <- se_method_data_factor()
   ps_mod <- se_method_ps_mod_factor(dat)
   outcome_mod <- se_method_outcome_focal_control(dat, ps_mod, wt_att)
@@ -2525,6 +2602,7 @@ test_that("linearization rejects att weights focal on the first exposure level",
 })
 
 test_that("mestimation rejects att weights focal on the first exposure level", {
+  skip_on_cran()
   dat <- se_method_data_factor()
   ps_mod <- se_method_ps_mod_factor(dat)
   outcome_mod <- se_method_outcome_focal_control(dat, ps_mod, wt_att)
@@ -2540,6 +2618,7 @@ test_that("mestimation rejects att weights focal on the first exposure level", {
 })
 
 test_that("mestimation rejects atu weights focal on the first exposure level", {
+  skip_on_cran()
   # The atu mirror of the att case. The linearization path has no atu support to
   # reach, so this pair is pinned on the mestimation path alone.
   dat <- se_method_data_factor()
@@ -2577,6 +2656,7 @@ se_method_outcome_focal_lower <- function(dat, ps_mod, exposure_name, wt_fun) {
 }
 
 test_that("both paths reject att weights focal on 0 for a 0/1 exposure", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_focal_lower(dat, ps_mod, "z", wt_att)
@@ -2601,6 +2681,7 @@ test_that("both paths reject att weights focal on 0 for a 0/1 exposure", {
 })
 
 test_that("both paths reject atu weights focal on FALSE for a logical exposure", {
+  skip_on_cran()
   dat <- se_method_data()
   dat$zl <- as.logical(dat$z)
   ps_mod <- glm(zl ~ x1 + x2, data = dat, family = binomial())
@@ -2626,6 +2707,7 @@ test_that("both paths reject atu weights focal on FALSE for a logical exposure",
 })
 
 test_that("both paths reject a lower focal level without .data", {
+  skip_on_cran()
   # The exposure comes from the propensity model's own frame when `.data` is
   # absent, so the guard has to reach the same values by that route.
   dat <- se_method_data()
@@ -2641,6 +2723,7 @@ test_that("both paths reject a lower focal level without .data", {
 })
 
 test_that("the focal level rejection names both the recorded and coded levels", {
+  skip_on_cran()
   dat <- se_method_data_factor()
   ps_mod <- se_method_ps_mod_factor(dat)
   outcome_mod <- se_method_outcome_focal_control(dat, ps_mod, wt_att)
@@ -2652,6 +2735,7 @@ test_that("the focal level rejection names both the recorded and coded levels", 
 })
 
 test_that("att weights focal on the second exposure level estimate unchanged", {
+  skip_on_cran()
   dat <- se_method_data_factor()
   ps_mod <- se_method_ps_mod_factor(dat)
   e_treat <- predict(ps_mod, type = "response")
@@ -2776,6 +2860,7 @@ se_n_saturated <- function(ps_mod) {
 }
 
 test_that("linearization rejects a separated propensity model", {
+  skip_on_cran()
   dat <- se_separation_data()
   mods <- se_separation_models(dat)
 
@@ -2806,6 +2891,7 @@ test_that("linearization rejects a separated propensity model", {
 })
 
 test_that("linearization rejects a separated propensity model given .data", {
+  skip_on_cran()
   dat <- se_separation_data()
   mods <- se_separation_models(dat)
   n_saturated <- se_n_saturated(mods$ps_mod)
@@ -2849,6 +2935,7 @@ test_that("linearization rejects a separated propensity model given .data", {
 })
 
 test_that("both SE methods reject a separated propensity model alike", {
+  skip_on_cran()
   dat <- se_separation_data()
   mods <- se_separation_models(dat)
 
@@ -2869,6 +2956,7 @@ test_that("both SE methods reject a separated propensity model alike", {
 })
 
 test_that("linearization reports separation ahead of its estimand restriction", {
+  skip_on_cran()
   dat <- se_separation_data()
   ps_mod <- suppressWarnings(glm(
     z ~ x1,
@@ -2904,6 +2992,7 @@ test_that("linearization reports separation ahead of its estimand restriction", 
 })
 
 test_that("the saturation guard leaves a missing score out of its count", {
+  skip_on_cran()
   # A missing propensity score is missing rather than saturated, so it is left
   # out of the count. Counting it in would put an `NA` into the comparison the
   # guard branches on and stop the call with base R's report about a missing
@@ -2926,6 +3015,7 @@ test_that("the saturation guard leaves a missing score out of its count", {
 })
 
 test_that("linearization still runs on a near-separated propensity model", {
+  skip_on_cran()
   dat <- se_near_separation_data()
   mods <- se_separation_models(dat)
 
@@ -2947,6 +3037,7 @@ test_that("linearization still runs on a near-separated propensity model", {
 })
 
 test_that("linearization rejects a separated probit propensity model", {
+  skip_on_cran()
   dat <- se_separation_data()
   mods <- se_separation_models(dat, link = "probit")
 
@@ -2968,6 +3059,7 @@ test_that("linearization rejects a separated probit propensity model", {
 })
 
 test_that("linearization leaves a separated cauchit fit to the link rejection", {
+  skip_on_cran()
   dat <- se_separation_data()
   mods <- se_separation_models(dat, link = "cauchit")
 
@@ -2990,6 +3082,7 @@ test_that("linearization leaves a separated cauchit fit to the link rejection", 
 })
 
 test_that("the linearization separation error reads in the user's terms", {
+  skip_on_cran()
   dat <- se_separation_data()
   mods <- se_separation_models(dat)
 
@@ -3014,6 +3107,7 @@ se_score_mest_rd <- function(dat, ps_mod, wts) {
 }
 
 test_that("mestimation accepts a scalar stabilization score and reproduces the unstabilized estimates", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   ps <- as.double(predict(ps_mod, type = "response"))
@@ -3050,6 +3144,7 @@ test_that("mestimation accepts a scalar stabilization score and reproduces the u
 })
 
 test_that("mestimation uses a per-observation stabilization score", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   ps <- as.double(predict(ps_mod, type = "response"))
@@ -3108,6 +3203,7 @@ se_method_call_lhs_models <- function() {
 }
 
 test_that("a call-form propensity response is rejected as an expression", {
+  skip_on_cran()
   m <- se_method_call_lhs_models()
 
   # the fixture is the shape it claims to be: a call, and not a matrix
@@ -3127,6 +3223,7 @@ test_that("a call-form propensity response is rejected as an expression", {
 })
 
 test_that("the call-form propensity response error reads in the user's terms", {
+  skip_on_cran()
   m <- se_method_call_lhs_models()
   expect_snapshot(
     error = TRUE,
@@ -3155,6 +3252,7 @@ se_method_outcome_covariate_only <- function(dat, ps_mod) {
 }
 
 test_that("an intercept-only outcome model is reported as missing the exposure", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_intercept_only(dat, ps_mod)
@@ -3173,6 +3271,7 @@ test_that("an intercept-only outcome model is reported as missing the exposure",
 })
 
 test_that("an outcome model of the covariates alone is reported as missing the exposure", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_covariate_only(dat, ps_mod)
@@ -3187,6 +3286,7 @@ test_that("an outcome model of the covariates alone is reported as missing the e
 })
 
 test_that("a genuinely adjusted outcome model keeps the adjusted wording", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_adjusted_lm(dat, ps_mod)
@@ -3201,6 +3301,7 @@ test_that("a genuinely adjusted outcome model keeps the adjusted wording", {
 })
 
 test_that("the intercept-only outcome rejection reads in the user's terms", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_intercept_only(dat, ps_mod)
@@ -3214,6 +3315,7 @@ test_that("the intercept-only outcome rejection reads in the user's terms", {
 # ---- the contrast column a binary exposure names its one pair in -------------
 
 test_that("ipw() binary names its contrast column contrast under both routes", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -3386,6 +3488,7 @@ test_that("robust standard errors are the hand-built HC0 sandwich of the outcome
 })
 
 test_that("robust standard errors of a linear outcome model are the hand-built HC0 sandwich", {
+  skip_on_cran()
   dat <- se_method_data_cont()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_marginal_lm(dat, ps_mod)
@@ -3405,6 +3508,7 @@ test_that("robust standard errors of a linear outcome model are the hand-built H
 })
 
 test_that("a robust result marks its standard errors as diagnostic when printed", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -3472,6 +3576,7 @@ test_that("tidy() and as.data.frame() of a robust result carry the diagnostic ma
 })
 
 test_that("a robust result has no conditional reading", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -3491,6 +3596,7 @@ test_that("a robust result has no conditional reading", {
 })
 
 test_that("ipw() refuses .by with robust standard errors", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
@@ -3508,6 +3614,7 @@ test_that("ipw() refuses .by with robust standard errors", {
 })
 
 test_that("robust rejects the atu estimand as linearization does", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   wts <- withr::with_options(list(propensity.quiet = TRUE), wt_atu(ps_mod))
@@ -3528,6 +3635,7 @@ test_that("robust rejects the atu estimand as linearization does", {
 })
 
 test_that("robust rejects a covariate-adjusted outcome model as linearization does", {
+  skip_on_cran()
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
   outcome_mod <- se_method_outcome_adjusted_glm(dat, ps_mod)
