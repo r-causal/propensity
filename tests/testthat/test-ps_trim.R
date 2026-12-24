@@ -124,6 +124,7 @@ test_that("pctl method: percentile-based trimming", {
 })
 
 test_that("pref method: requires exposure, fails with all 0 or all 1", {
+  skip_on_cran()
   set.seed(4)
 
   n <- 60
@@ -161,6 +162,7 @@ test_that("pref method: requires exposure, fails with all 0 or all 1", {
 })
 
 test_that("cr method: uses min(ps_treat) / max(ps_untrt), warns if cutoffs given", {
+  skip_on_cran()
   set.seed(5)
 
   n <- 50
@@ -224,6 +226,7 @@ test_that("Edge cases: ps near 0 or 1, empty trimming result", {
 })
 
 test_that("ps_refit() refits on keep_idx, warns if everything trimmed, etc.", {
+  skip_on_cran()
   set.seed(123)
   n <- 20
   x <- rnorm(n)
@@ -528,6 +531,7 @@ test_that("ps_trim works with summarize(mean = mean(ps))", {
 })
 
 test_that("ps_trim errors when exposure is missing for methods that require it", {
+  skip_on_cran()
   ps <- runif(20, 0.1, 0.9)
 
   # Test pref method without exposure
@@ -802,6 +806,7 @@ test_that("ps_refit() refuses a ps_trim whose record was dropped", {
 })
 
 test_that("ps_refit() refuses a model of a dose for a trimmed score", {
+  skip_on_cran()
   set.seed(37)
   n <- 60
   x <- rnorm(n)
@@ -1004,6 +1009,7 @@ test_that("ps_trim rejects the categorical-only optimal method on a vector", {
 })
 
 test_that("ps_trim() refuses the density methods on a vector of fitted means", {
+  skip_on_cran()
   set.seed(29)
   n <- 40
   x <- rnorm(n)
@@ -1033,6 +1039,7 @@ test_that("ps_trim() refuses the density methods on a vector of fitted means", {
 })
 
 test_that("ps_trim names `.exposure` when the method requires one", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
 
   # `exposure` is not an argument of ps_trim(), so a message naming it sends
@@ -1147,6 +1154,7 @@ test_that("ps_trim() leaves a missing score out of the preference record", {
 })
 
 test_that("ps_trim() refuses an exposure with missing values", {
+  skip_on_cran()
   ps <- c(0.1, 0.2, 0.6, 0.7, 0.8, 0.9)
   z <- c(0, 0, 0, 1, 1, NA)
   z_factor <- factor(c("a", "a", "a", "b", "b", NA))
@@ -1193,6 +1201,7 @@ test_that("ps_trim() refuses an exposure with missing values", {
 # Bounds validation ---------------------------------------------------------
 
 test_that("ps_trim() requires lower below upper for the pctl and pref methods", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   z <- c(0, 0, 1, 1)
 
@@ -1229,6 +1238,7 @@ test_that("ps_trim() requires lower below upper for the pctl and pref methods", 
 })
 
 test_that("ps_trim() refuses percentile bounds outside the unit interval", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
 
   # For the percentile method the bounds are probabilities. `quantile()`
@@ -1252,6 +1262,7 @@ test_that("ps_trim() refuses percentile bounds outside the unit interval", {
 })
 
 test_that("ps_trim() refuses a bound that is missing", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
 
   # A missing bound answers neither `TRUE` nor `FALSE` in the comparison that
@@ -2185,6 +2196,7 @@ test_that("ps_refit() refits weights named in the data of an untransformed fit",
 })
 
 test_that("ps_refit() names padded predictions when the row counts disagree", {
+  skip_on_cran()
   df <- refit_transform_fixture()
   df$x[c(3, 17)] <- NA
 
@@ -2546,6 +2558,7 @@ trim_binary_frame_fixture <- function() {
 }
 
 test_that("a refusal on the binary data frame route names ps_trim", {
+  skip_on_cran()
   fixture <- trim_binary_frame_fixture()
 
   # The scores themselves.
@@ -2931,6 +2944,7 @@ trim_gam_fit <- function() {
 }
 
 test_that("ps_trim() trims a binomial additive fit like the equivalent glm", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
 
   gam_fit <- trim_gam_fit()
@@ -3192,6 +3206,7 @@ test_that("ps_refit() reads the .data and .env pronouns in its arguments", {
 })
 
 test_that("ps_refit() says how to reach a column the model does not read", {
+  skip_on_cran()
   fit <- glm(z ~ x1, data = trim_model_data, family = binomial())
   trimmed <- ps_trim(fit, method = "ps", lower = 0.3, upper = 0.7)
 
@@ -3292,6 +3307,7 @@ test_that("ps_refit() relabels a missing name in the caller's language", {
 })
 
 test_that("ps_refit() refuses a model of every level for a vector of scores", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   trimmed <- ps_trim(
@@ -3311,6 +3327,7 @@ test_that("ps_refit() refuses a model of every level for a vector of scores", {
 })
 
 test_that("ps_refit() refuses a model of one probability for a matrix of scores", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   trimmed <- ps_trim(

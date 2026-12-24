@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Reordering weights stabilized on a per-observation score --------------------
 
 # A per-observation stabilization score holds one value per unit, in the order

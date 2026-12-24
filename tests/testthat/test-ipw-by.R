@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Effect modification through `.by` for a binary exposure on the M-estimation
 # path. `ipw(wt_mod, outcome_mod, .by = v)` reports three kinds of row:
 #

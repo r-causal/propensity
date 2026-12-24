@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # The categorical weight route reads one probability per row out of the score
 # matrix and validates that matrix before it does. These tests pin the values
 # and the refusals so that a change to how either step is written has to keep

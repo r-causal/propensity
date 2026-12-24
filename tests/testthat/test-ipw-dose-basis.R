@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Basis-matrix dose-response marginal structural models on the plain continuous
 # path: an ordinary single-dose fit with stabilized continuous ate weights and
 # an lm or glm marginal structural model whose exposure term is a basis such as

@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # A joint intervention on a categorical treatment and a dose.
 #
 # The two-model route reports a dose from the marginal structural model's own

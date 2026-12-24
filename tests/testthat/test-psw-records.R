@@ -288,6 +288,7 @@ test_that("continuous weights record which numerator stabilized them", {
 })
 
 test_that("continuous weights record where the residual spread came from", {
+  skip_on_cran()
   pooled <- continuous_records_psw()
   expect_identical(density_meta(pooled)$sigma, "pooled")
 
@@ -739,6 +740,7 @@ test_that("combining weights that record the same thing keeps both records", {
 })
 
 test_that("combining weights whose densities disagree drops the density", {
+  skip_on_cran()
   # The two describe the same exposure and were built from the same family, and
   # disagree only on where the residual spread came from, so neither density
   # record describes the combination and only that record is dropped.

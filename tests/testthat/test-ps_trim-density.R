@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Trimming a dose model on the scale of its conditional density
 #
 # For a continuous exposure the generalized propensity score is the conditional

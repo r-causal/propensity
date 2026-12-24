@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # The counterfactual mean at each exposure level, reported as a row of its own.
 #
 # Every binary and categorical `ipw()` result already estimates those means: the

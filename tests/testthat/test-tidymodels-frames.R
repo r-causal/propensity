@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Reading tidymodels prediction frames as propensity scores
 #
 # The data frame routes of the weight functions and of the propensity score

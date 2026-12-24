@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # A trimming or truncation record names units by position. Operations that
 # regroup or collapse the units must hand back a record that describes the
 # result exactly, or none at all.

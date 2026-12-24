@@ -142,6 +142,7 @@ joint_wt_fixture <- function(seed = 5301, n = 400) {
 # ---- the fixtures the guardrail tests rest on -------------------------------
 
 test_that("the component weights and treatment models are what the guardrails read", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   fx <- joint_wt_fixture()
   multinom_mods <- joint_wt_multinom_fixture(fx$dat)
@@ -606,6 +607,7 @@ test_that("the product keeps its joint record through subsetting", {
 # ---- wt_joint(): arithmetic on product weights ------------------------------
 
 test_that("arithmetic that leaves the result unstabilized reduces the record", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The joint record answers the same question the single record answers: which
@@ -724,6 +726,7 @@ test_that("the product keeps its joint record through combination", {
 })
 
 test_that("two products built the same way agree on the record", {
+  skip_on_cran()
   first <- wt_joint(joint_wt_fixture()$w$a, joint_wt_fixture()$w$d)
   second <- wt_joint(joint_wt_fixture()$w$a, joint_wt_fixture()$w$d)
 
@@ -852,6 +855,7 @@ test_that("combining products read with different numerators drops the record", 
 })
 
 test_that("the conflict warning names the record it dropped", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   normal <- wt_joint(fx$w$a, fx$w$d)
   heavier <- wt_joint(fx$w$a, fx$w$d_t)
@@ -929,6 +933,7 @@ test_that("wt_joint() reads each component's recorded exposure type", {
 })
 
 test_that("wt_joint() refuses a component that records no exposure type", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
   hand_built <- recordless_psw(fx$w$e)
 
@@ -1079,6 +1084,7 @@ test_that("multiplying two psw vectors does not build a joint weight", {
 # ---- wt_joint(): the refusals -----------------------------------------------
 
 test_that("wt_joint() refuses a component that does not target the ate", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The product of an att weight and an ate weight targets neither the joint ate
@@ -1095,6 +1101,7 @@ test_that("wt_joint() refuses a component that does not target the ate", {
 })
 
 test_that("wt_joint() refuses an unstabilized continuous component", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # An unstabilized density ratio 1 / f(D | L) has a heavy right tail on its
@@ -1132,6 +1139,7 @@ test_that("wt_joint() refuses an unstabilized continuous component", {
 })
 
 test_that("wt_joint() refuses components of different lengths", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   expect_error(
@@ -1142,6 +1150,7 @@ test_that("wt_joint() refuses components of different lengths", {
 })
 
 test_that("wt_joint() refuses a component that is not a propensity score weight", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # A bare numeric carries no estimand and no stabilization status, so none of
@@ -1159,6 +1168,7 @@ test_that("wt_joint() refuses a component that is not a propensity score weight"
 })
 
 test_that("wt_joint() refuses an exposure_type that does not name both components", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # A value supplied here is used in place of what the components record, so it
@@ -1325,6 +1335,7 @@ test_that("the unsupported-model refusal names the dose models it reads", {
 })
 
 test_that("the unsupported-model refusal names the family of an additive fit", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   fx <- joint_wt_fixture()
   withr::local_seed(5302)
@@ -1346,6 +1357,7 @@ test_that("the unsupported-model refusal names the family of an additive fit", {
 })
 
 test_that("the unsupported-model refusal survives an argument that is no model", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # An argument that is not a fitted model at all has no family to read, and
@@ -1373,6 +1385,7 @@ test_that("the unsupported-model refusal survives an argument that is no model",
 })
 
 test_that("joint_wt_models() requires a discrete second model to condition on the first treatment", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The load-bearing guardrail. f(A | L) f(E | L) is a product of two marginal
@@ -1467,6 +1480,7 @@ test_that("joint_wt_models() requires a continuous second model to condition on 
 })
 
 test_that("joint_wt_models() refuses models that condition on each other", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # A sequential factorization has a first factor and a second one. Two models
@@ -1495,6 +1509,7 @@ test_that("joint_wt_models() refuses a pair in which neither model conditions on
 })
 
 test_that("the factorization refusal offers the swapped order when the pair is one reversed", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # `a_on_e` reads "e" and `e_marginal` does not read "a", so this pair is a
@@ -1533,6 +1548,7 @@ test_that("the factorization refusal offers the swapped order when the pair is o
 })
 
 test_that("joint_wt_models() refuses arguments that do not name exactly two treatments", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # The names are the treatment names, so an unnamed argument names no
@@ -1592,6 +1608,7 @@ test_that("joint_wt_models() refuses two models named for the same treatment", {
 })
 
 test_that("joint_wt_models() refuses a model whose response is not its treatment", {
+  skip_on_cran()
   fx <- joint_wt_fixture()
 
   # Each model is the treatment model for the treatment it is named for, so its

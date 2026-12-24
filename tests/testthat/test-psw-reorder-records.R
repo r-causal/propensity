@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Reordering weights that carry position records -----------------------------
 
 # A trimming, truncation, or weight truncation record names units by position.

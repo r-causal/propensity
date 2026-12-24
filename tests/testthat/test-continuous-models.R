@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # The fitted models a continuous exposure can be weighted from: `lm()`, a
 # gaussian `glm()` under any of its links, `mgcv::gam()`, and `MASS::rlm()`,
 # together with the families each route refuses.

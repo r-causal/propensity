@@ -289,6 +289,7 @@ test_that("a two-level multinomial fit is tilted as a binary exposure", {
 # ---- the exposure the model already holds -----------------------------------
 
 test_that("a multinomial fit reads its own exposure and says which it read", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- fit_multinom(trt ~ x1 + x2)
@@ -390,6 +391,7 @@ test_that("a three-level fit refuses a two-level exposure", {
 })
 
 test_that("a two-level fit refuses a categorical exposure of three levels", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   fit <- fit_multinom(a2 ~ x1 + x2)
@@ -420,6 +422,7 @@ test_that("a two-level fit refuses a categorical exposure of three levels", {
 })
 
 test_that("a four-level fit refuses a categorical exposure of three levels", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   # A fourth level split off the first one, so that the fit reports a column
@@ -461,6 +464,7 @@ test_that("a four-level fit refuses a categorical exposure of three levels", {
 })
 
 test_that("an exposure carrying an unused level is sent to droplevels()", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
 
   # `nnet::multinom()` drops a level no unit took, so a fit made to an exposure

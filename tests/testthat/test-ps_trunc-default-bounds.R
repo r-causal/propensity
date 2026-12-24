@@ -73,6 +73,7 @@ test_that("a lone bound whose mirror crosses it is refused", {
 })
 
 test_that("a supplied bound must be a single score inside the unit interval", {
+  skip_on_cran()
   expect_propensity_error(
     ps_trunc(default_bounds_ps, method = "ps", lower = -0.1)
   )

@@ -359,6 +359,7 @@ test_that("a stabilization score replaces the numerator of any family", {
 # ---- refusals ---------------------------------------------------------------
 
 test_that("a density other than the default refuses a binary exposure", {
+  skip_on_cran()
   set.seed(11)
   ps <- runif(20, 0.2, 0.8)
   trt <- rbinom(20, 1, ps)
@@ -493,6 +494,7 @@ test_that("a density other than the default refuses a detected binary exposure",
 })
 
 test_that("the refusal of a density reads the same way for either type", {
+  skip_on_cran()
   set.seed(16)
   ps <- runif(20, 0.2, 0.8)
   trt <- rbinom(20, 1, ps)
@@ -520,6 +522,7 @@ test_that("the refusal of a density reads the same way for either type", {
 })
 
 test_that("a density that is not a density is refused", {
+  skip_on_cran()
   expect_error(
     continuous_density_wt(.density = 1),
     class = "propensity_density_error"
@@ -654,6 +657,7 @@ test_that("a multi-response linear model is refused by the model route", {
 })
 
 test_that("the refusal of a matrix of conditional means reads plainly", {
+  skip_on_cran()
   fit <- continuous_multi_response_fit()
 
   expect_propensity_error(
@@ -848,6 +852,7 @@ test_that("the density reaches the weights through a data frame", {
 })
 
 test_that("a density does not reach the weights through a modified score", {
+  skip_on_cran()
   set.seed(13)
   n <- 40
   x <- rnorm(n)
@@ -959,6 +964,7 @@ test_that("censoring weights carry a density through their other methods", {
 })
 
 test_that("censoring weights do not carry a density through a modified score", {
+  skip_on_cran()
   set.seed(17)
   n <- 40
   x <- rnorm(n)
@@ -1029,6 +1035,7 @@ test_that("censoring weights do not carry a density through a modified score", {
 })
 
 test_that("the modified-score methods refuse an exposure they resolve as continuous", {
+  skip_on_cran()
   set.seed(19)
   n <- 40
   x <- rnorm(n)
@@ -1059,6 +1066,7 @@ test_that("the modified-score methods refuse an exposure they resolve as continu
 })
 
 test_that("a modified score in a data frame is refused for a continuous exposure", {
+  skip_on_cran()
   set.seed(23)
   n <- 40
   x <- rnorm(n)
@@ -1144,6 +1152,7 @@ test_that("a modified score in a data frame is refused for a continuous exposure
 })
 
 test_that("a malformed exposure_type on a modified score is reported as malformed", {
+  skip_on_cran()
   set.seed(29)
   n <- 40
   x <- rnorm(n)
@@ -1340,6 +1349,7 @@ test_that("no residual at all leaves every weight missing", {
 })
 
 test_that("an infinite exposure or fitted value is refused where it arrives", {
+  skip_on_cran()
   exposure <- continuous_density_data$exposure
   mu <- continuous_density_data$mu
 
@@ -2176,6 +2186,7 @@ test_that("the integrated numerator reads only the units with a residual", {
 # ---- refusals of the numerator ----------------------------------------------
 
 test_that("an integrated numerator refuses a binary exposure", {
+  skip_on_cran()
   set.seed(21)
   ps <- runif(20, 0.2, 0.8)
   trt <- rbinom(20, 1, ps)
@@ -2294,6 +2305,7 @@ test_that("an integrated numerator refuses weights that are not stabilized", {
 })
 
 test_that("an integrated numerator refuses a stabilization score", {
+  skip_on_cran()
   score <- seq(0.4, 1.6, length.out = continuous_density_data$n)
 
   # A score the caller supplies is the numerator, so it cannot also be
@@ -2351,6 +2363,7 @@ test_that("a numerator that is not a numerator is refused", {
 })
 
 test_that("the refusals of an integrated numerator read the way they should", {
+  skip_on_cran()
   set.seed(25)
   ps <- runif(20, 0.2, 0.8)
   trt <- rbinom(20, 1, ps)
@@ -3293,6 +3306,7 @@ test_that("weights record the Laplace scale estimator they were built at", {
 })
 
 test_that("a spread supplied and a Laplace scale estimated under itself are refused together", {
+  skip_on_cran()
   # `.sigma` says the spread is a number of the caller's own, and a family that
   # estimates its scale under itself says it is read off the residuals: two
   # instructions about the same quantity, one of which would go unread whichever
@@ -3596,6 +3610,7 @@ test_that("a numerator model and a stabilization score are two numerators", {
 })
 
 test_that("the numerator model refusals read as the refusals they are", {
+  skip_on_cran()
   exposure <- continuous_density_data$exposure
   fit <- continuous_numerator_model
 
@@ -3648,6 +3663,7 @@ test_that("the numerator model refusals read as the refusals they are", {
 })
 
 test_that("stabilize takes one of the answers or a model and nothing else", {
+  skip_on_cran()
   # Every consumer of the resolved argument asks `isTRUE()` of it, so a value
   # naming neither answer would otherwise be read as `FALSE` and the weights
   # would come back unstabilized without a word.

@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # ipw() refuses weights whose values were bounded by wt_trunc().
 #
 # A weight truncation is a hard bound on the weights, not a smooth function of

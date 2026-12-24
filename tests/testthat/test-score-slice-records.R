@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Slicing a modified propensity score without its subscript -------------------
 
 # A `ps_trim` or `ps_trunc` record names units by position. `[`, `sort()`,

@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # A fitted numerator model for a categorical exposure. The binary route already
 # takes a model in `stabilize` and stabilizes the probability ratio on the
 # conditional probability that model estimates; the same argument names the

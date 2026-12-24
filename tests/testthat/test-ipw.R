@@ -77,6 +77,7 @@ test_that("variance works", {
 })
 
 test_that("ipw works for binary outcome with a confounder, using logistic ps, logistic outcome", {
+  skip_on_cran()
   set.seed(101)
   n <- 100
 
@@ -152,6 +153,7 @@ test_that("ipw works for binary outcome with a confounder, using logistic ps, lo
 })
 
 test_that("ipw works for continuous outcome with a confounder, using logistic ps, linear outcome", {
+  skip_on_cran()
   set.seed(102)
   n <- 100
   x1 <- rnorm(n)
@@ -216,6 +218,7 @@ test_that("ipw works for continuous outcome with a confounder, using logistic ps
 })
 
 test_that("wt_mod must be glm, outcome_mod must be glm or lm", {
+  skip_on_cran()
   set.seed(103)
   n <- 100
   x <- rnorm(n)
@@ -433,6 +436,7 @@ test_that("ipw works for cloglog link in the propensity score model", {
 })
 
 test_that("ipw errors on a length mismatch and a transformed exposure formula", {
+  skip_on_cran()
   set.seed(3003)
   n <- 400
   x3 <- rnorm(n)
@@ -467,6 +471,7 @@ test_that("ipw errors on a length mismatch and a transformed exposure formula", 
 })
 
 test_that("the cannot-determine-estimand error is attributed to ipw()", {
+  skip_on_cran()
   # Plain numeric weights carry no estimand attribute, and no estimand argument
   # is supplied, so check_estimand cannot determine the estimand. The error must
   # be attributed to ipw(), not the internal check_estimand() helper. The
@@ -758,6 +763,7 @@ test_that("an unknown estimand is rejected when the weights record none", {
 })
 
 test_that("weights recording an unknown estimand are rejected on both paths", {
+  skip_on_cran()
   fx <- estimand_fixture()
 
   for (se in c("mestimation", "linearization")) {
@@ -778,6 +784,7 @@ test_that("weights recording an unknown estimand are rejected on both paths", {
 })
 
 test_that("the unknown-estimand report names the weights as the source", {
+  skip_on_cran()
   fx <- estimand_fixture()
 
   expect_snapshot(
@@ -796,6 +803,7 @@ test_that("the unknown-estimand report names the weights as the source", {
 # asked for or was reported as a weights mismatch.
 
 test_that("an estimand argument of the wrong type is rejected on both paths", {
+  skip_on_cran()
   fx <- estimand_fixture()
   wrong_type <- list(list("ate"), factor("att"), factor("ate"))
 

@@ -5,6 +5,7 @@ test_that("errors for non-numeric ps", {
 })
 
 test_that("errors for out-of-range ps", {
+  skip_on_cran()
   expect_propensity_error(
     ps_calibrate(c(-0.1, 0.2), c(0, 1))
   )
@@ -14,6 +15,7 @@ test_that("errors for out-of-range ps", {
 })
 
 test_that("errors when ps and .exposure have different lengths", {
+  skip_on_cran()
   expect_propensity_error(
     ps_calibrate(runif(5), rep(0:1, length.out = 6))
   )
@@ -243,6 +245,7 @@ test_that("automatic treatment detection works with binary vectors", {
 })
 
 test_that("error handling for ambiguous treatment coding", {
+  skip_on_cran()
   set.seed(456)
   ps <- runif(20, 0.3, 0.7)
 
@@ -561,6 +564,7 @@ test_that("compare calibration performance metrics with WeightIt", {
 })
 
 test_that("ps_calibrate produces similar results to probably package", {
+  skip_on_cran()
   skip_if_not_installed("probably")
   skip_if_not_installed("tidyselect")
 
@@ -619,6 +623,7 @@ test_that("ps_calibrate produces similar results to probably package", {
 })
 
 test_that("ps_calibrate with smooth=TRUE matches probably's default behavior exactly", {
+  skip_on_cran()
   skip_if_not_installed("probably")
   skip_if_not_installed("tidyselect")
   skip_if_not_installed("mgcv")

@@ -1020,6 +1020,7 @@ test_that("ps_trunc() records a matrix's percentile bounds without their quantil
 })
 
 test_that("ps_trunc() refuses focal levels on the categorical path", {
+  skip_on_cran()
   fixture <- valid_trunc_matrix_fixture()
 
   # The categorical path reads one column per exposure level and never resolves

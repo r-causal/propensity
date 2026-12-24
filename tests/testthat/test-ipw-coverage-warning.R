@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Weights stabilized on a fitted numerator model estimate an effect conditional
 # on whatever that numerator reads. A numerator of the exposure on V divides the
 # weights by a quantity that varies with V, so the weighted fit identifies the

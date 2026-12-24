@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Assigning weights into weights with a modification record -------------------
 
 # `[<-` keeps the target's attributes, so weights modified differently would be

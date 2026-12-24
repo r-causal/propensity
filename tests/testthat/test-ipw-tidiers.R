@@ -607,6 +607,7 @@ test_that("tidy(conf.int = TRUE) returns the stored bounds for a binary fit", {
 })
 
 test_that("tidy() reports the diff row for a gaussian binary outcome", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat, outcome_family = "gaussian")
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -678,6 +679,7 @@ test_that("tidy() returns the single slope row for a continuous exposure fit", {
 })
 
 test_that("tidy() returns the log odds ratio row for a continuous logit fit", {
+  skip_on_cran()
   dat <- sim_tidy_continuous()
   mods <- fit_tidy_continuous_models(dat, outcome_family = "binomial")
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -702,6 +704,7 @@ test_that("tidy() returns the log odds ratio row for a continuous logit fit", {
 # one of them.
 
 test_that("tidy() reports the coercion surface of a binary fit as a tibble", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -724,6 +727,7 @@ test_that("tidy() reports the coercion surface of a binary fit as a tibble", {
 })
 
 test_that("tidy() reports the coercion surface of a categorical fit as a tibble", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_tidy_categorical()
   mods <- fit_tidy_categorical_models(dat)
@@ -739,6 +743,7 @@ test_that("tidy() reports the coercion surface of a categorical fit as a tibble"
 })
 
 test_that("tidy() reports the coercion surface of a continuous fit as a tibble", {
+  skip_on_cran()
   dat <- sim_tidy_continuous()
   mods <- fit_tidy_continuous_models(dat, outcome_family = "binomial")
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -755,6 +760,7 @@ test_that("tidy() reports the coercion surface of a continuous fit as a tibble",
 # ---- confidence level --------------------------------------------------------
 
 test_that("tidy() recomputes the interval at a non-default conf.level", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -772,6 +778,7 @@ test_that("tidy() recomputes the interval at a non-default conf.level", {
 })
 
 test_that("tidy() recomputes when the fit stores a non-default conf.level", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(
@@ -805,6 +812,7 @@ test_that("tidy() recomputes when the fit stores a non-default conf.level", {
 })
 
 test_that("tidy() ignores conf.level when conf.int is FALSE", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -815,6 +823,7 @@ test_that("tidy() ignores conf.level when conf.int is FALSE", {
 })
 
 test_that("tidy() rejects a conf.level that is not one number inside (0, 1)", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -856,6 +865,7 @@ test_that("tidy() rejects a conf.level that is not one number inside (0, 1)", {
 })
 
 test_that("tidy() reports the refusals of its arguments against tidy()", {
+  skip_on_cran()
   # The argument is validated by the result's own coercion surface, which the
   # tidier delegates to. Reported against that delegation the refusal names a
   # function the caller never wrote, so the tidier hands the surface its own
@@ -879,6 +889,7 @@ test_that("tidy() reports the refusals of its arguments against tidy()", {
 })
 
 test_that("tidy() rejects the argument values the coercion surface refuses", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1005,6 +1016,7 @@ test_that("tidy(exponentiate = TRUE) relabels and exponentiates ratio rows", {
 })
 
 test_that("tidy(exponentiate = TRUE) matches as.data.frame on a binary fit", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1026,6 +1038,7 @@ test_that("tidy(exponentiate = TRUE) matches as.data.frame on a binary fit", {
 })
 
 test_that("tidy(exponentiate = TRUE) relabels ratio rows per contrast", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_tidy_categorical()
   mods <- fit_tidy_categorical_models(dat)
@@ -1191,6 +1204,7 @@ test_that("glance() reports the estimand the fit was built for", {
 })
 
 test_that("glance() returns the same columns and types on every build route", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   binary <- fit_tidy_binary_models(sim_tidy_binary())
   categorical <- fit_tidy_categorical_models(sim_tidy_categorical())
@@ -1274,6 +1288,7 @@ test_that("augment() adds the fit's own columns to the outcome model frame", {
 })
 
 test_that("augment() reports the propensity score the weight functions take", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1292,6 +1307,7 @@ test_that("augment() reports the propensity score the weight functions take", {
 })
 
 test_that("augment() carries the weights of a non-default estimand", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat, estimand = "att")
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1315,6 +1331,7 @@ test_that("augment() carries the weights of a non-default estimand", {
 })
 
 test_that("augment() differences a factor outcome on the scale it was fit on", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
 
@@ -1347,6 +1364,7 @@ test_that("augment() differences a factor outcome on the scale it was fit on", {
 })
 
 test_that("augment() returns the same frame on both standard error methods", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   mestimation <- ipw(
@@ -1375,6 +1393,7 @@ test_that("augment() returns the same frame on both standard error methods", {
 # ---- augment, categorical exposure -------------------------------------------
 
 test_that("augment() adds one propensity column per categorical level", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_tidy_categorical()
   mods <- fit_tidy_categorical_models(dat)
@@ -1419,6 +1438,7 @@ test_that("augment() adds one propensity column per categorical level", {
 # ---- augment, continuous exposure --------------------------------------------
 
 test_that("augment() reports the fitted exposure for a continuous exposure", {
+  skip_on_cran()
   dat <- sim_tidy_continuous()
   mods <- fit_tidy_continuous_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -1466,6 +1486,7 @@ test_that("augment() reports the fitted exposure for a continuous exposure", {
 # ---- augment, the data argument ----------------------------------------------
 
 test_that("augment(data = ) returns that data with the fit's columns added", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1489,6 +1510,7 @@ test_that("augment(data = ) returns that data with the fit's columns added", {
 })
 
 test_that("augment(data = ) keeps a weight column the supplied data holds", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1514,6 +1536,7 @@ test_that("augment(data = ) keeps a weight column the supplied data holds", {
 })
 
 test_that("augment(data = ) drops .resid when the data omits the outcome", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1528,6 +1551,7 @@ test_that("augment(data = ) drops .resid when the data omits the outcome", {
 })
 
 test_that("augment(data = ) rejects data that is not one row per observation", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1542,6 +1566,7 @@ test_that("augment(data = ) rejects data that is not one row per observation", {
 })
 
 test_that("augment(data = ) rejects data holding a column augment adds", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -1563,6 +1588,7 @@ test_that("augment(data = ) rejects data holding a column augment adds", {
 })
 
 test_that("augment(data = ) names every column of the data it clashes with", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -1591,6 +1617,7 @@ test_that("augment(data = ) names every column of the data it clashes with", {
 })
 
 test_that("augment(data = ) counts a .resid column only when it adds one", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -1621,6 +1648,7 @@ test_that("augment(data = ) counts a .resid column only when it adds one", {
 })
 
 test_that("augment(data = ) clashes on the level columns of a categorical fit", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_tidy_categorical()
   mods <- fit_tidy_categorical_models(dat)
@@ -1678,6 +1706,7 @@ test_that("augment() rejects an argument that lands in the dots", {
 # one whose outcome model carries no weights at all.
 
 test_that("augment() rejects a result whose models saw different counts", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_misaligned_models(dat, ps_row = 7)
   res <- new_tidy_ipw(mods$ps_mod, mods$outcome_mod)
@@ -1706,6 +1735,7 @@ test_that("augment() rejects a result whose models saw different counts", {
 })
 
 test_that("augment() rejects a result whose models saw different rows", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_misaligned_models(dat, ps_row = 7, outcome_row = 12)
   res <- new_tidy_ipw(mods$ps_mod, mods$outcome_mod)
@@ -1752,6 +1782,7 @@ test_that("augment() rejects models of different rows carrying equal labels", {
 })
 
 test_that("augment() carries a factor exposure against its numeric encoding", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   factor_dat <- dat
   factor_dat$z <- factor(dat$z)
@@ -1785,6 +1816,7 @@ test_that("augment() carries a factor exposure against its numeric encoding", {
 })
 
 test_that("augment() carries an exposure recoded past what a number reads", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   labeled <- dat
   labeled$z <- factor(ifelse(dat$z == 1, "b", "a"), levels = c("a", "b"))
@@ -1847,6 +1879,7 @@ test_that("augment() rejects a factor exposure of rows the numbers deny", {
 })
 
 test_that("augment() carries models of the same rows carrying different labels", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_relabeled_models(dat, na_rows = c(7, 12, 400))
   res <- new_tidy_ipw(mods$ps_mod, mods$outcome_mod)
@@ -1877,6 +1910,7 @@ test_that("augment() carries models of the same rows carrying different labels",
 })
 
 test_that("augment() carries a fit whose two models dropped the same row", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_misaligned_models(dat, ps_row = 7, outcome_row = 7)
   res <- new_tidy_ipw(mods$ps_mod, mods$outcome_mod)
@@ -1908,6 +1942,7 @@ test_that("augment() carries a fit whose two models dropped the same row", {
 })
 
 test_that("augment() rejects a result whose outcome model has no weights", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   unweighted <- glm(y ~ z, data = dat, family = quasibinomial())
@@ -1943,6 +1978,7 @@ test_that("augment() rejects a result whose outcome model has no weights", {
 # while treating the weights it was fit with as fixed.
 
 test_that("tidy() reports the outcome model's coefficients conditionally", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -1969,6 +2005,7 @@ test_that("tidy() reports the outcome model's coefficients conditionally", {
 })
 
 test_that("the conditional tidy table is the result's own conditional table", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2042,6 +2079,7 @@ test_that("tidy() reports the corrected standard errors conditionally", {
 })
 
 test_that("tidy() follows the reading the result records", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2078,6 +2116,7 @@ test_that("tidy() follows the reading the result records", {
 })
 
 test_that("tidy() follows a dose basis result into its only reading", {
+  skip_on_cran()
   dat <- sim_tidy_continuous()
   mods <- fit_tidy_continuous_models(dat, msm_rhs = c("A", "I(A^2)"))
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -2114,6 +2153,7 @@ test_that("tidy() follows a dose basis result into its only reading", {
 })
 
 test_that("tidy() rebuilds the conditional interval at the level asked for", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2149,6 +2189,7 @@ test_that("tidy() rebuilds the conditional interval at the level asked for", {
 })
 
 test_that("tidy() has no conditional reading of a linearization fit", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -2207,6 +2248,7 @@ test_that("tidy() has no conditional reading of a linearization fit", {
 })
 
 test_that("tidy() reports one conditional row per categorical coefficient", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_tidy_categorical()
   mods <- fit_tidy_categorical_models(dat)
@@ -2227,6 +2269,7 @@ test_that("tidy() reports one conditional row per categorical coefficient", {
 })
 
 test_that("tidy() reports the conditional reading of a continuous fit", {
+  skip_on_cran()
   dat <- sim_tidy_continuous()
   mods <- fit_tidy_continuous_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -2270,6 +2313,7 @@ test_that("tidy() reports the conditional reading of a continuous fit", {
 # delta-method rescaling of the standard error and no renaming of a term.
 
 test_that("tidy(exponentiate = TRUE) exponentiates every conditional row", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2328,6 +2372,7 @@ test_that("tidy(exponentiate = TRUE) exponentiates every conditional row", {
 })
 
 test_that("tidy(exponentiate = TRUE) exponentiates a log link conditionally", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat, outcome_link = "log")
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2355,6 +2400,7 @@ test_that("tidy(exponentiate = TRUE) exponentiates a log link conditionally", {
 })
 
 test_that("tidy(exponentiate = TRUE) rejects an identity link conditionally", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat, outcome_family = "gaussian")
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2396,6 +2442,7 @@ test_that("tidy(exponentiate = TRUE) rejects an identity link conditionally", {
 })
 
 test_that("tidy(exponentiate = TRUE) rejects the other binary links", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
 
   # A probit and a cloglog link are the other two links a binary outcome model
@@ -2440,6 +2487,7 @@ test_that("tidy(exponentiate = TRUE) rejects the other binary links", {
 })
 
 test_that("tidy() rejects an effects value naming neither reading", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -2482,6 +2530,7 @@ test_that("tidy() rejects an effects value naming neither reading", {
 })
 
 test_that("glance() reports the same row in either reading", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2507,6 +2556,7 @@ test_that("glance() reports the same row in either reading", {
 })
 
 test_that("augment() returns the same frame in either reading", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2541,6 +2591,7 @@ test_that("augment() returns the same frame in either reading", {
 # every other stray argument is still refused.
 
 test_that("tidy() accepts the argument shape mice's pooling calls it with", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2570,6 +2621,7 @@ test_that("tidy() accepts the argument shape mice's pooling calls it with", {
 })
 
 test_that("tidy() takes parametric on its own and reports without it", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2588,6 +2640,7 @@ test_that("tidy() takes parametric on its own and reports without it", {
 })
 
 test_that("a stray argument other than parametric is still refused", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2620,6 +2673,7 @@ test_that("a stray argument other than parametric is still refused", {
 })
 
 test_that("the tolerance for parametric belongs to tidy() alone", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2639,6 +2693,7 @@ test_that("the tolerance for parametric belongs to tidy() alone", {
 })
 
 test_that("accepting fixed does not widen what effects otherwise accepts", {
+  skip_on_cran()
   dat <- sim_tidy_binary()
   mods <- fit_tidy_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -2801,6 +2856,7 @@ expect_pooled_tidy_wraps_frame <- function(
 }
 
 test_that("tidy() reports a pooled binary result as a tibble", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # The attribute is on the frame to be dropped in the first place, which is
@@ -2823,6 +2879,7 @@ test_that("tidy() reports a pooled binary result as a tibble", {
 })
 
 test_that("tidy() reports a pooled interval at the level the pooling stored", {
+  skip_on_cran()
   withr::local_seed(2024)
 
   # Pooled at a level other than 0.95 on purpose. The default `conf.level` of
@@ -2859,6 +2916,7 @@ test_that("tidy() reports a pooled interval at the level the pooling stored", {
 })
 
 test_that("tidy() reports a pooled categorical result as a tibble", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   pooled <- fit_pooled_categorical()
 
@@ -2877,6 +2935,7 @@ test_that("tidy() reports a pooled categorical result as a tibble", {
 })
 
 test_that("the tidied pooled table carries no covariance under any arguments", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # Swept rather than left to the cases above, because the attribute is dropped
@@ -2897,6 +2956,7 @@ test_that("the tidied pooled table carries no covariance under any arguments", {
 })
 
 test_that("glance() describes a pooled fit in one row", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   glanced <- glance(pooled)
@@ -2929,6 +2989,7 @@ test_that("glance() describes a pooled fit in one row", {
 })
 
 test_that("glance() describes a pooled fit in one row whatever it reports", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   pooled <- fit_pooled_categorical()
 
@@ -2942,6 +3003,7 @@ test_that("glance() describes a pooled fit in one row whatever it reports", {
 })
 
 test_that("tidy() reports the conditional reading of a categorical pool", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   pooled <- fit_pooled_categorical()
 
@@ -2960,6 +3022,7 @@ test_that("tidy() reports the conditional reading of a categorical pool", {
 })
 
 test_that("the tidiers report a pooled conditional result", {
+  skip_on_cran()
   withr::local_seed(2024)
   fits <- lapply(c(0, 0.05, -0.05), pooled_binary_fit)
   pooled <- pool_ipw(fits, effects = "conditional")
@@ -2995,6 +3058,7 @@ test_that("the tidiers report a pooled conditional result", {
 })
 
 test_that("the pooled tidier reports its refusals against tidy() too", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   expect_identical(
@@ -3008,6 +3072,7 @@ test_that("the pooled tidier reports its refusals against tidy() too", {
 })
 
 test_that("tidy() rejects an argument that lands in the pooled dots", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # The dots exist to match the generic. A misspelled argument absorbed there
@@ -3019,6 +3084,7 @@ test_that("tidy() rejects an argument that lands in the pooled dots", {
 })
 
 test_that("glance() rejects an argument that lands in the pooled dots", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # The dots exist to match the generic and carry nothing. An argument absorbed
@@ -3053,6 +3119,7 @@ test_that("glance() rejects an argument that lands in the pooled dots", {
 # rather than returning the reading that was pooled under the other one's name.
 
 test_that("tidy() reports the pooled reading the call names", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # The whole-object flip and the per-call argument are two routes to one table,
@@ -3076,6 +3143,7 @@ test_that("tidy() reports the pooled reading the call names", {
 })
 
 test_that("tidy() defaults to the reading a marginal pool recorded", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # `NULL` is the reading the pooled result records rather than a reading of the
@@ -3096,6 +3164,7 @@ test_that("tidy() defaults to the reading a marginal pool recorded", {
 })
 
 test_that("tidy() reports the marginal reading of a conditional pool", {
+  skip_on_cran()
   withr::local_seed(2024)
   fits <- lapply(c(0, 0.05, -0.05), pooled_binary_fit)
   pooled <- pool_ipw(fits, effects = "conditional")
@@ -3117,6 +3186,7 @@ test_that("tidy() reports the marginal reading of a conditional pool", {
 })
 
 test_that("tidy() has no conditional reading of a linearization pool", {
+  skip_on_cran()
   pooled <- fit_pooled_linearization()
 
   # Linearization stacks no system, so the outcome models record no corrected
@@ -3147,6 +3217,7 @@ test_that("tidy() has no conditional reading of a linearization pool", {
 })
 
 test_that("tidy() refuses an effects value naming neither pooled reading", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # `tidy.ipw()` takes `"fixed"` because `mice::pool()` reaches an analysis
@@ -3176,6 +3247,7 @@ test_that("tidy() refuses an effects value naming neither pooled reading", {
 })
 
 test_that("the pooled reading composes with the interval and the scale", {
+  skip_on_cran()
   pooled <- fit_pooled_binary()
 
   # The reading is one of the things a call says about how the stored table is

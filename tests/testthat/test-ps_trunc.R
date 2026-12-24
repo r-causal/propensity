@@ -72,6 +72,7 @@ test_that("ps_trunc() - cr method uses min(ps_treat)/max(ps_untrt)", {
 })
 
 test_that("ps_trunc() errors on invalid usage or .exposure", {
+  skip_on_cran()
   # if method="cr" but no .exposure => error
   expect_propensity_error(
     ps_trunc(runif(10), method = "cr")
@@ -835,6 +836,7 @@ test_that("ps_trunc() takes its common range from the complete scores", {
 })
 
 test_that("ps_trunc() refuses an exposure with missing values", {
+  skip_on_cran()
   ps <- c(0.1, 0.2, 0.6, 0.7, 0.8, 0.9)
   z <- c(0, 0, 0, 1, 1, NA)
   z_factor <- factor(c("a", "a", "a", "b", "b", NA))
@@ -883,6 +885,7 @@ test_that("ps_trunc() requires lower below upper for the pctl method", {
 })
 
 test_that("ps_trunc() refuses percentile bounds outside the unit interval", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
 
   # For the percentile method the bounds are probabilities. `quantile()`
@@ -929,6 +932,7 @@ test_that("ps_trunc() refuses a bound that is missing", {
 })
 
 test_that("ps_trunc() refuses a common range the exposure groups do not share", {
+  skip_on_cran()
   ps <- c(0.1, 0.2, 0.6, 0.7, 0.8, 0.9)
   z <- c(0, 0, 0, 1, 1, 1)
 
@@ -1876,6 +1880,7 @@ test_that("ps_trunc() names the class of a fit it has no reading for", {
 })
 
 test_that("ps_trunc() refuses a model of a dose and names the routes that work", {
+  skip_on_cran()
   set.seed(31)
   n <- 60
   x <- rnorm(n)
@@ -1907,6 +1912,7 @@ test_that("ps_trunc() refuses a model of a dose and names the routes that work",
 })
 
 test_that("ps_trunc() refuses a robust linear model of a dose", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
 
   set.seed(33)

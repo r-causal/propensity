@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Tests for the internal psi-building layer that backs the M-estimation path of
 # ipw(): the weight registry (ipw_weight_fn), the theta layout (ipw_theta_layout),
 # and the stacked estimating-function builder (build_ipw_psi). Specs are

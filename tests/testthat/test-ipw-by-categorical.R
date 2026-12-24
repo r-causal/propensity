@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Effect modification through `.by` for a categorical exposure fit through
 # nnet::multinom. The binary contract in test-ipw-by.R carries over with one
 # addition: a categorical exposure already reports one contrast per

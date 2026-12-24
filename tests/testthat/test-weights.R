@@ -512,6 +512,7 @@ test_that("concatenating vector-score psw objects warns and drops the score", {
 })
 
 test_that("ATE works for binary cases", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   expect_message(
     weights <- wt_ate(c(0.1, 0.3, 0.4, 0.3), .exposure = c(0, 0, 1, 0)),
@@ -1949,6 +1950,7 @@ test_that("wt_ato.ps_trim triggers refit check, sets 'ato; trimmed'", {
 
 # Entropy weight tests
 test_that("wt_entropy works for binary cases", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = FALSE)
   expect_message(
     weights <- wt_entropy(c(0.1, 0.3, 0.4, 0.3), .exposure = c(0, 0, 1, 0)),
@@ -2114,6 +2116,7 @@ test_that("wt_entropy works with ps_trunc objects", {
 })
 
 test_that("entropy weights error on unsupported exposure types", {
+  skip_on_cran()
   # For categorical exposures, propensity scores must be a matrix
   expect_propensity_error(
     wt_entropy(
@@ -2281,6 +2284,7 @@ test_that("entropy weight calculation matches manual calculation", {
 
 # Tests for data.frame methods
 test_that("wt_ate works with data frames", {
+  skip_on_cran()
   # Create test data frame
   ps_df <- data.frame(
     control = c(0.9, 0.7, 0.3, 0.1),
@@ -2391,6 +2395,7 @@ weights_and_refit_warning <- function(weight_fn, ...) {
 }
 
 test_that("a modified score in a data frame keeps its record for a binary exposure", {
+  skip_on_cran()
   set.seed(41)
   n <- 60
   x <- rnorm(n)
@@ -3530,6 +3535,7 @@ test_that("GLM methods handle continuous exposures", {
 })
 
 test_that("GLM methods error on non-GLM objects", {
+  skip_on_cran()
   # Try with a non-GLM object
   expect_propensity_error(
     wt_ate("not a glm", c(0, 1, 0, 1))
@@ -3629,6 +3635,7 @@ test_that("wt_* functions handle extreme weight scenarios", {
 # Additional error handling tests ----
 
 test_that("wt_* functions error appropriately on invalid inputs", {
+  skip_on_cran()
   # Invalid propensity scores (outside [0,1])
   expect_propensity_error(
     wt_ate(c(-0.1, 0.5, 1.1), c(0, 1, 0), exposure_type = "binary")
@@ -3696,6 +3703,7 @@ unwrap_condition_message <- function(cnd) {
 }
 
 test_that("an invalid exposure_type on the numeric method names wt_ate()", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -3725,6 +3733,7 @@ test_that("an invalid exposure_type on the numeric method names wt_ate()", {
 })
 
 test_that("an invalid exposure_type on the data frame method names wt_att()", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   cnd <- rlang::catch_cnd(
@@ -3806,6 +3815,7 @@ test_that("an invalid exposure_type on the glm method names wt_ate()", {
 })
 
 test_that("an invalid exposure_type on the wt_cens route names wt_cens()", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   # `wt_cens.numeric()` delegates to `wt_ate.numeric()` by calling it rather
@@ -3834,6 +3844,7 @@ test_that("an invalid exposure_type on the wt_cens route names wt_cens()", {
 })
 
 test_that("an invalid exposure_type on a trimmed propensity score names wt_ate()", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   # The modified propensity score methods reach the numeric method through a
@@ -3949,6 +3960,7 @@ categorical_attribution_routes <- function() {
 }
 
 test_that("a categorical matrix rejection names the weight function", {
+  skip_on_cran()
   fixture <- categorical_attribution_fixture()
   routes <- categorical_attribution_routes()
 
@@ -4241,6 +4253,7 @@ uncodable_binary_routes <- function() {
 }
 
 test_that("an exposure that cannot be coded 0/1 names the weight function", {
+  skip_on_cran()
   ps <- c(0.2, 0.5, 0.8, 0.4)
   uncodable <- c(1, 2, 3, 4)
   routes <- uncodable_binary_routes()
@@ -4261,6 +4274,7 @@ test_that("an exposure that cannot be coded 0/1 names the weight function", {
 # observation, so the refusal has to happen where the exposure is coded.
 
 test_that("an exposure with dimensions names the weight function", {
+  skip_on_cran()
   ps <- c(0.2, 0.5, 0.8, 0.4)
   dimensioned <- matrix(c(1, 0, 1, 0), nrow = 2, ncol = 2)
   routes <- uncodable_binary_routes()
@@ -4366,6 +4380,7 @@ test_that("an exposure that cannot be coded 0/1 names the weight function on eve
 # internals.
 
 test_that("a `call` that is not a call or an environment is rejected", {
+  skip_on_cran()
   fixture <- exposure_type_fixture()
 
   expect_error(
@@ -4513,6 +4528,7 @@ test_that("a valid exposure_type still dispatches to the weight formula", {
 })
 
 test_that("data frame methods error appropriately", {
+  skip_on_cran()
   # Empty data frame
   expect_propensity_error(
     wt_ate(data.frame(), c(0, 1))
@@ -4545,6 +4561,7 @@ test_that("data frame methods error appropriately", {
 })
 
 test_that("GLM methods error appropriately", {
+  skip_on_cran()
   # A linear model of a binary exposure: fitted conditional means are not the
   # probability the weights divide by, whatever they happen to fall on.
   expect_propensity_error(
@@ -4561,6 +4578,7 @@ test_that("GLM methods error appropriately", {
 # Default method dispatch tests ----
 
 test_that("default methods provide informative errors", {
+  skip_on_cran()
   # Custom class that doesn't have a method
   custom_obj <- structure(list(x = 1:5), class = "my_custom_class")
 
@@ -4813,6 +4831,7 @@ test_that("stabilization works correctly for all applicable methods", {
 # NA handling tests ----
 
 test_that("all methods handle NAs appropriately", {
+  skip_on_cran()
   # Propensity scores with NAs
   ps_na <- c(0.2, NA, 0.5, 0.8, NA)
   exposure_na <- c(0, 1, 1, 0, 1)
@@ -5643,6 +5662,7 @@ test_that("GLM methods produce same results as PSweight", {
 # ---- validating a stabilization score at the weight functions ---------------
 
 test_that("wt_ate() rejects an invalid stabilization score for a binary exposure", {
+  skip_on_cran()
   ps <- c(0.2, 0.4, 0.6, 0.8)
   exposure <- c(0, 1, 0, 1)
   scored <- function(score) {
@@ -5788,6 +5808,7 @@ test_that("wt_cens() rejects an invalid stabilization score", {
 })
 
 test_that("wt_ate() rejects an invalid stabilization score for a continuous exposure", {
+  skip_on_cran()
   denom_model <- lm(mpg ~ gear + am + carb, data = mtcars)
   scored <- function(score) {
     wt_ate(
@@ -5815,6 +5836,7 @@ test_that("wt_ate() rejects an invalid stabilization score for a continuous expo
 })
 
 test_that("wt_ate() rejects an invalid stabilization score for a categorical exposure", {
+  skip_on_cran()
   exposure <- factor(c("A", "B", "C", "A", "B", "C"))
   ps_matrix <- matrix(
     c(

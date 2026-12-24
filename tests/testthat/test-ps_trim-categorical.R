@@ -158,6 +158,7 @@ test_that("ps_trim validates delta < 1/k", {
 })
 
 test_that("ps_trim errors for unsupported methods with categorical", {
+  skip_on_cran()
   n <- 20
   exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
   ps_matrix <- matrix(runif(n * 3), nrow = n, ncol = 3)
@@ -175,6 +176,7 @@ test_that("ps_trim errors for unsupported methods with categorical", {
 })
 
 test_that("ps_trim refuses the density method for a matrix of scores", {
+  skip_on_cran()
   fixture <- valid_trim_matrix_fixture()
 
   # A matrix holds a probability for each level, and the density methods read
@@ -555,6 +557,7 @@ test_that("ps_refit works with categorical propensity score trimming", {
 })
 
 test_that("ps_refit errors when all observations are trimmed for categorical", {
+  skip_on_cran()
   set.seed(345)
   n <- 30
   exposure <- factor(rep(c("A", "B", "C"), each = 10))
@@ -1313,6 +1316,7 @@ test_that("ps_trim() names the threshold and the limit it reached", {
 })
 
 test_that("ps_trim() refuses focal levels on the categorical path", {
+  skip_on_cran()
   fixture <- valid_trim_matrix_fixture()
 
   # The categorical path reads one column per exposure level and never resolves

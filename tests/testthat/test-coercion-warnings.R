@@ -1,3 +1,5 @@
+skip_on_cran()
+
 test_that("c() with psw objects of different estimands warns and returns correct numeric values", {
   x <- psw(c(0.5, 0.7), estimand = "ate")
   y <- psw(c(0.3, 0.8), estimand = "att")

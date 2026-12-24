@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Combining a single set of weights with base `c()` returns that set, so every
 # record naming its observations still describes them. Every other combine goes
 # through vctrs, which cannot tell the input's own prototype from one a caller

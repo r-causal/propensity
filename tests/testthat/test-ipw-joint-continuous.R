@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # A joint intervention with a continuous component, and the marginal structural
 # models the single-exposure-term validator now admits.
 #

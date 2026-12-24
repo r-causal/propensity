@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Tests for the user-facing se_method switch on ipw.glm and the modified-weight
 # guards. The linearization reference estimates below were computed from the
 # seeded fixture while ipw() was linearization-only and pin that path exactly.

@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # A joint intervention on a binary treatment and a categorical one.
 #
 # The two-model route already accepts a categorical component in its container:

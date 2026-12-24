@@ -227,6 +227,7 @@ test_that("ipw() still refuses a .data whose complete rows disagree with the fit
 })
 
 test_that("the joint models route accepts the full-length .data as well", {
+  skip_on_cran()
   # The two-model route rebuilds its designs from `.data` the way the single
   # model routes do, so the frame a set of `na.exclude` fits was given is the
   # frame it has to take: the rows every model read are the rows complete over

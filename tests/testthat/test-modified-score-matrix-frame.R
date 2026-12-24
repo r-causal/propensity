@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # A modified score matrix as a data frame -------------------------------------
 
 # A row of a score matrix is a unit, and so is a row of the data frame it

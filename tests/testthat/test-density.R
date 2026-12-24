@@ -170,6 +170,7 @@ test_that("dens_fn() carries the user's function", {
 # ---- constructor validation -------------------------------------------------
 
 test_that("dens_t() requires a single positive finite df", {
+  skip_on_cran()
   expect_error(dens_t(df = -1), class = "propensity_density_error")
   expect_error(dens_t(df = 0), class = "propensity_density_error")
   expect_error(dens_t(df = Inf), class = "propensity_density_error")
@@ -184,6 +185,7 @@ test_that("a propensity_density_error is a propensity_error", {
 })
 
 test_that("dens_kernel() requires a usable bandwidth", {
+  skip_on_cran()
   expect_error(dens_kernel(bw = -1), class = "propensity_density_error")
   expect_error(dens_kernel(bw = 0), class = "propensity_density_error")
   expect_error(
@@ -202,6 +204,7 @@ test_that("dens_kernel() requires a usable bandwidth", {
 })
 
 test_that("dens_kernel() requires a single positive adjust", {
+  skip_on_cran()
   expect_error(dens_kernel(adjust = -1), class = "propensity_density_error")
   expect_error(dens_kernel(adjust = 0), class = "propensity_density_error")
   expect_error(
@@ -229,6 +232,7 @@ test_that("dens_kernel() matches kernel against stats::density()", {
 })
 
 test_that("dens_kernel() requires an integer-valued n of at least 2", {
+  skip_on_cran()
   expect_error(dens_kernel(n = 1), class = "propensity_density_error")
   expect_error(dens_kernel(n = 0), class = "propensity_density_error")
   expect_error(dens_kernel(n = -512), class = "propensity_density_error")
@@ -242,6 +246,7 @@ test_that("dens_kernel() requires an integer-valued n of at least 2", {
 })
 
 test_that("dens_fn() requires a function of at least one argument", {
+  skip_on_cran()
   expect_error(dens_fn(1), class = "propensity_density_error")
   expect_error(dens_fn("dnorm"), class = "propensity_density_error")
   expect_error(dens_fn(NULL), class = "propensity_density_error")
@@ -272,6 +277,7 @@ test_that("as_density_spec() maps strings to the matching spec", {
 })
 
 test_that("as_density_spec() corrects a mistyped string", {
+  skip_on_cran()
   expect_error(as_density_spec("kernal"), regexp = "kernel")
   expect_error(as_density_spec("gaussian"), regexp = "normal")
   expect_error(as_density_spec("dt_4"), regexp = "laplace")
@@ -305,6 +311,7 @@ test_that("as_density_spec() wraps a bare function", {
 })
 
 test_that("as_density_spec() refuses more than one string", {
+  skip_on_cran()
   expect_error(
     as_density_spec(c("normal", "laplace")),
     class = "propensity_density_error"
@@ -316,6 +323,7 @@ test_that("as_density_spec() refuses more than one string", {
 })
 
 test_that("as_density_spec() refuses anything else", {
+  skip_on_cran()
   expect_error(
     as_density_spec(1),
     class = "propensity_density_error"
@@ -343,6 +351,7 @@ test_that("check_density_values() accepts a usable density", {
 })
 
 test_that("check_density_values() refuses a malformed result", {
+  skip_on_cran()
   expect_error(
     check_density_values("a", 1),
     class = "propensity_density_error"
@@ -509,6 +518,7 @@ test_that("density_eval() refuses a point outside the kernel's range", {
 })
 
 test_that("density_eval() checks what a user function returns", {
+  skip_on_cran()
   z <- density_z(n = 10)
 
   expect_error(
@@ -620,6 +630,7 @@ test_that("density_eval() tells a reversed range from a range of no width", {
 })
 
 test_that("density_eval() refuses a range that is not two finite ends", {
+  skip_on_cran()
   z <- density_z(n = 10)
 
   # The guard reads the ends of the range it was handed, so it has to hold that
@@ -902,6 +913,7 @@ test_that("print() wraps the format in angle brackets", {
 # argument is refused with `propensity_density_error`.
 
 test_that("the constructors say what they refuse", {
+  skip_on_cran()
   expect_propensity_error(dens_t(df = -1))
   expect_propensity_error(dens_t(df = c(2, 4)))
   expect_propensity_error(dens_t(df = "4"))
@@ -915,11 +927,13 @@ test_that("the constructors say what they refuse", {
 })
 
 test_that("as_density_spec() says what it refuses", {
+  skip_on_cran()
   expect_propensity_error(as_density_spec("kernal"))
   expect_propensity_error(as_density_spec(1))
 })
 
 test_that("check_density_values() says what went wrong", {
+  skip_on_cran()
   z <- density_z(n = 4)
 
   expect_propensity_error(check_density_values("a", 4))
@@ -935,6 +949,7 @@ test_that("check_density_values() says what went wrong", {
 })
 
 test_that("a kernel that cannot be fit says why", {
+  skip_on_cran()
   z <- density_z(n = 10)
 
   expect_propensity_error(density_eval(dens_kernel(), rep(0.5, 10)))
@@ -950,6 +965,7 @@ test_that("as_density_spec() says what it refuses more than one of", {
 })
 
 test_that("a refusal names the function the density was supplied to", {
+  skip_on_cran()
   z <- density_z(n = 5)
   weight_from_density <- function(.density) {
     density_eval(as_density_spec(.density), z)

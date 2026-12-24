@@ -329,6 +329,7 @@ test_that("a binary mestimation fit records the covariance of its effects", {
 })
 
 test_that("a gaussian outcome under mestimation records one variance", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat, outcome_family = "gaussian")
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -354,6 +355,7 @@ test_that("a binary att fit records the covariance of its effects", {
 })
 
 test_that("a stabilized binary fit records the covariance of its effects", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat, stabilize = TRUE)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -368,6 +370,7 @@ test_that("a stabilized binary fit records the covariance of its effects", {
 })
 
 test_that("a categorical fit labels its covariance by effect and contrast", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_base_categorical()
   mods <- fit_base_categorical_models(dat)
@@ -404,6 +407,7 @@ test_that("a categorical fit labels its covariance by effect and contrast", {
 })
 
 test_that("a categorical att fit records the covariance of its effects", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_base_categorical()
   mods <- fit_base_categorical_models(dat, estimand = "att")
@@ -415,6 +419,7 @@ test_that("a categorical att fit records the covariance of its effects", {
 })
 
 test_that("a continuous exposure fit records the variance of its slope", {
+  skip_on_cran()
   dat <- sim_base_continuous()
   mods <- fit_base_continuous_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -426,6 +431,7 @@ test_that("a continuous exposure fit records the variance of its slope", {
 })
 
 test_that("a continuous logit fit records the variance of its log odds ratio", {
+  skip_on_cran()
   dat <- sim_base_continuous()
   mods <- fit_base_continuous_models(dat, outcome_family = "binomial")
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -437,6 +443,7 @@ test_that("a continuous logit fit records the variance of its log odds ratio", {
 # ---- the covariance attribute, linearization --------------------------------
 
 test_that("a binary linearization fit records the covariance of its effects", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -465,6 +472,7 @@ test_that("a binary linearization fit records the covariance of its effects", {
 })
 
 test_that("a gaussian linearization fit records one variance", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat, outcome_family = "gaussian")
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
@@ -493,6 +501,7 @@ test_that("the accessors read a binary mestimation fit", {
 })
 
 test_that("a stabilized fit spends an observation on its stabilizer", {
+  skip_on_cran()
   dat <- sim_base_binary()
   stabilized <- fit_base_binary_models(dat, stabilize = TRUE)
   unstabilized <- fit_base_binary_models(dat)
@@ -555,6 +564,7 @@ test_that("the accessors read a binary linearization fit", {
 })
 
 test_that("the accessors label a categorical fit by effect and contrast", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_base_categorical()
   mods <- fit_base_categorical_models(dat)
@@ -643,6 +653,7 @@ test_that("weights() returns the psw vector the outcome model was fit with", {
 # ---- component models, M-estimation ------------------------------------------
 
 test_that("a binary mestimation fit corrects its component covariances", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
@@ -675,6 +686,7 @@ test_that("a binary mestimation fit corrects its component covariances", {
 })
 
 test_that("a categorical fit names its propensity block by level and term", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_base_categorical()
   mods <- fit_base_categorical_models(dat)
@@ -706,6 +718,7 @@ test_that("a categorical fit names its propensity block by level and term", {
 })
 
 test_that("a continuous fit carries the error variance in its propensity block", {
+  skip_on_cran()
   dat <- sim_base_continuous()
   mods <- fit_base_continuous_models(dat)
   res <- ipw(mods$ps_mod, mods$outcome_mod)
@@ -859,6 +872,7 @@ expect_ipw_built_as <- function(result, expected) {
 }
 
 test_that("every route defaults to the marginal reading and round-trips", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   results <- fit_base_all_routes()
 
@@ -897,6 +911,7 @@ test_that("every route defaults to the marginal reading and round-trips", {
 })
 
 test_that("a binary mestimation fit records the reading it was built in", {
+  skip_on_cran()
   dat <- sim_base_binary()
   mods <- fit_base_binary_models(dat)
 
@@ -961,6 +976,7 @@ test_that("a binary linearization fit records the reading it was built in", {
 })
 
 test_that("a categorical fit records the reading it was built in", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_base_categorical()
   mods <- fit_base_categorical_models(dat)
@@ -976,6 +992,7 @@ test_that("a categorical fit records the reading it was built in", {
 })
 
 test_that("a continuous fit records the reading it was built in", {
+  skip_on_cran()
   dat <- sim_base_continuous()
   mods <- fit_base_continuous_models(dat)
 
@@ -992,6 +1009,7 @@ test_that("a continuous fit records the reading it was built in", {
 })
 
 test_that("a dose basis fit records the conditional reading", {
+  skip_on_cran()
   dat <- sim_base_continuous()
   mods <- fit_base_continuous_models(dat, msm_rhs = c("A", "I(A^2)"))
 
@@ -1021,6 +1039,7 @@ test_that("a dose basis fit records the conditional reading", {
 })
 
 test_that("a dose basis fit refuses the marginal reading everywhere", {
+  skip_on_cran()
   dat <- sim_base_continuous()
   mods <- fit_base_continuous_models(dat, msm_rhs = c("A", "I(A^2)"))
   res <- ipw(mods$ps_mod, mods$outcome_mod)

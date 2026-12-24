@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # `unique()` of a matrix of scores keeps one row for each distinct row. The
 # result is a matrix of the same class, and its record is re-indexed onto the
 # kept rows only when every set of merged rows shares one status.

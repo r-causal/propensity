@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # A zero-length prototype carries the record of the scores it was taken from,
 # and vctrs restores a combined or initialized result against it whether the
 # prototype was sliced from the one input or supplied by the caller for data

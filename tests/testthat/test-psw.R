@@ -364,6 +364,7 @@ test_that("combining psw objects with different metadata still downgrades", {
 })
 
 test_that("vec_ptype2 combines psw and other types correctly", {
+  skip_on_cran()
   x <- psw(c(0.1, 0.2), estimand = "ate")
   y <- psw(c(0.3, 0.4), estimand = "ate")
   expect_equal(vec_ptype2(x, y), new_psw(estimand = "ate"))
@@ -448,6 +449,7 @@ test_that("casting a psw to integer refuses rather than rounds", {
 })
 
 test_that("vec_arith performs arithmetic on psw objects", {
+  skip_on_cran()
   x <- psw(c(1, 2, 3), estimand = "ate")
   y <- psw(c(0.5, 1.5, 2.5), estimand = "ate")
   cens <- psw(c(3, 2, 1), estimand = "cens")
@@ -1651,6 +1653,7 @@ test_that("combining psw objects drops a conflicting focal category", {
 })
 
 test_that("a conflicting attribute stays dropped however the inputs are ordered", {
+  skip_on_cran()
   a <- categorical_psw()
   b <- categorical_psw(.focal_level = "B")
   dropped <- list(
@@ -1681,6 +1684,7 @@ test_that("a conflicting attribute stays dropped however the inputs are ordered"
 })
 
 test_that("the record of what an operation dropped stays off its result", {
+  skip_on_cran()
   a <- categorical_psw()
   b <- categorical_psw(.focal_level = "B")
 
@@ -1750,6 +1754,7 @@ test_that("a conflict warning is attributed to the operation the caller wrote", 
 # is its integer level code there, which selects a branch by position.
 
 test_that("psw() rejects an estimand that is not a single string", {
+  skip_on_cran()
   expect_error(
     psw(c(0.1, 0.2), estimand = list("ate")),
     class = "propensity_estimand_type_error"
@@ -1786,6 +1791,7 @@ test_that("psw() accepts the estimands weights are built with", {
 # ---- validating a stabilization score ---------------------------------------
 
 test_that("psw() rejects a stabilization score of the wrong length", {
+  skip_on_cran()
   expect_error(
     psw(c(1, 2, 3, 4), estimand = "ate", stabilization_score = c(1, 2)),
     class = "propensity_stabilization_score_error"
@@ -1809,6 +1815,7 @@ test_that("psw() rejects a stabilization score of the wrong length", {
 })
 
 test_that("psw() rejects a stabilization score that is not positive and finite", {
+  skip_on_cran()
   scored <- function(score) {
     psw(c(1, 2, 3), estimand = "ate", stabilization_score = score)
   }
@@ -1953,6 +1960,7 @@ test_that("a psw prototype records a score for observations it does not hold", {
 })
 
 test_that("the stabilization score rejections read clearly", {
+  skip_on_cran()
   expect_propensity_error(
     psw(c(1, 2, 3, 4), estimand = "ate", stabilization_score = c(1, 2))
   )

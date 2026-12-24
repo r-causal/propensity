@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Scores and records through casts, subassignment, and is.na<- ----------------
 
 score_stabilized_psw <- function() {

@@ -200,6 +200,7 @@ test_that("the adaptive bound on weights from a trimmed score counts the kept un
 })
 
 test_that("bounds supplied to the adaptive method are ignored with a warning", {
+  skip_on_cran()
   x <- c(rep(1.5, 16), 0.01, 2, 5, 9)
   w <- psw(x, estimand = "ate")
   plain <- wt_trunc(w)
@@ -339,6 +340,7 @@ test_that("an integer bound is recorded as the same double as its numeric twin",
 })
 
 test_that("method = 'wt' refuses a bound it cannot apply", {
+  skip_on_cran()
   w <- psw(c(1.2, 4, 1.5, 2.1, 3.5), estimand = "ate")
 
   expect_error(
@@ -456,6 +458,7 @@ test_that("method = 'pctl' bounds the lower tail only when asked to", {
 })
 
 test_that("method = 'pctl' refuses an upper probability below one half and names both readings", {
+  skip_on_cran()
   w <- pctl_weights()
 
   expect_error(
@@ -470,6 +473,7 @@ test_that("method = 'pctl' refuses an upper probability below one half and names
 })
 
 test_that("method = 'pctl' refuses probabilities outside their half of the unit interval", {
+  skip_on_cran()
   w <- pctl_weights()
 
   expect_error(
@@ -576,6 +580,7 @@ test_that("method = 'count' moves only the weights above a tied bound", {
 })
 
 test_that("method = 'count' refuses counts that meet or cross", {
+  skip_on_cran()
   # Nine weights are present. Bounding the four smallest and the four largest
   # leaves one weight, which would have to be both the next one up and the
   # next one down.
@@ -603,6 +608,7 @@ test_that("method = 'count' refuses counts that meet or cross", {
 })
 
 test_that("method = 'count' refuses a count it cannot apply", {
+  skip_on_cran()
   # Nine weights are present, so a count of nine leaves no next one down.
   w <- psw(c(3, 9, 1, 7, 2, 7.5, 4, NA, 0.5, 6), estimand = "ate")
 
@@ -802,6 +808,7 @@ test_that("a subset re-indexes the record and prints the truncation counts", {
 })
 
 test_that("wt_trunc() refuses input that is not weights", {
+  skip_on_cran()
   expect_error(wt_trunc(c("a", "b")), class = "propensity_type_error")
   expect_error(wt_trunc(list(1, 2)), class = "propensity_error")
 
@@ -809,6 +816,7 @@ test_that("wt_trunc() refuses input that is not weights", {
 })
 
 test_that("wt_trunc() refuses a matrix of weights", {
+  skip_on_cran()
   weights <- matrix(c(1, 2, 3, 40), nrow = 2)
 
   expect_error(
@@ -821,6 +829,7 @@ test_that("wt_trunc() refuses a matrix of weights", {
 })
 
 test_that("wt_trunc() refuses propensity scores", {
+  skip_on_cran()
   # A trimmed, truncated, or calibrated score is a score rather than a weight.
   # The refusal points to building weights from it first, or to bounding the
   # score itself with `ps_trunc()`.
@@ -853,6 +862,7 @@ test_that("wt_trunc() refuses propensity scores", {
 })
 
 test_that("the data-driven methods refuse fewer than two weights", {
+  skip_on_cran()
   inputs <- list(
     empty = psw(double(), estimand = "ate"),
     all_missing = psw(c(NA_real_, NA_real_), estimand = "ate"),
@@ -898,6 +908,7 @@ test_that("an absolute bound on no weights leaves an empty record", {
 })
 
 test_that("truncating truncated weights warns and returns them unchanged", {
+  skip_on_cran()
   w <- psw(c(1.2, 4, 1.5, 2.1, 3.5), estimand = "ate")
   once <- wt_trunc(w, method = "wt", upper = 3)
 
@@ -1094,6 +1105,7 @@ test_that("the footer names each method's argument and its realized bounds", {
 })
 
 test_that("truncated weights print their bound and count", {
+  skip_on_cran()
   w <- psw(c(0.5, 1, 4, 2, 25, NA, 0.02), estimand = "ate")
 
   expect_snapshot({
@@ -1139,6 +1151,7 @@ weightit_trim <- function(x, ...) {
 }
 
 test_that("a count of the largest weights agrees with WeightIt::trim()", {
+  skip_on_cran()
   skip_if_not_installed("WeightIt")
   w <- binary_wt_trunc_weights()
   expect_false(anyNA(w))

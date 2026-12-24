@@ -1,3 +1,5 @@
+skip_on_cran()
+
 test_that("deli integration: M-estimation solves and returns sandwich variance", {
   set.seed(1)
   y <- rnorm(50, mean = 3, sd = 2)

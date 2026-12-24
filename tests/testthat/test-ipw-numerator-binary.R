@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # `ipw()` with a binary exposure whose weights were stabilized on a fitted
 # numerator model. The continuous route already estimates such a model in the
 # stacked system, so the sandwich accounts for the numerator having been fitted

@@ -326,6 +326,7 @@ test_that("a lower grid of matching length is paired element by element", {
 })
 
 test_that("a lower grid of any other length is refused", {
+  skip_on_cran()
   w <- hand_weights()
 
   expect_error(
@@ -349,6 +350,7 @@ test_that("a lower grid of any other length is refused", {
 # ---- the bounds refused ------------------------------------------------------
 
 test_that("the absolute and count grids need upper, as wt_trunc() does", {
+  skip_on_cran()
   w <- hand_weights()
 
   for (method in c("wt", "count")) {
@@ -368,6 +370,7 @@ test_that("the absolute and count grids need upper, as wt_trunc() does", {
 })
 
 test_that("one invalid bound refuses the whole grid with wt_trunc()'s class", {
+  skip_on_cran()
   # A grid is refused as a whole rather than reported with a missing row, so a
   # typo in one bound cannot pass unnoticed in a table of many.
   w <- hand_weights()
@@ -441,6 +444,7 @@ test_that("one invalid bound refuses the whole grid with wt_trunc()'s class", {
 })
 
 test_that("an empty grid is refused", {
+  skip_on_cran()
   w <- hand_weights()
 
   expect_error(
@@ -470,6 +474,7 @@ test_that("a misspelled argument is an error", {
 })
 
 test_that("the adaptive method is not a grid method", {
+  skip_on_cran()
   # The adaptive rule fixes a single bound from the number of weights, so there
   # is nothing to vary over.
   w <- hand_weights()
@@ -548,6 +553,7 @@ test_that("a pctl grid refuses fewer than two weights present, as wt_trunc() doe
 })
 
 test_that("a grid over no weights is refused under every method", {
+  skip_on_cran()
   # With no weight present there is no range or mean to report, so the grid is
   # refused before any summary is taken, whatever the method.
   inputs <- list(
@@ -616,6 +622,7 @@ test_that("a zero weight makes the range ratio infinite", {
 # ---- inputs refused ----------------------------------------------------------
 
 test_that("propensity scores are refused, as wt_trunc() refuses them", {
+  skip_on_cran()
   dat <- sensitivity_data(n = 200)
   ps <- stats::fitted(binary_sensitivity_fit(dat))
   scores <- list(
@@ -645,6 +652,7 @@ test_that("input that is not weights is refused", {
 })
 
 test_that("a matrix of weights is refused", {
+  skip_on_cran()
   weights <- matrix(c(1, 2, 3, 40), nrow = 2)
 
   expect_error(wt_trunc_sensitivity(weights), class = "propensity_type_error")
@@ -657,6 +665,7 @@ test_that("a matrix of weights is refused", {
 })
 
 test_that("a grid that is not an atomic vector is refused", {
+  skip_on_cran()
   w <- hand_weights()
 
   expect_error(
@@ -678,6 +687,7 @@ test_that("a grid that is not an atomic vector is refused", {
 })
 
 test_that("weights that are already truncated are refused", {
+  skip_on_cran()
   # A grid over weights that were already bounded would report a reference row
   # that is not the untruncated weights, so it is refused rather than
   # returned. The refusal points back to the original weights.

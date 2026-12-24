@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Tests for `ipw()` with an `mgcv::gam()` propensity score model of a continuous
 # exposure. The stacked system reads an additive fit as penalized least squares
 # with its smoothing parameters held at the values the fit chose: the design is

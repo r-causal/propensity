@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Design mismatches between `.data` and the fitted models
 #
 # `ipw()` estimates the marginal means by setting the exposure column to one

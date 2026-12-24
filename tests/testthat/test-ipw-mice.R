@@ -170,6 +170,7 @@ test_that("mice::pool() combines binary mestimation ipw results", {
 # ---- categorical: the grouping the contrast column carries ------------------
 
 test_that("mice::pool() groups categorical ipw results by term and contrast", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   skip_if_not_installed("nnet")
   imp <- mice_impute(mice_categorical_data(), seed = 2)
@@ -216,6 +217,7 @@ test_that("mice::pool() groups categorical ipw results by term and contrast", {
 # ---- continuous -------------------------------------------------------------
 
 test_that("mice::pool() combines continuous ipw results", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_continuous_data(), seed = 3)
   fits <- fit_mice_continuous(imp)
@@ -243,6 +245,7 @@ test_that("mice::pool() combines continuous ipw results", {
 # ---- linearization: the degrees of freedom it does not record ---------------
 
 test_that("mice::pool() combines linearization estimates but reports no df", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_binary_data(), seed = 1)
   fits <- fit_mice_binary(imp, se_method = "linearization")
@@ -278,6 +281,7 @@ test_that("mice::pool() combines linearization estimates but reports no df", {
 # ---- robust: the diagnostic route pools as the linearization route does -----
 
 test_that("robust results pool like linearization ones and keep the method name", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_binary_data(), seed = 1)
   fits <- fit_mice_binary(imp, se_method = "robust")
@@ -310,6 +314,7 @@ test_that("robust results pool like linearization ones and keep the method name"
 # ---- the conditional reading ------------------------------------------------
 
 test_that("mice::pool() combines a conditional reading by coefficient", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_binary_data(), seed = 1)
   fits <- with(imp, {
@@ -371,6 +376,7 @@ test_that("pool_ipw() combines ipw results fitted to imputed data", {
 })
 
 test_that("pool_ipw() keeps the contrast labels of a categorical result", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   skip_if_not_installed("nnet")
   imp <- mice_impute(mice_categorical_data(), seed = 2)
@@ -394,6 +400,7 @@ test_that("pool_ipw() keeps the contrast labels of a categorical result", {
 })
 
 test_that("pool_ipw() reports degrees of freedom a linearization fit lacks", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_binary_data(), seed = 1)
   fits <- fit_mice_binary(imp, se_method = "linearization")
@@ -419,6 +426,7 @@ test_that("pool_ipw() reports degrees of freedom a linearization fit lacks", {
 # that survives the pooling but not the imputation loop would show up.
 
 test_that("pool_ipw() carries both readings of an mestimation workflow", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_binary_data(), seed = 1)
   fits <- fit_mice_binary(imp)
@@ -442,6 +450,7 @@ test_that("pool_ipw() carries both readings of an mestimation workflow", {
 })
 
 test_that("pool_ipw() records the reading a linearization workflow lacks", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_binary_data(), seed = 1)
   fits <- fit_mice_binary(imp, se_method = "linearization")
@@ -583,6 +592,7 @@ mice_completed <- function(imp) {
 }
 
 test_that("pool_ipw() keys grouped binary results by effect and subgroup", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_by_data(), seed = 11)
   fits <- fit_mice_by(imp)
@@ -658,6 +668,7 @@ test_that("pool_ipw() keys grouped binary results by effect and subgroup", {
 })
 
 test_that("pool_ipw() applies Rubin's rules within each subgroup", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_by_data(), seed = 11)
   fits <- fit_mice_by(imp)
@@ -754,6 +765,7 @@ test_that("pool_ipw() applies Rubin's rules within each subgroup", {
 })
 
 test_that("pool_ipw() keys grouped categorical results by effect, contrast, and subgroup", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   skip_if_not_installed("nnet")
   imp <- mice_impute(mice_by_categorical_data(), seed = 12)
@@ -791,6 +803,7 @@ test_that("pool_ipw() keys grouped categorical results by effect, contrast, and 
 })
 
 test_that("pool_ipw() refuses results whose subgroups disagree", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_by_data(), seed = 11)
   completed <- mice_completed(imp)
@@ -854,6 +867,7 @@ test_that("pool_ipw() refuses results whose subgroups disagree", {
 })
 
 test_that("the tidiers of a pooled grouped result carry the subgroup column", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_by_data(), seed = 11)
   pooled <- pool_ipw(fit_mice_by(imp))
@@ -891,6 +905,7 @@ test_that("the tidiers of a pooled grouped result carry the subgroup column", {
 })
 
 test_that("pooling grouped results leaves the conditional reading ungrouped", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   imp <- mice_impute(mice_by_data(), seed = 11)
   completed <- mice_completed(imp)

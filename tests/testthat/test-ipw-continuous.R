@@ -197,6 +197,7 @@ test_that("ipw() continuous point estimate equals the MSM exposure coefficient",
 # ---- estimates table shape and effect labels --------------------------------
 
 test_that("ipw() continuous labels the effect by the outcome link", {
+  skip_on_cran()
   dat <- sim_continuous()
 
   # identity link: a single slope, the eight-column contract, no contrast
@@ -317,6 +318,7 @@ continuous_numerator_fits <- function(dat) {
 }
 
 test_that("ipw() reports the same estimate from a numerator model and its score", {
+  skip_on_cran()
   dat <- sim_continuous()
   fits <- continuous_numerator_fits(dat)
 
@@ -346,6 +348,7 @@ test_that("ipw() reports the same estimate from a numerator model and its score"
 })
 
 test_that("ipw() stacks the numerator model it was given", {
+  skip_on_cran()
   dat <- sim_continuous()
   fits <- continuous_numerator_fits(dat)
 
@@ -391,6 +394,7 @@ test_that("ipw() stacks the numerator model it was given", {
 })
 
 test_that("a stacked numerator model reports a different standard error", {
+  skip_on_cran()
   dat <- sim_continuous()
   fits <- continuous_numerator_fits(dat)
 
@@ -446,6 +450,7 @@ test_that("ipw() continuous rejects estimands other than ate", {
 # ---- MSM guard --------------------------------------------------------------
 
 test_that("ipw() continuous rejects an MSM term that reads a covariate", {
+  skip_on_cran()
   dat <- sim_continuous()
   mods <- fit_continuous_models(dat, msm_rhs = c("A", "A:x1"))
 
@@ -496,6 +501,7 @@ test_that("ipw() continuous reports the conditional reading for a curve", {
 })
 
 test_that("ipw() continuous refuses the marginal reading of a curve", {
+  skip_on_cran()
   dat <- sim_continuous()
   curve <- fit_continuous_models(dat, msm_rhs = c("A", "I(A^2)"))
 
@@ -519,6 +525,7 @@ test_that("ipw() continuous refuses the marginal reading of a curve", {
 })
 
 test_that("ipw() continuous leaves a single exposure term marginal", {
+  skip_on_cran()
   dat <- sim_continuous()
 
   # One design column is one slope, and that slope is the dose response
@@ -656,6 +663,7 @@ test_that("ipw() rejects linearization for a continuous exposure", {
 })
 
 test_that("ipw() rejects robust standard errors for a continuous exposure", {
+  skip_on_cran()
   dat <- sim_continuous()
 
   # A continuous exposure reports the marginal structural model's own
@@ -888,6 +896,7 @@ test_that("continuous reconstructs the ps design from .data when the fit frame i
 })
 
 test_that("continuous errors informatively when the outcome model frame is gone", {
+  skip_on_cran()
   # The companion to the binary and categorical pins in test-ipw-mestimation.R.
   # The guard lives in the weight extraction every ipw() method runs first, so
   # the continuous route gets it by sharing that helper rather than by having
@@ -981,6 +990,7 @@ test_that("ipw() continuous rejects a .data with too few rows", {
 # ---- weight-consistency hint wording ----------------------------------------
 
 test_that("the continuous weight-consistency error names no focal level", {
+  skip_on_cran()
   dat <- sim_continuous()
   mods <- fit_continuous_models(dat)
   spec <- ipw_spec_continuous(mods$ps_mod, mods$outcome_mod)
@@ -1005,6 +1015,7 @@ test_that("the continuous weight-consistency error names no focal level", {
 })
 
 test_that("ipw() refuses continuous weights built with an observation-level `.sigma`", {
+  skip_on_cran()
   dat <- sim_continuous()
   ps_mod <- lm(A ~ x1 + x2, data = dat)
 
@@ -1162,6 +1173,7 @@ continuous_lhs_outcome <- function(dat, ps_mod, exposure) {
 }
 
 test_that("a matrix-response continuous propensity model is rejected on its shape", {
+  skip_on_cran()
   dat <- continuous_lhs_data()
   ps_mod <- lm(cbind(A1, A2) ~ x1 + x2, data = dat)
   ps_ok <- lm(A ~ x1 + x2, data = dat)
@@ -1191,6 +1203,7 @@ test_that("a matrix-response continuous propensity model is rejected on its shap
 })
 
 test_that("a transformed continuous propensity response is rejected on both routes", {
+  skip_on_cran()
   dat <- continuous_lhs_data()
   ps_mod <- lm(log(Apos) ~ x1 + x2, data = dat)
   outcome_mod <- continuous_lhs_outcome(dat, ps_mod, log(dat$Apos))
@@ -1220,6 +1233,7 @@ test_that("a transformed continuous propensity response is rejected in the spec"
 })
 
 test_that("the lm and gaussian glm propensity routes reject a transformed response alike", {
+  skip_on_cran()
   dat <- continuous_lhs_data()
   ps_lm <- lm(log(Apos) ~ x1 + x2, data = dat)
   ps_glm <- glm(log(Apos) ~ x1 + x2, data = dat, family = gaussian())
@@ -1507,6 +1521,7 @@ test_that("ipw() stacks a Hampel propensity model at its own coefficients", {
 })
 
 test_that("ipw() reads a redescending psi's constants off the fit", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   dat <- sim_continuous_outliers()
 
@@ -1560,6 +1575,7 @@ test_that("ipw() reads a redescending psi's constants off the fit", {
 })
 
 test_that("the MM method stays refused now that the bisquare is written", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   dat <- sim_continuous_outliers()
 
@@ -1699,6 +1715,7 @@ test_that("the robust psi refusal names the psi it found and the remedy", {
 })
 
 test_that("ipw() refuses the MM method as an equation it cannot write", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   dat <- sim_continuous_outliers()
 
@@ -1716,6 +1733,7 @@ test_that("ipw() refuses the MM method as an equation it cannot write", {
 })
 
 test_that("ipw() refuses the MM method named through a variable", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   dat <- sim_continuous_outliers()
 
@@ -1735,6 +1753,7 @@ test_that("ipw() refuses the MM method named through a variable", {
 })
 
 test_that("the MM refusal names the method and the psi it finishes on", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   dat <- sim_continuous_outliers()
 
@@ -1746,6 +1765,7 @@ test_that("the MM refusal names the method and the psi it finishes on", {
 })
 
 test_that("ipw() refuses the MM method whose psi it cannot name", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   dat <- sim_continuous_outliers()
 
@@ -1800,6 +1820,7 @@ test_that("ipw() refuses a robust fit that did not converge", {
 })
 
 test_that("the robust convergence refusal names the arguments that fix it", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   dat <- sim_continuous_outliers()
 
@@ -1846,6 +1867,7 @@ test_that("ipw() takes a robust fit's own scale as a fixed spread", {
 })
 
 test_that("ipw() continuous refuses an lm subclass it does not know", {
+  skip_on_cran()
   dat <- sim_continuous()
   mods <- fit_continuous_models(dat)
 
@@ -1865,6 +1887,7 @@ test_that("ipw() continuous refuses an lm subclass it does not know", {
 })
 
 test_that("the unknown-subclass error names the classes that are supported", {
+  skip_on_cran()
   dat <- sim_continuous()
   mods <- fit_continuous_models(dat)
   unknown <- structure(mods$ps_mod, class = c("mymodel", "lm"))
@@ -1873,6 +1896,7 @@ test_that("the unknown-subclass error names the classes that are supported", {
 })
 
 test_that("ipw() refuses a propensity model fit without a formula", {
+  skip_on_cran()
   dat <- sim_continuous()
 
   # A robust fit through the matrix interface records no formula and no terms.
@@ -1898,6 +1922,7 @@ test_that("ipw() refuses a propensity model fit without a formula", {
 })
 
 test_that("ipw() refuses a propensity link it cannot write the score for", {
+  skip_on_cran()
   dat <- sim_continuous_positive()
 
   # An identity link is least squares and a log link is the score deli writes
@@ -1916,6 +1941,7 @@ test_that("ipw() refuses a propensity link it cannot write the score for", {
 })
 
 test_that("the continuous propensity-link error names the link and the remedy", {
+  skip_on_cran()
   dat <- sim_continuous_positive()
   ps_mod <- glm(A ~ x1 + x2, data = dat, family = gaussian(link = "inverse"))
   wts <- continuous_weights(as.double(fitted(ps_mod)), dat$A)
@@ -1962,6 +1988,7 @@ test_that("ipw() refuses a non-gaussian glm dose model by its family", {
 })
 
 test_that("ipw() refuses a non-gaussian gam dose model by its family", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   dat <- sim_continuous_positive()
 
@@ -2100,6 +2127,7 @@ test_that("ipw() continuous point estimates match the MSM coefficient for every 
 })
 
 test_that("the weights ipw() rebuilds at its seed are the weights it was given", {
+  skip_on_cran()
   dat <- sim_continuous()
 
   # The preflight compares the two at a relative tolerance of 1e-6 before
@@ -2141,6 +2169,7 @@ test_that("a log-link propensity model rebuilds its weights at the seed too", {
 })
 
 test_that("an integrated numerator stacks no marginal moments", {
+  skip_on_cran()
   dat <- sim_continuous()
   mods <- fit_continuous_models(dat, numerator = "integrated")
 
@@ -2503,6 +2532,7 @@ test_that("ipw() continuous m-estimation standard errors match WeightIt", {
 # ---- a spread estimated by maximum likelihood -------------------------------
 
 test_that("ipw() solves the scale equation of a t spread by maximum likelihood", {
+  skip_on_cran()
   dat <- sim_continuous()
   ps_mod <- lm(A ~ x1 + x2, data = dat)
   scale <- t_scale_mle(dat$A - as.double(fitted(ps_mod)), df = 6)
@@ -2576,6 +2606,7 @@ test_that("ipw_spec_continuous reads a maximum likelihood spread off the weights
 })
 
 test_that("ipw() refuses a numerator model whose score it cannot write", {
+  skip_on_cran()
   skip_if_not_installed("MASS")
 
   # The numerator model joins the stack the way the propensity score model
@@ -2600,6 +2631,7 @@ test_that("ipw() refuses a numerator model whose score it cannot write", {
 })
 
 test_that("ipw() refuses a numerator model fit with case weights", {
+  skip_on_cran()
   # The stabilization block writes the numerator model's unweighted score, the
   # same score every other model in the stack is written at, so a fit made under
   # case weights is not at the root of the row seeded for it and the solve would
@@ -2632,6 +2664,7 @@ test_that("ipw() refuses a numerator model fit with case weights", {
 })
 
 test_that("ipw() refuses a numerator model of another response", {
+  skip_on_cran()
   # The block the numerator model contributes reads the exposure the propensity
   # score model reads, so a model of anything else would sit away from the root
   # of the row seeded for it and the solve would move it, reporting a numerator
@@ -2646,6 +2679,7 @@ test_that("ipw() refuses a numerator model of another response", {
 })
 
 test_that("ipw() refuses a numerator model fit to other observations", {
+  skip_on_cran()
   # The models here were fit under `na.exclude` to a frame with a hole in `x1`,
   # so they analyzed the rows complete over it while the numerator model, which
   # reads a complete column, analyzed every row. The weights are built at the
@@ -2673,6 +2707,7 @@ test_that("ipw() refuses a numerator model fit to other observations", {
 })
 
 test_that("ipw() refuses a numerator model with a dropped coefficient", {
+  skip_on_cran()
   # The stabilization block multiplies the numerator model's coefficients
   # against its design, exactly as the propensity score block multiplies its
   # own, so a column the fit could not separate from the others leaves every
@@ -2763,6 +2798,7 @@ continuous_numerator_data_fits <- function(
 }
 
 test_that("a continuous numerator design is restricted to the rows .data keeps", {
+  skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   fits <- continuous_numerator_data_fits(dat, msm_rhs = c("A", "w"))
   kept <- !is.na(dat$w)
@@ -2796,6 +2832,7 @@ test_that("a continuous numerator design is restricted to the rows .data keeps",
 })
 
 test_that("a stacked continuous numerator block solves over the rows .data keeps", {
+  skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   fits <- continuous_numerator_data_fits(dat, msm_rhs = c("A", "w"))
   kept <- !is.na(dat$w)
@@ -2840,6 +2877,7 @@ test_that("a stacked continuous numerator block solves over the rows .data keeps
 })
 
 test_that("a numerator model's spread is stacked at the scale its family asks for", {
+  skip_on_cran()
   dat <- sim_continuous()
   num_mod <- lm(A ~ x1, data = dat)
   fits <- fit_continuous_models(
@@ -2898,6 +2936,7 @@ continuous_numerator_grouping <- function(dat) {
 }
 
 test_that("a continuous numerator covariate supplied as a factor where the fit read a number is refused", {
+  skip_on_cran()
   dat <- sim_continuous_numerator()
   fits <- continuous_numerator_data_fits(dat)
 
@@ -2924,6 +2963,7 @@ test_that("a continuous numerator covariate supplied as a factor where the fit r
 })
 
 test_that("a continuous numerator covariate supplied as a number where the fit read a factor is refused", {
+  skip_on_cran()
   dat <- sim_continuous_numerator()
   dat$v <- continuous_numerator_grouping(dat)
 
@@ -3008,6 +3048,7 @@ continuous_numerator_gone_fits <- function(dat, numerator) {
 }
 
 test_that("a continuous numerator model whose data is gone asks for .data", {
+  skip_on_cran()
   dat <- sim_continuous_numerator()
   gone <- continuous_numerator_frame_gone(dat)
 
@@ -3028,6 +3069,7 @@ test_that("a continuous numerator model whose data is gone asks for .data", {
 })
 
 test_that("a continuous numerator model whose data is gone is rebuilt from .data", {
+  skip_on_cran()
   dat <- sim_continuous_numerator()
   gone <- continuous_numerator_frame_gone(dat)
 
@@ -3186,6 +3228,7 @@ test_that("a fixed stabilization score passes the preflight over the rows .data 
 })
 
 test_that("a numerator model passes the preflight over the rows .data keeps", {
+  skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   kept <- !is.na(dat$w)
   num_mod <- lm(A ~ v, data = dat)
@@ -3337,6 +3380,7 @@ test_that("the solved continuous moments are the moments of the rows analyzed", 
 # ---- an additive numerator model rebuilt from `.data` -----------------------
 
 test_that("a gam numerator model rebuilt from .data reads its own smooth basis", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   dat <- sim_continuous_numerator()
   num_mod <- mgcv::gam(A ~ s(v), data = dat, method = "REML")
@@ -3369,6 +3413,7 @@ test_that("a gam numerator model rebuilt from .data reads its own smooth basis",
 })
 
 test_that("a gam numerator model is seeded at its own residual moment", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   dat <- sim_continuous_seed_gap()
   kept <- !is.na(dat$w)
@@ -3493,6 +3538,7 @@ test_that("weights whose per-observation score was dropped raise nothing raw", {
 })
 
 test_that("ipw() refuses weights whose score the subset dropped outright", {
+  skip_on_cran()
   dat <- sim_continuous_seed_gap()
   kept <- !is.na(dat$w)
   sub <- dat[kept, ]
@@ -3634,6 +3680,7 @@ continuous_integrated_fits <- function(dat, msm_rhs = c("A", "w")) {
 }
 
 test_that("an integrated numerator passes the preflight over the rows .data keeps", {
+  skip_on_cran()
   dat <- sim_continuous_seed_gap()
   kept <- !is.na(dat$w)
   fits <- continuous_integrated_fits(dat)

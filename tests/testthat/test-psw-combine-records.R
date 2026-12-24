@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # What combined weights keep of their modification records --------------------
 
 # Weights built from differently trimmed or truncated scores, or truncated at

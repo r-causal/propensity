@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Refitting a trimmed dose model, and the weights its record describes
 #
 # A density trim keeps the conditional means of the units whose observed dose

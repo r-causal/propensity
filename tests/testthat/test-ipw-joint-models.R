@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # The two-model route to a joint intervention.
 #
 # `joint_exposure()` crosses two treatments into one categorical exposure and

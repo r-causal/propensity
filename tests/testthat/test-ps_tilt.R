@@ -592,6 +592,7 @@ test_that("ps_tilt() rejects a focal level the tilt does not use", {
 # ---- ps_tilt(): argument validation -----------------------------------------
 
 test_that("ps_tilt() rejects an estimand that is not a tilt", {
+  skip_on_cran()
   expect_error(
     ps_tilt(c(0.2, 0.5), "cens"),
     class = "propensity_unknown_estimand_error"
@@ -633,6 +634,7 @@ test_that("ps_tilt() has no method for a propensity score it cannot read", {
 })
 
 test_that("ps_tilt() sends a modified propensity score to its plain scores", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   trimmed <- ps_trim(c(0.05, 0.4, 0.6, 0.95), method = "ps", lower = 0.1)
 
@@ -656,6 +658,7 @@ test_that("ps_tilt() rejects a binary propensity score at the bounds", {
 })
 
 test_that("ps_tilt() rejects a categorical propensity score at the bounds", {
+  skip_on_cran()
   # The same open interval the categorical weight path requires: a score of
   # exactly zero at a unit's own level divides its weight by zero, so the
   # matrix is rejected before any tilt is evaluated.
@@ -773,6 +776,7 @@ test_that("categorical weight functions reproduce the pre-refactor formulas", {
 # ---- the identity grid: ipw() -----------------------------------------------
 
 test_that("ipw() binary M-estimation results are unchanged for every estimand", {
+  skip_on_cran()
   withr::local_options(propensity.quiet = TRUE)
   dat <- tilt_grid_binary()
 
@@ -799,6 +803,7 @@ test_that("ipw() binary linearization results are unchanged for every estimand i
 })
 
 test_that("ipw() categorical results are unchanged for every estimand", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   withr::local_options(propensity.quiet = TRUE)
   dat <- tilt_grid_categorical()

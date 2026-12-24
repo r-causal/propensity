@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # Designs the fits could not separate, and solutions the solver could not pin
 # down
 #

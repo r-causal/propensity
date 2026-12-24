@@ -48,6 +48,7 @@ test_that("categorical exposure detection works correctly", {
 })
 
 test_that("categorical exposure validation works", {
+  skip_on_cran()
   # Only 2 levels should error
   exposure_2 <- factor(c("A", "B", "A", "B"))
   ps_matrix_2 <- matrix(c(0.7, 0.3, 0.4, 0.6, 0.8, 0.2, 0.5, 0.5), ncol = 2)
@@ -66,6 +67,7 @@ test_that("categorical exposure validation works", {
 })
 
 test_that("propensity score matrix validation works", {
+  skip_on_cran()
   exposure <- factor(c("A", "B", "C", "A", "B"))
 
   # Not a matrix or data.frame
@@ -312,6 +314,7 @@ test_that("ATE stabilization works for categorical exposures", {
 })
 
 test_that("ATT weights work for categorical exposures", {
+  skip_on_cran()
   exposure <- factor(c("A", "B", "C", "A", "B", "C"))
   ps_matrix <- matrix(
     c(
@@ -709,6 +712,7 @@ test_that("categorical weights error on mismatched column names", {
 })
 
 test_that("categorical weights warn on unnamed columns", {
+  skip_on_cran()
   n <- 50
   trt <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
 

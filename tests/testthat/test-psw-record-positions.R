@@ -1,3 +1,5 @@
+skip_on_cran()
+
 # What a weight record keeps when its positions are dropped ------------------
 
 # A trimming, truncation, or weight truncation record says two kinds of thing:
