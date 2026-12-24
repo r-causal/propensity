@@ -346,9 +346,10 @@ the second treatment on the first should be modeled flexibly rather than as a
 single additive term. An additive term satisfies the check, since the check reads
 the formula, but a badly modeled dependence biases the joint weight just as
 invisibly as omitting the term. Above, `e ~ a * l` lets the dependence differ by
-`l` rather than forcing one shift. And a continuous component must be stabilized:
-the unstabilized density ratio has a heavy right tail on its own, and a product
-inherits it.
+`l` rather than forcing one shift. And `wt_joint()` requires a continuous
+component to be stabilized: the unstabilized weight, the inverse of the
+conditional density, has a heavy right tail on its own, and a product inherits
+it.
 
 The factorization check lives on the container. `wt_joint()` checks that its
 two components are weights with compatible lengths, estimands, exposure types,
@@ -370,16 +371,18 @@ make pooling valid: before pooling, check that each analysis estimated the
 same quantities, which an imputation that leaves a treatment level or cell
 empty, or a model that fails to converge, can prevent.
 
-On the joint dose route, where the second treatment is continuous, the
-coefficient surface accepts any coding, and the coding shows up in the
-coefficient names the rows carry. Each row reports the fit's own coefficient
-under whatever coding it was given, so this is not the previous paragraph's
-situation of one estimate under two labels: an ordered factor contributes a
-polynomial contrast column, and the row named for it reports that coefficient,
-which is a different quantity from the indicator's. The vocabulary surface,
-whose rows claim to be the effect at a dose of zero and the slope at the
-reference level, refuses a non-indicator coding outright rather than making
-those claims of a column that does not support them.
+On the joint dose route, where the second treatment is continuous, the coding
+of the first treatment changes which quantities the rows report, not only their
+labels. The coefficient surface accepts any coding and reports each coefficient
+of the fit under the name the fit gives it. This is not the previous
+paragraph's situation of one estimate under two labels: an ordered factor
+contributes a polynomial contrast column, and the row named for that column
+reports its coefficient, which is a different quantity from the coefficient of
+an indicator. The vocabulary surface labels its rows as the effect of the first
+treatment at a dose of zero and the slope of the dose at the reference level.
+Those labels are true only of indicator columns, so the vocabulary surface
+refuses any other coding outright rather than attach them to columns that do
+not support them.
 
 ## Learning more
 

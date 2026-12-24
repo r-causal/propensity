@@ -104,9 +104,11 @@ Set `se_method = "linearization"` for the influence-function method
 (binary exposures with an exposure-only outcome model).
 
 A continuous exposure follows the same three steps. The propensity score
-model is a model of the dose, such as an `lm()`. Its conditional density
-at the observed dose is the generalized propensity score, and by default
-`wt_ate()` divides the marginal density of the dose by it:
+model is a model of the conditional mean of the dose, such as an `lm()`.
+The conditional density of the dose given the covariates, evaluated at
+the observed dose, is the generalized propensity score. By default,
+`wt_ate()` builds stabilized weights by dividing the marginal density at
+each observed dose by its generalized propensity score:
 
 ``` r
 # A dose, and an outcome that depends on it
@@ -154,6 +156,10 @@ Each weight function targets a different population:
 
 ATO and ATM weights are bounded by construction, making them a good
 alternative when ATE weights are highly variable.
+
+Only `wt_ate()` and the censoring weights of `wt_cens()` accept a
+continuous exposure; the other estimands in the table are defined for
+binary and categorical exposures.
 
 ## Learn more
 

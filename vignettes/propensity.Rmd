@@ -297,20 +297,25 @@ ipw(ps_mod, outcome_cont)
 
 ## Next steps
 
-The examples above all use binary exposures. propensity also handles
-continuous and categorical treatments.
+The preceding examples use binary exposures. propensity also supports
+continuous and categorical exposures.
 
 ### Continuous exposures
 
-For a continuous exposure, the propensity score model is a model of the dose
-itself. Its conditional density at the observed dose is the generalized
-propensity score (Hirano and Imbens, 2004; see `?wt_ate` for the reference),
-and the weights are a ratio of densities: the marginal density of the dose over
-that conditional density. `wt_ate()` reads the conditional means from an `lm()`,
-a gaussian `glm()`, an `mgcv::gam()`, or a `MASS::rlm()`, along with the dose
-the model was fit on. The ratio is stabilized by default, since the unstabilized
-version carries the exposure's own units and has a heavy right tail; pass
-`stabilize = FALSE` to turn that off.
+For a continuous exposure, or dose, the propensity score model is a model of
+the conditional mean of the dose given the covariates. The conditional density
+of the dose, evaluated at the observed dose, is the **generalized propensity
+score** (Hirano and Imbens, 2004; see `?wt_ate` for the reference).
+
+`wt_ate()` reads the observed doses and their fitted conditional means from an
+`lm()`, a gaussian `glm()`, a gaussian `mgcv::gam()`, or a `MASS::rlm()`. By
+default it builds stabilized weights: the marginal density at each observed
+dose divided by the generalized propensity score.
+
+Set `stabilize = FALSE` for the inverse of the generalized propensity score
+alone. Those weights carry the units of the exposure and can be highly
+variable, so `wt_ate()` builds them with a message that they are not
+recommended.
 
 ```{r continuous-exposure}
 set.seed(13)
@@ -320,48 +325,63 @@ dat$y_dose <- 1 + 0.4 * dat$a + 0.3 * dat$x1 + rnorm(n)
 ps_dose <- lm(a ~ x1 + x2, data = dat)
 wts_dose <- wt_ate(ps_dose)
 
-# What the weights record about the ratio they are
+# What the weights record about how they were built
 density_meta(wts_dose)
 ```
 
-The default reads that ratio in the normal family, which is a strong claim
-about the residuals of a dose model. `.density` chooses another family, and a
-heavier tail holds down the weight of a unit whose dose the model fits poorly.
-A family is a model of the residual distribution, so its scale is estimated
-under that family rather than by the root mean square, which is the scale of a
-normal alone; `dens_t()` and `dens_laplace()` do that by default:
+By default `wt_ate()` reads both densities in the normal family, which is a
+strong assumption about the residuals of a dose model. If those residuals have
+heavier tails than the normal's, choose another family with `.density`: a
+Student's t or Laplace density can hold down the weight of a unit whose dose
+the model fits poorly. A family is a model of the residual distribution, so
+`dens_t()` and `dens_laplace()` estimate its scale by maximum likelihood under
+that family by default, rather than by the root mean square, which is the
+maximum likelihood scale of the normal alone. The following uses Student's t
+with four degrees of freedom:
 
 ```{r continuous-density}
 wts_t <- wt_ate(ps_dose, .density = dens_t(df = 4))
 summary(wts_t)
 ```
 
-Pass the dose model and a weighted marginal structural model to `ipw()` for
-the dose-response slope. Its standard errors come from M-estimation, which
-stacks the dose model, the density ratio, and the outcome model as one system:
+Pass the dose model and the weighted marginal structural model to `ipw()` to
+estimate the dose-response slope. `ipw()` uses M-estimation, stacking the
+estimating equations of the dose model, the weights, and the outcome model, so
+its standard errors account for the estimation of the dose model and of the
+weights:
 
 ```{r continuous-ipw}
 msm <- lm(y_dose ~ a, data = dat, weights = wts_dose)
 ipw(ps_dose, msm)
 ```
 
-An `mgcv::gam()` dose model is stacked as the penalized least squares it is,
-with its smoothing parameters held at the values the fit chose, so its
-standard errors condition on those values; `?ipw` lists the few additive fits
-it cannot stack. Weights built with a `"kernel"` density have no such system,
-since the bandwidth is chosen from the residuals, and `ipw()` refuses them with
-an error that points at a bootstrap of the whole pipeline written by hand:
-resample the rows, refit the dose model, rebuild the weights with `wt_ate()`,
-and refit the marginal structural model on each resample, then read the spread
-of the slope across the resamples.
+An `mgcv::gam()` dose model is stacked as penalized least squares, with its
+smoothing parameters held at the values the fit chose, so its standard errors
+are conditional on those values; `?ipw` lists the few additive fits it cannot
+stack.
 
-A dose has no propensity score in (0, 1), so `ps_trunc()` has nothing to bound.
-Extreme dose weights have two remedies instead. `wt_trunc()` bounds the weights
-once they are built and keeps every unit; its default bound,
-`sqrt(n) * log(n) / 5` (Gruber et al., 2022), loosens as the sample grows.
-`ps_trim()` with `method = "density"` works on the dose model itself: it sets
-aside the units whose observed dose has the lowest conditional density, here
-the lowest 1%, and `ps_refit()` refits the model on the rest:
+`ipw()` does not support weights built with a `"kernel"` density, whatever
+bandwidth was used, because a kernel estimate is not a differentiable function
+of the dose model's parameters. It refuses them with an error that points to a
+bootstrap of the whole procedure. Resample the rows, and in each resample:
+
+1. Refit the dose model.
+2. Rebuild the weights with `wt_ate()`.
+3. Refit the marginal structural model.
+
+The standard deviation of the slope across the resamples is the bootstrap
+standard error.
+
+A generalized propensity score is a density rather than a probability, so it
+has no bounds of (0, 1) for `ps_trunc()` to truncate it to. Extreme dose
+weights have two other remedies. `wt_trunc()` bounds the weights once they are
+built and keeps every unit; its default upper bound, `sqrt(n) * log(n) / 5`
+(Gruber et al., 2022), loosens as the sample grows. `ps_trim()` with
+`method = "density"` works on the dose model itself: it sets aside the units
+with the lowest estimated conditional density at their observed dose, here the
+lowest 1%, and `ps_refit()` refits the dose model on the units that remain. The
+trimmed object holds the fitted means but not the dose, so supply the dose to
+`wt_ate()`:
 
 ```{r continuous-extreme}
 # Keep every unit and bound the weights. With 100 units the bound is 9.2,
@@ -383,10 +403,10 @@ only the units it keeps. `ipw()` refuses the weights from either, so report an
 interval computed another way. A bootstrap that repeats the whole pipeline in
 each resample accounts for every step; a sandwich that holds the weights fixed
 does not account for the estimated dose model or for a data-dependent bound.
-A heavy weight can also mean the density
-family is wrong, and then a family that fits the residuals, such as
-`dens_t()` above, is the better remedy. See `?wt_trunc` for when to reach for
-which.
+Extreme weights can also mean that the density family fits the residuals
+poorly, and then a family that fits them better, such as `dens_t()` above for
+heavy-tailed residuals, is the better remedy. See `?wt_trunc` for guidance on
+choosing among these approaches.
 
 To see what either remedy recovered, compare effective sample sizes with
 `halfmoon::check_ess()`. It reads weights as columns of a data frame, so add the
