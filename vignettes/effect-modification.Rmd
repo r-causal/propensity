@@ -60,10 +60,12 @@ There is a coincidence result, but it is about one variable analyzed both
 ways, and it needs further assumptions. Within levels of a set of covariates
 `C`, effect modification of `A` by `V` and interaction between `A` and `V`
 coincide when `C` suffices to control confounding of the effects of both `A`
-and `V` on the outcome (VanderWeele, 2009). Contrasts standardized over the
-whole population, as the ones below are, agree only if in addition `C` has the
-same distribution at each level of `V`, or the effect of `A` does not vary
-with `C`. That says nothing about how effect modification by one variable
+and `V` on the outcome (VanderWeele, 2009). The contrasts below average over
+`C` rather than condition on it: each stratum effect over the distribution of
+`C` in its own stratum of `V`, and the interaction over the whole population.
+Those agree if, in addition, `C` has the same distribution at each level of
+`V`, or the effect of `A` at each level of `V` does not vary with `C`. That
+says nothing about how effect modification by one variable
 relates to interaction with a different one. Those two are free to take any
 pair of values, as the sections below show.
 
@@ -139,8 +141,8 @@ happen if `V` were set. It still needs `v` to be a baseline variable and the
 effect of `a` to be identified within each of its strata, which here holds
 because `l` is the only confounder and the weights adjust for it.
 
-The weights can also be stabilized on the modifier, which makes them less
-variable. With a model saturated in `a` and `v`, as here, the numerator is
+The weights can also be stabilized on the modifier, which typically makes them
+less variable. With a model saturated in `a` and `v`, as here, the numerator is
 constant within each cell and divides out, so the estimates and standard errors
 do not change; `?ipw` describes the recipe and when it matters under **Effect
 modification**.
@@ -208,19 +210,20 @@ in both directions if you adjust one piece of it at a time.
 The population values make the point, so the rest of this section describes
 them rather than the estimates. Make `v` independent of `l` and change nothing
 else. The effect modification contrast goes to zero, because the strata of `v`
-now have the same mix of `l` and there is nothing left for stratifying on `v` to find. The interaction stays
-at 0.50, because `l` had nothing to do with it. Someone who read the effect
-modification result as the interaction would conclude there was no interaction
-when there is one of 0.50, which is why this is the case where conflating the
-two misleads most, not the case where they agree. At n = 2000 a single run
-scatters around that zero with a standard error of about 0.11, so read it as an
-expectation rather than as a number one sample will land on.
+now have the same mix of `l` and there is nothing left for stratifying on `v`
+to find. The interaction stays at 0.50, because `l` had nothing to do with it.
+Someone who read the effect modification result as the interaction would
+conclude there was no interaction when there is one of 0.50, which is why this
+is the case where conflating the two misleads most, not the case where they
+agree. At n = 2000 a single run scatters around that zero with a standard error
+of about 0.11, so read it as an expectation rather than as a number one sample
+will land on.
 
 Now put `v` back and drop the `a * e` term instead, keeping `a * l`. The reverse
 happens: the interaction goes to zero while the effect modification contrast
 stays well away from it, at about 0.83. It falls from 0.91 only because the
-`a * e` term had added to the effect of `a` where `l` is 1, which is where `e`
-is more common. The effect of `a` still differs across strata of `v`, and
+`a * e` term had added more to the effect of `a` where `l` is 1, which is where
+`e` is more common. The effect of `a` still differs across strata of `v`, and
 setting `e` now does nothing to it.
 
 So in the population the pair of effect modification and interaction can be

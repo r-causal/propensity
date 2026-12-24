@@ -304,13 +304,13 @@ continuous and categorical treatments.
 
 For a continuous exposure, the propensity score model is a model of the dose
 itself. Its conditional density at the observed dose is the generalized
-propensity score (Hirano and Imbens, 2004), and the weights are a ratio of
-densities: the marginal density of the dose over that conditional density.
-`wt_ate()` reads the conditional means from an `lm()`, a gaussian `glm()`, an `mgcv::gam()`, or a
-`MASS::rlm()`, along with the dose the model was fit on. The ratio is
-stabilized by default, since the unstabilized version carries the exposure's
-own units and has a heavy right tail; pass `stabilize = FALSE` to turn that
-off.
+propensity score (Hirano and Imbens, 2004; see `?wt_ate` for the reference),
+and the weights are a ratio of densities: the marginal density of the dose over
+that conditional density. `wt_ate()` reads the conditional means from an `lm()`,
+a gaussian `glm()`, an `mgcv::gam()`, or a `MASS::rlm()`, along with the dose
+the model was fit on. The ratio is stabilized by default, since the unstabilized
+version carries the exposure's own units and has a heavy right tail; pass
+`stabilize = FALSE` to turn that off.
 
 ```{r continuous-exposure}
 set.seed(13)
