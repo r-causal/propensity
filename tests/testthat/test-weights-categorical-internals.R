@@ -505,8 +505,9 @@ test_that("check_ps_matrix_range() reads the matrix without copying it", {
 # `stats::complete.cases()` is that scan, and it is the only one the route
 # makes; a call over a matrix holding no missing value has nothing to find.
 count_missing_scans <- function(expr) {
-  scans <- 0L
-  bump <- function() scans <<- scans + 1L
+  seen <- new.env(parent = emptyenv())
+  seen$scans <- 0L
+  bump <- function() seen$scans <- seen$scans + 1L
 
   suppressMessages(trace(
     "complete.cases",
@@ -519,7 +520,7 @@ count_missing_scans <- function(expr) {
   )
 
   force(expr)
-  scans
+  seen$scans
 }
 
 test_that("a matrix with no missing score is not scanned for one", {

@@ -135,16 +135,17 @@ muffle_refit_warning <- function(expr) {
 # report a disagreement once can assert that it reported it once and reported
 # nothing else.
 records_warning_classes <- function(expr) {
-  classes <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$classes <- character()
   value <- withCallingHandlers(
     expr,
     warning = function(cnd) {
-      classes <<- c(classes, class(cnd)[[1]])
+      seen$classes <- c(seen$classes, class(cnd)[[1]])
       invokeRestart("muffleWarning")
     }
   )
 
-  list(value = value, classes = classes)
+  list(value = value, classes = seen$classes)
 }
 
 # A density record holds the specification that evaluates the density, and a

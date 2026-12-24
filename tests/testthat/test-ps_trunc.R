@@ -2085,7 +2085,8 @@ test_that("ps_trunc() refuses scores that are not numbers", {
 # none of its own for an ordinary exposure, so the frame it would report against
 # is only visible from inside detection, which is what the mock is here to read.
 test_that("ps_trunc() hands its own call to exposure-type detection", {
-  detection_call <- NULL
+  seen <- new.env(parent = emptyenv())
+  seen$detection_call <- NULL
   local_mocked_bindings(
     detect_exposure_type = function(
       .exposure,
@@ -2093,7 +2094,7 @@ test_that("ps_trunc() hands its own call to exposure-type detection", {
       announce = TRUE,
       call = rlang::caller_env()
     ) {
-      detection_call <<- call
+      seen$detection_call <- call
       "binary"
     },
     .package = "causalgenerics"
@@ -2108,7 +2109,7 @@ test_that("ps_trunc() hands its own call to exposure-type detection", {
     call = quote(outer_caller())
   )
 
-  expect_identical(detection_call, quote(outer_caller()))
+  expect_identical(seen$detection_call, quote(outer_caller()))
 })
 
 # A binomial additive fit reports its scores as a one-dimensional array. With

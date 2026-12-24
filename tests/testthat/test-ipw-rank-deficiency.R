@@ -272,11 +272,12 @@ test_that("a categorical propensity model keeps a duplicated column", {
   out_dup <- cat_outcome(ps_dup)
   out_plain <- cat_outcome(ps_plain)
 
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$classes <- character()
   res <- withCallingHandlers(
     ipw(ps_dup, out_dup, se_method = "mestimation"),
     warning = function(w) {
-      seen <<- c(seen, class(w)[[1]])
+      raised$classes <- c(raised$classes, class(w)[[1]])
       invokeRestart("muffleWarning")
     }
   )
@@ -284,7 +285,7 @@ test_that("a categorical propensity model keeps a duplicated column", {
     ipw(ps_plain, out_plain, se_method = "mestimation")
   )
 
-  expect_setequal(seen, "propensity_ipw_solver_warning")
+  expect_setequal(raised$classes, "propensity_ipw_solver_warning")
   expect_equal(res$estimates$estimate, ref$estimates$estimate, tolerance = 1e-6)
 })
 
@@ -323,16 +324,17 @@ test_that("ipw() warns in its own terms when the equations have no unique root",
 test_that("the unsolved-equations warning names the effects it applies to", {
   mods <- zero_event_fit()
 
-  cnd <- NULL
+  raised <- new.env(parent = emptyenv())
+  raised$cnd <- NULL
   withCallingHandlers(
     ipw(mods$ps_mod, mods$out, se_method = "mestimation"),
     propensity_ipw_solver_warning = function(w) {
-      cnd <<- w
+      raised$cnd <- w
       invokeRestart("muffleWarning")
     }
   )
 
-  msg <- rank_msg(cnd)
+  msg <- rank_msg(raised$cnd)
   expect_match(msg, "rd", fixed = TRUE)
   expect_match(msg, "log(rr)", fixed = TRUE)
   expect_match(msg, "log(or)", fixed = TRUE)
@@ -342,31 +344,33 @@ test_that("the unsolved-equations warning names the effects it applies to", {
 test_that("the unsolved-equations warning replaces the solver's own", {
   mods <- zero_event_fit()
 
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$classes <- character()
   withCallingHandlers(
     ipw(mods$ps_mod, mods$out, se_method = "mestimation"),
     warning = function(w) {
-      seen <<- c(seen, class(w)[[1]])
+      raised$classes <- c(raised$classes, class(w)[[1]])
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_setequal(seen, "propensity_ipw_solver_warning")
+  expect_setequal(raised$classes, "propensity_ipw_solver_warning")
 })
 
 test_that("the unsolved-equations warning is raised once per fit", {
   mods <- zero_event_fit()
 
-  n_warnings <- 0L
+  raised <- new.env(parent = emptyenv())
+  raised$n_warnings <- 0L
   withCallingHandlers(
     ipw(mods$ps_mod, mods$out, se_method = "mestimation"),
     propensity_ipw_solver_warning = function(w) {
-      n_warnings <<- n_warnings + 1L
+      raised$n_warnings <- raised$n_warnings + 1L
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_identical(n_warnings, 1L)
+  expect_identical(raised$n_warnings, 1L)
 })
 
 test_that("the unsolved-equations warning leaves the estimates in the output", {
@@ -469,19 +473,20 @@ test_that("the no-variance report replaces the ones deli makes", {
   mods <- ill_conditioned_fit()
   expect_false(anyNA(coef(mods$ps_mod)))
 
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$classes <- character()
   withCallingHandlers(
     tryCatch(
       ipw(mods$ps_mod, mods$out, se_method = "mestimation"),
       error = function(e) NULL
     ),
     warning = function(w) {
-      seen <<- c(seen, class(w)[[1]])
+      raised$classes <- c(raised$classes, class(w)[[1]])
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_length(seen, 0L)
+  expect_length(raised$classes, 0L)
 })
 
 test_that("the no-variance error names an exposure arm whose outcome never varies", {
@@ -663,16 +668,17 @@ test_that("the linearization path reports a collapsed standard error too", {
 test_that("the collapsed standard error is reported once per fit", {
   mods <- constant_outcome_fit()
 
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$classes <- character()
   withCallingHandlers(
     ipw(mods$ps_mod, mods$out, se_method = "mestimation"),
     warning = function(w) {
-      seen <<- c(seen, class(w)[[1]])
+      raised$classes <- c(raised$classes, class(w)[[1]])
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_equal(seen, "propensity_ipw_degenerate_se_warning")
+  expect_equal(raised$classes, "propensity_ipw_degenerate_se_warning")
 })
 
 # A gaussian outcome that is constant in one arm and varies in the other, with
@@ -788,19 +794,20 @@ test_that("a fit the solver could not pin down reports that rather than the coll
   dat$y0[dat$g == "c"] <- 0L
   out <- rank_outcome(y0 ~ g, dat, wts)
 
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$classes <- character()
   withCallingHandlers(
     tryCatch(
       ipw(ps_mod, out, se_method = "mestimation"),
       error = function(e) NULL
     ),
     warning = function(w) {
-      seen <<- c(seen, class(w)[[1]])
+      raised$classes <- c(raised$classes, class(w)[[1]])
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_false("propensity_ipw_degenerate_se_warning" %in% seen)
+  expect_false("propensity_ipw_degenerate_se_warning" %in% raised$classes)
 })
 
 test_that("the collapsed standard error report reads in the user's terms", {

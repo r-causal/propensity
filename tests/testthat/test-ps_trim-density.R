@@ -942,13 +942,14 @@ test_that("ps_trim() refuses the deprecated level arguments on a dose model", {
     glm_treated = quote(ps_trim(fit_glm, method = "density", .treated = 1))
   )
   for (kind in names(deprecated)) {
-    warned <- 0L
+    counter <- new.env(parent = emptyenv())
+    counter$warned <- 0L
     with_always_deprecated({
       expect_error(
         withCallingHandlers(
           eval(deprecated[[kind]]),
           lifecycle_warning_deprecated = function(cnd) {
-            warned <<- warned + 1L
+            counter$warned <- counter$warned + 1L
             invokeRestart("muffleWarning")
           }
         ),
@@ -956,7 +957,7 @@ test_that("ps_trim() refuses the deprecated level arguments on a dose model", {
         info = kind
       )
     })
-    expect_identical(warned, 1L, info = kind)
+    expect_identical(counter$warned, 1L, info = kind)
   }
 })
 

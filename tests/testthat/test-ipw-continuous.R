@@ -803,7 +803,8 @@ test_that("the gaussian glm ps_link rejection deprecates nothing", {
   # The signal is forced unconditionally, so the empty record below is evidence
   # that this path raises nothing rather than that something else reached the
   # `ipw(ps_link)` id first.
-  deprecations <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$deprecations <- character()
   err <- with_always_deprecated(
     withCallingHandlers(
       expect_error(
@@ -811,13 +812,13 @@ test_that("the gaussian glm ps_link rejection deprecates nothing", {
         class = "propensity_ipw_link_error"
       ),
       lifecycle_warning_deprecated = function(cnd) {
-        deprecations <<- c(deprecations, conditionMessage(cnd))
+        seen$deprecations <- c(seen$deprecations, conditionMessage(cnd))
         rlang::cnd_muffle(cnd)
       }
     )
   )
 
-  expect_length(deprecations, 0)
+  expect_length(seen$deprecations, 0)
 
   msg <- gsub("[[:space:]]+", " ", conditionMessage(err))
   expect_match(msg, "continuous propensity score model", fixed = TRUE)
@@ -3475,19 +3476,20 @@ test_that("weights whose per-observation score was dropped raise nothing raw", {
   # weights were recorded at, divided into a density read over the rows that
   # remain, recycles, and base R's report of that recycling names nothing the
   # caller wrote and precedes whatever `ipw()` says next.
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$messages <- character()
   withCallingHandlers(
     tryCatch(
       ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
       error = function(e) e
     ),
     warning = function(w) {
-      seen <<- c(seen, conditionMessage(w))
+      raised$messages <- c(raised$messages, conditionMessage(w))
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_equal(seen, character())
+  expect_equal(raised$messages, character())
 })
 
 test_that("ipw() refuses weights whose score the subset dropped outright", {
@@ -3523,16 +3525,17 @@ test_that("ipw() refuses weights whose score the subset dropped outright", {
   ps_kept <- lm(A ~ x1, data = sub)
   outcome_kept <- lm(yc ~ A + w, data = sub, weights = wts_kept)
 
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$messages <- character()
   cnd <- withCallingHandlers(
     tryCatch(ipw(ps_kept, outcome_kept), error = function(e) e),
     warning = function(w) {
-      seen <<- c(seen, conditionMessage(w))
+      raised$messages <- c(raised$messages, conditionMessage(w))
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_equal(seen, character())
+  expect_equal(raised$messages, character())
   expect_s3_class(cnd, "propensity_ipw_stabilization_score_error")
   expect_match(
     gsub("[[:space:]]+", " ", conditionMessage(cnd)),

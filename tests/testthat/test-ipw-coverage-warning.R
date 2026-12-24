@@ -35,17 +35,21 @@ coverage_warning_class <- "propensity_ipw_stabilizer_coverage_warning"
 # formats at the console width, so a fragment that a message contains can be
 # split across lines in the string the condition carries.
 catch_coverage_warnings <- function(expr) {
-  messages <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$messages <- character()
 
   value <- withCallingHandlers(
     expr,
     propensity_ipw_stabilizer_coverage_warning = function(cnd) {
-      messages <<- c(messages, gsub("\\s+", " ", conditionMessage(cnd)))
+      seen$messages <- c(
+        seen$messages,
+        gsub("\\s+", " ", conditionMessage(cnd))
+      )
       invokeRestart("muffleWarning")
     }
   )
 
-  list(value = value, messages = messages)
+  list(value = value, messages = seen$messages)
 }
 
 # ---- binary ------------------------------------------------------------------

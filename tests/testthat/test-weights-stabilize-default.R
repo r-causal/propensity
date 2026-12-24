@@ -129,7 +129,8 @@ test_that("the continuous alert is raised once for one call", {
   dat <- stabilize_default_data
 
   withr::local_options(propensity.quiet = FALSE)
-  messages <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$messages <- character()
   withCallingHandlers(
     wt_ate(
       dat$mu,
@@ -138,12 +139,12 @@ test_that("the continuous alert is raised once for one call", {
       stabilize = FALSE
     ),
     message = function(cnd) {
-      messages <<- c(messages, conditionMessage(cnd))
+      seen$messages <- c(seen$messages, conditionMessage(cnd))
       invokeRestart("muffleMessage")
     }
   )
 
-  expect_length(messages, 1L)
+  expect_length(seen$messages, 1L)
 })
 
 # ---- the binary and categorical defaults ------------------------------------

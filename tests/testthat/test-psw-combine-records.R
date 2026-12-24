@@ -67,15 +67,16 @@ input_orders <- function(inputs) {
 # result meets the remaining weights, so every downgrade warning is collected
 # and at least one of them must name the incompatible records.
 expect_combine_downgrades <- function(expr, label = NULL) {
-  classes <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$classes <- character()
   out <- withCallingHandlers(
     expr,
     propensity_warning = function(cnd) {
-      classes <<- c(classes, class(cnd))
+      seen$classes <- c(seen$classes, class(cnd))
       rlang::cnd_muffle(cnd)
     }
   )
-  expect_true("propensity_coercion_warning" %in% classes, info = label)
+  expect_true("propensity_coercion_warning" %in% seen$classes, info = label)
   expect_false(is_psw(out), info = label)
   expect_type(out, "double")
 }

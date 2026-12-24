@@ -720,18 +720,19 @@ test_that("a warning raised inside wt_trunc() passes through unchanged", {
     }
   )
 
-  warnings <- list()
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
   out <- withCallingHandlers(
     wt_trunc_sensitivity(w, method = "wt", upper = c(5, 2.5)),
     warning = function(cnd) {
-      warnings[[length(warnings) + 1]] <<- cnd
+      seen$warnings[[length(seen$warnings) + 1]] <- cnd
       invokeRestart("muffleWarning")
     }
   )
 
   expect_identical(out, expected)
-  expect_length(warnings, 2)
-  for (cnd in warnings) {
+  expect_length(seen$warnings, 2)
+  for (cnd in seen$warnings) {
     expect_s3_class(cnd, "inner_warning")
     expect_identical(conditionMessage(cnd), "A warning from inside.")
     expect_identical(conditionCall(cnd), quote(inner()))

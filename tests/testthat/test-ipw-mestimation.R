@@ -2552,19 +2552,20 @@ test_that("mestimation accepts a no-intercept outcome model adjusted for a covar
 # degenerate fit can warn and then error, and the warning contract holds either
 # way.
 collect_ipw_warnings <- function(expr) {
-  warnings <- list()
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
   value <- tryCatch(
     withCallingHandlers(
       expr,
       warning = function(cnd) {
-        warnings[[length(warnings) + 1L]] <<- cnd
+        seen$warnings[[length(seen$warnings) + 1L]] <- cnd
         invokeRestart("muffleWarning")
       }
     ),
     error = function(cnd) cnd
   )
 
-  list(value = value, warnings = warnings)
+  list(value = value, warnings = seen$warnings)
 }
 
 # TRUE for a warning carrying no class of its own. This is what base `warning()`

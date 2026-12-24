@@ -1559,18 +1559,19 @@ boundary_exposure <- function(share) {
 
 # How many messages of one class a single call raises.
 count_class_messages <- function(expr, class) {
-  n <- 0L
+  seen <- new.env(parent = emptyenv())
+  seen$n <- 0L
   withCallingHandlers(
     expr,
     message = function(cnd) {
       if (inherits(cnd, class)) {
-        n <<- n + 1L
+        seen$n <- seen$n + 1L
         rlang::cnd_muffle(cnd)
       }
     }
   )
 
-  n
+  seen$n
 }
 
 test_that("stabilized normal weights report an exposure past the finite-variance boundary", {

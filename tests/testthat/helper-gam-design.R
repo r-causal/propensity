@@ -7,8 +7,9 @@
 # under another name, so counting `predict.gam()` at `type = "lpmatrix"` counts
 # the design however the package asks for it.
 count_gam_designs <- function(expr) {
-  builds <- 0L
-  bump <- function() builds <<- builds + 1L
+  seen <- new.env(parent = emptyenv())
+  seen$builds <- 0L
+  bump <- function() seen$builds <- seen$builds + 1L
 
   suppressMessages(trace(
     "predict.gam",
@@ -21,5 +22,5 @@ count_gam_designs <- function(expr) {
   )
 
   value <- expr
-  list(builds = builds, value = value)
+  list(builds = seen$builds, value = value)
 }

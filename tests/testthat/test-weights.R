@@ -409,16 +409,17 @@ stabilized_psw <- function(score) {
 }
 
 count_score_warnings <- function(expr) {
-  count <- 0
+  seen <- new.env(parent = emptyenv())
+  seen$count <- 0
   value <- withCallingHandlers(
     expr,
     propensity_stabilization_score_warning = function(cnd) {
-      count <<- count + 1
+      seen$count <- seen$count + 1
       invokeRestart("muffleWarning")
     }
   )
 
-  list(value = value, count = count)
+  list(value = value, count = seen$count)
 }
 
 test_that("vector stabilization_score is subset with the weights when `[` shortens a psw", {
@@ -2376,16 +2377,17 @@ test_that("all wt_* functions work with data frames", {
 # Weights from `weight_fn`, recording whether they warned that a trimmed score
 # was not refit. Any other warning is left to reach the test.
 weights_and_refit_warning <- function(weight_fn, ...) {
-  warned <- FALSE
+  seen <- new.env(parent = emptyenv())
+  seen$warned <- FALSE
   weights <- withCallingHandlers(
     weight_fn(...),
     propensity_no_refit_warning = function(w) {
-      warned <<- TRUE
+      seen$warned <- TRUE
       invokeRestart("muffleWarning")
     }
   )
 
-  list(weights = weights, warned = warned)
+  list(weights = weights, warned = seen$warned)
 }
 
 test_that("a modified score in a data frame keeps its record for a binary exposure", {
@@ -2869,7 +2871,8 @@ test_that("a missing column name does not mask a real ambiguity", {
 
   # The unnamed column sits in the same comparison as the two that are named for
   # the focal level, so leaving it out of the count must not take them with it.
-  warnings <- 0L
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- 0L
   weights <- withCallingHandlers(
     wt_att(
       na_named,
@@ -2878,12 +2881,12 @@ test_that("a missing column name does not mask a real ambiguity", {
       .focal_level = "a"
     ),
     propensity_df_duplicate_column_warning = function(cnd) {
-      warnings <<- warnings + 1L
+      seen$warnings <- seen$warnings + 1L
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_identical(warnings, 1L)
+  expect_identical(seen$warnings, 1L)
   expect_equal(
     as.double(weights),
     as.double(wt_att(
@@ -3046,18 +3049,19 @@ test_that("data frame propensity fires the deprecated `.treated` exactly once", 
   fixture <- level_named_df_fixture()
   ps_df <- data.frame(a = fixture$p_a, b = fixture$p_b)
 
-  deprecations <- 0L
+  seen <- new.env(parent = emptyenv())
+  seen$deprecations <- 0L
   weights <- with_always_deprecated(
     withCallingHandlers(
       wt_att(ps_df, fixture$factor, exposure_type = "binary", .treated = "a"),
       lifecycle_warning_deprecated = function(cnd) {
-        deprecations <<- deprecations + 1L
+        seen$deprecations <- seen$deprecations + 1L
         rlang::cnd_muffle(cnd)
       }
     )
   )
 
-  expect_identical(deprecations, 1L)
+  expect_identical(seen$deprecations, 1L)
 
   # the mapped level drives the column choice, so the "a" column is read
   expect_equal(
@@ -3078,22 +3082,23 @@ test_that("`wt_cens()` resolves a data frame column and its deprecation once", {
   fixture <- level_named_df_fixture()
   ps_df <- data.frame(a = fixture$p_a, b = fixture$p_b)
 
-  deprecations <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$deprecations <- character()
   weights <- with_always_deprecated(
     withCallingHandlers(
       wt_cens(ps_df, fixture$factor, exposure_type = "binary", .treated = "a"),
       lifecycle_warning_deprecated = function(cnd) {
-        deprecations <<- c(deprecations, conditionMessage(cnd))
+        seen$deprecations <- c(seen$deprecations, conditionMessage(cnd))
         rlang::cnd_muffle(cnd)
       }
     )
   )
 
-  expect_length(deprecations, 1)
+  expect_length(seen$deprecations, 1)
   # the deprecation is attributed to the function the user called, not to the
   # `wt_ate()` machinery wt_cens() delegates to
-  expect_match(deprecations[[1]], "wt_cens()", fixed = TRUE)
-  expect_no_match(deprecations[[1]], "wt_ate()", fixed = TRUE)
+  expect_match(seen$deprecations[[1]], "wt_cens()", fixed = TRUE)
+  expect_no_match(seen$deprecations[[1]], "wt_ate()", fixed = TRUE)
 
   # the mapped level drives the column choice, so the "a" column is read
   expect_equal(
@@ -3114,7 +3119,8 @@ test_that("`wt_cens()` names itself in the deprecation on the numeric and glm ro
   # The numeric method delegates to the ATE machinery by handing it the
   # deprecated argument, so the deprecation is raised there and attributed to
   # the function that raised it rather than to the one the user called.
-  deprecations <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$deprecations <- character()
   with_always_deprecated(
     withCallingHandlers(
       wt_cens(
@@ -3124,34 +3130,38 @@ test_that("`wt_cens()` names itself in the deprecation on the numeric and glm ro
         .treated = "a"
       ),
       lifecycle_warning_deprecated = function(cnd) {
-        deprecations <<- c(deprecations, conditionMessage(cnd))
+        seen$deprecations <- c(seen$deprecations, conditionMessage(cnd))
         rlang::cnd_muffle(cnd)
       }
     )
   )
 
-  expect_length(deprecations, 1)
-  expect_match(deprecations[[1]], "wt_cens()", fixed = TRUE)
-  expect_no_match(deprecations[[1]], "wt_ate()", fixed = TRUE)
+  expect_length(seen$deprecations, 1)
+  expect_match(seen$deprecations[[1]], "wt_cens()", fixed = TRUE)
+  expect_no_match(seen$deprecations[[1]], "wt_ate()", fixed = TRUE)
 
   # the glm route resolves the deprecated argument before delegating, so it
   # already names wt_cens(); pinned here beside the numeric route
   withr::local_options(propensity.quiet = TRUE)
   glm_fixture <- focal_glm_fixture()
-  glm_deprecations <- character()
+  glm_seen <- new.env(parent = emptyenv())
+  glm_seen$deprecations <- character()
   with_always_deprecated(
     withCallingHandlers(
       wt_cens(glm_fixture$model, exposure_type = "binary", .treated = "a"),
       lifecycle_warning_deprecated = function(cnd) {
-        glm_deprecations <<- c(glm_deprecations, conditionMessage(cnd))
+        glm_seen$deprecations <- c(
+          glm_seen$deprecations,
+          conditionMessage(cnd)
+        )
         rlang::cnd_muffle(cnd)
       }
     )
   )
 
-  expect_length(glm_deprecations, 1)
-  expect_match(glm_deprecations[[1]], "wt_cens()", fixed = TRUE)
-  expect_no_match(glm_deprecations[[1]], "wt_ate()", fixed = TRUE)
+  expect_length(glm_seen$deprecations, 1)
+  expect_match(glm_seen$deprecations[[1]], "wt_cens()", fixed = TRUE)
+  expect_no_match(glm_seen$deprecations[[1]], "wt_ate()", fixed = TRUE)
 })
 
 test_that("continuous exposures refuse a data frame of several columns", {
@@ -3237,16 +3247,17 @@ test_that("a matrix `.propensity` still carries a categorical exposure", {
 # announces it twice.
 
 exposure_type_alerts <- function(expr) {
-  alerts <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$alerts <- character()
   withCallingHandlers(
     expr,
     message = function(cnd) {
-      alerts <<- c(alerts, conditionMessage(cnd))
+      seen$alerts <- c(seen$alerts, conditionMessage(cnd))
       invokeRestart("muffleMessage")
     }
   )
 
-  grep("Treating", alerts, value = TRUE)
+  grep("Treating", seen$alerts, value = TRUE)
 }
 
 test_that("the data frame methods announce the exposure type once", {

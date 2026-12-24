@@ -2400,19 +2400,20 @@ test_that("a component's score left stale by a model frame is refused", {
     )
   )
 
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$messages <- character()
   cnd <- withCallingHandlers(
     tryCatch(
       ipw(fx$models, fx$outcome_mod, .data = dat[kept, ]),
       error = function(e) e
     ),
     warning = function(w) {
-      seen <<- c(seen, conditionMessage(w))
+      raised$messages <- c(raised$messages, conditionMessage(w))
       invokeRestart("muffleWarning")
     }
   )
 
-  expect_equal(seen, character())
+  expect_equal(raised$messages, character())
   expect_s3_class(cnd, "propensity_ipw_stabilization_score_error")
   expect_match(conditionMessage(cnd), "stabilization_score")
   expect_match(conditionMessage(cnd), "`e`", fixed = TRUE)

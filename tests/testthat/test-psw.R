@@ -590,16 +590,17 @@ without_refit_warning <- function(expr) {
 # Every warning raised while evaluating `expr`, by class, so a case that must
 # raise two can name both.
 collect_warning_classes <- function(expr) {
-  classes <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$classes <- character()
   value <- withCallingHandlers(
     expr,
     warning = function(cnd) {
-      classes <<- c(classes, class(cnd)[[1]])
+      seen$classes <- c(seen$classes, class(cnd)[[1]])
       invokeRestart("muffleWarning")
     }
   )
 
-  list(value = value, classes = classes)
+  list(value = value, classes = seen$classes)
 }
 
 # Units 1 and 5 fall outside the bounds, so `is_unit_trimmed()` has something to

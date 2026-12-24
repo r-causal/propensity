@@ -58,11 +58,11 @@ fit_categorical_numerator_model <- function(formula, data, ...) {
 # failing to source them. Each is built once, so the recorded model can be
 # compared to the fixture by identity.
 categorical_numerator_fit <- local({
-  fits <- list()
+  fits <- new.env(parent = emptyenv())
 
   function(name) {
     if (is.null(fits[[name]])) {
-      fits[[name]] <<- switch(
+      fits[[name]] <- switch(
         name,
         ps_mod = fit_categorical_numerator_model(
           z ~ x + v,

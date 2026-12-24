@@ -37,16 +37,17 @@ deprecation_warnings_from_user <- function(expr, data = list()) {
   withr::local_options(lifecycle_verbosity = "warning")
   withr::local_envvar(TESTTHAT_PKG = NA)
 
-  messages <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$messages <- character()
   withCallingHandlers(
     eval(expr, rlang::new_environment(data, parent = globalenv())),
     lifecycle_warning_deprecated = function(cnd) {
-      messages <<- c(messages, conditionMessage(cnd))
+      seen$messages <- c(seen$messages, conditionMessage(cnd))
       invokeRestart("muffleWarning")
     }
   )
 
-  messages
+  seen$messages
 }
 
 # The sentence lifecycle adds to a deprecation it judges indirect.

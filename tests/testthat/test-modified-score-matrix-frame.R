@@ -29,19 +29,20 @@ frame_truncated <- function(fx) {
 
 # Every condition an expression signals, by class, and its value.
 frame_conditions <- function(expr) {
-  seen <- character()
+  raised <- new.env(parent = emptyenv())
+  raised$seen <- character()
   value <- withCallingHandlers(
     expr,
     warning = function(cnd) {
-      seen <<- c(seen, paste("warning", class(cnd)[[1]]))
+      raised$seen <- c(raised$seen, paste("warning", class(cnd)[[1]]))
       invokeRestart("muffleWarning")
     },
     message = function(cnd) {
-      seen <<- c(seen, paste("message", conditionMessage(cnd)))
+      raised$seen <- c(raised$seen, paste("message", conditionMessage(cnd)))
       invokeRestart("muffleMessage")
     }
   )
-  list(value = value, seen = seen)
+  list(value = value, seen = raised$seen)
 }
 
 test_that("the fixtures modify some units", {

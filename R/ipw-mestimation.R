@@ -3060,22 +3060,23 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
 # raises the warning exactly where it abandons the sandwich, so the flag stands
 # in for the missing variance and nothing here reaches into the fit to ask.
 ipw_solve <- function(m) {
-  unsolved <- FALSE
-  no_variance <- FALSE
+  seen <- new.env(parent = emptyenv())
+  seen$unsolved <- FALSE
+  seen$no_variance <- FALSE
 
   fit <- withCallingHandlers(
     deli::estimate(m),
     deli_solver_not_converged = function(cnd) {
-      unsolved <<- TRUE
+      seen$unsolved <- TRUE
       rlang::cnd_muffle(cnd)
     },
     deli_bread_na = function(cnd) {
-      no_variance <<- TRUE
+      seen$no_variance <- TRUE
       rlang::cnd_muffle(cnd)
     }
   )
 
-  list(fit = fit, unsolved = unsolved, no_variance = no_variance)
+  list(fit = fit, unsolved = seen$unsolved, no_variance = seen$no_variance)
 }
 
 # The scale a table of estimates is measured on: the largest magnitude anything

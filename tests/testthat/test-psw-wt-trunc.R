@@ -292,15 +292,16 @@ test_that("a psw product drops conflicting weight truncation records with one wa
   w <- wt_truncated_psw()
   alt <- alt_wt_truncated_psw()
 
-  classes <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$classes <- character()
   out <- withCallingHandlers(
     w * alt,
     warning = function(cnd) {
-      classes <<- c(classes, class(cnd)[[1]])
+      seen$classes <- c(seen$classes, class(cnd)[[1]])
       invokeRestart("muffleWarning")
     }
   )
-  expect_identical(classes, "propensity_metadata_conflict_warning")
+  expect_identical(seen$classes, "propensity_metadata_conflict_warning")
 
   expect_s3_class(out, "psw")
   expect_null(attr(out, "psw_trunc_meta"))

@@ -441,18 +441,19 @@ test_that("a dropped joint score is marked apart from one never supplied", {
     c(FALSE, FALSE)
   )
 
-  reported <- list()
+  seen <- new.env(parent = emptyenv())
+  seen$reported <- list()
   subset <- withCallingHandlers(
     vctrs::vec_slice(joint, 1:10),
     propensity_stabilization_score_warning = function(cnd) {
-      reported <<- c(reported, list(cnd))
+      seen$reported <- c(seen$reported, list(cnd))
       rlang::cnd_muffle(cnd)
     }
   )
 
   # Every score a set of weights carries describes the same observations, so
   # one operation reports the drop once however many homes it emptied.
-  expect_length(reported, 1L)
+  expect_length(seen$reported, 1L)
   expect_null(joint_wt_meta(subset)$stabilization_score[[1]])
   expect_identical(joint_wt_meta(subset)$score_dropped, c(TRUE, FALSE))
 

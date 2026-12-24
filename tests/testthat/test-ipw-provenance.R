@@ -85,20 +85,21 @@ ipw_method_owners <- function(methods) {
 # argument leaves an empty symbol behind, which cannot be walked.
 ipw_call_qualifiers <- function(expr, name) {
   target <- as.name(name)
-  qualifiers <- character()
+  found <- new.env(parent = emptyenv())
+  found$qualifiers <- character()
   walk <- function(node) {
     if (!is.call(node)) {
       return(invisible(NULL))
     }
     head <- node[[1]]
     if (identical(head, target)) {
-      qualifiers <<- c(qualifiers, NA_character_)
+      found$qualifiers <- c(found$qualifiers, NA_character_)
     } else if (
       is.call(head) &&
         identical(head[[1]], quote(`::`)) &&
         identical(head[[3]], target)
     ) {
-      qualifiers <<- c(qualifiers, as.character(head[[2]]))
+      found$qualifiers <- c(found$qualifiers, as.character(head[[2]]))
     }
     for (i in seq_along(node)) {
       element <- node[[i]]
@@ -109,7 +110,7 @@ ipw_call_qualifiers <- function(expr, name) {
     invisible(NULL)
   }
   walk(expr)
-  qualifiers
+  found$qualifiers
 }
 
 # The function object a call site evaluates. Both constructors return the same

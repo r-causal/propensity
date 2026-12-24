@@ -2239,12 +2239,13 @@ test_that("ipw() rebuilds the frame behind a multinom fit once", {
   # The fitting data is reached through an active binding, so every evaluation
   # of the fitting call is counted. The exposure is recoverable from the fit
   # itself and the design is not, so one rebuild is what the route needs.
-  reads <- 0L
+  counter <- new.env(parent = emptyenv())
+  counter$reads <- 0L
   fit_env <- new.env(parent = environment())
   makeActiveBinding(
     "counted_dat",
     function() {
-      reads <<- reads + 1L
+      counter$reads <- counter$reads + 1L
       dat
     },
     fit_env
@@ -2266,10 +2267,10 @@ test_that("ipw() rebuilds the frame behind a multinom fit once", {
   wts <- categorical_weights(ps_named, dat$a, "ate")
   outcome_mod <- fit_outcome(dat, wts)
 
-  reads <- 0L
+  counter$reads <- 0L
   ipw(ps_mod, outcome_mod)
 
-  expect_identical(reads, 1L)
+  expect_identical(counter$reads, 1L)
 })
 
 test_that("ipw() still asks for .data when the multinom call cannot be evaluated", {

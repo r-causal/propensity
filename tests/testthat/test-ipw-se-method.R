@@ -2279,15 +2279,16 @@ se_link_fit <- function(dat, link) {
 # into the test's own condition record, and hand back the call's value alongside
 # them so a pin can assert on both.
 se_link_deprecations <- function(expr) {
-  messages <- character()
+  seen <- new.env(parent = emptyenv())
+  seen$messages <- character()
   value <- withCallingHandlers(
     expr,
     lifecycle_warning_deprecated = function(cnd) {
-      messages <<- c(messages, conditionMessage(cnd))
+      seen$messages <- c(seen$messages, conditionMessage(cnd))
       rlang::cnd_muffle(cnd)
     }
   )
-  list(value = value, messages = messages)
+  list(value = value, messages = seen$messages)
 }
 
 test_that("linearization rejects a ps_link that differs from the model's link", {

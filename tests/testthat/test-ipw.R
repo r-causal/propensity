@@ -824,7 +824,8 @@ test_that("an estimand argument of the wrong type leaks no base conditions", {
   # `factor("ate")` spells an estimand that exists, so it passed membership and
   # ran to completion, reporting nothing but base R's note about the coercion
   for (se in c("mestimation", "linearization")) {
-    seen <- character()
+    raised <- new.env(parent = emptyenv())
+    raised$messages <- character()
     withCallingHandlers(
       expect_error(
         ipw(
@@ -837,11 +838,11 @@ test_that("an estimand argument of the wrong type leaks no base conditions", {
         class = "propensity_ipw_estimand_error"
       ),
       warning = function(w) {
-        seen <<- c(seen, conditionMessage(w))
+        raised$messages <- c(raised$messages, conditionMessage(w))
         invokeRestart("muffleWarning")
       }
     )
-    expect_identical(seen, character())
+    expect_identical(raised$messages, character())
   }
 })
 
