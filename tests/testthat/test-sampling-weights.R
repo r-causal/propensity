@@ -1,0 +1,922 @@
+# Sampling (survey) weights in the weight functions.
+#
+# A sampling weight says how many units of the target population a sampled unit
+# stands for. The propensity score model is fit with the sampling weights as
+# case weights, and `.sampling_weights` hands the same vector to the weight
+# functions, which return the balancing weight times the sampling weight. The
+# one population quantity the balancing weights themselves estimate, the
+# marginal share a stabilized ATE weight is multiplied by, is read in the
+# sampling-weighted population.
+#
+# WeightIt is the reference: its `$weights` hold the balancing weights alone and
+# its `$s.weights` the sampling weights, so the quantity these functions return
+# is the product of the two.
+
+# ---- data -------------------------------------------------------------------
+
+# A binary and a three-level treatment, both confounded by the covariates, and
+# sampling weights that depend on the covariates too, so that weighting the
+# propensity score model by them changes its fit. The sampling weights are
+# rescaled to a mean of 3 rather than 1, so a result that silently normalised
+# them would show.
+sampling_data <- local({
+  withr::local_seed(2026)
+  n <- 400
+  x1 <- rnorm(n)
+  x2 <- rbinom(n, 1, 0.4)
+  x3 <- runif(n)
+  z <- rbinom(n, 1, plogis(-0.3 + 0.8 * x1 - 0.5 * x2 + 0.6 * x3))
+  pr <- cbind(1, exp(0.5 * x1 + 0.3 * x2), exp(-0.4 * x1 + 0.7 * x3))
+  pr <- pr / rowSums(pr)
+  zm <- factor(apply(pr, 1, function(p) sample(c("a", "b", "c"), 1, prob = p)))
+  a <- 1 + 0.7 * x1 - 0.4 * x2 + rnorm(n)
+  s <- exp(0.6 * x1 + 0.4 * x2 + rnorm(n, sd = 0.4))
+  s <- s / mean(s) * 3
+  data.frame(x1, x2, x3, z, zm, a, s)
+})
+
+sampling_glm <- function(weights = sampling_data$s, data = sampling_data) {
+  data$w_fit <- weights
+  stats::glm(
+    z ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    family = stats::quasibinomial()
+  )
+}
+
+sampling_multinom <- function(weights = sampling_data$s) {
+  data <- sampling_data
+  data$w_fit <- weights
+  nnet::multinom(
+    zm ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    trace = FALSE,
+    reltol = 1e-14,
+    abstol = 1e-14,
+    maxit = 1000
+  )
+}
+
+# Every estimand the binary route offers, by the weight function that builds it.
+sampling_binary_fns <- list(
+  ate = wt_ate,
+  att = wt_att,
+  atu = wt_atu,
+  atm = wt_atm,
+  ato = wt_ato,
+  entropy = wt_entropy
+)
+
+without_sampling_flag <- function(x) {
+  attrs <- attributes(x)
+  attrs[setdiff(names(attrs), "sampling_weighted")]
+}
+
+# ---- agreement with WeightIt ------------------------------------------------
+
+test_that("binary weights equal WeightIt's balancing weights times s", {
+  skip_on_cran()
+  skip_if_not_installed("WeightIt", "2.0.0")
+
+  fit <- sampling_glm()
+  s <- sampling_data$s
+
+  weightit_product <- function(estimand, ...) {
+    w <- WeightIt::weightit(
+      z ~ x1 + x2 + x3,
+      data = sampling_data,
+      method = "glm",
+      estimand = estimand,
+      s.weights = "s",
+      ...
+    )
+    w$weights * w$s.weights
+  }
+
+  expect_equal(
+    as.numeric(wt_ate(fit, .sampling_weights = s)),
+    weightit_product("ATE"),
+    tolerance = 1e-8,
+    ignore_attr = "names"
+  )
+  expect_equal(
+    as.numeric(wt_ate(fit, stabilize = TRUE, .sampling_weights = s)),
+    weightit_product("ATE", stabilize = TRUE),
+    tolerance = 1e-8,
+    ignore_attr = "names"
+  )
+  expect_equal(
+    as.numeric(wt_att(fit, .sampling_weights = s)),
+    weightit_product("ATT"),
+    tolerance = 1e-8,
+    ignore_attr = "names"
+  )
+  expect_equal(
+    as.numeric(wt_atc(fit, .sampling_weights = s)),
+    weightit_product("ATC"),
+    tolerance = 1e-8,
+    ignore_attr = "names"
+  )
+  expect_equal(
+    as.numeric(wt_ato(fit, .sampling_weights = s)),
+    weightit_product("ATO"),
+    tolerance = 1e-8,
+    ignore_attr = "names"
+  )
+  expect_equal(
+    as.numeric(wt_atm(fit, .sampling_weights = s)),
+    weightit_product("ATM"),
+    tolerance = 1e-8,
+    ignore_attr = "names"
+  )
+})
+
+test_that("multinomial weights equal WeightIt's balancing weights times s", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  skip_if_not_installed("WeightIt", "2.0.0")
+
+  # WeightIt fits the multinomial model with its own maximum likelihood routine
+  # rather than with `nnet::multinom()`, so the fitted probabilities agree to
+  # the accuracy of the two optimizers rather than exactly.
+  fit <- sampling_multinom()
+  s <- sampling_data$s
+
+  weightit_product <- function(estimand, ...) {
+    w <- WeightIt::weightit(
+      zm ~ x1 + x2 + x3,
+      data = sampling_data,
+      method = "glm",
+      estimand = estimand,
+      s.weights = "s",
+      ...
+    )
+    w$weights * w$s.weights
+  }
+
+  expect_equal(
+    as.numeric(wt_ate(fit, .sampling_weights = s)),
+    weightit_product("ATE"),
+    tolerance = 1e-5,
+    ignore_attr = "names"
+  )
+  expect_equal(
+    as.numeric(wt_ate(fit, stabilize = TRUE, .sampling_weights = s)),
+    weightit_product("ATE", stabilize = TRUE),
+    tolerance = 1e-5,
+    ignore_attr = "names"
+  )
+  for (focal in levels(sampling_data$zm)) {
+    expect_equal(
+      as.numeric(wt_att(fit, .focal_level = focal, .sampling_weights = s)),
+      weightit_product("ATT", focal = focal),
+      tolerance = 1e-5,
+      ignore_attr = "names",
+      label = paste("ATT weights with focal =", focal)
+    )
+  }
+})
+
+# ---- hand formulas ----------------------------------------------------------
+
+test_that("the binary ATE stabilizer is the sampling-weighted share", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  s <- sampling_data$s
+
+  p1 <- sum(s[z == 1]) / sum(s)
+  expected <- s * (z * p1 / e + (1 - z) * (1 - p1) / (1 - e))
+
+  w <- wt_ate(e, z, stabilize = TRUE, .sampling_weights = s)
+  expect_equal(as.numeric(w), expected, tolerance = 1e-12)
+  expect_true(is_stabilized(w))
+  expect_true(is_sampling_weighted(w))
+
+  # The share is not the unweighted one, which is what the default stabilizer
+  # reads without sampling weights.
+  expect_false(isTRUE(all.equal(p1, mean(z))))
+})
+
+test_that("the default stabilizer seed reads sampling weights when given", {
+  z <- c(1, 0, 1, NA, 0)
+  s <- c(1, 2, 3, 4, 0)
+
+  expect_identical(ipw_default_stab_seed(z), mean(z, na.rm = TRUE))
+  expect_identical(ipw_default_stab_seed(z, NULL), mean(z, na.rm = TRUE))
+  expect_equal(ipw_default_stab_seed(z, s), 4 / 6)
+})
+
+test_that("the categorical ATE stabilizer is the sampling-weighted share", {
+  ps <- stats::predict(sampling_multinom(), type = "probs")
+  zm <- sampling_data$zm
+  s <- sampling_data$s
+
+  share <- tapply(s, zm, sum) / sum(s)
+  e_actual <- ps[cbind(seq_along(zm), as.integer(zm))]
+  expected <- s * as.numeric(share[as.character(zm)]) / e_actual
+
+  w <- wt_ate(
+    ps,
+    zm,
+    exposure_type = "categorical",
+    stabilize = TRUE,
+    .sampling_weights = s
+  )
+  expect_equal(as.numeric(w), expected, tolerance = 1e-12)
+  expect_true(is_sampling_weighted(w))
+})
+
+test_that("a missing exposure takes no part in the sampling-weighted share", {
+  e <- c(0.3, 0.6, 0.4, 0.7, 0.5)
+  z <- c(1, 0, NA, 1, 0)
+  s <- c(2, 1, 5, 3, 1)
+
+  p1 <- (2 + 3) / (2 + 1 + 3 + 1)
+  expected <- s * (z * p1 / e + (1 - z) * (1 - p1) / (1 - e))
+
+  w <- wt_ate(
+    e,
+    z,
+    exposure_type = "binary",
+    stabilize = TRUE,
+    .sampling_weights = s
+  )
+  expect_equal(as.numeric(w), expected)
+  expect_true(is.na(w[[3]]))
+
+  lv <- factor(c("a", "b", NA, "c", "a"), levels = c("a", "b", "c"))
+  ps <- matrix(
+    c(
+      0.2,
+      0.5,
+      0.3,
+      0.3,
+      0.3,
+      0.4,
+      0.4,
+      0.4,
+      0.2,
+      0.5,
+      0.2,
+      0.3,
+      0.6,
+      0.2,
+      0.2
+    ),
+    ncol = 3,
+    byrow = TRUE,
+    dimnames = list(NULL, c("a", "b", "c"))
+  )
+  observed <- !is.na(lv)
+  share <- tapply(s[observed], lv[observed], sum) / sum(s[observed])
+  e_actual <- ps[cbind(1:5, as.integer(lv))]
+  w_cat <- wt_ate(
+    ps,
+    lv,
+    exposure_type = "categorical",
+    stabilize = TRUE,
+    .sampling_weights = s
+  )
+  expect_equal(
+    as.numeric(w_cat),
+    s * as.numeric(share[as.character(lv)]) / e_actual
+  )
+})
+
+test_that("a level held only by units of sampling weight zero has share zero", {
+  ps <- matrix(
+    c(0.2, 0.5, 0.3, 0.3, 0.3, 0.4, 0.4, 0.4, 0.2, 0.5, 0.2, 0.3),
+    ncol = 3,
+    byrow = TRUE,
+    dimnames = list(NULL, c("a", "b", "c"))
+  )
+  lv <- factor(c("a", "b", "c", "a"), levels = c("a", "b", "c"))
+  s <- c(1, 2, 0, 1)
+
+  w <- wt_ate(
+    ps,
+    lv,
+    exposure_type = "categorical",
+    stabilize = TRUE,
+    .sampling_weights = s
+  )
+  e_actual <- ps[cbind(1:4, as.integer(lv))]
+  share <- c(a = 2 / 4, b = 2 / 4, c = 0)
+  expect_equal(as.numeric(w), s * share[as.character(lv)] / e_actual)
+})
+
+test_that("the tilted estimands are the balancing weights times s", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  s <- sampling_data$s
+
+  for (estimand in names(sampling_binary_fns)) {
+    fn <- sampling_binary_fns[[estimand]]
+    expect_equal(
+      as.numeric(fn(e, z, .sampling_weights = s)),
+      as.numeric(fn(e, z)) * s,
+      tolerance = 1e-12,
+      label = estimand
+    )
+  }
+
+  ps <- stats::predict(sampling_multinom(), type = "probs")
+  zm <- sampling_data$zm
+  expect_equal(
+    as.numeric(wt_ato(ps, zm, .sampling_weights = s)),
+    as.numeric(wt_ato(ps, zm)) * s,
+    tolerance = 1e-12
+  )
+  expect_equal(
+    as.numeric(wt_atu(ps, zm, .focal_level = "b", .sampling_weights = s)),
+    as.numeric(wt_atu(ps, zm, .focal_level = "b")) * s,
+    tolerance = 1e-12
+  )
+})
+
+test_that("censoring weights for a binary indicator read the sampling weights", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  s <- sampling_data$s
+
+  w <- wt_cens(e, z, stabilize = TRUE, .sampling_weights = s)
+  expect_identical(estimand(w), "uncensored")
+  expect_true(is_sampling_weighted(w))
+  expect_equal(
+    as.numeric(w),
+    as.numeric(wt_ate(e, z, stabilize = TRUE, .sampling_weights = s))
+  )
+})
+
+# ---- invariance -------------------------------------------------------------
+
+test_that("sampling weights of one give the weights built without them", {
+  e <- fitted(sampling_glm(weights = rep(1, nrow(sampling_data))))
+  z <- sampling_data$z
+  ones <- rep(1, length(z))
+
+  for (estimand in names(sampling_binary_fns)) {
+    fn <- sampling_binary_fns[[estimand]]
+    with_s <- fn(e, z, .sampling_weights = ones)
+    without <- fn(e, z)
+    expect_identical(vec_data(with_s), vec_data(without), label = estimand)
+    expect_identical(
+      without_sampling_flag(with_s),
+      without_sampling_flag(without),
+      label = estimand
+    )
+    expect_true(is_sampling_weighted(with_s))
+    expect_false(is_sampling_weighted(without))
+  }
+
+  with_s <- wt_ate(e, z, stabilize = TRUE, .sampling_weights = ones)
+  without <- wt_ate(e, z, stabilize = TRUE)
+  expect_equal(vec_data(with_s), vec_data(without), tolerance = 1e-14)
+  expect_identical(
+    without_sampling_flag(with_s),
+    without_sampling_flag(without)
+  )
+
+  ps <- stats::predict(
+    sampling_multinom(weights = rep(1, nrow(sampling_data))),
+    type = "probs"
+  )
+  zm <- sampling_data$zm
+  with_s <- wt_ate(ps, zm, stabilize = TRUE, .sampling_weights = ones)
+  without <- wt_ate(ps, zm, stabilize = TRUE)
+  expect_equal(vec_data(with_s), vec_data(without), tolerance = 1e-14)
+  expect_identical(
+    without_sampling_flag(with_s),
+    without_sampling_flag(without)
+  )
+})
+
+test_that("constant sampling weights scale the weights by that constant", {
+  e <- fitted(sampling_glm(weights = rep(1, nrow(sampling_data))))
+  z <- sampling_data$z
+  const <- rep(2.5, length(z))
+
+  for (estimand in names(sampling_binary_fns)) {
+    fn <- sampling_binary_fns[[estimand]]
+    expect_equal(
+      as.numeric(fn(e, z, .sampling_weights = const)),
+      2.5 * as.numeric(fn(e, z)),
+      tolerance = 1e-12,
+      label = estimand
+    )
+  }
+
+  expect_equal(
+    as.numeric(wt_ate(e, z, stabilize = TRUE, .sampling_weights = const)),
+    2.5 * as.numeric(wt_ate(e, z, stabilize = TRUE)),
+    tolerance = 1e-12
+  )
+
+  ps <- stats::predict(
+    sampling_multinom(weights = rep(1, nrow(sampling_data))),
+    type = "probs"
+  )
+  zm <- sampling_data$zm
+  expect_equal(
+    as.numeric(wt_ate(ps, zm, stabilize = TRUE, .sampling_weights = const)),
+    2.5 * as.numeric(wt_ate(ps, zm, stabilize = TRUE)),
+    tolerance = 1e-12
+  )
+})
+
+test_that("the balancing part is unchanged when the sampling weights are rescaled", {
+  s <- sampling_data$s
+  fit <- sampling_glm(weights = s)
+  fit_10 <- sampling_glm(weights = 10 * s)
+
+  for (stabilize in c(FALSE, TRUE)) {
+    w <- wt_ate(fit, stabilize = stabilize, .sampling_weights = s)
+    w_10 <- wt_ate(fit_10, stabilize = stabilize, .sampling_weights = 10 * s)
+    expect_equal(
+      as.numeric(w_10) / (10 * s),
+      as.numeric(w) / s,
+      tolerance = 1e-7
+    )
+  }
+
+  # On the numeric route the scores are fixed, so only the share and the
+  # product read the sampling weights, and the balancing part is unchanged to
+  # rounding.
+  e <- fitted(fit)
+  z <- sampling_data$z
+  expect_equal(
+    as.numeric(wt_ate(e, z, stabilize = TRUE, .sampling_weights = 10 * s)) /
+      (10 * s),
+    as.numeric(wt_ate(e, z, stabilize = TRUE, .sampling_weights = s)) / s,
+    tolerance = 1e-12
+  )
+})
+
+# ---- routes -----------------------------------------------------------------
+
+test_that("every route to the weights accepts sampling weights", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  s <- sampling_data$s
+  expected <- as.numeric(wt_ate(e, z)) * s
+
+  # A data frame of scores.
+  ps_df <- data.frame(control = 1 - e, treated = e)
+  expect_equal(
+    as.numeric(wt_ate(
+      ps_df,
+      z,
+      .propensity_col = treated,
+      .sampling_weights = s
+    )),
+    expected
+  )
+
+  # A fitted model, read with its own exposure.
+  expect_equal(
+    as.numeric(wt_ate(sampling_glm(), .sampling_weights = s)),
+    expected
+  )
+
+  # Scores modified before weighting keep their treatment, times s.
+  fit <- sampling_glm()
+  trimmed <- ps_refit(ps_trim(fit, lower = 0.1, upper = 0.9), fit)
+  expect_equal(
+    as.numeric(wt_ate(trimmed, z, .sampling_weights = s)),
+    as.numeric(wt_ate(trimmed, z)) * s
+  )
+  expect_true(is_sampling_weighted(wt_att(trimmed, z, .sampling_weights = s)))
+
+  truncated <- ps_trunc(e, lower = 0.1, upper = 0.9)
+  expect_equal(
+    as.numeric(wt_ato(truncated, z, .sampling_weights = s)),
+    as.numeric(wt_ato(truncated, z)) * s
+  )
+
+  calibrated <- ps_calibrate(e, z, smooth = FALSE)
+  expect_equal(
+    as.numeric(wt_ate(calibrated, z, .sampling_weights = s)),
+    as.numeric(wt_ate(calibrated, z)) * s
+  )
+  expect_true(is_ps_calibrated(wt_ate(calibrated, z, .sampling_weights = s)))
+})
+
+test_that("zero sampling weights are allowed and give zero weights", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  s <- sampling_data$s
+  s[c(1, 5, 9)] <- 0
+
+  w <- wt_ate(e, z, stabilize = TRUE, .sampling_weights = s)
+  expect_identical(as.numeric(w[c(1, 5, 9)]), c(0, 0, 0))
+
+  p1 <- sum(s[z == 1]) / sum(s)
+  expect_equal(
+    as.numeric(w),
+    s * (z * p1 / e + (1 - z) * (1 - p1) / (1 - e))
+  )
+})
+
+# ---- validation -------------------------------------------------------------
+
+test_that("sampling weights are validated", {
+  e <- c(0.3, 0.6, 0.4, 0.7)
+  z <- c(1, 0, 0, 1)
+
+  expect_propensity_error(
+    wt_ate(e, z, .sampling_weights = c(1, NA, 1, 1))
+  )
+  expect_propensity_error(
+    wt_ate(e, z, .sampling_weights = c(1, -1, 1, 1))
+  )
+  expect_propensity_error(
+    wt_ate(e, z, .sampling_weights = c(1, Inf, 1, 1))
+  )
+  expect_propensity_error(
+    wt_ate(e, z, .sampling_weights = c("1", "1", "1", "1"))
+  )
+  expect_propensity_error(
+    wt_ate(e, z, .sampling_weights = c(1, 1, 1))
+  )
+  expect_propensity_error(
+    wt_ate(e, z, .sampling_weights = c(0, 0, 0, 0))
+  )
+  expect_propensity_error(
+    wt_ate(e, z, .sampling_weights = matrix(1, nrow = 4, ncol = 2))
+  )
+
+  bad <- list(
+    c(1, NA, 1, 1),
+    c(1, NaN, 1, 1),
+    c(1, -1, 1, 1),
+    c(1, Inf, 1, 1),
+    c("1", "1", "1", "1"),
+    c(TRUE, TRUE, TRUE, TRUE),
+    factor(c(1, 1, 1, 1)),
+    c(1, 1, 1),
+    c(0, 0, 0, 0),
+    matrix(1, nrow = 4, ncol = 2),
+    list(1, 1, 1, 1)
+  )
+  for (s in bad) {
+    for (fn in sampling_binary_fns) {
+      expect_error(
+        fn(e, z, .sampling_weights = s),
+        class = "propensity_sampling_weights_error"
+      )
+    }
+  }
+
+  # A single column is one value per unit, and integers are numbers.
+  expect_equal(
+    as.numeric(wt_ate(e, z, .sampling_weights = matrix(c(1, 2, 3, 4)))),
+    as.numeric(wt_ate(e, z)) * c(1, 2, 3, 4)
+  )
+  expect_equal(
+    as.numeric(wt_ate(e, z, .sampling_weights = 1:4)),
+    as.numeric(wt_ate(e, z)) * 1:4
+  )
+})
+
+test_that("a sampling weight refusal names the function the user called", {
+  e <- c(0.3, 0.6, 0.4, 0.7)
+  z <- c(1, 0, 0, 1)
+
+  expect_identical(
+    condition_call_name(wt_att(e, z, .sampling_weights = c(1, -1, 1, 1))),
+    "wt_att"
+  )
+  expect_identical(
+    condition_call_name(wt_cens(e, z, .sampling_weights = c(1, 1))),
+    "wt_cens"
+  )
+  expect_identical(
+    condition_call_name(wt_ate(sampling_glm(), .sampling_weights = 1)),
+    "wt_ate"
+  )
+})
+
+test_that("a model fit with prior weights not proportional to s is refused", {
+  s <- sampling_data$s
+  other <- rev(s)
+
+  expect_propensity_error(
+    wt_ate(sampling_glm(weights = other), .sampling_weights = s)
+  )
+  for (fn in sampling_binary_fns) {
+    expect_error(
+      fn(sampling_glm(weights = other), .sampling_weights = s),
+      class = "propensity_sampling_weights_model_error"
+    )
+  }
+
+  skip_if_not_installed("nnet")
+  expect_error(
+    wt_ate(sampling_multinom(weights = other), .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+})
+
+test_that("a model fit without weights or with weights proportional to s is accepted", {
+  s <- sampling_data$s
+  z <- sampling_data$z
+
+  unweighted <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = sampling_data,
+    family = stats::binomial()
+  )
+  expect_equal(
+    as.numeric(wt_ate(unweighted, .sampling_weights = s)),
+    as.numeric(wt_ate(fitted(unweighted), z)) * s
+  )
+
+  proportional <- sampling_glm(weights = 4 * s)
+  expect_equal(
+    as.numeric(wt_ate(proportional, .sampling_weights = s)),
+    as.numeric(wt_ate(fitted(proportional), z)) * s
+  )
+
+  # A model fit with weights is not read for sampling weights on its own.
+  expect_false(is_sampling_weighted(wt_ate(sampling_glm())))
+
+  skip_if_not_installed("nnet")
+  multinom_unweighted <- nnet::multinom(
+    zm ~ x1 + x2 + x3,
+    data = sampling_data,
+    trace = FALSE
+  )
+  expect_true(is_sampling_weighted(
+    wt_ate(multinom_unweighted, .sampling_weights = s)
+  ))
+  expect_true(is_sampling_weighted(
+    wt_ate(sampling_multinom(weights = s / 3), .sampling_weights = s)
+  ))
+})
+
+test_that("a model that dropped rows is checked over the rows it kept", {
+  data <- sampling_data
+  data$x1[c(3, 10)] <- NA
+  s <- data$s
+
+  fit <- sampling_glm(weights = s, data = data)
+  fit_exclude <- stats::update(fit, na.action = stats::na.exclude)
+
+  w <- wt_ate(fit_exclude, .sampling_weights = s)
+  expect_length(w, nrow(data))
+  expect_true(all(is.na(w[c(3, 10)])))
+  expect_equal(
+    as.numeric(w),
+    as.numeric(wt_ate(fitted(fit_exclude), data$z)) * s
+  )
+
+  other <- rev(s)
+  data$w_other <- other
+  fit_other <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = data,
+    weights = w_other,
+    family = stats::quasibinomial(),
+    na.action = stats::na.exclude
+  )
+  expect_error(
+    wt_ate(fit_other, .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+})
+
+test_that("a numerator model may be unweighted or weighted by s", {
+  s <- sampling_data$s
+  fit <- sampling_glm()
+  data <- sampling_data
+  data$w_fit <- s
+
+  num_weighted <- stats::glm(
+    z ~ x2,
+    data = data,
+    weights = w_fit,
+    family = stats::quasibinomial()
+  )
+  num_unweighted <- stats::glm(z ~ x2, data = data, family = stats::binomial())
+
+  e <- fitted(fit)
+  z <- data$z
+  for (num in list(num_weighted, num_unweighted)) {
+    p <- fitted(num)
+    expected <- s * (z * p / e + (1 - z) * (1 - p) / (1 - e))
+    w <- wt_ate(fit, stabilize = num, .sampling_weights = s)
+    expect_equal(as.numeric(w), expected, ignore_attr = "names")
+    expect_identical(numerator_model(w), num)
+  }
+
+  data$w_other <- rev(s)
+  num_other <- stats::glm(
+    z ~ x2,
+    data = data,
+    weights = w_other,
+    family = stats::quasibinomial()
+  )
+  expect_propensity_error(
+    wt_ate(fit, stabilize = num_other, .sampling_weights = s)
+  )
+  expect_error(
+    wt_ate(fit, stabilize = num_other, .sampling_weights = s),
+    class = "propensity_numerator_error"
+  )
+
+  # Without sampling weights a weighted numerator model is refused as before.
+  expect_error(
+    wt_ate(fitted(fit), z, stabilize = num_weighted),
+    class = "propensity_numerator_error"
+  )
+})
+
+test_that("a categorical numerator model may be weighted by s", {
+  skip_if_not_installed("nnet")
+  s <- sampling_data$s
+  data <- sampling_data
+  data$w_fit <- s
+  fit <- sampling_multinom()
+  num <- nnet::multinom(zm ~ x2, data = data, weights = w_fit, trace = FALSE)
+
+  w <- wt_ate(fit, stabilize = num, .sampling_weights = s)
+  zm <- data$zm
+  p_num <- fitted(num)[cbind(seq_along(zm), as.integer(zm))]
+  p_den <- fitted(fit)[cbind(seq_along(zm), as.integer(zm))]
+  expect_equal(as.numeric(w), s * p_num / p_den, ignore_attr = "names")
+
+  data$w_other <- rev(s)
+  num_other <- nnet::multinom(
+    zm ~ x2,
+    data = data,
+    weights = w_other,
+    trace = FALSE
+  )
+  expect_error(
+    wt_ate(fit, stabilize = num_other, .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+})
+
+test_that("a continuous exposure refuses sampling weights for now", {
+  s <- sampling_data$s
+  dose <- stats::lm(a ~ x1 + x2, data = sampling_data)
+
+  expect_propensity_error(wt_ate(dose, .sampling_weights = s))
+  expect_error(
+    wt_ate(fitted(dose), sampling_data$a, .sampling_weights = s),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
+  expect_error(
+    wt_cens(dose, .sampling_weights = s),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
+  expect_error(
+    wt_ate(
+      fitted(dose),
+      sampling_data$a,
+      exposure_type = "continuous",
+      .sampling_weights = s
+    ),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
+})
+
+# ---- modifiers that refuse sampling-weighted weights ------------------------
+
+test_that("weight truncation refuses sampling-weighted weights", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  w <- wt_ate(e, z, .sampling_weights = sampling_data$s)
+
+  expect_propensity_error(wt_trunc(w, method = "wt", upper = 10))
+  expect_error(
+    wt_trunc(w),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
+  expect_propensity_error(wt_trunc_sensitivity(w))
+  expect_error(
+    wt_trunc_sensitivity(w, method = "wt", upper = c(10, 5)),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
+})
+
+test_that("joint weights refuse sampling-weighted components", {
+  s <- sampling_data$s
+  dat <- sampling_data
+  dat$e2 <- stats::rbinom(nrow(dat), 1, 0.5)
+  mod_a <- stats::glm(z ~ x1, data = dat, family = stats::binomial())
+  mod_e <- stats::glm(e2 ~ z * x1, data = dat, family = stats::binomial())
+
+  w_a <- wt_ate(mod_a)
+  w_e <- wt_ate(mod_e)
+  w_a_s <- wt_ate(mod_a, .sampling_weights = s)
+  w_e_s <- wt_ate(mod_e, .sampling_weights = s)
+
+  expect_propensity_error(wt_joint(w_a_s, w_e))
+  expect_error(
+    wt_joint(w_a, w_e_s),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
+  expect_error(
+    wt_joint(w_a_s, w_e_s),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
+})
+
+# ---- the psw record ---------------------------------------------------------
+
+test_that("psw records whether the weights carry sampling weights", {
+  w <- psw(c(1, 2, 3), estimand = "ate", sampling_weighted = TRUE)
+  expect_true(is_sampling_weighted(w))
+  expect_false(is_sampling_weighted(psw(c(1, 2, 3), estimand = "ate")))
+  expect_false(is_sampling_weighted(c(1, 2, 3)))
+  expect_identical(attr(psw(1), "sampling_weighted"), FALSE)
+  expect_true(is_sampling_weighted(
+    new_psw(c(1, 2), estimand = "ate", sampling_weighted = TRUE)
+  ))
+  expect_error(new_psw(c(1, 2), sampling_weighted = "yes"))
+  expect_error(new_psw(c(1, 2), sampling_weighted = c(TRUE, FALSE)))
+})
+
+test_that("the printed type says the weights are sampling-weighted", {
+  w <- psw(c(1, 2), estimand = "ate", sampling_weighted = TRUE)
+  expect_identical(vec_ptype_full(w), "psw{estimand = ate; sampling-weighted}")
+
+  w_stab <- psw(
+    c(1, 2),
+    estimand = "ate",
+    stabilized = TRUE,
+    sampling_weighted = TRUE
+  )
+  expect_identical(
+    vec_ptype_full(w_stab),
+    "psw{estimand = ate; stabilized; sampling-weighted}"
+  )
+  expect_identical(
+    vec_ptype_full(psw(c(1, 2), estimand = "ate")),
+    "psw{estimand = ate}"
+  )
+  expect_snapshot(print(w_stab))
+})
+
+test_that("the flag survives subsetting and arithmetic", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  w <- wt_ate(e, z, stabilize = TRUE, .sampling_weights = sampling_data$s)
+
+  expect_true(is_sampling_weighted(w[1:10]))
+  expect_true(is_sampling_weighted(w[rev(seq_along(w))]))
+  expect_true(is_sampling_weighted(w * 2))
+  expect_true(is_sampling_weighted(2 * w))
+  expect_true(is_sampling_weighted(w / sum(w)))
+  expect_true(is_sampling_weighted(w + w))
+  expect_true(is_sampling_weighted(-w))
+
+  # Arithmetic with weights that carry no sampling weights describes a result
+  # only half of which was, so the result is not marked, as with stabilization.
+  unweighted <- wt_ate(e, z, stabilize = TRUE)
+  expect_false(is_sampling_weighted(w * unweighted))
+  expect_false(is_sampling_weighted(unweighted + w))
+})
+
+test_that("combining needs every input to agree on the flag", {
+  w <- psw(c(1, 2), estimand = "ate", sampling_weighted = TRUE)
+  w2 <- psw(c(3, 4), estimand = "ate", sampling_weighted = TRUE)
+  plain <- psw(c(3, 4), estimand = "ate")
+
+  both <- c(w, w2)
+  expect_s3_class(both, "psw")
+  expect_true(is_sampling_weighted(both))
+  expect_identical(vec_data(both), c(1, 2, 3, 4))
+
+  expect_warning(
+    mixed <- c(w, plain),
+    class = "propensity_coercion_warning"
+  )
+  expect_false(is_psw(mixed))
+  expect_identical(mixed, c(1, 2, 3, 4))
+  expect_propensity_warning(c(plain, w))
+})
+
+test_that("casts carry the flag and refuse a disagreement about it", {
+  w <- psw(c(1, 2), estimand = "ate", sampling_weighted = TRUE)
+  plain <- psw(c(3, 4), estimand = "ate")
+
+  cast <- vec_cast(c(5, 6), w)
+  expect_true(is_sampling_weighted(cast))
+  expect_true(is_sampling_weighted(vec_cast(5:6, w)))
+  expect_identical(vec_cast(w, double()), c(1, 2))
+  expect_true(is_sampling_weighted(vec_cast(w, w)))
+
+  expect_error(vec_cast(plain, w), class = "vctrs_error_incompatible_type")
+  expect_error(vec_cast(w, plain), class = "vctrs_error_incompatible_type")
+
+  # Subassignment casts the value to the target's type.
+  w3 <- w
+  w3[1] <- 10
+  expect_true(is_sampling_weighted(w3))
+  expect_error(w3[1] <- plain[1], class = "vctrs_error_incompatible_type")
+})
