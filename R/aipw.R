@@ -58,7 +58,10 @@
 #' @param .data A data frame containing the exposure, outcome, and covariates,
 #'   as in [ipw()]. If `NULL` (the default), the data are read from the model
 #'   objects. Supply `.data` when the outcome model transforms the exposure, or
-#'   when a model can no longer reconstruct its design.
+#'   when the propensity score model can no longer reconstruct its design. It
+#'   cannot stand in for the outcome model's own model frame, which `aipw()`
+#'   reads to check that model's response and offset: an outcome model fit with
+#'   `model = FALSE` needs the data it was fit to still in reach.
 #' @param estimand The causal estimand. Only `"ate"` is supported.
 #' @param conf_level Confidence level for intervals. Default is `0.95`.
 #' @param effects The presentation mode of the result, as in [ipw()]:
@@ -81,7 +84,10 @@
 #' with class `propensity_aipw_rows_mismatch_error`, which most often means the
 #' outcome model dropped a row with a missing outcome that the propensity score
 #' model kept, or that the two were fit to different samples or to the same
-#' rows in a different order. A `.data` whose rows are not the ones the models
+#' rows in a different order; models that read a variable they share as two
+#' types, such as a number in one and a factor in the other, error with the
+#' same class. An outcome model whose data can no longer be reached errors with
+#' class `propensity_ipw_data_error`. A `.data` whose rows are not the ones the models
 #' were fit to errors with class `propensity_aipw_data_mismatch_error`. An
 #' estimand other than `"ate"` errors with class
 #' `propensity_aipw_estimand_error`, and a `conf_level` that is not a single
@@ -144,6 +150,7 @@ aipw.glm <- function(
   # extraction below would otherwise meet a row mismatch as some other failure.
   # A matrix response is refused first, since the rows of such a fit are not
   # the units the row check counts.
+  check_aipw_outcome_frame(outcome_mod)
   check_ipw_outcome_response(outcome_mod, fn = "aipw")
   check_aipw_unweighted_outcome(outcome_mod)
   check_aipw_rows(wt_mod, outcome_mod)
@@ -362,6 +369,32 @@ check_aipw_unweighted_outcome <- function(
   )
 }
 
+# Require the outcome model's own frame to be reachable. Unlike the propensity
+# score model's, it cannot be stood in for by `.data`: it is where the offset
+# and the response the model was fit to are read, and the response is what a
+# supplied `.data` is checked against.
+check_aipw_outcome_frame <- function(outcome_mod, call = rlang::caller_env()) {
+  frame <- tryCatch(stats::model.frame(outcome_mod), error = function(e) e)
+  if (!inherits(frame, "error")) {
+    return(invisible(TRUE))
+  }
+
+  cause <- conditionMessage(frame)
+  abort(
+    c(
+      "Can't reconstruct the data behind {.arg outcome_mod}.",
+      x = "{cause}",
+      i = "Refit {.arg outcome_mod} where its data is available, or fit it \\
+      with {.code model = TRUE} so the model frame is kept.",
+      i = "{.arg .data} cannot stand in here: {.fun aipw} reads the offset \\
+      and the response {.arg outcome_mod} was fit to from its own model \\
+      frame."
+    ),
+    error_class = "propensity_ipw_data_error",
+    call = call
+  )
+}
+
 # Both models enter the stack over one set of units, so they have to have been
 # fit to the same rows, in the same order. The usual cause of a mismatch is a
 # missing outcome: the outcome model drops the row and the propensity score
@@ -379,6 +412,12 @@ check_aipw_unweighted_outcome <- function(
 # them, must agree row by row. Row names are not compared. A data frame filtered
 # two ways can hold the same rows under different names, and a tibble names
 # every row by its position, so names neither prove nor disprove a match.
+#
+# Numbers are compared to the relative tolerance `.data` is held to, so a frame
+# read back from a text file, a few units in the last place away from the one
+# the other model was fit to, holds the same rows. A variable one fit reads as
+# numbers and the other as text is reported as that, since every row then
+# differs and the count would not say why.
 check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
   n_ps <- NROW(wt_mod$fitted.values)
   n_out <- NROW(outcome_mod$fitted.values)
@@ -403,7 +442,8 @@ check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
     )
   }
 
-  # A fit whose frame cannot be rebuilt is reported by the design extraction,
+  # The outcome model's frame has been required already. A propensity score
+  # model whose frame cannot be rebuilt is reported by the design extraction,
   # which names `.data` as the remedy and compares `.data` with both fits.
   frames <- tryCatch(
     list(
@@ -422,7 +462,32 @@ check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
   shared <- shared[!startsWith(shared, "(")]
 
   for (column in shared) {
-    differs <- aipw_rows_differ(frames$ps[[column]], frames$outcome[[column]])
+    ps_column <- aipw_comparable(frames$ps[[column]])
+    out_column <- aipw_comparable(frames$outcome[[column]])
+
+    if (
+      !identical(dim(ps_column), dim(out_column)) ||
+        !identical(typeof(ps_column), typeof(out_column))
+    ) {
+      kind_ps <- aipw_column_kind(frames$ps[[column]])
+      kind_out <- aipw_column_kind(frames$outcome[[column]])
+      abort(
+        c(
+          "{.arg wt_mod} and {.arg outcome_mod} must read the variables they \\
+          share as the same type.",
+          x = "{.val {column}} is {kind_ps} in the model frame of \\
+          {.arg wt_mod} and {kind_out} in the model frame of \\
+          {.arg outcome_mod}.",
+          i = "A variable recoded between the two fits, such as a number \\
+          turned into a factor, is the usual cause.",
+          i = "Fit both models to the same data frame."
+        ),
+        error_class = "propensity_aipw_rows_mismatch_error",
+        call = call
+      )
+    }
+
+    differs <- aipw_rows_differ(ps_column, out_column)
     if (!any(differs)) {
       next
     }
@@ -446,28 +511,53 @@ check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
   invisible(TRUE)
 }
 
-# Which rows of two columns disagree. Numeric and logical columns are compared
-# as numbers, so a logical exposure in one frame and its 0/1 coding in the other
-# agree, and anything else as the text it holds, so a factor and the character
-# column it was built from agree. A matrix column, such as a `poly()` term,
-# disagrees in a row where any of its entries does. Two missing values agree.
+# A model frame column as a matrix the two frames can be compared in. Numeric
+# and logical columns become numbers, so a logical exposure in one frame and its
+# 0/1 coding in the other agree, and anything else becomes the text it holds, so
+# a factor and the character column it was built from agree.
+aipw_comparable <- function(x) {
+  numeric <- is.logical(x) || is.numeric(x)
+  x <- as.matrix(x)
+  storage.mode(x) <- if (numeric) "double" else "character"
+  x
+}
+
+# How a refusal names the type of a model frame column.
+aipw_column_kind <- function(x) {
+  kind <- if (is.factor(x)) {
+    "factor"
+  } else if (is.character(x)) {
+    "character"
+  } else if (is.logical(x)) {
+    "logical"
+  } else if (is.numeric(x)) {
+    "numeric"
+  } else {
+    class(x)[[1]]
+  }
+
+  if (is.matrix(x)) {
+    return(paste0("a ", kind, " matrix with ", ncol(x), " columns"))
+  }
+  if (kind %in% c("character", "logical", "numeric")) {
+    return(kind)
+  }
+  paste0("a ", kind)
+}
+
+# Which rows of two comparable columns, of one shape and type, disagree. A
+# matrix column, such as a `poly()` term, disagrees in a row where any of its
+# entries does. Numbers are compared to a relative tolerance, text exactly, and
+# two missing values agree.
 aipw_rows_differ <- function(a, b) {
-  as_comparable <- function(x) {
-    numeric <- is.logical(x) || is.numeric(x)
-    x <- as.matrix(x)
-    storage.mode(x) <- if (numeric) "double" else "character"
-    x
-  }
-  a <- as_comparable(a)
-  b <- as_comparable(b)
-
-  if (!identical(dim(a), dim(b)) || !identical(typeof(a), typeof(b))) {
-    return(rep(TRUE, NROW(a)))
+  if (is.character(a)) {
+    agree <- (a == b) | (is.na(a) & is.na(b))
+    agree[is.na(agree)] <- FALSE
+    return(rowSums(!agree) > 0)
   }
 
-  agree <- (a == b) | (is.na(a) & is.na(b))
-  agree[is.na(agree)] <- FALSE
-  rowSums(!agree) > 0
+  differs <- matrix(aipw_values_differ(a, b), nrow = nrow(a))
+  rowSums(differs) > 0
 }
 
 # Require the rows `.data` rebuilds to be the rows both models were fit to. The
@@ -481,7 +571,10 @@ aipw_rows_differ <- function(a, b) {
 # The comparison is to a relative tolerance of 1e-8. A design rebuilt from the
 # same rows multiplies the same numbers in the same order, so it agrees with the
 # fit far more closely than that, while a different row moves its value by far
-# more.
+# more. The scores and the predictions are compared on the scale of the linear
+# predictor, each measured against the sum of the magnitudes of the terms that
+# make it up: a linear predictor that cancels to nearly zero carries the
+# rounding of those terms, not of its own size.
 check_aipw_data_rows <- function(
   ps_mod,
   outcome_mod,
@@ -490,24 +583,18 @@ check_aipw_data_rows <- function(
   outcome,
   call = rlang::caller_env()
 ) {
-  rebuilt_ps <- ps_mod$family$linkinv(as.vector(
-    ps_X %*% aipw_fitted_coefs(ps_mod)
-  ))
   fitted_outcome <- ipw_outcome_numeric(
     stats::model.response(stats::model.frame(outcome_mod))
   )
-  out_linkinv <- if (inherits(outcome_mod, "glm")) {
-    outcome_mod$family$linkinv
+  outcome_eta <- if (inherits(outcome_mod, "glm")) {
+    outcome_mod$linear.predictors
   } else {
-    identity
+    outcome_mod$fitted.values
   }
-  rebuilt_pred <- out_linkinv(as.vector(
-    outcome_X %*% aipw_fitted_coefs(outcome_mod)
-  ))
 
   checks <- list(
     list(
-      differs = aipw_values_differ(rebuilt_ps, ps_mod$fitted.values),
+      differs = aipw_eta_differs(ps_X, ps_mod, ps_mod$linear.predictors),
       what = "the propensity scores rebuilt from it differ from the fitted \\
       values of {.arg wt_mod}"
     ),
@@ -517,7 +604,7 @@ check_aipw_data_rows <- function(
       fit to"
     ),
     list(
-      differs = aipw_values_differ(rebuilt_pred, outcome_mod$fitted.values),
+      differs = aipw_eta_differs(outcome_X, outcome_mod, outcome_eta),
       what = "the outcome predictions rebuilt from it differ from the fitted \\
       values of {.arg outcome_mod}"
     )
@@ -553,26 +640,44 @@ check_aipw_data_rows <- function(
   invisible(TRUE)
 }
 
-# A fit's coefficients with the ones it pivoted out set to zero, which is how
-# the fit itself computed its fitted values. A rank-deficient fit is refused
-# later, by the rank guard, with the column named.
-aipw_fitted_coefs <- function(mod) {
+# Which rows of a rebuilt design give a linear predictor other than the one the
+# fit kept. The fit's coefficients are applied with the ones it pivoted out set
+# to zero, which is how the fit itself computed its linear predictor; a
+# rank-deficient fit is refused later, by the rank guard, with the column named.
+aipw_eta_differs <- function(X, mod, fitted_eta) {
   coefs <- stats::coef(mod)
   coefs[is.na(coefs)] <- 0
-  coefs
+  terms <- sweep(X, 2L, coefs, `*`)
+  aipw_values_differ(
+    rowSums(terms),
+    fitted_eta,
+    scale = rowSums(abs(terms))
+  )
 }
 
-# Which of two numeric vectors' entries disagree beyond a relative tolerance.
-aipw_values_differ <- function(rebuilt, fitted, tolerance = 1e-8) {
-  rebuilt <- as.vector(rebuilt)
-  fitted <- as.vector(fitted)
+# Which entries of two numeric vectors disagree beyond a relative tolerance.
+# Each entry is measured against its own `scale`, by default the larger of its
+# two magnitudes, so the check reads alike whatever units a variable is in. The
+# floor beneath the scale, a millionth of the largest one, is the tolerance's
+# absolute part: it keeps an entry that cancels to nearly zero from being held
+# to more than its rounding allows, and at 1e-14 of the vector's magnitude it is
+# still far below any real difference.
+aipw_values_differ <- function(a, b, scale = NULL, tolerance = 1e-8) {
+  a <- as.vector(a)
+  b <- as.vector(b)
 
-  if (length(rebuilt) != length(fitted)) {
-    return(rep(TRUE, max(length(rebuilt), length(fitted))))
+  if (length(a) != length(b)) {
+    return(rep(TRUE, max(length(a), length(b))))
   }
 
-  differs <- abs(rebuilt - fitted) > tolerance * pmax(1, abs(fitted))
-  differs[is.na(differs)] <- xor(is.na(rebuilt), is.na(fitted))[is.na(differs)]
+  if (is.null(scale)) {
+    scale <- pmax(abs(a), abs(b))
+  }
+  finite <- scale[is.finite(scale)]
+  floor <- 1e-6 * max(c(0, finite))
+
+  differs <- abs(a - b) > tolerance * pmax(scale, floor)
+  differs[is.na(differs)] <- xor(is.na(a), is.na(b))[is.na(differs)]
   differs
 }
 
@@ -894,12 +999,6 @@ aipw_mestimation <- function(
 
   solved_spec <- spec
   if (!all(defined)) {
-    warn_aipw_undefined_contrasts(
-      spec,
-      mu,
-      spec$contrasts[!defined],
-      call = call
-    )
     solved_spec$contrasts <- spec$contrasts[defined]
   }
 
@@ -915,7 +1014,15 @@ aipw_mestimation <- function(
     call = call
   )
 
+  # Announced only once the solve has returned, so that a fit the solve goes
+  # on to refuse is not first described as one with a few rows missing.
   if (!all(defined)) {
+    warn_aipw_undefined_contrasts(
+      spec,
+      mu,
+      spec$contrasts[!defined],
+      call = call
+    )
     fit$estimates <- aipw_restore_contrasts(fit$estimates, spec, conf_level)
   }
 
@@ -931,26 +1038,50 @@ warn_aipw_undefined_contrasts <- function(
   call = rlang::caller_env()
 ) {
   levels <- spec$exposure_levels[c(2L, 1L)]
-  outside <- !(mu > 0 & mu < 1)
-  at <- levels[outside]
-  values <- format(signif(unname(mu[outside]), 3))
+  risk <- unname(mu)
+  excess <- as.character(signif(risk - 1, 3))
+  value <- as.character(signif(risk, 3))
+  outside <- !(risk > 0 & risk < 1)
+  where <- vapply(
+    which(outside),
+    function(i) aipw_risk_outside(i, risk[[i]]),
+    character(1)
+  )
+  names(where) <- rep("x", length(where))
 
   warn(
     c(
       "The {.val {forms}} effect{?s} {?is/are} undefined for this fit and \\
       {?is/are} reported as missing.",
-      x = "{cli::qty(length(at))}The augmented risk{?s} at exposure \\
-      level{?s} {.val {at}} {?is/are} {values}, outside (0, 1).",
+      where,
       i = "An augmented risk is the outcome model's mean prediction plus a \\
       weighted mean of its residuals, and that sum is not bounded to (0, 1), \\
       so a ratio of risks taken from it can be undefined. An exposure level \\
       with few events, or extreme propensity scores, is the usual cause.",
-      i = "The counterfactual means and the risk difference are reported with \\
-      their standard errors."
+      i = "The other effects are reported with their standard errors."
     ),
     warning_class = "propensity_aipw_contrast_warning",
     call = call
   )
+}
+
+# Where the `i`th augmented risk lies outside (0, 1), as a line of the warning
+# that reads `levels`, `excess`, and `value` from the warning's own frame. A
+# risk above 1 is reported by how far it exceeds 1, since a value such as
+# 1.00117 rounds to 1 at the precision a message reports.
+aipw_risk_outside <- function(i, risk) {
+  at <- paste0(
+    "The augmented risk at exposure level {.val {levels[[",
+    i,
+    "]]}}"
+  )
+  if (risk > 1) {
+    return(paste0(at, " exceeds 1 by {excess[[", i, "]]}, outside (0, 1)."))
+  }
+  if (risk < 0) {
+    return(paste0(at, " is {value[[", i, "]]}, below 0 and outside (0, 1)."))
+  }
+  paste0(at, " is exactly {value[[", i, "]]}, on the boundary of (0, 1).")
 }
 
 # Put the contrasts the solve left out back into the estimates table as rows

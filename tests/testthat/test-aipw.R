@@ -390,15 +390,18 @@ test_that("the same rows read back from a CSV file are the same rows", {
   out_csv <- lm(y ~ z + x1 + I(x1^2) + x2 + x3, data = round_trip)
   res <- aipw(fx$ps_mod, fx$out_lin)
 
+  # The data differ in the last place, so the solver stops at a slightly
+  # different point within its own tolerance and the standard errors move in
+  # their seventh digit.
   expect_equal(
     aipw(fx$ps_mod, out_csv)$estimates,
     res$estimates,
-    tolerance = 1e-8
+    tolerance = 1e-6
   )
   expect_equal(
     aipw(fx$ps_mod, fx$out_lin, .data = round_trip)$estimates,
     res$estimates,
-    tolerance = 1e-8
+    tolerance = 1e-6
   )
 })
 

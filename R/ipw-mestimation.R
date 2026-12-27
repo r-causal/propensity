@@ -1214,6 +1214,12 @@ check_ipw_data_complete <- function(
 
   cols <- names(incomplete)
   n_rows <- sum(Reduce(`|`, lapply(.data[cols], is.na)))
+  # `aipw()` reads no weights, so its refusal names only what it does read.
+  kept <- if (identical(fn, "aipw")) {
+    "the exposure and the outcome values keep"
+  } else {
+    "the weights, the exposure, and the outcome values keep"
+  }
 
   abort(
     c(
@@ -1223,8 +1229,8 @@ check_ipw_data_complete <- function(
       x = "{n_rows} row{?s} of {.arg .data} {?is/are} incomplete, and the \\
       rebuilds drop {?it/them}.",
       i = "Every design {.fun {fn}} rebuilds from {.arg .data} drops a row that \\
-      is missing a value, while the weights, the exposure, and the outcome \\
-      values keep every row, so the two are then recycled against each other.",
+      is missing a value, while {kept} every row, so the two are then recycled \\
+      against each other.",
       i = "Supply the data the models were fit to, or drop the incomplete rows \\
       and refit both models on what is left."
     ),

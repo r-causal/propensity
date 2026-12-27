@@ -155,6 +155,28 @@
       i `.data` rebuilds every design, the exposure, and the outcome, so rows sorted differently, or a different sample of the same size, are estimated as though the fits had been made to them.
       i Supply the data frame both models were fit to, or omit `.data`.
 
+# aipw() refuses models that read a shared variable as two types
+
+    Code
+      expr
+    Condition <propensity_aipw_rows_mismatch_error>
+      Error in `aipw()`:
+      ! `wt_mod` and `outcome_mod` must read the variables they share as the same type.
+      x "x2" is numeric in the model frame of `wt_mod` and a factor in the model frame of `outcome_mod`.
+      i A variable recoded between the two fits, such as a number turned into a factor, is the usual cause.
+      i Fit both models to the same data frame.
+
+# aipw() refuses an outcome model whose data is gone
+
+    Code
+      expr
+    Condition <propensity_ipw_data_error>
+      Error in `aipw()`:
+      ! Can't reconstruct the data behind `outcome_mod`.
+      x object 'd_out' not found
+      i Refit `outcome_mod` where its data is available, or fit it with `model = TRUE` so the model frame is kept.
+      i `.data` cannot stand in here: `aipw()` reads the offset and the response `outcome_mod` was fit to from its own model frame.
+
 # aipw() refuses a .data whose outcome is not the fitted one
 
     Code
@@ -204,7 +226,7 @@
       ! `.data` must have no missing values in the columns the models read.
       x "x2" has missing values in `.data`.
       x 1 row of `.data` is incomplete, and the rebuilds drop it.
-      i Every design `aipw()` rebuilds from `.data` drops a row that is missing a value, while the weights, the exposure, and the outcome values keep every row, so the two are then recycled against each other.
+      i Every design `aipw()` rebuilds from `.data` drops a row that is missing a value, while the exposure and the outcome values keep every row, so the two are then recycled against each other.
       i Supply the data the models were fit to, or drop the incomplete rows and refit both models on what is left.
 
 ---

@@ -43,7 +43,10 @@ a logit, probit, cloglog, log, or identity link.}
 \item{.data}{A data frame containing the exposure, outcome, and covariates,
 as in \code{\link[=ipw]{ipw()}}. If \code{NULL} (the default), the data are read from the model
 objects. Supply \code{.data} when the outcome model transforms the exposure, or
-when a model can no longer reconstruct its design.}
+when the propensity score model can no longer reconstruct its design. It
+cannot stand in for the outcome model's own model frame, which \code{aipw()}
+reads to check that model's response and offset: an outcome model fit with
+\code{model = FALSE} needs the data it was fit to still in reach.}
 
 \item{estimand}{The causal estimand. Only \code{"ate"} is supported.}
 
@@ -119,7 +122,10 @@ weighted by the propensity score weights. Models fit to different rows error
 with class \code{propensity_aipw_rows_mismatch_error}, which most often means the
 outcome model dropped a row with a missing outcome that the propensity score
 model kept, or that the two were fit to different samples or to the same
-rows in a different order. A \code{.data} whose rows are not the ones the models
+rows in a different order; models that read a variable they share as two
+types, such as a number in one and a factor in the other, error with the
+same class. An outcome model whose data can no longer be reached errors with
+class \code{propensity_ipw_data_error}. A \code{.data} whose rows are not the ones the models
 were fit to errors with class \code{propensity_aipw_data_mismatch_error}. An
 estimand other than \code{"ate"} errors with class
 \code{propensity_aipw_estimand_error}, and a \code{conf_level} that is not a single
