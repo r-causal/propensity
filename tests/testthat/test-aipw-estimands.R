@@ -86,6 +86,50 @@ test_that("the focal arm of the att and atu is its observed mean", {
   expect_equal(atu$estimate[[1]], mean(y[z == 0]), tolerance = 1e-10)
 })
 
+test_that("a focal arm of all events is reported on the boundary", {
+  # Every treated unit has the event, so the att's treated mean is the observed
+  # mean, 1, computed as a ratio that can land a rounding error above it. Its
+  # odds are undefined because of the outcomes, not because the augmentation
+  # carried the risk past the bound.
+  dat <- withr::with_seed(11, {
+    n <- 300
+    x <- stats::rnorm(n)
+    x2 <- stats::rnorm(n)
+    z <- stats::rbinom(n, 1, stats::plogis(0.6 * x - 0.3 * x2))
+    stats::rnorm(n)
+    stats::rbinom(n, 1, 0.5)
+    yc <- ifelse(z == 1, 1, stats::rbinom(n, 1, stats::plogis(0.3 * x)))
+    data.frame(x = x, x2 = x2, z = z, yc = yc)
+  })
+  ps_mod <- glm(z ~ x + x2, family = binomial(), data = dat)
+  out_mod <- suppressWarnings(
+    glm(yc ~ z + x + x2, family = binomial(), data = dat)
+  )
+
+  seen <- new.env(parent = emptyenv())
+  seen$raised <- list()
+  res <- withCallingHandlers(
+    aipw(ps_mod, out_mod, estimand = "att"),
+    warning = function(cnd) {
+      seen$raised <- c(seen$raised, list(cnd))
+      invokeRestart("muffleWarning")
+    }
+  )
+  contrast <- Filter(
+    function(cnd) inherits(cnd, "propensity_aipw_contrast_warning"),
+    seen$raised
+  )
+
+  expect_equal(res$estimates$estimate[[2]], 1, tolerance = 1e-12)
+  expect_true(is.na(res$estimates$estimate[[5]]))
+  expect_length(contrast, 1L)
+  message <- conditionMessage(contrast[[1]])
+  expect_match(message, "on the boundary of (0, 1)", fixed = TRUE)
+  expect_no_match(message, "exceeds")
+  expect_no_match(message, "weighted mean of its residuals")
+  expect_snapshot(writeLines(message))
+})
+
 test_that("every estimand is the stack written from deli's own functions", {
   skip_on_cran()
   fx <- aipw_estimands_fixture()
