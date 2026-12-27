@@ -800,99 +800,699 @@ test_that("wt_ate() reads a gam fit and records the ratio it built", {
 
 # ---- an additive model of a binary exposure ---------------------------------
 #
-# The route a binomial `mgcv::gam()` reaches is the binary one, which reads a
-# propensity score model as an unpenalized logistic fit. An additive fit's
-# coefficients are not the root of that score: they are the root of the
-# penalized one, and the penalty is what separates the two. Stacked against the
-# unpenalized score, the system reports a covariance for a model nobody fit, and
-# nothing in the result says so.
+# A binomial `mgcv::gam()` reaches the binary route, which stacks it the way the
+# continuous route stacks a gaussian one: at the penalized score its
+# coefficients solve, with its smoothing parameters held at the values the fit
+# reports. The design is `predict(type = "lpmatrix")`, the penalty is the sum of
+# `sp[j] * S[[j]]` over the fitted smooths, and the equation is
 #
-# The continuous route writes the penalized score, and the binary route does
-# not. Until it does, an additive fit is refused there rather than stacked at
-# the wrong equation, and the refusal says which limitation it is: the model is
-# a propensity score model this package builds weights from, and what is
-# missing is the sandwich for it.
+#   X'(z - e(X alpha)) - S_lambda alpha = 0,
+#
+# spread across the columns of the psi matrix the way the gaussian route spreads
+# its penalty. The variance is the frequentist sandwich of that system, and it
+# carries none of the uncertainty of having chosen the smoothing parameters.
 
 sim_gam_binary <- function(seed = 12, n = 500) {
   withr::local_seed(seed)
   x1 <- runif(n, -2, 2)
   x2 <- runif(n, -2, 2)
-  z <- rbinom(n, 1, plogis(0.4 * x1^2 - 0.9 * x1 + 0.5 * x2))
+  x3 <- rnorm(n)
+  z <- rbinom(n, 1, plogis(0.4 * x1^2 - 0.9 * x1 + 0.5 * x2 + 0.3 * x3))
   y <- rbinom(n, 1, plogis(-0.4 + 0.9 * z + 0.5 * x1 - 0.3 * x2))
-  data.frame(x1, x2, z, y)
+  yc <- 1 + z + 0.5 * x1^2 - 0.3 * x2 + rnorm(n)
+  data.frame(x1, x2, x3, z, y, yc)
 }
 
-fit_gam_binary <- function(dat) {
-  ps_mod <- mgcv::gam(z ~ s(x1) + s(x2), data = dat, family = binomial())
+gam_binary_ps <- function(dat, ...) {
+  mgcv::gam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    method = "REML",
+    ...
+  )
+}
+
+# Weights built from the additive fit itself, and the marginal outcome model they
+# fit. The weight function is the estimand's own, so every estimand the binary
+# route reports is reached the way a user reaches it.
+fit_gam_binary <- function(
+  dat,
+  ps_mod = gam_binary_ps(dat),
+  wt_fn = wt_ate,
+  outcome = "y",
+  ...
+) {
   wts <- withr::with_options(
     list(propensity.quiet = TRUE),
-    wt_ate(as.double(fitted(ps_mod)), dat$z, exposure_type = "binary")
+    wt_fn(ps_mod, dat$z, ...)
   )
-  outcome_mod <- glm(
-    y ~ z,
-    data = dat,
-    family = quasibinomial(),
-    weights = wts,
-    control = glm.control(epsilon = 1e-14, maxit = 200)
-  )
+  fmla <- stats::reformulate("z", response = outcome)
+  outcome_mod <- if (identical(outcome, "y")) {
+    glm(
+      fmla,
+      data = dat,
+      family = quasibinomial(),
+      weights = wts,
+      control = glm.control(epsilon = 1e-14, maxit = 200)
+    )
+  } else {
+    lm(fmla, data = dat, weights = wts)
+  }
 
   list(ps_mod = ps_mod, outcome_mod = outcome_mod, wts = wts)
 }
 
-test_that("ipw() refuses a gam propensity model of a binary exposure", {
+# The penalty an additive fit was made under, written out from its smooth terms
+# rather than read through the package: each term's penalty matrices scaled by
+# their smoothing parameters and placed at the coefficients the term owns.
+gam_hand_penalty <- function(ps_mod) {
+  p <- length(coef(ps_mod))
+  penalty <- matrix(0, p, p)
+  sp <- ps_mod$full.sp
+  if (is.null(sp)) {
+    sp <- ps_mod$sp
+  }
+  k <- 0L
+  for (smooth in ps_mod$smooth) {
+    idx <- smooth$first.para:smooth$last.para
+    for (S in smooth$S) {
+      k <- k + 1L
+      penalty[idx, idx] <- penalty[idx, idx] + sp[[k]] * S
+    }
+  }
+  penalty
+}
+
+# An independent oracle for the stacked risk difference: the penalized logistic
+# score, the two Hajek means the weights give, and their difference, solved and
+# sandwiched by deli directly. The outcome model the package stacks is saturated
+# in the exposure, so its means are these Hajek means reparameterized, and the
+# sandwich of the difference is the same.
+gam_binary_oracle <- function(ps_mod, dat, estimand = "ate", outcome = "y") {
+  X <- stats::predict(ps_mod, type = "lpmatrix")
+  S <- gam_hand_penalty(ps_mod)
+  z <- dat$z
+  y <- dat[[outcome]]
+  n <- length(z)
+  p <- ncol(X)
+
+  weight <- function(e) {
+    switch(
+      estimand,
+      ate = z / e + (1 - z) / (1 - e),
+      att = z + (1 - z) * e / (1 - e),
+      ato = z * (1 - e) + (1 - z) * e
+    )
+  }
+
+  psi <- function(theta) {
+    alpha <- theta[3 + seq_len(p)]
+    e <- plogis(as.vector(X %*% alpha))
+    w <- weight(e)
+    ps <- t(X * (z - e)) - as.vector(S %*% alpha) / n
+    rbind(
+      theta[[2]] - theta[[3]] - theta[[1]],
+      z * w * (y - theta[[2]]),
+      (1 - z) * w * (y - theta[[3]]),
+      ps
+    )
+  }
+
+  w <- weight(as.double(fitted(ps_mod)))
+  mu1 <- weighted.mean(y[z == 1], w[z == 1])
+  mu0 <- weighted.mean(y[z == 0], w[z == 0])
+  fit <- deli::m_estimate(
+    stacked_equations = psi,
+    init = c(mu1 - mu0, mu1, mu0, unname(coef(ps_mod)))
+  )
+
+  list(
+    estimate = unname(coef(fit)[[1]]),
+    std.err = sqrt(unname(vcov(fit)[1, 1])),
+    alpha = unname(coef(fit)[3 + seq_len(p)])
+  )
+}
+
+gam_binary_rd <- function(res) {
+  est <- res$estimates
+  est[est$effect %in% c("rd", "diff"), , drop = FALSE]
+}
+
+test_that("ipw() stacks a binomial gam at the coefficients it was fit at", {
   skip_if_not_installed("mgcv")
   dat <- sim_gam_binary()
   mods <- fit_gam_binary(dat)
+
+  res <- ipw(mods$ps_mod, mods$outcome_mod)
+
+  expect_s3_class(res, "ipw")
+  expect_identical(res$se_method, "mestimation")
+  expect_identical(res$estimand, "ate")
+
+  # The propensity score block solves the penalized score, so it settles on the
+  # additive fit's own coefficients rather than on the unpenalized logistic fit
+  # of the same basis, which sits well away from them.
+  theta <- coef(res$fit)
+  alpha <- unname(theta[seq_along(coef(mods$ps_mod))])
+  expect_equal(alpha, unname(coef(mods$ps_mod)), tolerance = 1e-8)
+
+  basis <- stats::predict(mods$ps_mod, type = "lpmatrix")
+  unpenalized <- stats::glm.fit(x = basis, y = dat$z, family = binomial())
+  expect_gt(max(abs(coef(mods$ps_mod) - unpenalized$coefficients)), 0.05)
+
+  # The estimates are the ones the weighted outcome model already holds.
+  rd <- gam_binary_rd(res)
+  hand_w <- as.double(mods$wts)
+  hand <- weighted.mean(dat$y[dat$z == 1], hand_w[dat$z == 1]) -
+    weighted.mean(dat$y[dat$z == 0], hand_w[dat$z == 0])
+  expect_equal(rd$estimate, hand, tolerance = 1e-8)
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("the stacked psi is at its root at the additive fit's parameters", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  mods <- fit_gam_binary(dat)
+
+  spec <- ipw_spec_binary(mods$ps_mod, mods$outcome_mod)
+  layout <- ipw_theta_layout(spec)
+  mat <- build_ipw_psi(spec, layout)(layout$init)
+
+  expect_false(anyNA(mat))
+  expect_true(all(abs(rowSums(mat)) / spec$n < 1e-8))
+  expect_equal(spec$ps$penalty, gam_hand_penalty(mods$ps_mod))
+  expect_equal(
+    as.double(ipw_weights_at_init(spec, layout)),
+    as.double(mods$wts),
+    tolerance = 1e-12
+  )
+})
+
+test_that("the binomial gam route matches a hand-built penalized psi", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+
+  # The oracle is written against deli directly, so it shares nothing with the
+  # package but the estimating equations themselves. A binary and a continuous
+  # outcome are both checked, the second through the least squares outcome
+  # score.
+  cases <- list(
+    list(estimand = "ate", wt_fn = wt_ate, outcome = "y"),
+    list(estimand = "att", wt_fn = wt_att, outcome = "y"),
+    list(estimand = "ato", wt_fn = wt_ato, outcome = "yc")
+  )
+
+  for (case in cases) {
+    mods <- fit_gam_binary(dat, wt_fn = case$wt_fn, outcome = case$outcome)
+    oracle <- gam_binary_oracle(
+      mods$ps_mod,
+      dat,
+      estimand = case$estimand,
+      outcome = case$outcome
+    )
+
+    res <- ipw(mods$ps_mod, mods$outcome_mod)
+    rd <- gam_binary_rd(res)
+
+    expect_equal(
+      oracle$alpha,
+      unname(coef(mods$ps_mod)),
+      tolerance = 1e-8,
+      label = paste(case$estimand, "oracle coefficients")
+    )
+    expect_equal(
+      rd$estimate,
+      oracle$estimate,
+      tolerance = 1e-8,
+      label = paste(case$estimand, "estimate")
+    )
+    expect_equal(
+      rd$std.err,
+      oracle$std.err,
+      tolerance = 1e-5,
+      label = paste(case$estimand, "standard error")
+    )
+  }
+})
+
+test_that("a binomial gam with no penalty reports what the glm route reports", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+
+  # With no smooth term there is no penalty, and the additive fit is the
+  # logistic regression the glm route already stacks. Every method reports the
+  # same estimates and standard errors through either class.
+  gam_ps <- mgcv::gam(z ~ x1 + x2 + x3, data = dat, family = binomial())
+  glm_ps <- glm(z ~ x1 + x2 + x3, data = dat, family = binomial())
+  gam_mods <- fit_gam_binary(dat, ps_mod = gam_ps)
+  glm_mods <- fit_gam_binary(dat, ps_mod = glm_ps)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    from_gam <- ipw(gam_mods$ps_mod, gam_mods$outcome_mod, se_method = method)
+    from_glm <- ipw(glm_mods$ps_mod, glm_mods$outcome_mod, se_method = method)
+    expect_equal(
+      from_gam$estimates$estimate,
+      from_glm$estimates$estimate,
+      tolerance = 1e-8,
+      label = paste(method, "estimates")
+    )
+    expect_equal(
+      from_gam$estimates$std.err,
+      from_glm$estimates$std.err,
+      tolerance = 1e-6,
+      label = paste(method, "standard errors")
+    )
+  }
+})
+
+test_that("an unpenalized smooth reports what the glm of its basis reports", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+
+  # `fx = TRUE` keeps the smooth basis and drops its penalty, so the fit is a
+  # logistic regression on the basis columns. A glm handed those columns is the
+  # same model, and the two routes report the same fit.
+  gam_ps <- mgcv::gam(
+    z ~ s(x1, k = 5, fx = TRUE) + x3,
+    data = dat,
+    family = binomial()
+  )
+  basis <- stats::predict(gam_ps, type = "lpmatrix")
+  dat$B <- basis[, colnames(basis) != "(Intercept)" & colnames(basis) != "x3"]
+  glm_ps <- glm(z ~ x3 + B, data = dat, family = binomial())
+  expect_equal(
+    unname(coef(glm_ps)),
+    unname(coef(gam_ps)),
+    tolerance = 1e-6
+  )
+
+  gam_mods <- fit_gam_binary(dat, ps_mod = gam_ps)
+  glm_mods <- fit_gam_binary(dat, ps_mod = glm_ps)
+
+  from_gam <- ipw(gam_mods$ps_mod, gam_mods$outcome_mod)
+  from_glm <- ipw(glm_mods$ps_mod, glm_mods$outcome_mod)
+  expect_equal(
+    from_gam$estimates$estimate,
+    from_glm$estimates$estimate,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    from_gam$estimates$std.err,
+    from_glm$estimates$std.err,
+    tolerance = 1e-5
+  )
+})
+
+test_that("every binary estimand is stacked from a binomial gam", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  ps_mod <- gam_binary_ps(dat)
+
+  wt_fns <- list(
+    ate = wt_ate,
+    att = wt_att,
+    atu = wt_atu,
+    ato = wt_ato,
+    atm = wt_atm,
+    entropy = wt_entropy
+  )
+
+  for (estimand in names(wt_fns)) {
+    mods <- fit_gam_binary(dat, ps_mod = ps_mod, wt_fn = wt_fns[[estimand]])
+    res <- ipw(mods$ps_mod, mods$outcome_mod)
+    expect_identical(res$estimand, estimand)
+    expect_true(
+      all(is.finite(res$estimates$std.err)),
+      label = paste(estimand, "standard errors are finite")
+    )
+    expect_equal(
+      unname(coef(res$fit)[seq_along(coef(ps_mod))]),
+      unname(coef(ps_mod)),
+      tolerance = 1e-8,
+      label = paste(estimand, "propensity score block")
+    )
+  }
+
+  # Stabilized weights estimate the marginal proportion alongside everything
+  # else, as they do for a glm.
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod, stabilize = TRUE)
+  res <- ipw(mods$ps_mod, mods$outcome_mod)
+  expect_true(all(is.finite(res$estimates$std.err)))
+  plain <- fit_gam_binary(dat, ps_mod = ps_mod)
+  unstabilized <- ipw(plain$ps_mod, plain$outcome_mod)
+  expect_equal(
+    gam_binary_rd(res)$estimate,
+    gam_binary_rd(unstabilized)$estimate,
+    tolerance = 1e-8
+  )
+})
+
+test_that("a binomial gam reaches the same fit through .data", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  mods <- fit_gam_binary(dat)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    expect_equal(
+      ipw(
+        mods$ps_mod,
+        mods$outcome_mod,
+        .data = dat,
+        se_method = method
+      )$estimates,
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = method)$estimates,
+      tolerance = 1e-10,
+      label = paste(method, "estimates")
+    )
+  }
+})
+
+test_that("ipw() reads a binomial gam's design once", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  mods <- fit_gam_binary(dat)
+
+  # The design the penalized score is checked at and the design the psi function
+  # multiplies are the same matrix, so the call builds it once.
+  counted <- count_gam_designs(ipw(mods$ps_mod, mods$outcome_mod))
+  expect_identical(counted$builds, 1L)
+})
+
+test_that("probit and cloglog binomial gams are stacked at their own score", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+
+  for (link in c("probit", "cloglog")) {
+    ps_mod <- mgcv::gam(
+      z ~ s(x1) + s(x2) + x3,
+      data = dat,
+      family = binomial(link = link),
+      method = "REML"
+    )
+    mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+    res <- ipw(mods$ps_mod, mods$outcome_mod)
+    expect_equal(
+      unname(coef(res$fit)[seq_along(coef(ps_mod))]),
+      unname(coef(ps_mod)),
+      tolerance = 1e-6,
+      label = paste(link, "propensity score block")
+    )
+    expect_true(all(is.finite(res$estimates$std.err)))
+  }
+})
+
+test_that("a binomial gam through a link the binary route refuses is refused", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+
+  # The links are the ones a binary glm is read through, and a fit through
+  # another is refused the way a glm through it is.
+  ps_mod <- mgcv::gam(
+    z ~ s(x1) + x3,
+    data = dat,
+    family = binomial(link = "cauchit"),
+    method = "REML"
+  )
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+
+  expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod),
+    class = "propensity_ipw_link_error"
+  )
+})
+
+test_that("a binomial gam holding a parametric penalty is refused", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+
+  # The same refusal the gaussian route makes: the penalty on `x3` belongs to no
+  # smooth term, so a score built from the smooth terms would be missing it.
+  ps_mod <- gam_binary_ps(dat, paraPen = list(x3 = list(diag(1))))
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+
+  for (method in c("mestimation", "linearization")) {
+    err <- expect_error(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = method),
+      class = "propensity_ipw_se_method_unavailable_error"
+    )
+    expect_s3_class(err, "propensity_method_error")
+    expect_identical(
+      condition_call_name(
+        ipw(mods$ps_mod, mods$outcome_mod, se_method = method)
+      ),
+      "ipw"
+    )
+  }
+
+  expect_propensity_error(ipw(mods$ps_mod, mods$outcome_mod))
+})
+
+test_that("a binomial gam holding a smoothing floor is refused", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+
+  ps_mod <- gam_binary_ps(dat, min.sp = c(5, 5))
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+
+  for (method in c("mestimation", "linearization")) {
+    err <- expect_error(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = method),
+      class = "propensity_ipw_se_method_unavailable_error"
+    )
+    expect_s3_class(err, "propensity_method_error")
+    expect_match(conditionMessage(err), "min.sp", fixed = TRUE)
+  }
+
+  expect_propensity_error(ipw(mods$ps_mod, mods$outcome_mod))
+})
+
+test_that("the robust diagnostic reads a binomial gam whose score is refused", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+
+  # The diagnostic reads the weights as known constants and never the score of
+  # the propensity score model, so a penalty the stacked system cannot place is
+  # no reason to refuse it. What it reports is the sandwich of the two Hajek
+  # means with the weights held fixed, written here against deli directly.
+  ps_mod <- gam_binary_ps(dat, min.sp = c(5, 5))
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+  rd <- gam_binary_rd(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "robust")
+  )
+
+  z <- dat$z
+  y <- dat$y
+  w <- as.double(mods$wts)
+  known <- deli::m_estimate(
+    stacked_equations = function(theta) {
+      rbind(
+        theta[[2]] - theta[[3]] - theta[[1]],
+        z * w * (y - theta[[2]]),
+        (1 - z) * w * (y - theta[[3]])
+      )
+    },
+    init = c(0, 0.5, 0.5)
+  )
+
+  expect_equal(rd$estimate, unname(coef(known)[[1]]), tolerance = 1e-8)
+  expect_equal(rd$std.err, sqrt(unname(vcov(known)[1, 1])), tolerance = 1e-6)
+})
+
+test_that("ipw() refuses a binomial gam fit with case weights", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  dat$w <- rep(c(1, 2), length.out = nrow(dat))
+
+  ps_mod <- mgcv::gam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    weights = w,
+    method = "REML"
+  )
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+
+  expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
+test_that("the gam component of a binomial gamm fit is refused for its class", {
+  skip_if_not_installed("mgcv")
+  skip_if_not_installed("nlme")
+  skip_if_not_installed("MASS")
+  dat <- sim_gam_binary()
+
+  ps_mod <- suppressMessages(
+    mgcv::gamm(
+      z ~ s(x1) + x3,
+      data = dat,
+      family = binomial(),
+      verbosePQL = FALSE
+    )
+  )$gam
+  expect_identical(class(ps_mod), "gam")
+
+  # `wt_ate()` has no method for a bare `gam` either, so the weights are built
+  # from its fitted probabilities.
+  mods <- fit_gam_binary(dat, ps_mod = as.double(fitted(ps_mod)))
+  mods$ps_mod <- ps_mod
+
+  err <- expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod),
+    class = "propensity_method_error"
+  )
+  expect_match(conditionMessage(err), "gam", fixed = TRUE)
+})
+
+test_that("a binomial gam numerator model is still refused", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  ps_mod <- gam_binary_ps(dat)
+
+  # A numerator model is stacked by the binary numerator block, which the joint
+  # route shares and which still writes the unpenalized logistic score, so an
+  # additive numerator is refused rather than stacked at the wrong equation.
+  num_mod <- mgcv::gam(z ~ s(x1), data = dat, family = binomial())
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod, stabilize = num_mod)
 
   expect_error(
     ipw(mods$ps_mod, mods$outcome_mod),
     class = "propensity_ipw_se_method_unavailable_error"
   )
-
-  cnd <- tryCatch(ipw(mods$ps_mod, mods$outcome_mod), error = function(e) e)
-  expect_s3_class(cnd, "propensity_method_error")
-
-  msg <- if (inherits(cnd, "condition")) {
-    gsub("[[:space:]]+", " ", conditionMessage(cnd))
-  } else {
-    ""
-  }
-
-  # The refusal names the class it refused, the reason it refused it, and the
-  # two ways out: a fit whose score this route does write, and a resampling of
-  # the whole pipeline.
-  expect_match(msg, "gam", fixed = TRUE)
-  expect_match(msg, "penal")
-  expect_match(msg, "glm", fixed = TRUE)
-  expect_match(msg, "bootstrap the whole fit yourself", fixed = TRUE)
 })
 
-test_that("the binary gam refusal holds for every standard error method", {
+# ---- linearization for a binomial gam ---------------------------------------
+
+test_that("linearization reads a binomial gam at its penalized information", {
   skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+
+  # The linearization's propensity score correction is the influence function
+  # of the penalized fit, whose bread is the penalized information. It agrees
+  # with the stacked sandwich the way the glm route's linearization does, to
+  # well under a percent.
+  for (case in list(list("ate", wt_ate), list("att", wt_att))) {
+    mods <- fit_gam_binary(dat, wt_fn = case[[2]])
+    lin <- gam_binary_rd(ipw(
+      mods$ps_mod,
+      mods$outcome_mod,
+      se_method = "linearization"
+    ))
+    mest <- gam_binary_rd(ipw(mods$ps_mod, mods$outcome_mod))
+
+    expect_equal(lin$estimate, mest$estimate, tolerance = 1e-8)
+    expect_lt(abs(lin$std.err - mest$std.err) / mest$std.err, 0.005)
+  }
+})
+
+test_that("linearization of a binomial gam differs from the unpenalized reading", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
   dat <- sim_gam_binary()
   mods <- fit_gam_binary(dat)
 
-  # The unpenalized score is what all three methods read: the stacked system
-  # solves it, and the linearization and the robust diagnostic both differentiate
-  # it. None of them describes the fit, so the refusal is the model's rather
-  # than any one method's.
-  for (method in c("mestimation", "linearization", "robust")) {
-    cnd <- tryCatch(
-      ipw(mods$ps_mod, mods$outcome_mod, se_method = method),
-      error = function(e) e
+  # What the penalty is worth to the correction: the same influence function
+  # read at the unpenalized information of the same basis gives a standard
+  # error far enough from the penalized one that the agreement above could not
+  # come from it.
+  lin <- gam_binary_rd(ipw(
+    mods$ps_mod,
+    mods$outcome_mod,
+    se_method = "linearization"
+  ))
+  basis <- stats::predict(mods$ps_mod, type = "lpmatrix")
+  ps <- as.double(fitted(mods$ps_mod))
+  z <- dat$z
+  marginal_means <- estimate_marginal_means(
+    mods$outcome_mod,
+    mods$wts,
+    z,
+    "z"
+  )
+  uncorrected <- linearize_variables_for_wts(z, dat$y, mods$wts, marginal_means)
+  unpenalized <- linearize_variables_for_ps(
+    exposure = z,
+    outcome = dat$y,
+    wts = mods$wts,
+    ps = ps,
+    estimand = "ate",
+    weight_matrix = basis,
+    marginal_means = marginal_means,
+    uncorrected_lin_vars = uncorrected,
+    ps_link = "logit"
+  )
+  unpenalized_se <- sqrt(var(unpenalized$l1 - unpenalized$l0) / length(z))
+
+  expect_gt(abs(lin$std.err - unpenalized_se) / lin$std.err, 0.01)
+})
+
+# ---- modified propensity scores from a binomial gam -------------------------
+
+test_that("trimmed, truncated, and refit scores from a binomial gam are refused", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  ps_mod <- gam_binary_ps(dat)
+
+  # The binary route refuses a modified propensity score whatever model it came
+  # from, and an additive fit is no exception. A refit is refused as the trimmed
+  # score it is, which matters more here than for a glm: refitting an additive
+  # model re-chooses its smoothing parameters on the retained rows.
+  trimmed <- ps_trim(ps_mod, lower = 0.1, upper = 0.9)
+  refit <- ps_refit(trimmed, ps_mod)
+  truncated <- ps_trunc(ps_mod, lower = 0.1, upper = 0.9)
+
+  cases <- list(
+    list(trimmed, "propensity_ipw_trimmed_error"),
+    list(refit, "propensity_ipw_trimmed_error"),
+    list(truncated, "propensity_ipw_truncated_error")
+  )
+
+  for (case in cases) {
+    # A trimmed score that was not refit is reported as such when the weights
+    # are built, which is the package's existing advice rather than this test's
+    # subject.
+    wts <- withr::with_options(
+      list(propensity.quiet = TRUE),
+      withCallingHandlers(
+        wt_ate(case[[1]], dat$z),
+        propensity_no_refit_warning = function(w) {
+          invokeRestart("muffleWarning")
+        }
+      )
     )
-    expect_s3_class(cnd, "propensity_ipw_se_method_unavailable_error")
+    outcome_mod <- glm(
+      y ~ z,
+      data = dat,
+      family = quasibinomial(),
+      weights = wts
+    )
+    for (method in c("mestimation", "linearization", "robust")) {
+      expect_error(
+        ipw(ps_mod, outcome_mod, se_method = method),
+        class = case[[2]]
+      )
+    }
   }
 })
 
-test_that("wt_ate() still reads a binary gam that ipw() refuses", {
+# ---- the weights side -------------------------------------------------------
+
+test_that("wt_ate() reads a binary gam and ipw() checks the weights against it", {
   skip_if_not_installed("mgcv")
   dat <- sim_gam_binary()
-  ps_mod <- mgcv::gam(z ~ s(x1) + s(x2), data = dat, family = binomial())
+  ps_mod <- gam_binary_ps(dat)
 
-  # What is refused is the sandwich, not the model. The weights an additive fit
-  # of a binary exposure gives are the fit's own fitted probabilities, and they
-  # keep working.
+  # The weights an additive fit of a binary exposure gives are the fit's own
+  # fitted probabilities read through the estimand.
   wts <- withr::with_options(
     list(propensity.quiet = TRUE),
     wt_ate(ps_mod, dat$z, exposure_type = "binary")
@@ -903,4 +1503,15 @@ test_that("wt_ate() still reads a binary gam that ipw() refuses", {
     dat$z / fitted_ps + (1 - dat$z) / (1 - fitted_ps),
     tolerance = 1e-12
   )
+
+  # Weights from another model are caught by the preflight that rebuilds them
+  # from the additive fit, on every method that reads the scores.
+  other <- glm(z ~ x1 + x2 + x3, data = dat, family = binomial())
+  mods <- fit_gam_binary(dat, ps_mod = other)
+  for (method in c("mestimation", "linearization")) {
+    expect_error(
+      ipw(ps_mod, mods$outcome_mod, se_method = method),
+      class = "propensity_ipw_weights_mismatch_error"
+    )
+  }
 })
