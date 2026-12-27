@@ -1260,3 +1260,85 @@ test_that("the exposure-coding refusal offers M-estimation only where it gives t
     )
   }
 })
+
+# ---- doses and exact keys -----------------------------------------------------
+
+test_that("a dose holding two doubles that print alike is read as the same rows", {
+  withr::local_seed(5)
+  n <- 400
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  d$a <- 0.5 * d$x + rnorm(n)
+  d$y <- rnorm(n, 0.4 * d$a + 0.5 * d$x)
+  # Two values that agree to 15 significant digits and are different doubles.
+  d$a[1] <- 0.3
+  d$a[2] <- 0.1 + 0.2
+  ps_mod <- lm(a ~ x + v, data = d)
+  d$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ a, data = d, weights = w)
+
+  res <- expect_no_error(ipw(ps_mod, outcome_mod))
+  expect_equal(
+    res$estimates,
+    ipw(ps_mod, outcome_mod, .data = d)$estimates,
+    tolerance = 1e-10
+  )
+})
+
+test_that("the exposure pairing keys numbers exactly", {
+  x <- rep(c(0, 0.3, 0.1 + 0.2, 1), times = 5)
+
+  same <- rows_exposure_pairing(x, x)
+  expect_true(same$accepted)
+  expect_identical(unlist(same$values), sort(unique(x)))
+
+  # Twice each value: 0.6 and 0.6000000000000001 are two values of their own,
+  # which a key read at 15 significant digits would merge.
+  doubled <- rows_exposure_pairing(x, 2 * x)
+  expect_identical(unlist(doubled$values), 2 * sort(unique(x)))
+})
+
+test_that("a pairing that fails says how in its own words", {
+  x <- rep(c(0, 1), times = 10)
+  y <- x
+  y[c(1, 2)] <- c(1, 0)
+  split <- rows_exposure_pairing(x, y)
+  expect_false(split$accepted)
+  expect_null(split$values)
+  expect_identical(split$n_differ, 2L)
+  expect_match(split$problem, "more than one value")
+
+  merged <- rows_exposure_pairing(c(0, 1, 2, 0, 1, 2), c(5, 5, 6, 5, 5, 6))
+  expect_false(merged$accepted)
+  expect_match(merged$problem, "one value .* different values")
+
+  unpaired <- rows_exposure_pairing(matrix(1:4, 2), matrix(1:4, 2))
+  expect_false(unpaired$accepted)
+  expect_identical(unpaired$n_differ, 0L)
+  expect_type(unpaired$problem, "character")
+})
+
+test_that("M-estimation never solves on placeholder counterfactual designs", {
+  withr::local_seed(77)
+  n <- 300
+  dat <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  z <- rbinom(n, 1, plogis(0.4 * dat$x))
+  dat$z <- z
+  dat$y <- rnorm(n, z + dat$x)
+  # The labels a and b given to opposite arms in each fit leave no pairing the
+  # designs can be written from; the row checks refuse such a pair, and with
+  # them out of the way the solve refuses to read the designs built meanwhile.
+  fx <- model_rows_paired_fit(
+    dat,
+    function(z) factor(c("a", "b")[z + 1]),
+    function(z) factor(c("b", "a")[z + 1], levels = c("b", "a"))
+  )
+  expect_error(
+    ipw(fx$ps_mod, fx$outcome_mod, .data = fx$ps_dat),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  local_mocked_bindings(ipw_run_rows_check = function(...) invisible(TRUE))
+  expect_error(
+    ipw(fx$ps_mod, fx$outcome_mod, .data = fx$ps_dat),
+    "placeholder"
+  )
+})

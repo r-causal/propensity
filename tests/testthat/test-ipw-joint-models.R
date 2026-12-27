@@ -1756,10 +1756,12 @@ test_that("the joint route reads each treatment's values from its rows and refus
   pz <- glm(z2 ~ z + x, data = numeric_d, family = binomial())
   numeric_d$w <- wt_joint(wt_ate(pa), wt_ate(pz))
   mods <- joint_wt_models(z = pa, z2 = pz)
-  expected <- ipw(
+  reference <- ipw(
     mods,
     lm(y ~ z * z2, data = numeric_d, weights = w)
-  )$estimates$estimate
+  )$estimates
+  expected <- reference$estimate
+  expected_se <- reference$std.err
   outcome_on <- function(coding) {
     do <- numeric_d
     do$z <- coding
@@ -1789,15 +1791,18 @@ test_that("the joint route reads each treatment's values from its rows and refus
   )
   for (label in names(recoded)) {
     for (supplied in list(NULL, numeric_d)) {
+      res <- ipw(mods, outcome_on(recoded[[label]]), .data = supplied)
       expect_equal(
-        ipw(
-          mods,
-          outcome_on(recoded[[label]]),
-          .data = supplied
-        )$estimates$estimate,
+        res$estimates$estimate,
         expected,
         tolerance = 1e-8,
         label = label
+      )
+      expect_equal(
+        res$estimates$std.err,
+        expected_se,
+        tolerance = 1e-6,
+        label = paste(label, "standard errors")
       )
     }
   }
