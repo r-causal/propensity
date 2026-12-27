@@ -444,35 +444,86 @@ case_weighted_ps_data <- function(n = 1000) {
   data.frame(x, x2, s, z, y)
 }
 
-case_weighted_ps_fits <- function(dat) {
+# The propensity model is fit to convergence well past glm's default so that
+# its coefficients sit at the root deli solves for, which the comparisons below
+# read to a relative 1e-6.
+case_weighted_ps_fits <- function(
+  dat,
+  link = "logit",
+  weight_fn = wt_ate,
+  ...
+) {
   ps_mod <- glm(
     z ~ x + x2,
     data = dat,
-    family = quasibinomial(),
-    weights = s
+    family = quasibinomial(link = link),
+    weights = s,
+    control = glm.control(epsilon = 1e-12, maxit = 100)
   )
-  dat$w <- wt_ate(ps_mod)
+  dat$w <- weight_fn(ps_mod, ...)
   outcome_mod <- lm(y ~ z, data = dat, weights = w)
   list(ps_mod = ps_mod, outcome_mod = outcome_mod, dat = dat)
 }
 
-# The stacked sandwich of a logistic propensity score fit by the case-weighted
-# score and the two Hajek means it weights, solved by deli. The linearization
-# route divides the meat by n - 1 rather than n, so its standard errors are
-# these times sqrt(n / (n - 1)).
-case_weighted_ps_reference <- function(dat, case_weights) {
+# The stacked sandwich of a propensity score fit by the case-weighted score and
+# the two Hajek means it weights, solved by deli. Each arm's weight is the
+# estimand's, times a per-unit stabilization score held as a known constant.
+# The linearization route divides the meat by n - 1 rather than n, so its
+# standard errors are these times sqrt(n / (n - 1)).
+#
+# The linearization correction reads the propensity score model's information
+# at its expected value. That is the derivative of the score for the logit link
+# and not for any other, so for another link the reference replaces the
+# propensity block of deli's bread with the expected information.
+case_weighted_ps_reference <- function(
+  dat,
+  case_weights,
+  link = "logit",
+  estimand = "ate",
+  stabilization = 1,
+  information = c("observed", "expected")
+) {
+  information <- rlang::arg_match(information)
   X <- cbind(1, dat$x, dat$x2)
+  link_fns <- stats::make.link(link)
+  arm_weights <- function(e) {
+    switch(
+      estimand,
+      ate = list(w1 = 1 / e, w0 = 1 / (1 - e)),
+      att = list(w1 = rep(1, length(e)), w0 = e / (1 - e)),
+      ato = list(w1 = 1 - e, w0 = e)
+    )
+  }
   psi <- function(theta) {
-    e <- plogis(drop(X %*% theta[1:3]))
+    eta <- drop(X %*% theta[1:3])
+    e <- link_fns$linkinv(eta)
+    d_eta <- link_fns$mu.eta(eta)
+    arms <- arm_weights(e)
     rbind(
-      t(case_weights * (dat$z - e) * X),
-      (1 - dat$z) / (1 - e) * (dat$y - theta[[4]]),
-      dat$z / e * (dat$y - theta[[5]])
+      t(case_weights * (dat$z - e) * d_eta / (e * (1 - e)) * X),
+      (1 - dat$z) * arms$w0 * stabilization * (dat$y - theta[[4]]),
+      dat$z * arms$w1 * stabilization * (dat$y - theta[[5]])
     )
   }
   fit <- deli::m_estimate(psi, init = c(0, 0, 0, 1, 1))
-  V <- stats::vcov(fit)
   n <- nrow(dat)
+
+  V <- if (identical(information, "observed")) {
+    stats::vcov(fit)
+  } else {
+    eta <- drop(X %*% fit@theta[1:3])
+    e <- link_fns$linkinv(eta)
+    d_eta <- link_fns$mu.eta(eta)
+    bread <- fit@bread
+    bread[1:3, 1:3] <- crossprod(
+      X * (case_weights * d_eta^2 / (e * (1 - e))),
+      X
+    ) /
+      n
+    bread_inv <- solve(bread)
+    bread_inv %*% fit@meat %*% t(bread_inv) / n
+  }
+
   sqrt(n / (n - 1)) *
     sqrt(c(
       mu0 = V[4, 4],
@@ -518,24 +569,171 @@ test_that("linearization without case weights matches the unweighted stacked san
   expect_equal(linearization_mean_ses(res), reference, tolerance = 1e-6)
 })
 
-test_that("linearization refuses case weights over rows the analysis does not use", {
+test_that("linearization reads case weights from .data in the order of its rows", {
+  skip_on_cran()
+  skip_if_not_installed("dplyr")
+  fits <- case_weighted_ps_fits(case_weighted_ps_data())
+  reference <- case_weighted_ps_reference(fits$dat, fits$dat$s)
+
+  # The sandwich is a sum over units, so it does not depend on the order the
+  # rows arrive in, and neither may the standard errors.
+  shuffle <- withr::with_seed(4417, sample(nrow(fits$dat)))
+  frames <- list(
+    sorted = fits$dat[order(fits$dat$x), ],
+    arranged = dplyr::arrange(
+      tibble::as_tibble(fits$dat),
+      x2,
+      dplyr::desc(y)
+    ),
+    shuffled = fits$dat[shuffle, ]
+  )
+
+  for (frame in names(frames)) {
+    reordered <- frames[[frame]]
+    outcome_mod <- lm(y ~ z, data = reordered, weights = w)
+    res <- ipw(
+      fits$ps_mod,
+      outcome_mod,
+      .data = reordered,
+      se_method = "linearization"
+    )
+    expect_equal(
+      linearization_mean_ses(res),
+      reference,
+      tolerance = 1e-6,
+      label = frame
+    )
+  }
+})
+
+test_that("linearization reads case weights over the rows the analysis keeps", {
   skip_on_cran()
   dat <- case_weighted_ps_data(n = 300)
   dat$y[1:3] <- NA
   fits <- case_weighted_ps_fits(dat)
 
-  # The outcome model drops the three rows with no outcome, so the analysis
-  # runs over 297 rows while the propensity model's case weights describe 300,
-  # and there is no reading of which weight belongs to which row.
+  # The outcome model drops the three rows with no outcome, and `.data` is
+  # restricted to the rows it kept, so the case weights are read over those
+  # rows, as they are from a frame that never held the other three.
+  res_full <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = fits$dat,
+    se_method = "linearization"
+  )
+  res_kept <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = fits$dat[-(1:3), ],
+    se_method = "linearization"
+  )
+  expect_equal(res_full$estimates, res_kept$estimates)
+})
+
+test_that("linearization refuses case weights it cannot read from .data", {
+  skip_on_cran()
+  fits <- case_weighted_ps_fits(case_weighted_ps_data())
+
+  # Without the column, the weights could only be placed by position, which a
+  # frame whose rows were reordered would silently misplace.
+  no_weights <- fits$dat[setdiff(names(fits$dat), "s")]
   expect_error(
     ipw(
       fits$ps_mod,
       fits$outcome_mod,
-      .data = fits$dat,
+      .data = no_weights,
       se_method = "linearization"
     ),
     class = "propensity_ipw_ps_weights_error"
   )
+  expect_identical(
+    condition_call_name(ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = no_weights,
+      se_method = "linearization"
+    )),
+    "ipw"
+  )
+
+  # Weights the fit read from outside its data are no column of `.data` either.
+  dat <- fits$dat
+  case_w <- dat$s
+  ps_mod <- glm(
+    z ~ x + x2,
+    data = dat,
+    family = quasibinomial(),
+    weights = case_w
+  )
+  expect_error(
+    ipw(ps_mod, fits$outcome_mod, .data = dat, se_method = "linearization"),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
+test_that("linearization carries case weights under a probit propensity model", {
+  skip_on_cran()
+  fits <- case_weighted_ps_fits(case_weighted_ps_data(), link = "probit")
+  expected <- case_weighted_ps_reference(
+    fits$dat,
+    fits$dat$s,
+    link = "probit",
+    information = "expected"
+  )
+  observed <- case_weighted_ps_reference(
+    fits$dat,
+    fits$dat$s,
+    link = "probit"
+  )
+
+  res <- ipw(fits$ps_mod, fits$outcome_mod, se_method = "linearization")
+  expect_equal(linearization_mean_ses(res), expected, tolerance = 1e-6)
+
+  # The expected information is not the derivative of a probit score, so the
+  # stacked sandwich itself differs, though not by much on this design.
+  expect_false(isTRUE(all.equal(expected, observed, tolerance = 1e-6)))
+  expect_equal(linearization_mean_ses(res), observed, tolerance = 0.02)
+})
+
+test_that("linearization carries case weights under the att and ato estimands", {
+  skip_on_cran()
+  dat <- case_weighted_ps_data()
+  for (estimand in c("att", "ato")) {
+    weight_fn <- switch(estimand, att = wt_att, ato = wt_ato)
+    fits <- case_weighted_ps_fits(dat, weight_fn = weight_fn)
+    reference <- case_weighted_ps_reference(
+      fits$dat,
+      fits$dat$s,
+      estimand = estimand
+    )
+
+    res <- ipw(fits$ps_mod, fits$outcome_mod, se_method = "linearization")
+    expect_equal(
+      linearization_mean_ses(res),
+      reference,
+      tolerance = 1e-6,
+      label = estimand
+    )
+  }
+})
+
+test_that("linearization carries case weights with a per-unit stabilization score", {
+  skip_on_cran()
+  dat <- case_weighted_ps_data()
+  score <- ifelse(dat$z == 1, 0.3 + 0.2 * dat$x2, 0.6 + 0.1 * dat$x2)
+  fits <- case_weighted_ps_fits(
+    dat,
+    stabilize = TRUE,
+    stabilization_score = score
+  )
+  reference <- case_weighted_ps_reference(
+    fits$dat,
+    fits$dat$s,
+    stabilization = score
+  )
+
+  res <- ipw(fits$ps_mod, fits$outcome_mod, se_method = "linearization")
+  expect_equal(linearization_mean_ses(res), reference, tolerance = 1e-6)
 })
 
 test_that("constant case weights leave the linearization standard errors unchanged", {
@@ -554,6 +752,21 @@ test_that("constant case weights leave the linearization standard errors unchang
   )
   expect_equal(
     res_doubled$estimates$std.err,
+    res_unit$estimates$std.err,
+    tolerance = 1e-8
+  )
+
+  # A constant weight changes nothing, so it is not read from `.data` and a
+  # frame without it is no reason to refuse.
+  no_weights <- doubled$dat[setdiff(names(doubled$dat), "s")]
+  res_no_weights <- ipw(
+    doubled$ps_mod,
+    doubled$outcome_mod,
+    .data = no_weights,
+    se_method = "linearization"
+  )
+  expect_equal(
+    res_no_weights$estimates$std.err,
     res_unit$estimates$std.err,
     tolerance = 1e-8
   )
