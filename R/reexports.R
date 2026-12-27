@@ -37,3 +37,7 @@ generics::augment
 #' @importFrom causalgenerics pool_ipw
 #' @export
 causalgenerics::pool_ipw
+
+#' @importFrom causalgenerics aipw
+#' @export
+causalgenerics::aipw

@@ -211,3 +211,20 @@ test_that("aipw() refuses a propensity score model fit with case weights", {
   )
   expect_propensity_error(aipw(ps_wt, fx$out_mod))
 })
+
+test_that("aipw() refuses a matrix outcome response in its own terms", {
+  fx <- aipw_error_fixture()
+  dat <- fx$dat
+  dat$fail <- 1 - dat$yb
+  out_cbind <- glm(
+    cbind(yb, fail) ~ z + x1 + x2,
+    family = binomial(),
+    data = dat
+  )
+
+  expect_error(
+    aipw(fx$ps_mod, out_cbind),
+    class = "propensity_ipw_response_error"
+  )
+  expect_propensity_error(aipw(fx$ps_mod, out_cbind))
+})

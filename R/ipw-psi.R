@@ -263,15 +263,17 @@ ipw_theta_layout <- function(spec, call = rlang::caller_env()) {
     joint_models = ipw_init_joint_models(spec, call = call)
   )
 
-  block_order <- c(
-    "ps",
-    "stab",
-    "out",
-    "mu",
-    "contrast",
-    "by_mu",
-    "by_contrast"
+  ipw_layout_blocks(
+    blocks,
+    c("ps", "stab", "out", "mu", "contrast", "by_mu", "by_contrast")
   )
+}
+
+# Lay theta out from its seeded blocks in the order given, recording the
+# positions each block occupies. A block named in the order but absent from
+# `blocks`, or present and empty, occupies no positions and still gets an entry,
+# so every reader of the layout can index any block by name.
+ipw_layout_blocks <- function(blocks, block_order) {
   idx <- vector("list", length(block_order))
   names(idx) <- block_order
   pos <- 0L
@@ -281,7 +283,7 @@ ipw_theta_layout <- function(spec, call = rlang::caller_env()) {
     pos <- pos + n_b
   }
 
-  init <- do.call(c, unname(blocks[block_order]))
+  init <- do.call(c, unname(blocks[intersect(block_order, names(blocks))]))
 
   list(idx = idx, init = init)
 }

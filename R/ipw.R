@@ -2709,6 +2709,7 @@ check_ipw_multinom_levels <- function(wt_mod, call = rlang::caller_env()) {
 check_ipw_ps_response <- function(
   ps_mod,
   arg = "wt_mod",
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   # A fit made through a matrix interface records no formula and no terms, so
@@ -2719,7 +2720,7 @@ check_ipw_ps_response <- function(
   if (!rlang::is_formula(fmla) || length(fmla) < 3L) {
     abort(
       c(
-        "{.fun ipw} needs a propensity score model fit through the formula \\
+        "{.fun {fn}} needs a propensity score model fit through the formula \\
         interface.",
         x = "{.arg {arg}} records no formula with a response, so the exposure \\
         cannot be read off it.",
@@ -2750,7 +2751,7 @@ check_ipw_ps_response <- function(
   # never wrote.
   problem <- if (response_is_matrix) {
     c(
-      "{.fun ipw} does not support a matrix response in the propensity score \\
+      "{.fun {fn}} does not support a matrix response in the propensity score \\
       model.",
       x = "{.arg {arg}} has a matrix response, such as \\
       {.code cbind(successes, failures)}; the exposure must be a \\
@@ -2759,7 +2760,7 @@ check_ipw_ps_response <- function(
   } else {
     lhs_text <- deparse1(lhs)
     c(
-      "{.fun ipw} does not support a transformed response in the propensity \\
+      "{.fun {fn}} does not support a transformed response in the propensity \\
       score model.",
       x = "{.arg {arg}} reads the exposure through {.code {lhs_text}}, an \\
       expression rather than a single column."
@@ -2800,6 +2801,7 @@ check_ipw_ps_response <- function(
 # where this guard runs before that frame is ever demanded.
 check_ipw_outcome_response <- function(
   outcome_mod,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   lhs <- fmla_extract_left_chr(outcome_mod)
@@ -2810,15 +2812,25 @@ check_ipw_outcome_response <- function(
   )
 
   if (lhs_is_cbind || response_is_matrix) {
+    # The weighted estimator's outcome model carries one weight per unit, and
+    # the augmented estimator's carries none, so the refit each one needs is
+    # described in its own terms.
+    remedy <- if (identical(fn, "ipw")) {
+      "Refit {.arg outcome_mod} on one row per observation, weighted by \\
+      the propensity score weights. Aggregated counts have to be expanded \\
+      first, because the outcome model must carry exactly those weights."
+    } else {
+      "Refit {.arg outcome_mod} on one row per observation, expanding \\
+      aggregated counts first, since the augmentation weights each unit's \\
+      residual on its own."
+    }
     abort(
       c(
-        "{.fun ipw} does not support a matrix response in the outcome model.",
+        "{.fun {fn}} does not support a matrix response in the outcome model.",
         x = "{.arg outcome_mod} has a matrix response, such as \\
         {.code cbind(successes, failures)}; the marginal means are estimated \\
         from a single-column response.",
-        i = "Refit {.arg outcome_mod} on one row per observation, weighted by \\
-        the propensity score weights. Aggregated counts have to be expanded \\
-        first, because the outcome model must carry exactly those weights."
+        i = remedy
       ),
       error_class = "propensity_ipw_response_error",
       call = call
@@ -2836,7 +2848,11 @@ check_ipw_outcome_response <- function(
 # through the model formula (the terms offset attribute) or through the `offset`
 # argument (the model frame) and direct the user to refit without it. Called
 # from every mestimation spec path and from the linearization branch.
-check_ipw_offset <- function(outcome_mod, call = rlang::caller_env()) {
+check_ipw_offset <- function(
+  outcome_mod,
+  fn = "ipw",
+  call = rlang::caller_env()
+) {
   has_offset <- !is.null(attr(stats::terms(outcome_mod), "offset")) ||
     !is.null(stats::model.offset(stats::model.frame(outcome_mod)))
 
@@ -2844,7 +2860,7 @@ check_ipw_offset <- function(outcome_mod, call = rlang::caller_env()) {
     abort(
       c(
         "{.arg outcome_mod} was fit with an offset term.",
-        x = "{.fun ipw} does not support offset terms in the outcome model; \\
+        x = "{.fun {fn}} does not support offset terms in the outcome model; \\
         the stacked estimating equations do not thread an offset.",
         i = "Refit {.arg outcome_mod} without the offset."
       ),
@@ -3268,7 +3284,11 @@ check_ipw_outcome_exposure_levels <- function(
 # score, solving to a different root than the fitted model; a non-identity
 # gaussian link would be silently treated as identity. Shared by every mestimation
 # spec path and the linearization entry.
-check_ipw_outcome_family <- function(outcome_mod, call = rlang::caller_env()) {
+check_ipw_outcome_family <- function(
+  outcome_mod,
+  fn = "ipw",
+  call = rlang::caller_env()
+) {
   # An lm (not a glm) is a gaussian identity linear model.
   if (!inherits(outcome_mod, "glm")) {
     return(invisible(TRUE))
@@ -3282,7 +3302,7 @@ check_ipw_outcome_family <- function(outcome_mod, call = rlang::caller_env()) {
     if (!identical(link, "identity")) {
       abort(
         c(
-          "{.fun ipw} supports only an identity link for a gaussian outcome \\
+          "{.fun {fn}} supports only an identity link for a gaussian outcome \\
           model.",
           x = "{.arg outcome_mod} is a gaussian model with a {.val {link}} link.",
           i = "Refit {.arg outcome_mod} with a gaussian identity link, or use a \\
@@ -3299,7 +3319,7 @@ check_ipw_outcome_family <- function(outcome_mod, call = rlang::caller_env()) {
     if (!link %in% supported_links) {
       abort(
         c(
-          "{.fun ipw} does not support a {.val {link}} link for a \\
+          "{.fun {fn}} does not support a {.val {link}} link for a \\
           {.val {family}} outcome model.",
           x = "{.arg outcome_mod} was fit with a {.val {link}} link.",
           i = "Refit {.arg outcome_mod} with one of {.val {supported_links}}."
@@ -3313,7 +3333,7 @@ check_ipw_outcome_family <- function(outcome_mod, call = rlang::caller_env()) {
 
   abort(
     c(
-      "{.fun ipw} does not support {.val {family}} outcome models.",
+      "{.fun {fn}} does not support {.val {family}} outcome models.",
       x = "{.arg outcome_mod} was fit with the {.val {family}} family.",
       i = "Fit {.arg outcome_mod} with a binomial or quasibinomial family for a \\
       binary outcome, or a gaussian identity link (or an {.fun lm}) for a \\

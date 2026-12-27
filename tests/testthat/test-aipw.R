@@ -253,11 +253,14 @@ test_that("a propensity score model's link changes the fit", {
   res_probit <- aipw(ps_probit, fx$out_lin)
   plugin <- aipw_plugin_means(ps_probit, fx$out_lin, fx$dat)
 
+  # IRLS stops a probit fit a little short of its score's root, which the
+  # solver then reaches, so the plug-in from the fitted values agrees to the
+  # fit's own convergence tolerance rather than to rounding.
   expect_false(isTRUE(all.equal(res$estimates, res_probit$estimates)))
   expect_equal(
     res_probit$estimates$estimate[1:2],
     unname(plugin[c("mu0", "mu1")]),
-    tolerance = 1e-8
+    tolerance = 1e-6
   )
 })
 

@@ -27,6 +27,8 @@ S3method(as.double,ps_calib)
 S3method(c,ps_trim)
 S3method(c,ps_trunc)
 S3method(c,psw)
+S3method(causalgenerics::aipw,default)
+S3method(causalgenerics::aipw,glm)
 S3method(causalgenerics::ipw,default)
 S3method(causalgenerics::ipw,glm)
 S3method(causalgenerics::ipw,joint_wt_models)
@@ -321,6 +323,7 @@ S3method(wt_trunc,ps_trim)
 S3method(wt_trunc,ps_trunc)
 S3method(wt_trunc,psw)
 export("estimand<-")
+export(aipw)
 export(as_conditional)
 export(as_marginal)
 export(as_psw)
@@ -377,11 +380,13 @@ export(wt_trunc_sensitivity)
 import(vctrs)
 importFrom(causalgenerics,
   "estimand<-",
+  aipw,
   as_conditional,
   as_marginal,
   estimand,
   ipw,
   is_causal_wt,
+  new_aipw,
   new_ipw,
   new_ipw_model,
   pool_ipw

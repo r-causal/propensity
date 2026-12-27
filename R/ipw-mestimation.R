@@ -215,24 +215,7 @@ ipw_spec_binary <- function(
   check_ipw_outcome_response(outcome_mod, call = call)
   check_ipw_outcome_family(outcome_mod, call = call)
 
-  # A binary propensity model fit with case weights would need a weighted score
-  # in the stacked system; the ee_glm ps block is unweighted, so the fitted
-  # coefficients would not sit at the score root and the estimates would drift.
-  # Which field holds the prior weights is the class's own business, which the
-  # shared reader settles.
-  ps_weights <- ipw_model_prior_weights(ps_mod)
-  if (!is.null(ps_weights) && !all(ps_weights == 1)) {
-    abort(
-      c(
-        "{.fun ipw} does not support a propensity score model fit with case \\
-        weights.",
-        x = "The propensity score model was fit with non-unit {.arg weights}.",
-        i = "Refit the propensity score model without {.arg weights}."
-      ),
-      error_class = "propensity_ipw_ps_weights_error",
-      call = call
-    )
-  }
+  check_ipw_ps_case_weights(ps_mod, call = call)
 
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
@@ -318,65 +301,17 @@ ipw_spec_binary <- function(
     )
   }
 
-  exposure_values <- sort(unique(exposure))
-
-  if (!isTRUE(length(exposure_values) == 2)) {
-    abort(
-      c(
-        "{.fun ipw} currently only supports binary exposures.",
-        x = "There are {length(exposure_values)} unique value{?s} of the \\
-        exposure."
-      ),
-      error_class = "propensity_ipw_exposure_error",
-      call = call
-    )
-  }
-
-  z <- ipw_recode_binary_exposure(exposure)
-
-  check_ipw_binary_exposure_coding(
+  designs <- ipw_binary_designs(
     outcome_mod,
+    exposure,
     exposure_name,
-    exposure_values,
+    mm_data,
+    rebuilt = !is.null(.data),
     call = call
   )
-
-  # The rebuilt design multiplies the outcome model's coefficients positionally,
-  # so it has to reproduce the coding those coefficients were fit under.
-  # `contrasts.arg` carries it: setting the exposure column drops any contrasts
-  # attribute it had, and a factor-free fit records NULL, which is the default.
-  out_terms <- stats::delete.response(stats::terms(outcome_mod))
-  counterfactual_mm <- function(value) {
-    d <- mm_data
-    d[[exposure_name]] <- value
-    ipw_counterfactual_design(
-      outcome_mod,
-      out_terms,
-      d,
-      rebuilt = !is.null(.data),
-      call = call
-    )
-  }
-  x1 <- counterfactual_mm(exposure_values[[2]])
-  x0 <- counterfactual_mm(exposure_values[[1]])
-
-  check_ipw_outcome_design_width(list(x0, x1), outcome_mod, call = call)
-  check_ipw_counterfactual_designs(
-    list(x0, x1),
-    as.character(exposure_values),
-    exposure_name,
-    call = call
-  )
-
-  if (is_linear_regression(outcome_mod)) {
-    family <- "gaussian"
-    out_link <- "identity"
-    contrasts <- "diff"
-  } else {
-    family <- "binomial"
-    out_link <- outcome_mod$family$link
-    contrasts <- c("rd", "log(rr)", "log(or)")
-  }
+  exposure_values <- designs$exposure_values
+  z <- designs$z
+  contrasts <- designs$contrasts
 
   # The strata a `.by` request names, resolved from `.data` when the caller
   # supplied one and from the outcome model's own frame otherwise, which is what
@@ -422,16 +357,136 @@ ipw_spec_binary <- function(
     outcome = list(
       X = model.matrix(outcome_mod),
       y = ipw_outcome_numeric(outcome),
-      family = family,
-      link = out_link,
+      family = designs$family,
+      link = designs$link,
       coefs = stats::coef(outcome_mod),
-      X_counterfactual = list(X1 = x1, X0 = x0),
+      X_counterfactual = list(X1 = designs$x1, X0 = designs$x0),
       weights = as.double(wts)
     ),
     contrasts = contrasts,
     by = by,
     focal_level = NULL,
     reference_level = NULL
+  )
+}
+
+# Refuse a binary propensity score model fit with case weights. Every stack
+# that carries one solves the unweighted binomial score for it, so the fitted
+# coefficients of a weighted fit would not sit at that score's root and the
+# estimates would drift from the model the caller fit. Which field holds the
+# prior weights is the class's own business, which the shared reader settles.
+#
+# `fn` names the function the caller entered, which is the one the message
+# says cannot use the model.
+check_ipw_ps_case_weights <- function(
+  ps_mod,
+  fn = "ipw",
+  call = rlang::caller_env()
+) {
+  ps_weights <- ipw_model_prior_weights(ps_mod)
+  if (is.null(ps_weights) || all(ps_weights == 1)) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.fun {fn}} does not support a propensity score model fit with case \\
+      weights.",
+      x = "The propensity score model was fit with non-unit {.arg weights}.",
+      i = "Refit the propensity score model without {.arg weights}."
+    ),
+    error_class = "propensity_ipw_ps_weights_error",
+    call = call
+  )
+}
+
+# The outcome side of a binary exposure's stack: the two exposure values, the
+# 0/1 recode of the exposure, the outcome design rebuilt at each value, and the
+# score and contrasts the outcome model's family calls for. `mm_data` is the
+# frame the designs are rebuilt from, `.data` restricted to the fitted rows when
+# the caller supplied one and the outcome model's own frame otherwise, and
+# `rebuilt` says which of the two it is.
+#
+# Every estimator built on a binary exposure standardizes its outcome model over
+# these two designs, so they are built and checked here once for all of them.
+# `fn` names the function the caller entered.
+ipw_binary_designs <- function(
+  outcome_mod,
+  exposure,
+  exposure_name,
+  mm_data,
+  rebuilt,
+  fn = "ipw",
+  call = rlang::caller_env()
+) {
+  exposure_values <- sort(unique(exposure))
+
+  if (!isTRUE(length(exposure_values) == 2)) {
+    abort(
+      c(
+        "{.fun {fn}} currently only supports binary exposures.",
+        x = "There are {length(exposure_values)} unique value{?s} of the \\
+        exposure."
+      ),
+      error_class = "propensity_ipw_exposure_error",
+      call = call
+    )
+  }
+
+  z <- ipw_recode_binary_exposure(exposure)
+
+  check_ipw_binary_exposure_coding(
+    outcome_mod,
+    exposure_name,
+    exposure_values,
+    call = call
+  )
+
+  # The rebuilt design multiplies the outcome model's coefficients positionally,
+  # so it has to reproduce the coding those coefficients were fit under.
+  # `contrasts.arg` carries it: setting the exposure column drops any contrasts
+  # attribute it had, and a factor-free fit records NULL, which is the default.
+  out_terms <- stats::delete.response(stats::terms(outcome_mod))
+  counterfactual_mm <- function(value) {
+    d <- mm_data
+    d[[exposure_name]] <- value
+    ipw_counterfactual_design(
+      outcome_mod,
+      out_terms,
+      d,
+      rebuilt = rebuilt,
+      call = call
+    )
+  }
+  x1 <- counterfactual_mm(exposure_values[[2]])
+  x0 <- counterfactual_mm(exposure_values[[1]])
+
+  check_ipw_outcome_design_width(list(x0, x1), outcome_mod, call = call)
+  check_ipw_counterfactual_designs(
+    list(x0, x1),
+    as.character(exposure_values),
+    exposure_name,
+    call = call
+  )
+
+  if (is_linear_regression(outcome_mod)) {
+    family <- "gaussian"
+    link <- "identity"
+    contrasts <- "diff"
+  } else {
+    family <- "binomial"
+    link <- outcome_mod$family$link
+    contrasts <- c("rd", "log(rr)", "log(or)")
+  }
+
+  list(
+    exposure_values = exposure_values,
+    z = z,
+    x1 = x1,
+    x0 = x0,
+    family = family,
+    link = link,
+    contrasts = contrasts
   )
 }
 
@@ -2984,6 +3039,20 @@ ipw_mestimation <- function(
     )
   }
 
+  ipw_mestimation_solve(spec, layout, psi, conf_level = conf_level, call = call)
+}
+
+# Solve a stacked system and read the estimates off it: the half of the engine
+# every estimator on these specs shares once it has laid theta out and built
+# its estimating functions. `fn` names the function the caller entered.
+ipw_mestimation_solve <- function(
+  spec,
+  layout,
+  psi,
+  conf_level = 0.95,
+  fn = "ipw",
+  call = rlang::caller_env()
+) {
   m <- deli::MEstimator(stacked_equations = psi, init = layout$init)
   solved <- ipw_solve(m)
 
@@ -2991,7 +3060,7 @@ ipw_mestimation <- function(
   # variance dies: the standard errors come from the variance the solve did not
   # build.
   if (solved$no_variance) {
-    abort_ipw_no_variance(spec, call = call)
+    abort_ipw_no_variance(spec, fn = fn, call = call)
   }
 
   estimates <- ipw_mestimation_estimates(
@@ -3308,7 +3377,11 @@ ipw_degenerate_arm_label <- function(values, family) {
 # This is an error rather than a warning because there is nothing to return: the
 # standard errors, the intervals, and the p-values all come from the variance,
 # and `ipw()` reports estimates with inference or not at all.
-abort_ipw_no_variance <- function(spec, call = rlang::caller_env()) {
+abort_ipw_no_variance <- function(
+  spec,
+  fn = "ipw",
+  call = rlang::caller_env()
+) {
   arms <- ipw_exposure_arms(spec)
   degenerate <- vapply(
     arms,
@@ -3346,7 +3419,7 @@ abort_ipw_no_variance <- function(spec, call = rlang::caller_env()) {
     c(
       "Can't compute a variance for this fit.",
       diagnosis,
-      i = "{.fun ipw} reports estimates with inference or not at all, so no \\
+      i = "{.fun {fn}} reports estimates with inference or not at all, so no \\
       estimates are returned."
     ),
     error_class = "propensity_ipw_variance_error",
