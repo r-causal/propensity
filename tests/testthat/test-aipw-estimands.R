@@ -87,6 +87,7 @@ test_that("the focal arm of the att and atu is its observed mean", {
 })
 
 test_that("every estimand is the stack written from deli's own functions", {
+  skip_on_cran()
   fx <- aipw_estimands_fixture()
 
   for (estimand in aipw_tilted_estimands) {
@@ -248,29 +249,33 @@ test_that("aipw() reproduces PSweight's standard errors on numeric designs", {
 
 # ---- double robustness ------------------------------------------------------------
 
-# A sample in the style of Kang and Schafer (2007). Four standard normal
-# confounders drive both the exposure and the outcome, and each model is
-# misspecified by fitting it to their nonlinear transformations instead. The
-# exposure effect varies with `c2`, so the estimands target different effects.
-aipw_kang_schafer_data <- function(n = 1500, seed = 2007) {
+# A sample in the style of Kang and Schafer (2007), with one confounder, `c1`,
+# that drives both the exposure and the outcome, and three that are modeled
+# correctly throughout. The effect is 10 - 6 c1 + 6 c1^2, an even function of
+# the exposure's main driver plus an odd one: the overlap population sits where
+# the score is near one half, around c1 = 0, where the effect is smallest, and
+# the treated, with c1 mostly below zero, sit where it is largest, so the ate,
+# att, atu, and ato are four different effects. `c1` is bounded so that no
+# score comes close enough to 0 or 1 to make the odds weights of the att and atu
+# dominate a sample of this size.
+#
+# Each wrong model sees `c1` only through its sign, which leaves confounding
+# within each half that it cannot remove.
+aipw_double_robust_data <- function(n = 3000, seed = 2007) {
   withr::with_seed(seed, {
-    c1 <- stats::rnorm(n)
+    c1 <- stats::runif(n, -2, 2)
     c2 <- stats::rnorm(n)
     c3 <- stats::rnorm(n)
     c4 <- stats::rnorm(n)
     e <- stats::plogis(-c1 + 0.5 * c2 - 0.25 * c3 - 0.1 * c4)
     z <- stats::rbinom(n, 1, e)
-    tau <- 10 + 4 * c2
-    y <- 210 + 27.4 * c1 + 13.7 * (c2 + c3 + c4) + z * tau + stats::rnorm(n)
+    tau <- 10 - 6 * c1 + 6 * c1^2
+    y <- 210 + 15 * c1 + 13.7 * (c2 + c3 + c4) + z * tau + stats::rnorm(n)
     data.frame(
       c1 = c1,
       c2 = c2,
       c3 = c3,
       c4 = c4,
-      m1 = exp(c1 / 2),
-      m2 = c2 / (1 + exp(c1)) + 10,
-      m3 = (c1 * c3 / 25 + 0.6)^3,
-      m4 = (c2 + c4 + 20)^2,
       z = z,
       y = y,
       e = e,
@@ -279,67 +284,114 @@ aipw_kang_schafer_data <- function(n = 1500, seed = 2007) {
   })
 }
 
-test_that("the ate, att, and atu survive either model being wrong", {
-  skip_on_cran()
-  dat <- aipw_kang_schafer_data()
-  ps_right <- glm(z ~ c1 + c2 + c3 + c4, family = binomial(), data = dat)
-  ps_wrong <- glm(z ~ m1 + m2 + m3 + m4, family = binomial(), data = dat)
-  out_right <- lm(y ~ z * (c1 + c2 + c3 + c4), data = dat)
-  out_wrong <- lm(y ~ z * (m1 + m2 + m3 + m4), data = dat)
+aipw_double_robust_fits <- function(dat) {
+  list(
+    ps_right = glm(z ~ c1 + c2 + c3 + c4, family = binomial(), data = dat),
+    ps_wrong = glm(
+      z ~ I(c1 > 0) + c2 + c3 + c4,
+      family = binomial(),
+      data = dat
+    ),
+    out_right = lm(y ~ z * (c1 + I(c1^2) + c2 + c3 + c4), data = dat),
+    out_wrong = lm(y ~ z * (I(c1 > 0) + c2 + c3 + c4), data = dat)
+  )
+}
 
-  # The effect each estimand averages, over the sample at hand.
-  targets <- c(
-    ate = mean(dat$tau),
-    att = mean(dat$tau[dat$z == 1]),
-    atu = mean(dat$tau[dat$z == 0])
+# The mean of `x` over the population an estimand's tilt defines, with the
+# tilt of the ato taken at the scores `e`.
+aipw_tilted_mean <- function(x, estimand, z, e) {
+  h <- aipw_arm_weights(e, z, estimand)$h
+  sum(h * x) / sum(h)
+}
+
+# Each test below holds the augmented estimate to three of its standard errors
+# of the target, and first requires the estimators that should fail to miss the
+# target by more than that: the single model that is right used alone, and the
+# augmented estimator with both models wrong. An estimator that dropped either
+# half of the augmentation would then fail.
+
+test_that("a right propensity score model rescues a wrong outcome model", {
+  skip_on_cran()
+  dat <- aipw_double_robust_data()
+  fits <- aipw_double_robust_fits(dat)
+  e_fit <- unname(stats::fitted(fits$ps_right))
+
+  # The sample effect each estimand averages, with the ato's tilt taken at the
+  # true scores: with the propensity score model right, the estimate is
+  # consistent for the overlap estimand itself.
+  targets <- vapply(
+    c("ate", "att", "atu", "ato"),
+    function(estimand) aipw_tilted_mean(dat$tau, estimand, dat$z, dat$e),
+    numeric(1)
   )
-  # The outcome model alone, fit wrong, misses the ate by far more than the
-  # error the augmented estimator is allowed below.
-  gcomp <- mean(
-    stats::predict(out_wrong, transform(dat, z = 1)) -
-      stats::predict(out_wrong, transform(dat, z = 0))
-  )
-  expect_gt(abs(gcomp - targets[["ate"]]), 1)
+  # The wrong outcome model alone, standardized to each estimand's population.
+  effect_wrong <- stats::predict(fits$out_wrong, transform(dat, z = 1)) -
+    stats::predict(fits$out_wrong, transform(dat, z = 0))
 
   for (estimand in names(targets)) {
-    for (pair in list(list(ps_right, out_wrong), list(ps_wrong, out_right))) {
-      est <- aipw(pair[[1]], pair[[2]], estimand = estimand)$estimates
-      expect_lt(
-        abs(est$estimate[[3]] - targets[[estimand]]),
-        4 * est$std.err[[3]],
-        label = estimand
-      )
+    target <- targets[[estimand]]
+    est <- aipw(fits$ps_right, fits$out_wrong, estimand = estimand)$estimates
+    tolerance <- 3 * est$std.err[[3]]
+    outcome_only <- aipw_tilted_mean(effect_wrong, estimand, dat$z, e_fit)
+    both_wrong <- aipw(
+      fits$ps_wrong,
+      fits$out_wrong,
+      estimand = estimand
+    )$estimates$estimate[[3]]
+
+    expect_gt(abs(outcome_only - target), tolerance, label = estimand)
+    expect_gt(abs(both_wrong - target), tolerance, label = estimand)
+    expect_lt(abs(est$estimate[[3]] - target), tolerance, label = estimand)
+
+    if (identical(estimand, "ato")) {
+      expect_gt(abs(target - targets[["ate"]]), tolerance)
+      expect_gt(abs(target - targets[["att"]]), tolerance)
     }
   }
 })
 
-test_that("the ato targets the overlap population the fitted scores define", {
+test_that("a right outcome model rescues a wrong propensity score model", {
   skip_on_cran()
-  dat <- aipw_kang_schafer_data()
-  ps_right <- glm(z ~ c1 + c2 + c3 + c4, family = binomial(), data = dat)
-  ps_wrong <- glm(z ~ m1 + m2 + m3 + m4, family = binomial(), data = dat)
-  out_right <- lm(y ~ z * (c1 + c2 + c3 + c4), data = dat)
-  out_wrong <- lm(y ~ z * (m1 + m2 + m3 + m4), data = dat)
-  overlap_mean <- function(e) {
-    h <- e * (1 - e)
-    sum(h * dat$tau) / sum(h)
+  dat <- aipw_double_robust_data()
+  fits <- aipw_double_robust_fits(dat)
+  e_wrong <- unname(stats::fitted(fits$ps_wrong))
+
+  # The ate, att, and atu populations do not depend on the scores, so their
+  # targets are the sample effects. The overlap population does: with only the
+  # outcome model right, the residual means vanish and what is left is the true
+  # effect averaged over the tilt of the misspecified scores, the population
+  # the fitted model defines rather than the true overlap population.
+  targets <- c(
+    vapply(
+      c("ate", "att", "atu"),
+      function(estimand) aipw_tilted_mean(dat$tau, estimand, dat$z, dat$e),
+      numeric(1)
+    ),
+    ato = aipw_tilted_mean(dat$tau, "ato", dat$z, e_wrong)
+  )
+  true_ato <- aipw_tilted_mean(dat$tau, "ato", dat$z, dat$e)
+
+  for (estimand in names(targets)) {
+    target <- targets[[estimand]]
+    est <- aipw(fits$ps_wrong, fits$out_right, estimand = estimand)$estimates
+    tolerance <- 3 * est$std.err[[3]]
+    # The wrong scores alone: the difference of the arms' weighted means.
+    arms <- aipw_arm_weights(e_wrong, dat$z, estimand)
+    weighting_only <- sum(arms$w1 * dat$y) /
+      sum(arms$w1) -
+      sum(arms$w0 * dat$y) / sum(arms$w0)
+    both_wrong <- aipw(
+      fits$ps_wrong,
+      fits$out_wrong,
+      estimand = estimand
+    )$estimates$estimate[[3]]
+
+    expect_gt(abs(weighting_only - target), tolerance, label = estimand)
+    expect_gt(abs(both_wrong - target), tolerance, label = estimand)
+    expect_lt(abs(est$estimate[[3]] - target), tolerance, label = estimand)
+
+    if (identical(estimand, "ato")) {
+      expect_gt(abs(target - true_ato), tolerance)
+    }
   }
-
-  # With the propensity score model right, the estimate is consistent for the
-  # overlap estimand itself, whose tilt is the true score's.
-  est <- aipw(ps_right, out_wrong, estimand = "ato")$estimates
-  expect_lt(
-    abs(est$estimate[[3]] - overlap_mean(dat$e)),
-    4 * est$std.err[[3]]
-  )
-
-  # With only the outcome model right, the residual means vanish and what is
-  # left is the true effect averaged over the tilt of the misspecified score:
-  # the overlap population the fitted model defines, not the true one.
-  e_wrong <- unname(stats::fitted(ps_wrong))
-  est <- aipw(ps_wrong, out_right, estimand = "ato")$estimates
-  expect_lt(
-    abs(est$estimate[[3]] - overlap_mean(e_wrong)),
-    4 * est$std.err[[3]]
-  )
 })
