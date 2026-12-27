@@ -279,6 +279,26 @@ test_that("augment() refuses a frame it cannot carry the fit's columns on", {
   expect_error(augment(res, newdata = fx$dat), class = "rlib_error_dots")
 })
 
+test_that("augment() refuses a supplied frame holding the rows in another order", {
+  fx <- aipw_tidiers_fixture()
+  res <- aipw(fx$ps_mod, fx$out_lin)
+  shuffled <- fx$dat[withr::with_seed(3, sample(nrow(fx$dat))), ]
+
+  expect_error(
+    augment(res, data = shuffled),
+    class = "propensity_augment_data_error"
+  )
+  expect_snapshot(augment(res, data = shuffled), error = TRUE)
+
+  # The same outcome read back to within rounding is the same outcome.
+  nudged <- fx$dat
+  nudged$y <- nudged$y * (1 + 1e-14)
+  expect_no_error(augment(res, data = nudged))
+
+  # A frame without the outcome has nothing to compare.
+  expect_no_error(augment(res, data = shuffled[c("x1", "x3")]))
+})
+
 test_that("weights() and model.frame() read the unweighted outcome model", {
   fx <- aipw_tidiers_fixture()
 

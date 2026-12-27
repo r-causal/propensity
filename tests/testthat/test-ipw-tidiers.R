@@ -1571,6 +1571,26 @@ test_that("augment(data = ) rejects data that is not one row per observation", {
   )
 })
 
+test_that("augment(data = ) rejects the same rows in another order", {
+  skip_on_cran()
+  dat <- sim_tidy_binary()
+  mods <- fit_tidy_binary_models(dat)
+  res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "mestimation")
+
+  # The row count matches, so only the outcome the frame holds can show that
+  # its rows are not the fit's: a residual taken against it would difference
+  # one observation's outcome with another's fitted value.
+  shuffled <- dat[withr::with_seed(3, sample(nrow(dat))), ]
+  expect_error(
+    augment(res, data = shuffled),
+    class = "propensity_augment_data_error"
+  )
+  expect_snapshot(augment(res, data = shuffled), error = TRUE)
+
+  # Without the outcome there is nothing to compare and no residual to take.
+  expect_no_error(augment(res, data = shuffled[c("x1", "x2", "z")]))
+})
+
 test_that("augment(data = ) rejects data holding a column augment adds", {
   skip_on_cran()
   dat <- sim_tidy_binary()
