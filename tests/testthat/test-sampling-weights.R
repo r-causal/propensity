@@ -79,6 +79,126 @@ without_sampling_flag <- function(x) {
   attrs[setdiff(names(attrs), "sampling_weighted")]
 }
 
+# A dose model fit with the sampling weights as case weights, the way the
+# documentation asks for. `ps_refit()` refits from the model's own call, so the
+# weights are named by a column of the data the model is fit to.
+sampling_lm <- function(
+  weights = sampling_data$s,
+  data = sampling_data,
+  na.action = stats::na.omit
+) {
+  data$w_fit <- weights
+  stats::lm(
+    a ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    na.action = na.action
+  )
+}
+
+# The sampling-weighted moments every spread of a continuous exposure's weights
+# is read by, written out over the units that have a residual: the weighted
+# mean, the weighted uncentered root mean square, and the weighted mean absolute
+# value.
+sw_mean <- function(x, s) {
+  keep <- !is.na(x)
+  sum(s[keep] * x[keep]) / sum(s[keep])
+}
+
+sw_rms <- function(r, s) {
+  sqrt(sw_mean(r^2, s))
+}
+
+sw_mean_abs <- function(r, s) {
+  sw_mean(abs(r), s)
+}
+
+# The maximum likelihood scale of a Student's t fit to residuals that each count
+# for their sampling weight. Like `t_scale_mle()`, the oracle maximizes the
+# weighted likelihood itself and then polishes the maximum by Newton steps on
+# the weighted score, so that the estimating equation the package solves is not
+# assumed.
+sw_t_scale_mle <- function(r, s, df) {
+  keep <- !is.na(r)
+  r <- r[keep]
+  s <- s[keep]
+  rms <- sqrt(sum(s * r^2) / sum(s))
+
+  loglik <- function(log_scale) {
+    sum(s * (stats::dt(r / exp(log_scale), df = df, log = TRUE) - log_scale))
+  }
+  log_scale <- stats::optimize(
+    loglik,
+    interval = log(rms) + c(-40, 5),
+    maximum = TRUE,
+    tol = .Machine$double.eps^0.5
+  )$maximum
+
+  score <- function(scale) {
+    sum(s * (df + 1) * r^2 / (df * scale^2 + r^2)) / sum(s) - 1
+  }
+  slope <- function(scale) {
+    sum(s * -2 * df * (df + 1) * scale^2 * r^2 / (df * scale^2 + r^2)^2) /
+      sum(s)
+  }
+  for (i in seq_len(3)) {
+    scale <- exp(log_scale)
+    log_scale <- log_scale - score(scale) / slope(scale)
+  }
+
+  exp(log_scale)
+}
+
+# The same for a Laplace density, maximized directly rather than read off the
+# closed form the package uses.
+sw_laplace_scale_mle <- function(r, s) {
+  keep <- !is.na(r)
+  r <- r[keep]
+  s <- s[keep]
+  loglik <- function(log_scale) {
+    sum(s * (-log(2) - log_scale - abs(r) / exp(log_scale)))
+  }
+  exp(
+    stats::optimize(
+      loglik,
+      interval = log(sqrt(sum(s * r^2) / sum(s))) + c(-6, 6),
+      maximum = TRUE,
+      tol = .Machine$double.eps^0.5
+    )$maximum
+  )
+}
+
+# Sampling-weighted weights with a marginal normal numerator, written out: the
+# sampling weight times the normal density at the exposure's weighted mean and
+# weighted spread over the normal density at the fitted mean and the weighted
+# spread of the residuals. `sigma` replaces the conditional spread where one is
+# given.
+sw_marginal_normal <- function(a, mu, s, sigma = NULL) {
+  kept <- !is.na(a) & !is.na(mu)
+  if (is.null(sigma)) {
+    sigma <- sw_rms((a - mu)[kept], s[kept])
+  }
+  mu_a <- sw_mean(a[kept], s[kept])
+  sigma_a <- sw_rms(a[kept] - mu_a, s[kept])
+  w <- s * stats::dnorm(a, mu_a, sigma_a) / stats::dnorm(a, mu, sigma)
+  w[!kept] <- NA_real_
+  w
+}
+
+# The integrated numerator with the units' conditional densities averaged with
+# their sampling weights on the 50-point grid the package marginalizes over,
+# interpolated back to each exposure as WeightIt interpolates it.
+sw_integrated <- function(g, a, mu, s, sigma) {
+  grid <- seq(min(a), max(a), length.out = 50)
+  standardized <- outer(grid, mu, "-") / sigma
+  on_grid <- drop(matrix(g(as.vector(standardized)), nrow = 50) %*% s) /
+    sum(s) /
+    sigma
+  f_num <- stats::spline(grid, on_grid, xout = a, method = "fmm")$y
+  f_den <- g((a - mu) / sigma) / sigma
+  s * f_num / f_den
+}
+
 # ---- agreement with WeightIt ------------------------------------------------
 
 test_that("binary weights equal WeightIt's balancing weights times s", {
@@ -605,7 +725,49 @@ sampling_routes <- function() {
     )
   }
 
-  list(s = s, binary = binary, categorical = categorical)
+  # A dose model, read by every route a continuous exposure takes. The density
+  # trims record the spread the trim was read at, which the weights use as
+  # given, so each route carries the fitted means and the spread its weights
+  # are read at.
+  fit_dose <- stats::lm(
+    a ~ x1 + x2 + x3,
+    data = sampling_route_data,
+    weights = s
+  )
+  glm_dose <- stats::glm(
+    a ~ x1 + x2 + x3,
+    data = sampling_route_data,
+    weights = s,
+    family = stats::gaussian()
+  )
+  mu <- unname(fitted(fit_dose))
+  a <- d$a
+  trimmed <- ps_trim(fit_dose, method = "density", lower = 0.05)
+  refit <- ps_refit(trimmed, fit_dose)
+  continuous <- list(
+    numeric = list(args = list(mu, a), mu = mu),
+    lm = list(args = list(fit_dose), mu = mu),
+    glm = list(args = list(glm_dose), mu = unname(fitted(glm_dose))),
+    data_frame = list(args = list(data.frame(mu = mu), a), mu = mu),
+    ps_trim = list(
+      args = list(trimmed, a),
+      mu = as.numeric(trimmed),
+      sigma = attr(trimmed, "ps_trim_meta")$sigma
+    ),
+    ps_trim_refit = list(
+      args = list(refit, a),
+      mu = as.numeric(refit),
+      sigma = attr(refit, "ps_trim_meta")$sigma
+    )
+  )
+
+  list(
+    s = s,
+    a = a,
+    binary = binary,
+    categorical = categorical,
+    continuous = continuous
+  )
 }
 
 test_that("every route of every weight function multiplies by s", {
@@ -647,6 +809,32 @@ test_that("every route of every weight function multiplies by s", {
         routes$binary[[route]],
         paste(fn, "on the binary", route, "route")
       )
+    }
+  }
+
+  # A continuous exposure's weights read the sampling weights in their
+  # spreads and in the marginal numerator, so every route is held to the
+  # weights written out by hand rather than to the unweighted ones times s. A
+  # density trim's recorded spread is used as given.
+  for (route in names(routes$continuous)) {
+    entry <- routes$continuous[[route]]
+    expected <- sw_marginal_normal(routes$a, entry$mu, s, sigma = entry$sigma)
+    for (fn in c("wt_ate", "wt_cens")) {
+      label <- paste(fn, "on the continuous", route, "route")
+      without <- muffle_no_refit(rlang::exec(fn, !!!entry$args))
+      with_s <- muffle_no_refit(
+        rlang::exec(fn, !!!entry$args, .sampling_weights = s)
+      )
+      expect_equal(
+        as.numeric(with_s),
+        expected,
+        tolerance = 1e-10,
+        ignore_attr = "names",
+        label = label
+      )
+      expect_true(is_sampling_weighted(with_s), label = label)
+      expect_false(is_sampling_weighted(without), label = label)
+      expect_identical(estimand(with_s), estimand(without), label = label)
     }
   }
 
@@ -1076,28 +1264,604 @@ test_that("a categorical numerator model may be weighted by s", {
   )
 })
 
-test_that("a continuous exposure refuses sampling weights for now", {
-  s <- sampling_data$s
-  dose <- stats::lm(a ~ x1 + x2, data = sampling_data)
+# ---- continuous exposures ---------------------------------------------------
 
-  expect_propensity_error(wt_ate(dose, .sampling_weights = s))
+test_that("continuous integrated weights equal WeightIt's weights times s", {
+  skip_on_cran()
+  skip_if_not_installed("WeightIt", "2.0.0")
+
+  s <- sampling_data$s
+  fit <- sampling_lm()
+
+  # WeightIt standardizes by the sampling-weighted root mean square whatever
+  # the family, so the parity is written at that estimator.
+  families <- list(
+    list(ours = "normal", theirs = "dnorm"),
+    list(ours = dens_t(df = 4, sigma_method = "rms"), theirs = "dt_4"),
+    list(ours = dens_laplace(sigma_method = "rms"), theirs = "dlaplace")
+  )
+
+  for (family in families) {
+    theirs <- WeightIt::weightit(
+      a ~ x1 + x2 + x3,
+      data = sampling_data,
+      method = "glm",
+      density = family$theirs,
+      s.weights = "s"
+    )
+    expected <- as.numeric(theirs$weights * theirs$s.weights)
+
+    ours <- wt_ate(
+      fit,
+      stabilize = TRUE,
+      .density = family$ours,
+      numerator = "integrated",
+      .sampling_weights = s
+    )
+    expect_equal(
+      as.numeric(ours),
+      expected,
+      tolerance = 1e-6,
+      ignore_attr = TRUE,
+      label = family$theirs
+    )
+    expect_true(is_sampling_weighted(ours))
+
+    # A dose model fit with `glm()` is the same route.
+    glm_fit <- stats::glm(
+      a ~ x1 + x2 + x3,
+      data = sampling_data,
+      weights = s,
+      family = stats::gaussian()
+    )
+    expect_equal(
+      as.numeric(wt_ate(
+        glm_fit,
+        stabilize = TRUE,
+        .density = family$ours,
+        numerator = "integrated",
+        .sampling_weights = s
+      )),
+      expected,
+      tolerance = 1e-6,
+      ignore_attr = TRUE,
+      label = family$theirs
+    )
+  }
+})
+
+test_that("the conditional spread is sampling-weighted under every family", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  fit <- sampling_lm()
+  mu <- unname(fitted(fit))
+  r <- a - mu
+
+  families <- list(
+    list(
+      input = "normal",
+      g = stats::dnorm,
+      sigma = sw_rms(r, s)
+    ),
+    list(
+      input = dens_t(df = 4, sigma_method = "rms"),
+      g = function(z) stats::dt(z, df = 4),
+      sigma = sw_rms(r, s)
+    ),
+    list(
+      input = dens_laplace(sigma_method = "rms"),
+      g = function(z) exp(-abs(z)) / 2,
+      sigma = sw_rms(r, s)
+    ),
+    list(
+      input = dens_t(df = 4),
+      g = function(z) stats::dt(z, df = 4),
+      sigma = sw_t_scale_mle(r, s, df = 4)
+    ),
+    list(
+      input = "laplace",
+      g = function(z) exp(-abs(z)) / 2,
+      sigma = sw_laplace_scale_mle(r, s)
+    )
+  )
+
+  for (family in families) {
+    # Unstabilized weights are the sampling weight over the conditional density
+    # alone, so the spread is all they read.
+    w <- wt_ate(
+      fit,
+      stabilize = FALSE,
+      .density = family$input,
+      .sampling_weights = s
+    )
+    expect_equal(
+      as.numeric(w),
+      s * family$sigma / family$g(r / family$sigma),
+      tolerance = 1e-9,
+      ignore_attr = TRUE
+    )
+
+    # The weighted spread is not the unweighted one, so the test can tell.
+    unweighted <- wt_ate(fit, stabilize = FALSE, .density = family$input)
+    expect_false(isTRUE(all.equal(
+      as.numeric(w),
+      as.numeric(unweighted) * s,
+      tolerance = 1e-6
+    )))
+  }
+})
+
+test_that("the marginal numerator reads the sampling-weighted moments", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  fit <- sampling_lm()
+  mu <- unname(fitted(fit))
+  r <- a - mu
+
+  expect_equal(
+    as.numeric(wt_ate(fit, .sampling_weights = s)),
+    sw_marginal_normal(a, mu, s),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+  expect_equal(
+    as.numeric(wt_cens(fit, .sampling_weights = s)),
+    sw_marginal_normal(a, mu, s),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+
+  # The families spread by their own estimator spread the marginal density by
+  # it too, each read with the sampling weights.
+  mu_a <- sw_mean(a, s)
+  r_a <- a - mu_a
+  g_t <- function(z) stats::dt(z, df = 4)
+  sigma <- sw_t_scale_mle(r, s, df = 4)
+  sigma_a <- sw_t_scale_mle(r_a, s, df = 4)
+  expect_equal(
+    as.numeric(wt_ate(fit, .density = dens_t(df = 4), .sampling_weights = s)),
+    s * (g_t(r_a / sigma_a) / sigma_a) / (g_t(r / sigma) / sigma),
+    tolerance = 1e-9,
+    ignore_attr = TRUE
+  )
+
+  g_l <- function(z) exp(-abs(z)) / 2
+  sigma <- sw_laplace_scale_mle(r, s)
+  sigma_a <- sw_laplace_scale_mle(r_a, s)
+  expect_equal(
+    as.numeric(wt_ate(fit, .density = "laplace", .sampling_weights = s)),
+    s * (g_l(r_a / sigma_a) / sigma_a) / (g_l(r / sigma) / sigma),
+    tolerance = 1e-9,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("the integrated numerator averages the units with their sampling weights", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  fit <- sampling_lm()
+  mu <- unname(fitted(fit))
+  r <- a - mu
+
+  expect_equal(
+    as.numeric(wt_ate(fit, numerator = "integrated", .sampling_weights = s)),
+    sw_integrated(stats::dnorm, a, mu, s, sigma = sw_rms(r, s)),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+
+  g_l <- function(z) exp(-abs(z)) / 2
+  expect_equal(
+    as.numeric(wt_ate(
+      fit,
+      .density = "laplace",
+      numerator = "integrated",
+      .sampling_weights = s
+    )),
+    sw_integrated(g_l, a, mu, s, sigma = sw_laplace_scale_mle(r, s)),
+    tolerance = 1e-9,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("each sampling-weighted spread is the root of its weighted row", {
+  s <- sampling_data$s
+  r <- sampling_data$a - unname(fitted(sampling_lm()))
+  r[c(4, 17)] <- NA
+
+  densities <- list(dens_normal(), dens_t(df = 4), dens_laplace())
+  for (density in densities) {
+    sigma <- density_scale_estimate(r, density, weights = s)
+    row <- density_scale_row(r, sigma^2, density)
+    expect_equal(
+      sum(s * row, na.rm = TRUE) / sum(s),
+      0,
+      tolerance = 1e-10,
+      label = density$family
+    )
+
+    # Without weights the estimator is the one every existing caller reads.
+    expect_identical(
+      density_scale_estimate(r, density, weights = NULL),
+      density_scale_estimate(r, density)
+    )
+  }
+
+  expect_identical(
+    t_sigma_mle(r, df = 4, weights = NULL),
+    t_sigma_mle(r, df = 4)
+  )
+  expect_identical(laplace_sigma_mle(r, weights = NULL), laplace_sigma_mle(r))
+
+  # The marginal moments are the roots of the marginal rows times s.
+  a <- sampling_data$a
+  moments <- continuous_marginal_moments(a, dens_t(df = 4), weights = s)
+  expect_equal(sum(s * (a - moments$mu)), 0, tolerance = 1e-10)
+  expect_equal(
+    sum(s * density_scale_row(a - moments$mu, moments$sigma^2, dens_t(df = 4))),
+    0,
+    tolerance = 1e-10
+  )
+})
+
+test_that("a continuous numerator model may be unweighted or weighted by s", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  fit <- sampling_lm()
+  mu <- unname(fitted(fit))
+  sigma <- sw_rms(a - mu, s)
+  data <- sampling_data
+  data$w_fit <- s
+
+  num_weighted <- stats::lm(a ~ x2, data = data, weights = w_fit)
+  num_unweighted <- stats::lm(a ~ x2, data = data)
+
+  for (num in list(num_weighted, num_unweighted)) {
+    mu_n <- unname(fitted(num))
+    sigma_n <- sw_rms(a - mu_n, s)
+    w <- wt_ate(fit, stabilize = num, .sampling_weights = s)
+    expect_equal(
+      as.numeric(w),
+      s * stats::dnorm(a, mu_n, sigma_n) / stats::dnorm(a, mu, sigma),
+      tolerance = 1e-12,
+      ignore_attr = TRUE
+    )
+    expect_identical(numerator_model(w), num)
+  }
+
+  data$w_other <- rev(s)
+  num_other <- stats::lm(a ~ x2, data = data, weights = w_other)
   expect_error(
-    wt_ate(fitted(dose), sampling_data$a, .sampling_weights = s),
-    class = "propensity_sampling_weights_unsupported_error"
+    wt_ate(fit, stabilize = num_other, .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
   )
   expect_error(
-    wt_cens(dose, .sampling_weights = s),
-    class = "propensity_sampling_weights_unsupported_error"
+    wt_cens(fit, stabilize = num_other, .sampling_weights = s),
+    class = "propensity_numerator_error"
+  )
+
+  # Without sampling weights a weighted numerator model is refused as before.
+  expect_error(
+    wt_ate(mu, a, stabilize = num_weighted),
+    class = "propensity_numerator_error"
+  )
+})
+
+test_that("a supplied spread and a stabilization score are used as given", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  mu <- unname(fitted(sampling_lm()))
+
+  expect_equal(
+    as.numeric(wt_ate(mu, a, .sigma = 1.3, .sampling_weights = s)),
+    sw_marginal_normal(a, mu, s, sigma = 1.3),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+
+  score <- seq(0.2, 0.4, length.out = length(a))
+  sigma <- sw_rms(a - mu, s)
+  w <- wt_ate(
+    mu,
+    a,
+    stabilize = TRUE,
+    stabilization_score = score,
+    .sampling_weights = s
+  )
+  expect_equal(
+    as.numeric(w),
+    s * score / stats::dnorm(a, mu, sigma),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+  expect_identical(stabilization_score(w), score)
+})
+
+test_that("continuous sampling weights of one give the weights built without them", {
+  fit <- sampling_lm(weights = rep(1, nrow(sampling_data)))
+  mu <- unname(fitted(fit))
+  a <- sampling_data$a
+  ones <- rep(1, length(a))
+  num <- stats::lm(a ~ x2, data = sampling_data)
+
+  settings <- list(
+    list(),
+    list(stabilize = FALSE),
+    list(numerator = "integrated"),
+    list(.density = dens_t(df = 4)),
+    list(.density = "laplace"),
+    list(.density = "laplace", numerator = "integrated"),
+    list(stabilize = num)
+  )
+
+  for (setting in settings) {
+    with_s <- rlang::exec(wt_ate, mu, a, !!!setting, .sampling_weights = ones)
+    without <- rlang::exec(wt_ate, mu, a, !!!setting)
+    expect_equal(vec_data(with_s), vec_data(without), tolerance = 1e-12)
+    expect_identical(
+      without_sampling_flag(with_s),
+      without_sampling_flag(without)
+    )
+    expect_true(is_sampling_weighted(with_s))
+
+    const <- rep(2.5, length(a))
+    expect_equal(
+      as.numeric(rlang::exec(
+        wt_ate,
+        mu,
+        a,
+        !!!setting,
+        .sampling_weights = const
+      )),
+      2.5 * as.numeric(without),
+      tolerance = 1e-12
+    )
+  }
+
+  expect_equal(
+    as.numeric(wt_cens(fit, .sampling_weights = ones)),
+    as.numeric(wt_cens(fit)),
+    tolerance = 1e-12
+  )
+})
+
+test_that("the continuous balancing part is unchanged when s is rescaled", {
+  s <- sampling_data$s
+  fit <- sampling_lm(weights = s)
+  fit_10 <- sampling_lm(weights = 10 * s)
+
+  settings <- list(
+    list(),
+    list(stabilize = FALSE),
+    list(numerator = "integrated"),
+    list(.density = dens_t(df = 4))
+  )
+  for (setting in settings) {
+    w <- rlang::exec(wt_ate, fit, !!!setting, .sampling_weights = s)
+    w_10 <- rlang::exec(wt_ate, fit_10, !!!setting, .sampling_weights = 10 * s)
+    expect_equal(
+      as.numeric(w_10) / (10 * s),
+      as.numeric(w) / s,
+      tolerance = 1e-7
+    )
+  }
+})
+
+test_that("a dose model fit without weights is accepted with sampling weights", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  unweighted <- stats::lm(a ~ x1 + x2 + x3, data = sampling_data)
+  mu <- unname(fitted(unweighted))
+
+  expect_equal(
+    as.numeric(wt_ate(unweighted, .sampling_weights = s)),
+    sw_marginal_normal(a, mu, s),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+  expect_error(
+    wt_ate(sampling_lm(weights = rev(s)), .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+  expect_error(
+    wt_cens(sampling_lm(weights = rev(s)), .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+})
+
+test_that("a kernel density refuses sampling weights", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  fit <- sampling_lm()
+  mu <- unname(fitted(fit))
+
+  expect_propensity_error(
+    wt_ate(fit, .density = "kernel", .sampling_weights = s)
+  )
+  expect_error(
+    wt_ate(mu, a, .density = dens_kernel(), .sampling_weights = s),
+    class = "propensity_sampling_weights_density_error"
+  )
+  expect_error(
+    wt_cens(
+      fit,
+      .density = "kernel",
+      numerator = "integrated",
+      .sampling_weights = s
+    ),
+    class = "propensity_sampling_weights_density_error"
   )
   expect_error(
     wt_ate(
-      fitted(dose),
-      sampling_data$a,
-      exposure_type = "continuous",
+      mu,
+      a,
+      .density = "kernel",
+      stabilize = FALSE,
       .sampling_weights = s
     ),
-    class = "propensity_sampling_weights_unsupported_error"
+    class = "propensity_sampling_weights_density_error"
   )
+
+  # A dose trimmed under a kernel carries it to the weights.
+  trimmed <- ps_trim(
+    stats::lm(a ~ x1 + x2 + x3, data = sampling_data),
+    method = "density",
+    lower = 0.05,
+    .density = "kernel"
+  )
+  expect_error(
+    muffle_no_refit(wt_ate(trimmed, a, .sampling_weights = s)),
+    class = "propensity_sampling_weights_density_error"
+  )
+
+  # Without sampling weights a kernel is used as before.
+  expect_s3_class(wt_ate(mu, a, .density = "kernel"), "psw")
+})
+
+test_that("a unit of sampling weight zero takes no part in a continuous moment", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  mu <- unname(fitted(sampling_lm()))
+  zero <- c(1, 5, 9)
+  s[zero] <- 0
+
+  for (setting in list(
+    list(),
+    list(stabilize = FALSE),
+    list(.density = dens_t(df = 4))
+  )) {
+    w <- rlang::exec(wt_ate, mu, a, !!!setting, .sampling_weights = s)
+    expect_identical(as.numeric(w[zero]), c(0, 0, 0))
+
+    # The other units' weights are the ones built with the zero-weight units
+    # left out altogether.
+    rest <- rlang::exec(
+      wt_ate,
+      mu[-zero],
+      a[-zero],
+      !!!setting,
+      .sampling_weights = s[-zero]
+    )
+    expect_equal(as.numeric(w[-zero]), as.numeric(rest), tolerance = 1e-12)
+  }
+
+  # The integrated numerator keeps them on the grid, which spans every
+  # exposure, and gives them no part in the average.
+  expect_equal(
+    as.numeric(wt_ate(mu, a, numerator = "integrated", .sampling_weights = s)),
+    sw_integrated(stats::dnorm, a, mu, s, sigma = sw_rms(a - mu, s)),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("a unit with no exposure or no fitted mean takes no part in a continuous moment", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  mu <- unname(fitted(sampling_lm()))
+  a[3] <- NA
+  mu[7] <- NA
+
+  for (setting in list(
+    list(),
+    list(numerator = "integrated"),
+    list(.density = "laplace")
+  )) {
+    w <- rlang::exec(wt_ate, mu, a, !!!setting, .sampling_weights = s)
+    expect_true(all(is.na(as.numeric(w[c(3, 7)]))))
+
+    # The sampling weight of such a unit is read nowhere.
+    s_moved <- s
+    s_moved[c(3, 7)] <- c(100, 0)
+    w_moved <- rlang::exec(
+      wt_ate,
+      mu,
+      a,
+      !!!setting,
+      .sampling_weights = s_moved
+    )
+    expect_identical(as.numeric(w_moved), as.numeric(w))
+  }
+
+  expect_equal(
+    as.numeric(wt_ate(mu, a, .sampling_weights = s)),
+    sw_marginal_normal(a, mu, s),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+  kept <- -c(3, 7)
+  expect_equal(
+    as.numeric(wt_ate(mu, a, numerator = "integrated", .sampling_weights = s))[
+      kept
+    ],
+    sw_integrated(
+      stats::dnorm,
+      a[kept],
+      mu[kept],
+      s[kept],
+      sigma = sw_rms(a[kept] - mu[kept], s[kept])
+    ),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+
+  # A model that dropped rows under `na.exclude` reads its own rows.
+  data <- sampling_data
+  data$x1[c(2, 11)] <- NA
+  fit <- sampling_lm(
+    weights = data$s,
+    data = data,
+    na.action = stats::na.exclude
+  )
+  w <- wt_ate(fit, .sampling_weights = data$s)
+  expect_length(w, nrow(data))
+  expect_true(all(is.na(as.numeric(w[c(2, 11)]))))
+  expect_equal(
+    as.numeric(w),
+    sw_marginal_normal(data$a, unname(fitted(fit)), data$s),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("sampling weights held only by units with no fitted mean are refused", {
+  a <- c(1.2, 0.4, 2.1, 1.7, 0.9)
+  mu <- c(1, NA, 1.8, 1.5, 1.1)
+  s <- c(0, 4, 0, 0, 0)
+
+  expect_propensity_error(wt_ate(mu, a, .sampling_weights = s))
+  expect_error(
+    wt_ate(mu, a, stabilize = FALSE, .sampling_weights = s),
+    class = "propensity_sampling_weights_error"
+  )
+  expect_error(
+    wt_cens(mu, a, exposure_type = "continuous", .sampling_weights = s),
+    class = "propensity_sampling_weights_error"
+  )
+})
+
+test_that("continuous sampling weights are validated", {
+  a <- c(1.2, 0.4, 2.1, 1.7)
+  mu <- c(1, 0.6, 1.8, 1.5)
+
+  bad <- list(
+    c(1, NA, 1, 1),
+    c(1, -1, 1, 1),
+    c(1, Inf, 1, 1),
+    c("1", "1", "1", "1"),
+    c(1, 1, 1),
+    c(0, 0, 0, 0)
+  )
+  for (s in bad) {
+    expect_error(
+      wt_ate(mu, a, .sampling_weights = s),
+      class = "propensity_sampling_weights_error"
+    )
+    expect_error(
+      wt_cens(mu, a, exposure_type = "continuous", .sampling_weights = s),
+      class = "propensity_sampling_weights_error"
+    )
+  }
 })
 
 # ---- modifiers that refuse sampling-weighted weights ------------------------
