@@ -86,30 +86,38 @@ test_that("the focal arm of the att and atu is its observed mean", {
   expect_equal(atu$estimate[[1]], mean(y[z == 0]), tolerance = 1e-10)
 })
 
-test_that("a focal arm of all events is reported on the boundary", {
-  # Every treated unit has the event, so the att's treated mean is the observed
-  # mean, 1, computed as a ratio that can land a rounding error above it. Its
-  # odds are undefined because of the outcomes, not because the augmentation
-  # carried the risk past the bound.
-  dat <- withr::with_seed(11, {
-    n <- 300
+# A sample in which the focal arm's outcome never varies: every treated unit
+# has the event for the att, and no control does for the atu. The focal arm's
+# augmented risk is then its observed mean, 1 or 0. The att's is a sum of two
+# ratios of sums, the mean prediction and the mean of `1 - m`, that lands a
+# rounding error to either side of 1 depending on the order of the rows. The
+# atu's residuals are its negated predictions, so its two sums cancel exactly.
+aipw_bound_data <- function(estimand, n = 300, seed = 11) {
+  withr::with_seed(seed, {
     x <- stats::rnorm(n)
     x2 <- stats::rnorm(n)
     z <- stats::rbinom(n, 1, stats::plogis(0.6 * x - 0.3 * x2))
-    stats::rnorm(n)
-    stats::rbinom(n, 1, 0.5)
-    yc <- ifelse(z == 1, 1, stats::rbinom(n, 1, stats::plogis(0.3 * x)))
-    data.frame(x = x, x2 = x2, z = z, yc = yc)
+    y <- stats::rbinom(n, 1, stats::plogis(0.3 * x))
+    if (identical(estimand, "att")) {
+      y[z == 1] <- 1
+    } else {
+      y[z == 0] <- 0
+    }
+    data.frame(x = x, x2 = x2, z = z, y = y)
   })
+}
+
+# Fit the att or atu on `dat` and keep every aipw() contrast warning it raises.
+aipw_bound_fit <- function(dat, estimand) {
   ps_mod <- glm(z ~ x + x2, family = binomial(), data = dat)
   out_mod <- suppressWarnings(
-    glm(yc ~ z + x + x2, family = binomial(), data = dat)
+    glm(y ~ z + x + x2, family = binomial(), data = dat)
   )
 
   seen <- new.env(parent = emptyenv())
   seen$raised <- list()
   res <- withCallingHandlers(
-    aipw(ps_mod, out_mod, estimand = "att"),
+    aipw(ps_mod, out_mod, estimand = estimand),
     warning = function(cnd) {
       seen$raised <- c(seen$raised, list(cnd))
       invokeRestart("muffleWarning")
@@ -120,14 +128,57 @@ test_that("a focal arm of all events is reported on the boundary", {
     seen$raised
   )
 
-  expect_equal(res$estimates$estimate[[2]], 1, tolerance = 1e-12)
-  expect_true(is.na(res$estimates$estimate[[5]]))
-  expect_length(contrast, 1L)
-  message <- conditionMessage(contrast[[1]])
-  expect_match(message, "on the boundary of (0, 1)", fixed = TRUE)
-  expect_no_match(message, "exceeds")
-  expect_no_match(message, "weighted mean of its residuals")
-  expect_snapshot(writeLines(message))
+  list(res = res, contrast = contrast)
+}
+
+test_that("a focal arm whose outcome never varies is on the boundary in any row order", {
+  # The bound is a property of the outcomes, so the fit must not depend on
+  # which side of it the rounding falls. The att is fitted in its rows' own
+  # order and in eight shuffles of them; on this platform those shuffles land
+  # its focal risk on both sides of 1.
+  cases <- list(
+    att = list(level = "1", bound = 1, undefined = "log(or)", shuffles = 8),
+    atu = list(
+      level = "0",
+      bound = 0,
+      undefined = c("log(rr)", "log(or)"),
+      shuffles = 0
+    )
+  )
+
+  for (estimand in names(cases)) {
+    case <- cases[[estimand]]
+    dat <- aipw_bound_data(estimand)
+    orders <- c(
+      list(seq_len(nrow(dat))),
+      withr::with_seed(
+        1,
+        lapply(seq_len(case$shuffles), function(i) sample(nrow(dat)))
+      )
+    )
+
+    for (i in seq_along(orders)) {
+      label <- paste0(estimand, ", row order ", i)
+      fit <- aipw_bound_fit(dat[orders[[i]], ], estimand)
+      est <- fit$res$estimates
+      focal <- est$estimate[est$effect == "mean" & est$contrast == case$level]
+
+      expect_equal(focal, case$bound, tolerance = 1e-12, label = label)
+      expect_true(
+        all(is.na(est$estimate[est$effect %in% case$undefined])),
+        label = label
+      )
+      expect_false(anyNA(est$std.err[est$effect == "rd"]), label = label)
+      expect_length(fit$contrast, 1L)
+      message <- conditionMessage(fit$contrast[[1]])
+      expect_match(message, "on the boundary of (0, 1)", fixed = TRUE)
+      expect_no_match(message, "exceeds")
+      expect_no_match(message, "below 0")
+      expect_no_match(message, "weighted mean of its residuals")
+    }
+
+    expect_snapshot(writeLines(message))
+  }
 })
 
 test_that("every estimand is the stack written from deli's own functions", {
@@ -296,10 +347,10 @@ test_that("aipw() reproduces PSweight's standard errors on numeric designs", {
 # A sample in the style of Kang and Schafer (2007), with one confounder, `c1`,
 # that drives both the exposure and the outcome, and three that are modeled
 # correctly throughout. The effect is 10 - 6 c1 + 6 c1^2, an even function of
-# the exposure's main driver plus an odd one: the overlap population sits where
-# the score is near one half, around c1 = 0, where the effect is smallest, and
-# the treated, with c1 mostly below zero, sit where it is largest, so the ate,
-# att, atu, and ato are four different effects. `c1` is bounded so that no
+# the exposure's main driver plus an odd one, smallest at c1 = 0.5. The overlap
+# population sits where the score is near one half, around c1 = 0, close to that
+# minimum, and the treated, with c1 mostly below zero, sit where the effect is
+# largest, so the ate, att, atu, and ato are four different effects. `c1` is bounded so that no
 # score comes close enough to 0 or 1 to make the odds weights of the att and atu
 # dominate a sample of this size.
 #
@@ -350,7 +401,7 @@ aipw_tilted_mean <- function(x, estimand, z, e) {
 
 # Each test below holds the augmented estimate to three of its standard errors
 # of the target, and first requires the estimators that should fail to miss the
-# target by more than that: the single model that is right used alone, and the
+# target by more than that: the single model that is wrong used alone, and the
 # augmented estimator with both models wrong. An estimator that dropped either
 # half of the augmentation would then fail.
 
@@ -387,6 +438,9 @@ test_that("a right propensity score model rescues a wrong outcome model", {
     expect_gt(abs(both_wrong - target), tolerance, label = estimand)
     expect_lt(abs(est$estimate[[3]] - target), tolerance, label = estimand)
 
+    # This test carries the ato's separation from the ate and att: an
+    # estimator that ignored the ato's tilt and returned either of those would
+    # miss this target by more than the tolerance.
     if (identical(estimand, "ato")) {
       expect_gt(abs(target - targets[["ate"]]), tolerance)
       expect_gt(abs(target - targets[["att"]]), tolerance)
@@ -434,6 +488,9 @@ test_that("a right outcome model rescues a wrong propensity score model", {
     expect_gt(abs(both_wrong - target), tolerance, label = estimand)
     expect_lt(abs(est$estimate[[3]] - target), tolerance, label = estimand)
 
+    # The ato's separation from the ate and att is checked in the test above.
+    # Here the guard is that the overlap population of the wrong scores is not
+    # the true one, so an estimator that reached the true ato would fail.
     if (identical(estimand, "ato")) {
       expect_gt(abs(target - true_ato), tolerance)
     }
