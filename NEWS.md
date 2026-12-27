@@ -2,79 +2,104 @@
 
 ## New features
 
-* `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atc()`, `wt_atm()`, `wt_ato()`,
-  `wt_entropy()`, and `wt_cens()` gain `.sampling_weights`. Fit the propensity
-  score model with the sampling weights as case weights and pass the same
-  vector here: the weights returned are the balancing weights times the
-  sampling weights, and the default stabilizer of an ATE weight is the
-  sampling-weighted share of each level. Unlike WeightIt, whose `$weights`
-  exclude its `s.weights`, the product is returned, so it agrees with
-  `W$weights * W$s.weights`. Invalid sampling weights are refused
-  (`propensity_sampling_weights_error`), as is a model or a numerator model fit
-  with case weights not proportional to them, and a `MASS::rlm()` propensity
-  score model fit with case weights under its default
-  `wt.method = "inv.var"`, which reads them as inverse variances
-  (`propensity_sampling_weights_model_error`). Survey weights with a large
-  mean can stall `glm(family = quasibinomial())`; dividing them by their mean
-  before fitting, and passing the same rescaled vector to `.sampling_weights`,
-  avoids it and changes no estimate. `wt_trunc()`,
-  `wt_trunc_sensitivity()`, and `wt_joint()` refuse sampling weights for now
-  (`propensity_sampling_weights_unsupported_error`).
+### Sampling weights
 
-* For a continuous exposure, `.sampling_weights` enters every population
+* `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atc()`, `wt_atm()`, `wt_ato()`,
+  `wt_entropy()`, and `wt_cens()` gain `.sampling_weights`, for survey and
+  other sampling weights. Fit the propensity score model with the sampling
+  weights as case weights and pass the same vector here.
+
+* The weights returned are the balancing weights times the sampling weights.
+  The `$weights` of a WeightIt fit exclude its `s.weights`, so the comparable
+  quantity there is `W$weights * W$s.weights`.
+
+* The default stabilizer of an ATE weight is the sampling-weighted share of
+  each exposure level.
+
+* For a continuous exposure, the sampling weights enter every population
   quantity the weights estimate: the spread of the conditional density (the
   sampling-weighted root mean square of the residuals, or the weighted maximum
   likelihood scale of `dens_t()` and `dens_laplace()`), the mean and spread of
   the marginal numerator, the spread of a numerator model's residuals, and the
   average over units that `numerator = "integrated"` takes, so integrated
-  weights agree with `W$weights * W$s.weights` from WeightIt. A `.sigma` you
-  supply and the spread a density trim records are used as given. A unit of
-  sampling weight zero gets a weight of exactly zero and no density is
-  evaluated at it, so a unit far out in a tail does not refuse the call. A
-  spread that is zero among the units with a positive sampling weight while a
-  unit of sampling weight zero would have widened it, and a numerator model
-  with no residual at any of them, are refused
-  (`propensity_sampling_weights_error`). A kernel density refuses sampling
-  weights (`propensity_sampling_weights_density_error`).
+  weights agree with those of WeightIt. A `.sigma` you supply and the spread a
+  density trim records are used as given.
+
+* A unit of sampling weight zero gets a weight of exactly zero. For a
+  continuous exposure no density is evaluated at it, so a unit far out in a
+  tail does not refuse the call.
+
+* Invalid sampling weights are refused (`propensity_sampling_weights_error`).
+  So are, for a continuous exposure, a spread that is zero among the units
+  with a positive sampling weight while a unit of sampling weight zero would
+  have widened it, and a numerator model with no residual at any of them.
+
+* A propensity score model or numerator model fit with case weights that are
+  not proportional to the sampling weights is refused, and so is a
+  `MASS::rlm()` propensity score or numerator model fit with case weights
+  under its default `wt.method = "inv.var"`, which reads them as inverse
+  variances (`propensity_sampling_weights_model_error`). A model fit without
+  case weights is accepted.
+
+* `wt_trunc()`, `wt_trunc_sensitivity()`, and `wt_joint()` refuse
+  sampling-weighted weights for now
+  (`propensity_sampling_weights_unsupported_error`), and a kernel density
+  refuses sampling weights (`propensity_sampling_weights_density_error`).
 
 * `psw()` and `new_psw()` gain `sampling_weighted`, read back with the new
-  `is_sampling_weighted()`. Weights with and without sampling weights combine
-  only as numbers, with a warning (`propensity_coercion_warning`), and the
-  printed type says `sampling-weighted`.
+  `is_sampling_weighted()`. The printed type says `sampling-weighted`, and
+  weights with and without sampling weights combine only as numbers, with a
+  warning (`propensity_coercion_warning`).
 
-* `ipw()` accepts sampling weights for a binary exposure fit with `glm()`, a
-  categorical exposure fit with `nnet::multinom()`, and a continuous exposure
-  fit with `lm()`, a gaussian `glm()`, `MASS::rlm(wt.method = "case")`, or
-  `mgcv::gam()`, with `se_method = "mestimation"`. Fit the propensity score
-  model with the sampling weights as case weights, pass the same vector to the
-  weight function as `.sampling_weights`, and fit the outcome model with the
-  weights it returns. `ipw()` reads the sampling weights off the propensity
-  score model and multiplies every estimating function by them; the sandwich
-  treats the sampling weights as fixed and ignores strata, clusters, and
-  finite-population corrections. For a binary or categorical exposure the
-  estimates and standard errors agree with `lm_weightit()` and
-  `glm_weightit()` from WeightIt with `vcov = "asympt"`. For a continuous
-  exposure with `numerator = "integrated"` and the normal density, the
-  numerator WeightIt uses, the weights and estimates agree and the standard
-  errors differ slightly, in the meat of the sandwich alone, because the
-  equation of the conditional variance is multiplied by the sampling weight
-  whole, `s (r^2 - sigma^2)`, where WeightIt multiplies the squared residual
-  alone. The default marginal numerator gives other weights and adds rows to
-  the stack that WeightIt does not have. Outcome weights that leave the sampling weights out,
-  or that carry them while the propensity score model does not, are refused
-  with a hint saying so (`propensity_ipw_weights_mismatch_error`), and a
-  numerator model must be fit with the same case weights as the propensity
-  score model (`propensity_ipw_ps_weights_error`). A `MASS::rlm()` fit with
-  case weights under its default `wt.method = "inv.var"`, which reads them as
-  inverse variances, is refused with the same class. 0.2.0 refused a
-  propensity score model fit with case weights on this route.
+* `ipw()` accepts sampling weights with `se_method = "mestimation"` for a
+  binary exposure fit with `glm()`, a categorical exposure fit with
+  `nnet::multinom()`, and a continuous exposure fit with `lm()`, a gaussian
+  `glm()`, `MASS::rlm(wt.method = "case")`, or `mgcv::gam()`. It reads them
+  off the propensity score model's case weights and multiplies every
+  estimating function by them. 0.2.0 refused a propensity score model fit with
+  case weights on this route.
+
+* The `ipw()` sandwich treats the sampling weights as fixed and known, and
+  does not account for strata, clusters, or finite-population corrections.
+
+* For a binary or categorical exposure, `ipw()` estimates and standard errors
+  agree with `lm_weightit()` and `glm_weightit()` from WeightIt with
+  `vcov = "asympt"`. For a continuous exposure with
+  `numerator = "integrated"` and the normal density, the weights and estimates
+  agree and the standard errors differ slightly, because the equation of the
+  conditional variance is multiplied by the sampling weight whole,
+  `s (r^2 - sigma^2)`, where WeightIt multiplies the squared residual alone.
+  The default marginal numerator gives other weights and adds rows to the
+  stack that WeightIt does not have.
+
+* `ipw()` refuses outcome weights that leave the sampling weights out, or
+  that carry them while the propensity score model does not, with a hint
+  saying so (`propensity_ipw_weights_mismatch_error`).
+
+* `ipw()` requires a numerator model fit with the same case weights as the
+  propensity score model, and refuses a `MASS::rlm()` propensity score or
+  numerator model fit with case weights under `wt.method = "inv.var"`
+  (`propensity_ipw_ps_weights_error`).
 
 ## Minor improvements and fixes
+
+* `ipw()` refuses a binary propensity score model whose iterations diverged,
+  one that reports `converged = FALSE` with a deviance above its null deviance
+  (`propensity_ipw_convergence_error`). 0.2.0 reported such a fit as
+  separation when its rebuilt scores saturated, and analyzed it otherwise.
+  Survey weights with a large mean are the usual cause under
+  `glm(family = quasibinomial())`, and the message then suggests dividing the
+  sampling weights by their mean before fitting, which changes no estimate or
+  standard error. A separated fit is still reported as separation.
 
 * `ipw()` with `se_method = "linearization"` or `se_method = "robust"` refuses
   a propensity score model fit with case weights
   (`propensity_ipw_ps_weights_error`). 0.2.0 accepted such a model and
   computed its standard errors as though its case weights were absent.
+
+## Documentation
+
+* The getting started vignette gains a section on sampling weights.
 
 # propensity 0.2.0
 
