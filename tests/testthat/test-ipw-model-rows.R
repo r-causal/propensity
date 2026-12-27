@@ -499,3 +499,160 @@ test_that("a one-to-one pairing counts as a recoding only where values repeat", 
   expect_false(rows_recoded(groups, unname(merged)))
   expect_false(rows_recoded(groups, groups[shuffle]))
 })
+
+# ---- fits to different numbers of rows --------------------------------------
+
+test_that("M-estimation refuses an outcome model fit to more rows than the propensity model", {
+  dat <- model_rows_data(n = 600)
+  ps_mod <- glm(z ~ x1, family = binomial(), data = dat[1:400, ])
+  dat$w <- wt_ate(
+    predict(ps_mod, newdata = dat, type = "response"),
+    dat$z,
+    exposure_type = "binary"
+  )
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+  # Weights predicted for rows the propensity score model never read: the
+  # stacked system would solve its equations over all 600 rows and estimate
+  # another model than the one the weights came from.
+  for (supplied in list(NULL, dat)) {
+    err <- expect_error(
+      ipw(ps_mod, outcome_mod, .data = supplied),
+      class = "propensity_ipw_rows_mismatch_error"
+    )
+    expect_identical(deparse(conditionCall(err)[[1]]), "ipw")
+    message <- gsub("[[:space:]]+", " ", conditionMessage(err))
+    expect_match(
+      message,
+      "`wt_mod` must be fit to every row `outcome_mod` was fit to",
+      fixed = TRUE
+    )
+    expect_no_match(message, "linearization", fixed = TRUE)
+  }
+})
+
+test_that("M-estimation refuses missing outcomes without .data on its own terms", {
+  skip_if_not_installed("nnet")
+  dat <- model_rows_data()
+  dat$y[seq(1, nrow(dat), by = 10)] <- NA
+
+  for (type in c("binary", "continuous", "categorical")) {
+    ps_mod <- model_rows_ps(dat, type)
+    dat$w <- model_rows_weights(ps_mod, type)
+    outcome_mod <- lm(model_rows_formula(type), data = dat, weights = w)
+
+    err <- expect_error(
+      ipw(ps_mod, outcome_mod),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = type
+    )
+    expect_identical(deparse(conditionCall(err)[[1]]), "ipw", label = type)
+    expect_match(
+      gsub("[[:space:]]+", " ", conditionMessage(err)),
+      "A missing outcome is the usual cause",
+      fixed = TRUE,
+      label = type
+    )
+  }
+
+  # The routes that read the propensity score model over its own rows need
+  # `.data` to say which rows those are, and say so.
+  ps_mod <- model_rows_ps(dat, "binary")
+  dat$w <- model_rows_weights(ps_mod, "binary")
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+  for (se_method in c("linearization", "robust")) {
+    err <- expect_error(
+      ipw(ps_mod, outcome_mod, se_method = se_method),
+      class = "propensity_ipw_data_error",
+      label = se_method
+    )
+    expect_match(conditionMessage(err), ".data", fixed = TRUE)
+  }
+})
+
+test_that("the fewer-rows refusal offers linearization only where it takes the call", {
+  dat <- model_rows_data()
+  dat$y[seq(1, nrow(dat), by = 10)] <- NA
+  ps_mod <- model_rows_ps(dat, "binary")
+  dat$w <- model_rows_weights(ps_mod, "binary")
+  refusal <- function(outcome_mod) {
+    err <- expect_error(
+      ipw(ps_mod, outcome_mod, .data = dat),
+      class = "propensity_ipw_rows_mismatch_error"
+    )
+    gsub("[[:space:]]+", " ", conditionMessage(err))
+  }
+
+  # An outcome model of the exposure alone, under weights no numerator model
+  # stabilized, is one linearization reads.
+  expect_match(
+    refusal(lm(y ~ z, data = dat, weights = w)),
+    "se_method = \"linearization\"",
+    fixed = TRUE
+  )
+
+  # An adjusted outcome model, and weights stabilized on a numerator model, are
+  # not.
+  expect_no_match(
+    refusal(lm(y ~ z + x1, data = dat, weights = w)),
+    "linearization",
+    fixed = TRUE
+  )
+  num_mod <- glm(z ~ 1, family = binomial(), data = dat)
+  dat$w_num <- wt_ate(ps_mod, stabilize = num_mod)
+  expect_no_match(
+    refusal(lm(y ~ z, data = dat, weights = w_num)),
+    "linearization",
+    fixed = TRUE
+  )
+})
+
+test_that("the row refusals read as they are written", {
+  skip_on_cran()
+  dat <- model_rows_data()
+  ps_mod <- model_rows_ps(dat, "binary")
+  dat$w <- model_rows_weights(ps_mod, "binary")
+  shuffled <- shuffled_rows(dat)
+
+  expect_snapshot(
+    ipw(ps_mod, lm(y ~ z, data = shuffled, weights = w)),
+    error = TRUE
+  )
+  expect_snapshot(
+    ipw(ps_mod, lm(y ~ z, data = transform(dat, z = z + 1), weights = w)),
+    error = TRUE
+  )
+  covariate_shuffled <- dat
+  covariate_shuffled$x1 <- shuffled$x1
+  expect_snapshot(
+    ipw(ps_mod, lm(y ~ z + x1, data = covariate_shuffled, weights = w)),
+    error = TRUE
+  )
+
+  # A covariate only the outcome model reads, in another order in `.data`.
+  outcome_mod <- lm(y ~ z + a, data = dat, weights = w)
+  shuffled_data <- dat
+  shuffled_data$a <- shuffled$a
+  expect_snapshot(
+    ipw(ps_mod, outcome_mod, .data = shuffled_data),
+    error = TRUE
+  )
+
+  gapped <- dat
+  gapped$y[seq(1, nrow(gapped), by = 10)] <- NA
+  expect_snapshot(
+    ipw(ps_mod, lm(y ~ z, data = gapped, weights = w), .data = gapped),
+    error = TRUE
+  )
+  more <- model_rows_data(n = 600)
+  ps_part <- glm(z ~ x1, family = binomial(), data = more[1:400, ])
+  more$w <- wt_ate(
+    predict(ps_part, newdata = more, type = "response"),
+    more$z,
+    exposure_type = "binary"
+  )
+  expect_snapshot(
+    ipw(ps_part, lm(y ~ z, data = more, weights = w), .data = more),
+    error = TRUE
+  )
+})

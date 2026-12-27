@@ -3485,7 +3485,8 @@ test_that("a gap frame with nothing else wrong reaches the fewer-rows refusal", 
   # The refusal above is about the score and comes first. With weights whose
   # stabilization survived the frame, the default route goes on to the refusal
   # of an outcome model fit to fewer rows than the propensity score model, which
-  # names `ipw()` and offers both remedies.
+  # names `ipw()` and the refit. Linearization takes no continuous exposure, so
+  # it is not offered.
   err <- expect_error(
     ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
     class = "propensity_ipw_rows_mismatch_error"
@@ -3494,8 +3495,8 @@ test_that("a gap frame with nothing else wrong reaches the fewer-rows refusal", 
   message <- gsub("[[:space:]]+", " ", conditionMessage(err))
   expect_match(message, as.character(nrow(dat)), fixed = TRUE)
   expect_match(message, as.character(sum(kept)), fixed = TRUE)
-  expect_match(message, "linearization", fixed = TRUE)
-  expect_match(message, "refit `wt_mod`", fixed = TRUE)
+  expect_no_match(message, "linearization", fixed = TRUE)
+  expect_match(message, "Refit `wt_mod`", fixed = TRUE)
 })
 
 test_that("weights whose per-observation score was dropped raise nothing raw", {
