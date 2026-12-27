@@ -17,8 +17,13 @@
 # Which rows of two columns hold different values. Numbers are compared to a
 # relative tolerance rather than exactly, since a round trip through text can
 # move a value by a few units in its last place without making it another
-# unit's; a value near zero is compared on an absolute scale of the same size.
-# Anything else is compared as the text it prints as, which reads a factor by
+# unit's. The tolerance is read against each value's own magnitude, so that a
+# covariate near 1e9 is told apart from its neighbors, but never against less
+# than a hundredth of the column's largest magnitude: a column derived from the
+# round-tripped values, such as a `poly()` or `ns()` basis or `log(w)` for `w`
+# near 1, carries rounding on the scale of the column into entries near zero.
+# `scale` is a further floor for each row, for values that are sums of terms
+# larger than themselves. Anything else is compared as the text it prints as, which reads a factor by
 # its levels rather than by the integer codes two codings of the same values
 # can disagree on. Two columns whose text differs can still be one variable
 # under two labelings, such as an exposure coded `"a"` and `"b"` in one fit and
@@ -26,7 +31,7 @@
 # with a single value of the other and the reverse, are that, and differ in no
 # row. Matrix columns, such as a `poly()` term's, differ in a row where any of
 # their columns does. A missing value matches only another missing value.
-rows_values_differ <- function(x, y, tolerance = sqrt(.Machine$double.eps)) {
+rows_values_differ <- function(x, y, tolerance = 1e-10, scale = NULL) {
   n <- NROW(x)
   if (!identical(NROW(y), n)) {
     return(rep(TRUE, max(n, NROW(y))))
@@ -55,9 +60,14 @@ rows_values_differ <- function(x, y, tolerance = sqrt(.Machine$double.eps)) {
     x <- as.double(x)
     y <- as.double(y)
     present <- !is.na(x) & !is.na(y)
-    scale <- pmax(abs(x), abs(y), 1)
+    magnitude <- pmax(abs(x), abs(y))
+    column_floor <- if (any(present)) 1e-2 * max(magnitude[present]) else 0
+    floor <- pmax(magnitude, column_floor)
+    if (!is.null(scale)) {
+      floor <- pmax(floor, scale)
+    }
     far <- rep(FALSE, n)
-    far[present] <- abs(x[present] - y[present]) > tolerance * scale[present]
+    far[present] <- abs(x[present] - y[present]) > tolerance * floor[present]
     return(far | xor(is.na(x), is.na(y)))
   }
 
@@ -141,7 +151,10 @@ check_model_rows <- function(
 
 # Whether `.data` holds the rows the outcome model was fit to, in the order it
 # was fit to them: its outcome, and the predictions the outcome model's
-# coefficients give from it, must match the fit's own row by row. `.data` is the
+# coefficients give from it, must match the fit's own row by row. The
+# predictions are compared on the scale of the linear predictor, against the
+# sum of the sizes of the terms each one adds up, which is the scale the
+# rounding in any one of those terms is on. `.data` is the
 # frame already restricted to the rows the fits used, and `outcome` the response
 # evaluated from it. A fit with an aliased coefficient has no prediction to
 # compare and is left to the check that refuses it; so is a fit that cannot be
@@ -156,13 +169,35 @@ check_outcome_data_rows <- function(
   fitted_response <- stats::model.response(stats::model.frame(outcome_mod))
 
   rebuilt <- NULL
+  fitted_link <- NULL
+  term_scale <- NULL
   if (!anyNA(stats::coef(outcome_mod))) {
     rebuilt <- tryCatch(
       as.vector(stats::predict(
         outcome_mod,
         newdata = drop_contrasts_attrs(.data, names(outcome_mod$contrasts)),
-        type = "response"
+        type = if (inherits(outcome_mod, "glm")) "link" else "response"
       )),
+      error = function(e) NULL
+    )
+  }
+  if (!is.null(rebuilt)) {
+    fitted_link <- as.vector(
+      if (inherits(outcome_mod, "glm")) {
+        outcome_mod$linear.predictors
+      } else {
+        outcome_mod$fitted.values
+      }
+    )
+    term_scale <- tryCatch(
+      {
+        terms_size <- as.vector(
+          abs(stats::model.matrix(outcome_mod)) %*%
+            abs(stats::coef(outcome_mod))
+        )
+        offset <- stats::model.offset(stats::model.frame(outcome_mod))
+        if (is.null(offset)) terms_size else terms_size + abs(offset)
+      },
       error = function(e) NULL
     )
   }
@@ -175,7 +210,7 @@ check_outcome_data_rows <- function(
     ),
     list(
       differs = if (!is.null(rebuilt)) {
-        rows_values_differ(rebuilt, as.vector(outcome_mod$fitted.values))
+        rows_values_differ(rebuilt, fitted_link, scale = term_scale)
       },
       what = "the predictions of {.arg outcome_mod} rebuilt from it differ \\
       from the fitted values"

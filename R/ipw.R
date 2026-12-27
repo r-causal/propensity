@@ -90,10 +90,13 @@
 #'   outcome model's predictions rebuilt from it are compared with the fit row
 #'   by row, and a `.data` in another order errors with class
 #'   `propensity_ipw_data_mismatch_error`. Numbers are compared to a relative
-#'   tolerance near `sqrt(.Machine$double.eps)`, so a round trip through text
-#'   does not count as a difference, and a variable coded one way in one fit
-#'   and relabeled one to one in the other, such as an exposure coded `"a"` and
-#'   `"b"` against 0 and 1, is the same variable.
+#'   tolerance of `1e-10`, read against no less than a hundredth of the
+#'   column's largest magnitude, and predictions against the size of the terms
+#'   they sum, so a round trip through text does not count as a difference,
+#'   nor do columns such as `poly()` or `splines::ns()` computed again from the
+#'   round-tripped values. A variable coded one way in one fit and relabeled
+#'   one to one in the other, such as an exposure coded `"a"` and `"b"` against
+#'   0 and 1, is the same variable.
 #'
 #'   When the outcome model dropped rows the propensity score model kept, as a
 #'   missing outcome does, the propensity score model's equations were solved
