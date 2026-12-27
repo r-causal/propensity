@@ -146,7 +146,10 @@ test_that("glance() reports the fit's counts and no weight summary", {
 
 # ---- augment() -----------------------------------------------------------------
 
-test_that("augment() reports the scores, the weights, and both predictions", {
+# The columns of `augment()` against their definitions, for the estimands in
+# `estimands`. The three on CRAN cover each form of the tilt: the constant, the
+# focal arm's indicator, and a function of the score.
+expect_aipw_augment_columns <- function(estimands) {
   fx <- aipw_tidiers_fixture()
   dat <- fx$dat
   e <- unname(stats::fitted(fx$ps_mod))
@@ -161,7 +164,7 @@ test_that("augment() reports the scores, the weights, and both predictions", {
     type = "response"
   ))
 
-  for (estimand in c("ate", "att", "atu", "ato", "atm", "entropy")) {
+  for (estimand in estimands) {
     res <- aipw(fx$ps_mod, fx$out_bin, estimand = estimand)
     aug <- augment(res)
     arms <- aipw_arm_weights(e, dat$z, estimand)
@@ -196,12 +199,25 @@ test_that("augment() reports the scores, the weights, and both predictions", {
     expect_equal(aug$.fitted, unname(stats::fitted(fx$out_bin)))
     expect_equal(aug$.resid, dat$yb - unname(stats::fitted(fx$out_bin)))
   }
+}
+
+test_that("augment() reports the scores, the weights, and both predictions", {
+  expect_aipw_augment_columns(c("ate", "att", "ato"))
+})
+
+test_that("augment() reports the columns of the other estimands", {
+  skip_on_cran()
+  expect_aipw_augment_columns(c("atu", "atm", "entropy"))
 })
 
 test_that("the augmented columns rebuild the augmented means", {
   fx <- aipw_tidiers_fixture()
+  estimands <- c("ate", "att", "ato")
+  if (identical(Sys.getenv("NOT_CRAN"), "true")) {
+    estimands <- c(estimands, "atu", "atm", "entropy")
+  }
 
-  for (estimand in c("ate", "att", "atu", "ato", "atm", "entropy")) {
+  for (estimand in estimands) {
     res <- aipw(fx$ps_mod, fx$out_lin, estimand = estimand)
     aug <- augment(res)
     z <- aug$z
@@ -290,6 +306,7 @@ test_that("augment() on an outcome model fit with unit weights drops them", {
 # ---- pooling -----------------------------------------------------------------
 
 test_that("pool_ipw() combines aipw results by Rubin's rules", {
+  skip_on_cran()
   skip_if_not_installed("mice", "3.18.0")
   dat <- aipw_sim_data()
   dat$x1[withr::with_seed(5, stats::rbinom(nrow(dat), 1, 0.15)) == 1] <- NA
