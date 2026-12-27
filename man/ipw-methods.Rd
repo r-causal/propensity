@@ -1573,15 +1573,16 @@ exposure the estimates and standard errors agree with the ones WeightIt
 reports for weights fit with \code{s.weights}, through \code{lm_weightit()} or
 \code{glm_weightit()} with \code{vcov = "asympt"}.
 
-For a continuous exposure the weights and estimates agree with WeightIt's,
-and the standard errors differ slightly. Each estimating function is
-multiplied by the sampling weight whole, so the equation of the conditional
-variance is \eqn{s_i (r_i^2 - \sigma^2)}, while WeightIt multiplies only the
-squared residual, \eqn{s_i r_i^2 - \sigma^2}. The two equations have the
-same root and differ in the meat of the sandwich alone. A \code{\link[MASS:rlm]{MASS::rlm()}} fit
-with case weights under its default \code{wt.method = "inv.var"} reads them as
-inverse variances, so its coefficients solve another equation, and it errors
-with class \code{propensity_ipw_ps_weights_error}.
+For a continuous exposure the weights and estimates agree with those of
+WeightIt, and the standard errors differ slightly. Each estimating function
+is multiplied by the sampling weight whole, so the equation of the
+conditional variance is \eqn{s_i (r_i^2 - \sigma^2)}, while WeightIt
+multiplies only the squared residual, \eqn{s_i r_i^2 - \sigma^2}. The two
+equations have the same root and differ in the meat of the sandwich alone.
+A \code{\link[MASS:rlm]{MASS::rlm()}} fit with case weights under its default
+\code{wt.method = "inv.var"} reads them as inverse variances, so its coefficients
+solve another equation, and it errors with class
+\code{propensity_ipw_ps_weights_error}.
 
 The sandwich treats the sampling weights as fixed and known, which is the
 pseudo-likelihood reading of a weighted sample. It does not account for the
