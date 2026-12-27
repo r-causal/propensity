@@ -1461,7 +1461,8 @@ ipw_sampling_dose_fit <- function(
 # coefficient is solved for directly.
 #
 # `ps_score` is a unit's unweighted score at its residual, `penalty` the fixed
-# penalty an additive fit subtracts, spread evenly over the units. `var_form =
+# penalty an additive fit subtracts, spread evenly over the units of positive
+# sampling weight. `var_form =
 # "weightit"` writes the equation of the conditional spread the way WeightIt
 # does, `s r^2 - sigma^2` with `s` normalized to a mean of one, in place of
 # `s (r^2 - sigma^2)`. The two share their root, so they differ in the meat
@@ -1557,7 +1558,14 @@ ipw_sampling_hand <- function(
     r <- a - drop(X %*% parts$beta)
     ps_rows <- s * ps_score(r, X)
     if (!is.null(penalty)) {
-      ps_rows <- sweep(ps_rows, 2, drop(penalty %*% parts$beta) / n)
+      # Spread over the units of positive weight, since a unit of weight zero
+      # takes no part in the population.
+      sampled <- s > 0
+      ps_rows[sampled, ] <- sweep(
+        ps_rows[sampled, , drop = FALSE],
+        2,
+        drop(penalty %*% parts$beta) / sum(sampled)
+      )
     }
     scale_rows <- if (identical(var_form, "weightit")) {
       (s / mean(s)) * r^2 - parts$sigma^2
@@ -1936,6 +1944,97 @@ test_that("dose units of sampling weight zero contribute zero columns", {
     expect_true(all(is.finite(mat)))
     expect_identical(unname(mat[, 1:20]), matrix(0, nrow(mat), 20))
   }
+})
+
+test_that("a dose unit of sampling weight zero contributes zero where its factors are not finite", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$a <- dat$a + 8
+  # A unit far out on the third covariate, with sampling weight zero. Its
+  # fitted mean under the log link is large but finite, and a value of theta
+  # the solver can pass through takes it far enough that its score overflows,
+  # leaving its share of the weighted score zero times an infinity.
+  i <- 1L
+  dat$x3[[i]] <- 400
+  s <- dat$s
+  s[[i]] <- 0
+  dat$w_fit <- s
+  ps_mod <- stats::glm(
+    a ~ x1 + x2 + x3,
+    data = dat,
+    weights = w_fit,
+    family = stats::gaussian(link = "log"),
+    control = stats::glm.control(epsilon = 1e-14, maxit = 200)
+  )
+
+  for (numerator in c("marginal", "integrated")) {
+    fits <- ipw_sampling_dose_fit(
+      ps_mod,
+      data = dat,
+      s = s,
+      numerator = numerator
+    )
+    spec <- ipw_spec_continuous(ps_mod, fits$outcome_mod)
+    layout <- ipw_theta_layout(spec)
+    theta <- layout$init
+    theta[layout$idx$ps][[4]] <- theta[layout$idx$ps][[4]] + 0.86
+
+    mu <- exp(drop(spec$ps$X %*% theta[layout$idx$ps][1:4]))
+    expect_true(is.finite(mu[[i]]))
+    expect_false(is.finite(mu[[i]]^2))
+
+    mat <- build_ipw_psi(spec, layout)(theta)
+    expect_true(all(is.finite(mat)))
+    expect_identical(unname(mat[, i]), rep(0, nrow(mat)))
+  }
+})
+
+test_that("the integrated average sets units of sampling weight zero aside", {
+  skip_on_cran()
+  d <- ipw_sampling_tail
+  fits <- ipw_sampling_dose_fit(
+    ipw_sampling_dose("lm", data = d),
+    data = d,
+    numerator = "integrated"
+  )
+  spec <- ipw_spec_continuous(fits$ps_mod, fits$outcome_mod)
+  layout <- ipw_theta_layout(spec)
+
+  # The units of sampling weight zero have no mean in the average, as in
+  # `wt_ate()`, so nothing about their means can decide what the average is,
+  # and every other unit counts for its sampling weight.
+  inputs <- ipw_continuous_inputs(spec, layout$init[layout$idx$ps], numeric(0))
+  expect_true(all(is.na(inputs$extras$mu_avg[1:20])))
+  expect_false(anyNA(inputs$extras$mu_avg[-(1:20)]))
+  expect_identical(inputs$extras$avg_weights, d$s)
+  expect_identical(inputs$extras$idle, d$s == 0)
+})
+
+test_that("an additive dose with units of sampling weight zero stays at its fit", {
+  skip_on_cran()
+  skip_if_not_installed("mgcv")
+  dat <- ipw_sampling_data
+  s <- dat$s
+  s[seq(1, nrow(dat), by = 7)] <- 0
+  ps_mod <- ipw_sampling_dose("gam", weights = s)
+  fits <- ipw_sampling_dose_fit(ps_mod, s = s)
+
+  # The penalty is one term of the whole score, spread over the units of
+  # positive weight, so the columns sum to the score the fit solves however
+  # many units count for nothing.
+  smooth <- ps_mod$smooth[[1]]
+  penalty <- matrix(0, length(coef(ps_mod)), length(coef(ps_mod)))
+  idx <- smooth$first.para:smooth$last.para
+  penalty[idx, idx] <- ps_mod$sp[[1]] * smooth$S[[1]]
+  hand <- ipw_sampling_dose_hand(ps_mod, s = s, penalty = penalty)
+
+  expect_equal(
+    unname(coef(fits$fit$fit)[seq_along(coef(ps_mod))]),
+    unname(coef(ps_mod)),
+    tolerance = 1e-6
+  )
+  expect_equal(fits$fit$estimates$estimate, hand$coefs[[2]], tolerance = 1e-6)
+  expect_equal(fits$fit$estimates$std.err, hand$se[[2]], tolerance = 1e-5)
 })
 
 # ---- each dose model --------------------------------------------------------
