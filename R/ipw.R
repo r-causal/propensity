@@ -3001,6 +3001,7 @@ check_ipw_exposure_rebuild <- function(
   exposure,
   data,
   rebuilt,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   xlevels <- outcome_mod$xlevels
@@ -3060,6 +3061,7 @@ check_ipw_exposure_rebuild <- function(
           term,
           fit_levels,
           rebuilt = rebuilt,
+          fn = fn,
           call = call
         )
       }
@@ -3101,6 +3103,7 @@ check_ipw_exposure_rebuild <- function(
 check_ipw_exposure_call_terms <- function(
   outcome_mod,
   exposure_name,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   mod_terms <- stats::terms(outcome_mod)
@@ -3121,6 +3124,7 @@ check_ipw_exposure_call_terms <- function(
       deparse1(variable),
       fit_levels = NULL,
       rebuilt = FALSE,
+      fn = fn,
       call = call
     )
   }
@@ -3138,11 +3142,12 @@ abort_ipw_exposure_rebuild <- function(
   term,
   fit_levels,
   rebuilt,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   route <- if (rebuilt) {
     c(
-      x = "{.fun ipw} estimates the marginal means by setting \\
+      x = "{.fun {fn}} estimates the marginal means by setting \\
       {.val {exposure_name}} to one value at a time and rebuilding the outcome \\
       design from {.arg .data}, and {.code {term}} does not evaluate to the \\
       levels {.val {fit_levels}} it was fit with once the column is constant.",
@@ -3154,7 +3159,7 @@ abort_ipw_exposure_rebuild <- function(
     c(
       x = "Without {.arg .data} the designs come from {.arg outcome_mod}'s own \\
       model frame, which holds {.code {term}} at the values it was fit on, so \\
-      the counterfactual value {.fun ipw} sets is ignored and every level is \\
+      the counterfactual value {.fun {fn}} sets is ignored and every level is \\
       given the fitted design.",
       i = "Supply {.arg .data}, which rebuilds {.code {term}} at each value \\
       under the levels {.val {fit_levels}} it was fit with, or refit \\
@@ -3181,10 +3186,10 @@ abort_ipw_exposure_rebuild <- function(
     c(
       x = "Without {.arg .data} the designs come from {.arg outcome_mod}'s own \\
       model frame, which holds {.code {term}} at the values it was fit on, so \\
-      the counterfactual value {.fun ipw} sets never reaches it and the term \\
+      the counterfactual value {.fun {fn}} sets never reaches it and the term \\
       contributes its fitted values to every level's design.",
       i = "Supply {.arg .data}, which recomputes {.code {term}} at each value \\
-      {.fun ipw} sets, or refit {.arg outcome_mod} on the plain \\
+      {.fun {fn}} sets, or refit {.arg outcome_mod} on the plain \\
       {.val {exposure_name}} column.",
       interaction_hint
     )
@@ -3192,7 +3197,7 @@ abort_ipw_exposure_rebuild <- function(
 
   abort(
     c(
-      "{.arg outcome_mod} must read the exposure from a column {.fun ipw} can \\
+      "{.arg outcome_mod} must read the exposure from a column {.fun {fn}} can \\
       set to counterfactual values.",
       x = "{.arg outcome_mod} reads {.val {exposure_name}} through the term \\
       {.code {term}}.",

@@ -58,7 +58,10 @@ the stacked equations.}
 An object of class \code{c("aipw", "ipw")} built by
 \code{\link[causalgenerics:new_aipw]{causalgenerics::new_aipw()}}. It carries the fields of an \code{\link[=ipw]{ipw()}} result,
 with \code{estimates} holding the counterfactual mean at each exposure level
-followed by the contrasts, and answers to the same accessors.
+followed by the contrasts. It answers to the accessors an \code{\link[=ipw]{ipw()}} result
+answers to, such as \code{coef()}, \code{vcov()}, \code{confint()}, \code{tidy()}, and
+\code{glance()}, with the exception of \code{augment()}, which does not yet read an
+augmented result.
 }
 \description{
 \code{aipw()} is a bring-your-own-model augmented inverse probability weighted
@@ -115,8 +118,24 @@ An outcome model fit with weights other than 1 errors with class
 weighted by the propensity score weights. Models fit to different rows error
 with class \code{propensity_aipw_rows_mismatch_error}, which most often means the
 outcome model dropped a row with a missing outcome that the propensity score
-model kept. An estimand other than \code{"ate"} errors with class
-\code{propensity_aipw_estimand_error}.
+model kept, or that the two were fit to different samples or to the same
+rows in a different order. A \code{.data} whose rows are not the ones the models
+were fit to errors with class \code{propensity_aipw_data_mismatch_error}. An
+estimand other than \code{"ate"} errors with class
+\code{propensity_aipw_estimand_error}, and a \code{conf_level} that is not a single
+number strictly between 0 and 1 with class
+\code{propensity_aipw_conf_level_error}.
+}
+
+\section{Undefined ratios}{
+
+An augmented risk adds a weighted mean of the outcome model's residuals to
+its mean prediction, and the sum is not bounded to (0, 1). When the estimate
+of a risk falls outside that interval, the log risk ratio or the log odds
+ratio built from it does not exist. Those rows are then reported with a
+missing estimate and standard error, the means and the risk difference are
+reported as usual, and a warning of class
+\code{propensity_aipw_contrast_warning} says which ratios are missing and why.
 }
 
 \examples{

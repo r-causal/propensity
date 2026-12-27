@@ -69,7 +69,10 @@
 #' @return An object of class `c("aipw", "ipw")` built by
 #'   [causalgenerics::new_aipw()]. It carries the fields of an [ipw()] result,
 #'   with `estimates` holding the counterfactual mean at each exposure level
-#'   followed by the contrasts, and answers to the same accessors.
+#'   followed by the contrasts. It answers to the accessors an [ipw()] result
+#'   answers to, such as `coef()`, `vcov()`, `confint()`, `tidy()`, and
+#'   `glance()`, with the exception of `augment()`, which does not yet read an
+#'   augmented result.
 #'
 #' @section Errors:
 #' An outcome model fit with weights other than 1 errors with class
@@ -77,8 +80,22 @@
 #' weighted by the propensity score weights. Models fit to different rows error
 #' with class `propensity_aipw_rows_mismatch_error`, which most often means the
 #' outcome model dropped a row with a missing outcome that the propensity score
-#' model kept. An estimand other than `"ate"` errors with class
-#' `propensity_aipw_estimand_error`.
+#' model kept, or that the two were fit to different samples or to the same
+#' rows in a different order. A `.data` whose rows are not the ones the models
+#' were fit to errors with class `propensity_aipw_data_mismatch_error`. An
+#' estimand other than `"ate"` errors with class
+#' `propensity_aipw_estimand_error`, and a `conf_level` that is not a single
+#' number strictly between 0 and 1 with class
+#' `propensity_aipw_conf_level_error`.
+#'
+#' @section Undefined ratios:
+#' An augmented risk adds a weighted mean of the outcome model's residuals to
+#' its mean prediction, and the sum is not bounded to (0, 1). When the estimate
+#' of a risk falls outside that interval, the log risk ratio or the log odds
+#' ratio built from it does not exist. Those rows are then reported with a
+#' missing estimate and standard error, the means and the risk difference are
+#' reported as usual, and a warning of class
+#' `propensity_aipw_contrast_warning` says which ratios are missing and why.
 #'
 #' @examples
 #' set.seed(1)
@@ -112,6 +129,7 @@ aipw.glm <- function(
 ) {
   rlang::check_dots_empty()
   effects <- rlang::arg_match(effects)
+  check_aipw_conf_level(conf_level)
   assert_class(outcome_mod, c("glm", "lm"))
 
   # The models are refused for what they are before the estimand is read, so a
@@ -124,6 +142,9 @@ aipw.glm <- function(
   # The two refusals that set this estimator apart from `ipw()`, ahead of any
   # reading of the data: both concern how the models were fit, and the design
   # extraction below would otherwise meet a row mismatch as some other failure.
+  # A matrix response is refused first, since the rows of such a fit are not
+  # the units the row check counts.
+  check_ipw_outcome_response(outcome_mod, fn = "aipw")
   check_aipw_unweighted_outcome(outcome_mod)
   check_aipw_rows(wt_mod, outcome_mod)
 
@@ -231,6 +252,36 @@ check_aipw_estimand <- function(estimand, call = rlang::caller_env()) {
   )
 }
 
+# The confidence level the intervals are built at: a single number strictly
+# between 0 and 1. Either endpoint gives an interval of no width or of infinite
+# width, and anything else gives none at all.
+check_aipw_conf_level <- function(conf_level, call = rlang::caller_env()) {
+  if (
+    rlang::is_scalar_double(conf_level) &&
+      !is.na(conf_level) &&
+      conf_level > 0 &&
+      conf_level < 1
+  ) {
+    return(invisible(TRUE))
+  }
+
+  found <- if (is.numeric(conf_level) && length(conf_level) == 1L) {
+    "{.arg conf_level} is {conf_level}."
+  } else {
+    "{.arg conf_level} has class {.cls {class(conf_level)}} and length \\
+    {length(conf_level)}."
+  }
+
+  abort(
+    c(
+      "{.arg conf_level} must be a single number strictly between 0 and 1.",
+      x = found
+    ),
+    error_class = "propensity_aipw_conf_level_error",
+    call = call
+  )
+}
+
 # The propensity score model of a binary exposure has a binomial family. A
 # gaussian fit is the model `ipw()` reads a continuous exposure off, which the
 # augmented estimator does not cover, so the refusal names where that exposure
@@ -312,29 +363,28 @@ check_aipw_unweighted_outcome <- function(
 }
 
 # Both models enter the stack over one set of units, so they have to have been
-# fit to the same rows. The fitted values each fit keeps are read rather than
-# its model frame: they are there without reevaluating the fitting call, they
-# exclude the rows a fit dropped whatever its `na.action`, and they are named by
-# the rows of the data the fit was given.
+# fit to the same rows, in the same order. The usual cause of a mismatch is a
+# missing outcome: the outcome model drops the row and the propensity score
+# model, which never reads the outcome, keeps it, and solving the two over either
+# set of rows would describe a model that was not fit.
 #
-# The usual cause is a missing outcome. The outcome model drops the row and the
-# propensity score model, which never reads the outcome, keeps it, and solving
-# the two over either set of rows would describe a model that was not fit.
+# The counts come from the fitted values each fit keeps, which exclude the rows
+# a fit dropped whatever its `na.action` and are there without reevaluating the
+# fitting call. `NROW()` rather than `length()`, since a multivariate fit keeps a
+# matrix of them; such a model is refused before this as a matrix response, and
+# counting its cells would report a mismatch that is not there.
+#
+# Equal counts settle nothing about which rows, so the values the two fits share
+# are compared next: every variable both model frames hold, the exposure among
+# them, must agree row by row. Row names are not compared. A data frame filtered
+# two ways can hold the same rows under different names, and a tibble names
+# every row by its position, so names neither prove nor disprove a match.
 check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
-  ps_rows <- names(wt_mod$fitted.values)
-  out_rows <- names(outcome_mod$fitted.values)
-  n_ps <- length(wt_mod$fitted.values)
-  n_out <- length(outcome_mod$fitted.values)
+  n_ps <- NROW(wt_mod$fitted.values)
+  n_out <- NROW(outcome_mod$fitted.values)
 
   headline <- "{.arg wt_mod} and {.arg outcome_mod} must be fit to the same \\
   rows."
-  remedy <- c(
-    i = "A missing outcome is the usual cause: the outcome model drops that \\
-    row, and the propensity score model, which does not read the outcome, \\
-    keeps it.",
-    i = "Fit both models to the same data frame, with the rows missing a value \\
-    either model reads removed."
-  )
 
   if (!identical(n_ps, n_out)) {
     abort(
@@ -342,35 +392,188 @@ check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
         headline,
         x = "{.arg wt_mod} was fit to {n_ps} observation{?s}.",
         x = "{.arg outcome_mod} was fit to {n_out} observation{?s}.",
-        remedy
+        i = "A missing outcome is the usual cause: the outcome model drops that \\
+        row, and the propensity score model, which does not read the outcome, \\
+        keeps it.",
+        i = "Fit both models to the same data frame, with the rows missing a \\
+        value either model reads removed."
       ),
       error_class = "propensity_aipw_rows_mismatch_error",
       call = call
     )
   }
 
-  if (is.null(ps_rows) || is.null(out_rows) || identical(ps_rows, out_rows)) {
+  # A fit whose frame cannot be rebuilt is reported by the design extraction,
+  # which names `.data` as the remedy and compares `.data` with both fits.
+  frames <- tryCatch(
+    list(
+      ps = stats::model.frame(wt_mod),
+      outcome = stats::model.frame(outcome_mod)
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(frames)) {
     return(invisible(TRUE))
   }
 
-  only_ps <- setdiff(ps_rows, out_rows)
-  differs <- if (length(only_ps) > 0) {
-    c(
-      x = "Both were fit to {n_ps} observations, but {.arg wt_mod} keeps \\
-      {cli::qty(length(only_ps))}row{?s} {.val {only_ps}}, which \\
-      {.arg outcome_mod} does not."
-    )
-  } else {
-    c(
-      x = "Both were fit to the same {n_ps} rows, but in a different order."
+  # A name in parentheses is a column the frame adds itself, such as
+  # `(weights)`, rather than a variable either model reads.
+  shared <- intersect(names(frames$ps), names(frames$outcome))
+  shared <- shared[!startsWith(shared, "(")]
+
+  for (column in shared) {
+    differs <- aipw_rows_differ(frames$ps[[column]], frames$outcome[[column]])
+    if (!any(differs)) {
+      next
+    }
+
+    n_differ <- sum(differs)
+    abort(
+      c(
+        headline,
+        x = "Both were fit to {n_ps} observations, but {.val {column}} \\
+        differs between them in {n_differ} of those rows.",
+        i = "The two fits must hold the same units in the same order. Rows \\
+        sorted differently, or a different sample of the same size, are the \\
+        usual causes.",
+        i = "Fit both models to the same data frame."
+      ),
+      error_class = "propensity_aipw_rows_mismatch_error",
+      call = call
     )
   }
 
-  abort(
-    c(headline, differs, remedy),
-    error_class = "propensity_aipw_rows_mismatch_error",
-    call = call
+  invisible(TRUE)
+}
+
+# Which rows of two columns disagree. Numeric and logical columns are compared
+# as numbers, so a logical exposure in one frame and its 0/1 coding in the other
+# agree, and anything else as the text it holds, so a factor and the character
+# column it was built from agree. A matrix column, such as a `poly()` term,
+# disagrees in a row where any of its entries does. Two missing values agree.
+aipw_rows_differ <- function(a, b) {
+  as_comparable <- function(x) {
+    numeric <- is.logical(x) || is.numeric(x)
+    x <- as.matrix(x)
+    storage.mode(x) <- if (numeric) "double" else "character"
+    x
+  }
+  a <- as_comparable(a)
+  b <- as_comparable(b)
+
+  if (!identical(dim(a), dim(b)) || !identical(typeof(a), typeof(b))) {
+    return(rep(TRUE, NROW(a)))
+  }
+
+  agree <- (a == b) | (is.na(a) & is.na(b))
+  agree[is.na(agree)] <- FALSE
+  rowSums(!agree) > 0
+}
+
+# Require the rows `.data` rebuilds to be the rows both models were fit to. The
+# designs, the exposure, and the outcome are all read from `.data` once it is
+# supplied, while the coefficients they are multiplied against were fit
+# elsewhere, so a `.data` holding other rows, or the same rows in another order,
+# would be solved without complaint into an estimate of neither. Three things
+# are rebuilt from it and compared with what the fits kept: the propensity
+# scores, the outcome values, and the outcome model's predictions.
+#
+# The comparison is to a relative tolerance of 1e-8. A design rebuilt from the
+# same rows multiplies the same numbers in the same order, so it agrees with the
+# fit far more closely than that, while a different row moves its value by far
+# more.
+check_aipw_data_rows <- function(
+  ps_mod,
+  outcome_mod,
+  ps_X,
+  outcome_X,
+  outcome,
+  call = rlang::caller_env()
+) {
+  rebuilt_ps <- ps_mod$family$linkinv(as.vector(
+    ps_X %*% aipw_fitted_coefs(ps_mod)
+  ))
+  fitted_outcome <- ipw_outcome_numeric(
+    stats::model.response(stats::model.frame(outcome_mod))
   )
+  out_linkinv <- if (inherits(outcome_mod, "glm")) {
+    outcome_mod$family$linkinv
+  } else {
+    identity
+  }
+  rebuilt_pred <- out_linkinv(as.vector(
+    outcome_X %*% aipw_fitted_coefs(outcome_mod)
+  ))
+
+  checks <- list(
+    list(
+      differs = aipw_values_differ(rebuilt_ps, ps_mod$fitted.values),
+      what = "the propensity scores rebuilt from it differ from the fitted \\
+      values of {.arg wt_mod}"
+    ),
+    list(
+      differs = aipw_values_differ(outcome, fitted_outcome),
+      what = "its outcome values differ from the ones {.arg outcome_mod} was \\
+      fit to"
+    ),
+    list(
+      differs = aipw_values_differ(rebuilt_pred, outcome_mod$fitted.values),
+      what = "the outcome predictions rebuilt from it differ from the fitted \\
+      values of {.arg outcome_mod}"
+    )
+  )
+
+  for (check in checks) {
+    if (!any(check$differs)) {
+      next
+    }
+
+    n_differ <- sum(check$differs)
+    n <- length(check$differs)
+    abort(
+      c(
+        "{.arg .data} must hold the rows the models were fit to, in the order \\
+        they were fit to them.",
+        x = paste0(
+          "In {n_differ} of its {n} rows, ",
+          check$what,
+          "."
+        ),
+        i = "{.arg .data} rebuilds every design, the exposure, and the outcome, \\
+        so rows sorted differently, or a different sample of the same size, \\
+        are estimated as though the fits had been made to them.",
+        i = "Supply the data frame both models were fit to, or omit \\
+        {.arg .data}."
+      ),
+      error_class = "propensity_aipw_data_mismatch_error",
+      call = call
+    )
+  }
+
+  invisible(TRUE)
+}
+
+# A fit's coefficients with the ones it pivoted out set to zero, which is how
+# the fit itself computed its fitted values. A rank-deficient fit is refused
+# later, by the rank guard, with the column named.
+aipw_fitted_coefs <- function(mod) {
+  coefs <- stats::coef(mod)
+  coefs[is.na(coefs)] <- 0
+  coefs
+}
+
+# Which of two numeric vectors' entries disagree beyond a relative tolerance.
+aipw_values_differ <- function(rebuilt, fitted, tolerance = 1e-8) {
+  rebuilt <- as.vector(rebuilt)
+  fitted <- as.vector(fitted)
+
+  if (length(rebuilt) != length(fitted)) {
+    return(rep(TRUE, max(length(rebuilt), length(fitted))))
+  }
+
+  differs <- abs(rebuilt - fitted) > tolerance * pmax(1, abs(fitted))
+  differs[is.na(differs)] <- xor(is.na(rebuilt), is.na(fitted))[is.na(differs)]
+  differs
 }
 
 # ---- spec ---------------------------------------------------------------------
@@ -389,7 +592,6 @@ aipw_spec_binary <- function(
 ) {
   check_ipw_ps_response(ps_mod, fn = "aipw", call = call)
   check_ipw_offset(outcome_mod, fn = "aipw", call = call)
-  check_ipw_outcome_response(outcome_mod, fn = "aipw", call = call)
   check_ipw_outcome_family(outcome_mod, fn = "aipw", call = call)
   check_ipw_ps_case_weights(ps_mod, fn = "aipw", call = call)
 
@@ -420,6 +622,7 @@ aipw_spec_binary <- function(
     .data = .data,
     exposure_name = exposure_name,
     check_exposure_levels = TRUE,
+    fn = "aipw",
     call = call
   )
 
@@ -432,6 +635,31 @@ aipw_spec_binary <- function(
     fn = "aipw",
     call = call
   )
+
+  # Without `.data` every value is read off the fits themselves, which the row
+  # check has already compared with each other. With it, the design the outcome
+  # scores are written over is rebuilt from `.data` too, so that it lines up
+  # with the outcome values read from there, and everything rebuilt is compared
+  # with the fits.
+  outcome_y <- ipw_outcome_numeric(extracted$outcome)
+  if (is.null(.data)) {
+    outcome_X <- model.matrix(outcome_mod)
+  } else {
+    outcome_X <- ipw_rebuild_design(
+      outcome_mod,
+      stats::delete.response(stats::terms(outcome_mod)),
+      extracted$mm_data,
+      call = call
+    )
+    check_aipw_data_rows(
+      ps_mod,
+      outcome_mod,
+      ps_X = extracted$ps_X,
+      outcome_X = outcome_X,
+      outcome = outcome_y,
+      call = call
+    )
+  }
 
   list(
     exposure_type = "binary",
@@ -447,8 +675,8 @@ aipw_spec_binary <- function(
     ),
     stab = list(stabilized = FALSE, score = NULL, model = NULL),
     outcome = list(
-      X = model.matrix(outcome_mod),
-      y = ipw_outcome_numeric(extracted$outcome),
+      X = outcome_X,
+      y = outcome_y,
       family = designs$family,
       link = designs$link,
       coefs = stats::coef(outcome_mod),
@@ -483,13 +711,10 @@ aipw_binary_arms <- function(estimand) {
   )
 }
 
-# Theta for the augmented stack, seeded at the plug-in solution so the solver
-# starts at the root: the fitted coefficients of both models, the standardized
-# predictions `nu`, the weighted residual means `delta`, their sums `mu`, and
-# the contrasts of the means. The blocks the binary `ipw()` stack carries and
-# this one does not are laid out empty, so the estimates table reads both
-# layouts by the same names.
-aipw_theta_layout <- function(spec, call = rlang::caller_env()) {
+# The plug-in solution of the augmented stack, from the fitted models alone: the
+# standardized predictions `nu`, the weighted residual means `delta`, and the
+# augmented means `mu` that are their sums, each exposed first.
+aipw_plugin <- function(spec, call = rlang::caller_env()) {
   inv_ps <- ipw_inv_link(spec$ps$link, call = call)
   e <- inv_ps(as.vector(spec$ps$X %*% spec$ps$coefs))
 
@@ -516,14 +741,28 @@ aipw_theta_layout <- function(spec, call = rlang::caller_env()) {
     delta1 = stats::weighted.mean(y - m1, arms$w1),
     delta0 = stats::weighted.mean(y - m0, arms$w0)
   )
-  mu <- c(mu1 = nu[[1]] + delta[[1]], mu0 = nu[[2]] + delta[[2]])
+
+  list(
+    nu = nu,
+    delta = delta,
+    mu = c(mu1 = nu[[1]] + delta[[1]], mu0 = nu[[2]] + delta[[2]])
+  )
+}
+
+# Theta for the augmented stack, seeded at the plug-in solution so the solver
+# starts at the root: the fitted coefficients of both models, the plug-in
+# blocks, and the contrasts of the means. The blocks the binary `ipw()` stack
+# carries and this one does not are laid out empty, so the estimates table
+# reads both layouts by the same names.
+aipw_theta_layout <- function(spec, plugin) {
+  mu <- plugin$mu
 
   ipw_layout_blocks(
     list(
       ps = spec$ps$coefs,
-      out = beta,
-      nu = nu,
-      delta = delta,
+      out = spec$outcome$coefs,
+      nu = plugin$nu,
+      delta = plugin$delta,
       mu = mu,
       contrast = ipw_init_contrasts(spec$contrasts, mu[[1]], mu[[2]])
     ),
@@ -625,22 +864,127 @@ aipw_psi_binary <- function(spec, layout, call = rlang::caller_env()) {
 # Lay out, build, and solve the augmented stack. The outcome model's rank guard
 # runs first for the reason it does in `ipw_mestimation()`, after the checks on
 # the counterfactual designs the spec has already made.
+#
+# An augmented risk is not bounded to (0, 1), so a ratio contrast can be
+# undefined at the solution itself. Such a contrast has no root to seed and no
+# row to stack, and solving without it leaves the rest of the system as it was:
+# no other equation reads a contrast parameter. It is left out of the solve,
+# reported as a missing row of the table, and announced once.
 aipw_mestimation <- function(
   spec,
   conf_level = 0.95,
   call = rlang::caller_env()
 ) {
-  check_ipw_model_rank(spec$outcome$coefs, "outcome_mod", call = call)
+  check_ipw_model_rank(
+    spec$outcome$coefs,
+    "outcome_mod",
+    fn = "aipw",
+    call = call
+  )
 
-  layout <- aipw_theta_layout(spec, call = call)
-  psi <- aipw_psi_binary(spec, layout, call = call)
+  plugin <- aipw_plugin(spec, call = call)
+  mu <- plugin$mu
+  defined <- vapply(
+    spec$contrasts,
+    function(form) {
+      ipw_contrast_defined(form, mu[[1]]) && ipw_contrast_defined(form, mu[[2]])
+    },
+    logical(1)
+  )
 
-  ipw_mestimation_solve(
-    spec,
+  solved_spec <- spec
+  if (!all(defined)) {
+    warn_aipw_undefined_contrasts(
+      spec,
+      mu,
+      spec$contrasts[!defined],
+      call = call
+    )
+    solved_spec$contrasts <- spec$contrasts[defined]
+  }
+
+  layout <- aipw_theta_layout(solved_spec, plugin)
+  psi <- aipw_psi_binary(solved_spec, layout, call = call)
+
+  fit <- ipw_mestimation_solve(
+    solved_spec,
     layout,
     psi,
     conf_level = conf_level,
     fn = "aipw",
     call = call
   )
+
+  if (!all(defined)) {
+    fit$estimates <- aipw_restore_contrasts(fit$estimates, spec, conf_level)
+  }
+
+  fit
+}
+
+# Report the ratio contrasts an augmented risk outside (0, 1) leaves undefined.
+# `mu` holds the two augmented means, exposed first.
+warn_aipw_undefined_contrasts <- function(
+  spec,
+  mu,
+  forms,
+  call = rlang::caller_env()
+) {
+  levels <- spec$exposure_levels[c(2L, 1L)]
+  outside <- !(mu > 0 & mu < 1)
+  at <- levels[outside]
+  values <- format(signif(unname(mu[outside]), 3))
+
+  warn(
+    c(
+      "The {.val {forms}} effect{?s} {?is/are} undefined for this fit and \\
+      {?is/are} reported as missing.",
+      x = "{cli::qty(length(at))}The augmented risk{?s} at exposure \\
+      level{?s} {.val {at}} {?is/are} {values}, outside (0, 1).",
+      i = "An augmented risk is the outcome model's mean prediction plus a \\
+      weighted mean of its residuals, and that sum is not bounded to (0, 1), \\
+      so a ratio of risks taken from it can be undefined. An exposure level \\
+      with few events, or extreme propensity scores, is the usual cause.",
+      i = "The counterfactual means and the risk difference are reported with \\
+      their standard errors."
+    ),
+    warning_class = "propensity_aipw_contrast_warning",
+    call = call
+  )
+}
+
+# Put the contrasts the solve left out back into the estimates table as rows
+# with nothing estimated, in the order the table always reports them, so that a
+# fit with an undefined ratio has the shape of any other. The covariance the
+# table carries grows to match, with the rows and columns of the missing
+# contrasts missing too.
+aipw_restore_contrasts <- function(estimates, spec, conf_level) {
+  rows <- ipw_estimate_rows(spec)
+  at <- match(
+    paste(rows$effect, rows$contrast),
+    ipw_effect_labels(estimates)
+  )
+
+  out <- ipw_estimates_frame(
+    effect = rows$effect,
+    contrast = rows$contrast,
+    group = rows$group,
+    estimate = estimates$estimate[at],
+    std.err = estimates$std.err[at],
+    conf_level = conf_level
+  )
+
+  solved_vcov <- attr(estimates, "ipw_vcov")
+  labels <- ipw_effect_labels(out)
+  vcov <- matrix(
+    NA_real_,
+    nrow = length(labels),
+    ncol = length(labels),
+    dimnames = list(labels, labels)
+  )
+  kept <- !is.na(at)
+  vcov[kept, kept] <- solved_vcov[at[kept], at[kept]]
+  attr(out, "ipw_vcov") <- vcov
+
+  out
 }

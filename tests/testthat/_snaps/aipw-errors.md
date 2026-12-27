@@ -28,9 +28,9 @@
     Condition <propensity_aipw_rows_mismatch_error>
       Error in `aipw()`:
       ! `wt_mod` and `outcome_mod` must be fit to the same rows.
-      x Both were fit to 199 observations, but `wt_mod` keeps row "2", which `outcome_mod` does not.
-      i A missing outcome is the usual cause: the outcome model drops that row, and the propensity score model, which does not read the outcome, keeps it.
-      i Fit both models to the same data frame, with the rows missing a value either model reads removed.
+      x Both were fit to 199 observations, but "x1" differs between them in 1 of those rows.
+      i The two fits must hold the same units in the same order. Rows sorted differently, or a different sample of the same size, are the usual causes.
+      i Fit both models to the same data frame.
 
 # aipw() refuses a gaussian propensity score model
 
@@ -132,4 +132,101 @@
       ! `aipw()` does not support a matrix response in the outcome model.
       x `outcome_mod` has a matrix response, such as `cbind(successes, failures)`; the marginal means are estimated from a single-column response.
       i Refit `outcome_mod` on one row per observation, expanding aggregated counts first, since the augmentation weights each unit's residual on its own.
+
+# aipw() refuses an outcome model fit to the rows in another order
+
+    Code
+      expr
+    Condition <propensity_aipw_rows_mismatch_error>
+      Error in `aipw()`:
+      ! `wt_mod` and `outcome_mod` must be fit to the same rows.
+      x Both were fit to 200 observations, but "z" differs between them in 102 of those rows.
+      i The two fits must hold the same units in the same order. Rows sorted differently, or a different sample of the same size, are the usual causes.
+      i Fit both models to the same data frame.
+
+# aipw() refuses a .data whose rows are not the fitted ones
+
+    Code
+      expr
+    Condition <propensity_aipw_data_mismatch_error>
+      Error in `aipw()`:
+      ! `.data` must hold the rows the models were fit to, in the order they were fit to them.
+      x In 200 of its 200 rows, the propensity scores rebuilt from it differ from the fitted values of `wt_mod`.
+      i `.data` rebuilds every design, the exposure, and the outcome, so rows sorted differently, or a different sample of the same size, are estimated as though the fits had been made to them.
+      i Supply the data frame both models were fit to, or omit `.data`.
+
+# aipw() refuses a .data whose outcome is not the fitted one
+
+    Code
+      expr
+    Condition <propensity_aipw_data_mismatch_error>
+      Error in `aipw()`:
+      ! `.data` must hold the rows the models were fit to, in the order they were fit to them.
+      x In 200 of its 200 rows, its outcome values differ from the ones `outcome_mod` was fit to.
+      i `.data` rebuilds every design, the exposure, and the outcome, so rows sorted differently, or a different sample of the same size, are estimated as though the fits had been made to them.
+      i Supply the data frame both models were fit to, or omit `.data`.
+
+# aipw() refuses a .data whose outcome design is not the fitted one
+
+    Code
+      expr
+    Condition <propensity_aipw_data_mismatch_error>
+      Error in `aipw()`:
+      ! `.data` must hold the rows the models were fit to, in the order they were fit to them.
+      x In 200 of its 200 rows, the outcome predictions rebuilt from it differ from the fitted values of `outcome_mod`.
+      i `.data` rebuilds every design, the exposure, and the outcome, so rows sorted differently, or a different sample of the same size, are estimated as though the fits had been made to them.
+      i Supply the data frame both models were fit to, or omit `.data`.
+
+# aipw() refuses a conf_level that is not a probability
+
+    Code
+      expr
+    Condition <propensity_aipw_conf_level_error>
+      Error in `aipw()`:
+      ! `conf_level` must be a single number strictly between 0 and 1.
+      x `conf_level` is 95.
+
+---
+
+    Code
+      expr
+    Condition <propensity_aipw_conf_level_error>
+      Error in `aipw()`:
+      ! `conf_level` must be a single number strictly between 0 and 1.
+      x `conf_level` has class <character> and length 1.
+
+# the shared data refusals name aipw() when it is the caller
+
+    Code
+      expr
+    Condition <propensity_ipw_data_error>
+      Error in `aipw()`:
+      ! `.data` must have no missing values in the columns the models read.
+      x "x2" has missing values in `.data`.
+      x 1 row of `.data` is incomplete, and the rebuilds drop it.
+      i Every design `aipw()` rebuilds from `.data` drops a row that is missing a value, while the weights, the exposure, and the outcome values keep every row, so the two are then recycled against each other.
+      i Supply the data the models were fit to, or drop the incomplete rows and refit both models on what is left.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_data_error>
+      Error in `aipw()`:
+      ! `.data` must supply "zf" on the levels `wt_mod` was fit with, in that order.
+      x `.data` declares "1" and "0"; `wt_mod` was fit on "0" and "1".
+      x `aipw()` treats the second level of a binary exposure as the exposed group, so a different order contrasts the levels the other way round.
+      i Re-level "zf" to the order `wt_mod` was fit with, or supply the data the models were fit to.
+
+# the outcome rank refusal names aipw() when it is the caller
+
+    Code
+      expr
+    Condition <propensity_ipw_rank_error>
+      Error in `aipw()`:
+      ! `outcome_mod` must have a coefficient for every column of its design.
+      x `outcome_mod` has no fitted coefficient for "x1_twice".
+      i A model reports that for a column its design cannot separate from the others: the column is a linear combination of them, exactly or to within the tolerance the fit pivots at, so the fit has no unique solution for it and drops it.
+      i `aipw()` estimates the marginal means by multiplying the fitted coefficients against that design, so a column with no coefficient leaves every predicted outcome undefined.
+      i Refit `outcome_mod` without the redundant column, or combine it with the column it duplicates.
 

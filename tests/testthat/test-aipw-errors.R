@@ -356,7 +356,7 @@ test_that("the shared data refusals name aipw() when it is the caller", {
 
   expect_error(
     aipw(ps_f, out_f, .data = releveled),
-    class = "propensity_ipw_exposure_error"
+    class = "propensity_ipw_data_error"
   )
   expect_propensity_error(aipw(ps_f, out_f, .data = releveled))
 })

@@ -151,6 +151,7 @@ check_ipw_binary_exposure_coding <- function(
   outcome_mod,
   exposure_name,
   exposure_values,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   data_classes <- attr(stats::terms(outcome_mod), "dataClasses")
@@ -172,7 +173,7 @@ check_ipw_binary_exposure_coding <- function(
       "{.arg .data} must supply {.val {exposure_name}} as a column that \\
       carries its own levels.",
       x = "{.arg .data} has {.val {exposure_name}} as {supplied_article}.",
-      x = "{.fun ipw} rebuilds the outcome design with {.val {exposure_name}} \\
+      x = "{.fun {fn}} rebuilds the outcome design with {.val {exposure_name}} \\
       set to one value at a time, and that leaves {supplied_article} holding \\
       the single level it was set to rather than the levels \\
       {.val {fit_levels}} {.arg outcome_mod} was fit on.",
@@ -439,6 +440,7 @@ ipw_binary_designs <- function(
     outcome_mod,
     exposure_name,
     exposure_values,
+    fn = fn,
     call = call
   )
 
@@ -837,13 +839,14 @@ ipw_extract_ps_design <- function(
   ps_X = NULL,
   numerator_mod = NULL,
   integrated = FALSE,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   # First, and independent of `.data`: the propensity model has to have a
   # coefficient for every column of the design that follows. Both routes below
   # produce the full design, and everything downstream multiplies the two
   # positionally.
-  check_ipw_model_rank(stats::coef(ps_mod), "wt_mod", call = call)
+  check_ipw_model_rank(stats::coef(ps_mod), "wt_mod", fn = fn, call = call)
 
   # A design the caller already holds is the design over the rows the model was
   # fit to, which is what the recovery below builds, so the recovery is asked
@@ -923,11 +926,17 @@ ipw_extract_ps_design <- function(
         exposure,
         mm_data,
         rebuilt = FALSE,
+        fn = fn,
         call = call
       )
       # Runs second so a term the fit recorded levels for keeps the more
       # specific report above, which names the levels it was fit with.
-      check_ipw_exposure_call_terms(outcome_mod, exposure_name, call = call)
+      check_ipw_exposure_call_terms(
+        outcome_mod,
+        exposure_name,
+        fn = fn,
+        call = call
+      )
     }
     check_exposure(mm_data, exposure_name, call = call)
   } else {
@@ -992,13 +1001,20 @@ ipw_extract_ps_design <- function(
         stabilize = numerator_mod
       ),
       outcome_mod,
+      fn = fn,
       call = call
     )
 
     exposure <- .data[[exposure_name]]
 
     if (check_exposure_levels) {
-      check_ipw_exposure_levels(exposure, ps_mod, exposure_name, call = call)
+      check_ipw_exposure_levels(
+        exposure,
+        ps_mod,
+        exposure_name,
+        fn = fn,
+        call = call
+      )
     }
 
     if (counterfactual) {
@@ -1008,6 +1024,7 @@ ipw_extract_ps_design <- function(
         exposure,
         .data,
         rebuilt = TRUE,
+        fn = fn,
         call = call
       )
     }
@@ -1021,6 +1038,7 @@ ipw_extract_ps_design <- function(
       outcome,
       levels(stats::model.response(outcome_frame)),
       fmla_extract_left_chr(outcome_mod),
+      fn = fn,
       call = call
     )
     mm_data <- .data
@@ -1031,7 +1049,7 @@ ipw_extract_ps_design <- function(
     # exposure, and the outcome values keep every row of `.data`. Each guard
     # above diagnoses one column on its own terms and is unaffected by missing
     # values in it, so they keep their place and this one covers what is left.
-    check_ipw_data_complete(.data, required, call = call)
+    check_ipw_data_complete(.data, required, fn = fn, call = call)
 
     ps_X <- NULL
     if (ps_design) {
@@ -1179,6 +1197,7 @@ restrict_ipw_data <- function(.data, columns, n_fitted) {
 check_ipw_data_complete <- function(
   .data,
   columns,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   present <- intersect(columns, names(.data))
@@ -1203,7 +1222,7 @@ check_ipw_data_complete <- function(
       x = "{.val {cols}} {?has/have} missing values in {.arg .data}.",
       x = "{n_rows} row{?s} of {.arg .data} {?is/are} incomplete, and the \\
       rebuilds drop {?it/them}.",
-      i = "Every design {.fun ipw} rebuilds from {.arg .data} drops a row that \\
+      i = "Every design {.fun {fn}} rebuilds from {.arg .data} drops a row that \\
       is missing a value, while the weights, the exposure, and the outcome \\
       values keep every row, so the two are then recycled against each other.",
       i = "Supply the data the models were fit to, or drop the incomplete rows \\
@@ -1251,6 +1270,7 @@ check_ipw_model_rank <- function(
   coefs,
   arg,
   component = NULL,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   if (is.matrix(coefs)) {
@@ -1266,15 +1286,15 @@ check_ipw_model_rank <- function(
   label <- ipw_model_arg_label(arg, component)
 
   consequence <- if (identical(arg, "wt_mod")) {
-    "{.fun ipw} rebuilds the propensity scores by multiplying the fitted \\
+    "{.fun {fn}} rebuilds the propensity scores by multiplying the fitted \\
     coefficients against that design, so a column with no coefficient leaves \\
     every score undefined."
   } else if (identical(arg, "stabilize")) {
-    "{.fun ipw} rebuilds the numerator of the weights by multiplying the \\
+    "{.fun {fn}} rebuilds the numerator of the weights by multiplying the \\
     fitted coefficients against that design, so a column with no coefficient \\
     leaves every numerator undefined."
   } else {
-    "{.fun ipw} estimates the marginal means by multiplying the fitted \\
+    "{.fun {fn}} estimates the marginal means by multiplying the fitted \\
     coefficients against that design, so a column with no coefficient leaves \\
     every predicted outcome undefined."
   }
@@ -1404,6 +1424,7 @@ check_ipw_data_types <- function(
   .data,
   models,
   outcome_mod,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   fitted <- ipw_fitted_classes(models)
@@ -1436,6 +1457,7 @@ check_ipw_data_types <- function(
         supplied_class = supplied,
         models = models,
         response = identical(column, response),
+        fn = fn,
         call = call
       )
     }
@@ -1567,6 +1589,7 @@ abort_ipw_type_mismatch <- function(
   supplied_class,
   models,
   response,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   fit_noun <- ipw_class_nouns[[fit_class]]
@@ -1588,7 +1611,7 @@ abort_ipw_type_mismatch <- function(
         "{.arg .data} must supply the outcome {.val {column}} as the \\
         {fit_noun} {.arg outcome_mod} was fit on.",
         x = "{.arg .data} has {.val {column}} as {supplied_article}.",
-        x = "{.fun ipw} reads the outcome values from {.arg .data}: a factor \\
+        x = "{.fun {fn}} reads the outcome values from {.arg .data}: a factor \\
         response becomes an indicator for its non-first levels and any other \\
         response is used as its own values, so the two are not \\
         interchangeable.",
@@ -1795,6 +1818,7 @@ check_ipw_response_levels <- function(
   outcome,
   fit_levels,
   response_name,
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   if (is.null(fit_levels) || !is.factor(outcome)) {
@@ -1835,7 +1859,7 @@ check_ipw_response_levels <- function(
       level {.arg outcome_mod} was fit to treat as the failure first.",
       x = "{.arg .data} declares {.val {supplied_first}} first; \\
       {.arg outcome_mod} was fit with {.val {fit_first}} first.",
-      x = "{.fun ipw} codes a factor outcome as an indicator for its non-first \\
+      x = "{.fun {fn}} codes a factor outcome as an indicator for its non-first \\
       levels, following {.fun glm}, so the two orders describe opposite \\
       outcomes and every estimate reverses.",
       i = "Re-level {.val {response_name}} so {.val {fit_first}} comes first, \\
@@ -1884,6 +1908,7 @@ check_ipw_exposure_levels <- function(
   ps_mod,
   exposure_name,
   arg = "wt_mod",
+  fn = "ipw",
   call = rlang::caller_env()
 ) {
   fit_levels <- ipw_fitted_response_levels(ps_mod)
@@ -1904,7 +1929,7 @@ check_ipw_exposure_levels <- function(
       {.arg {arg}} was fit with, in that order.",
       x = "{.arg .data} declares {.val {supplied}}; {.arg {arg}} was fit on \\
       {.val {fit_levels}}.",
-      x = "{.fun ipw} treats the second level of a binary exposure as the \\
+      x = "{.fun {fn}} treats the second level of a binary exposure as the \\
       exposed group, so a different order contrasts the levels the other way \\
       round.",
       i = "Re-level {.val {exposure_name}} to the order {.arg {arg}} was fit \\
