@@ -144,19 +144,37 @@ test_that("M-estimation refuses standard errors double precision cannot resolve"
   # difference came back 42 times its value at the unshifted covariate.
   d <- scale_data()
   d$x <- d$x + 1e6
-  expect_error(
+  err <- expect_error(
     scale_specs$binary$fit(d),
     class = "propensity_ipw_precision_error"
   )
   expect_snapshot(scale_specs$binary$fit(d), error = TRUE)
+
+  # Centering the outcome moves the mean rows, so the remedy claims nothing
+  # about the effects, and it names the cause a single extreme outcome value
+  # would be.
+  message <- gsub("[[:space:]]+", " ", conditionMessage(err))
+  expect_no_match(message, "effects are unchanged", fixed = TRUE)
+  expect_match(message, "extreme outcome values", fixed = TRUE)
 })
 
 test_that("the unsolved-equations warning names data far from zero as a cause", {
   d <- scale_data()
   d$y <- d$y + 1e8
-  expect_warning(
+  w <- expect_warning(
     scale_specs$binary$fit(d),
     class = "propensity_ipw_solver_warning",
     regexp = "far from zero beside its spread"
   )
+
+  # Only the contrast's standard error collapses here, but the means' are read
+  # from the same variance and are as wrong, so the warning says that of every
+  # row rather than of the one it names.
+  message <- gsub("[[:space:]]+", " ", conditionMessage(w))
+  expect_match(
+    message,
+    "No standard error in the table is reliable",
+    fixed = TRUE
+  )
+  expect_no_match(message, "effects are unchanged", fixed = TRUE)
 })

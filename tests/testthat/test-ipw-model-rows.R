@@ -412,6 +412,121 @@ test_that("ipw() refuses an outcome model fit to the exposure coded another way"
   }
 })
 
+test_that("ipw() refuses an exposure whose levels are in another order in each fit", {
+  skip_if_not_installed("nnet")
+  dat <- model_rows_coding_data()
+  labels <- c("ctl", "trt")[dat$z + 1]
+  ps_dat <- dat
+  ps_dat$z <- factor(labels, levels = c("trt", "ctl"))
+  ps_mod <- glm(z ~ x + v, data = ps_dat, family = binomial())
+  outcome_dat <- dat
+  outcome_dat$z <- factor(labels, levels = c("ctl", "trt"))
+  outcome_dat$w <- wt_ate(ps_mod)
+  outcome_dat$yb <- as.integer(dat$y > 0.5)
+
+  # The same labels in the other order. The counterfactual designs set the
+  # exposure to the propensity score model's levels, and the outcome model
+  # codes them the other way round, so each mean would be reported under the
+  # other arm's label and every contrast with its sign reversed.
+  outcome_mods <- list(
+    continuous = lm(y ~ z, data = outcome_dat, weights = w),
+    binary = glm(
+      yb ~ z,
+      data = outcome_dat,
+      weights = w,
+      family = quasibinomial()
+    )
+  )
+  for (outcome in names(outcome_mods)) {
+    err <- expect_error(
+      ipw(ps_mod, outcome_mods[[outcome]]),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = outcome
+    )
+    expect_match(
+      gsub("[[:space:]]+", " ", conditionMessage(err)),
+      "a factor whose levels are in another order",
+      fixed = TRUE,
+      label = outcome
+    )
+  }
+
+  # A character exposure is factored alphabetically, which here is the other
+  # order too.
+  character_dat <- outcome_dat
+  character_dat$z <- labels
+  expect_error(
+    ipw(ps_mod, lm(y ~ z, data = character_dat, weights = w)),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+
+  # The levels in the propensity score model's order are read as before: the
+  # difference is the outcome model's coefficient, the mean of "ctl" less that
+  # of "trt".
+  same_dat <- outcome_dat
+  same_dat$z <- ps_dat$z
+  same_mod <- lm(y ~ z, data = same_dat, weights = w)
+  res <- ipw(ps_mod, same_mod)
+  expect_equal(
+    res$estimates$estimate[res$estimates$effect == "diff"],
+    unname(coef(same_mod)[["zctl"]]),
+    tolerance = 1e-8
+  )
+
+  # A categorical exposure on the same levels in another order is refused by
+  # the check on its levels, which names both orders.
+  withr::local_seed(78)
+  dat$k <- sample(c("a", "b", "c"), nrow(dat), replace = TRUE)
+  ps_dat <- dat
+  ps_dat$k <- factor(dat$k, levels = c("a", "b", "c"))
+  ps_cat <- nnet::multinom(k ~ x + v, data = ps_dat, trace = FALSE)
+  outcome_dat <- dat
+  outcome_dat$k <- factor(dat$k, levels = c("c", "b", "a"))
+  outcome_dat$w <- wt_ate(ps_cat)
+  expect_error(
+    ipw(ps_cat, lm(y ~ k, data = outcome_dat, weights = w)),
+    class = "propensity_ipw_exposure_error"
+  )
+})
+
+test_that("linearization and robust refuse an exposure of another type or on other levels", {
+  dat <- model_rows_coding_data()
+  ps_dat <- dat
+  ps_dat$z <- factor(c("a", "b")[dat$z + 1])
+  ps_mod <- glm(z ~ x + v, data = ps_dat, family = binomial())
+  w <- wt_ate(ps_mod)
+
+  # Both routes predict from the outcome model at the propensity score model's
+  # exposure values, which an outcome model fit to the exposure as another type,
+  # or on other labels, cannot be predicted at. M-estimation reads each of these
+  # codings as the same exposure.
+  codings <- list(
+    "factor c/d" = factor(c("c", "d")[dat$z + 1]),
+    "0/1" = dat$z,
+    "logical" = dat$z == 1
+  )
+  for (coding in names(codings)) {
+    outcome_dat <- dat
+    outcome_dat$z <- codings[[coding]]
+    outcome_dat$w <- w
+    outcome_mod <- lm(y ~ z, data = outcome_dat, weights = w)
+    for (se_method in c("linearization", "robust")) {
+      err <- expect_error(
+        ipw(ps_mod, outcome_mod, se_method = se_method),
+        class = "propensity_ipw_exposure_error",
+        label = paste(coding, se_method)
+      )
+      expect_match(
+        gsub("[[:space:]]+", " ", conditionMessage(err)),
+        se_method,
+        fixed = TRUE,
+        label = paste(coding, se_method)
+      )
+    }
+    expect_no_error(ipw(ps_mod, outcome_mod))
+  }
+})
+
 test_that("ipw() reads a covariate coded another way in each fit as the same covariate", {
   dat <- model_rows_coding_data()
   ps_mod <- glm(z ~ x + v, data = dat, family = binomial())
@@ -531,6 +646,48 @@ test_that("M-estimation refuses an outcome model fit to more rows than the prope
   }
 })
 
+test_that("linearization refuses an outcome model fit to more rows than the propensity model", {
+  dat <- model_rows_data(n = 600)
+  ps_mod <- glm(z ~ x1, family = binomial(), data = dat[1:400, ])
+  dat$w <- wt_ate(
+    predict(ps_mod, newdata = dat, type = "response"),
+    dat$z,
+    exposure_type = "binary"
+  )
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+  # The linearization would read the propensity score equations over all 600
+  # rows of `.data`, 200 of which the model was never fit to, and report
+  # standard errors that are too small.
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, se_method = "linearization"),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  expect_identical(deparse(conditionCall(err)[[1]]), "ipw")
+  message <- gsub("[[:space:]]+", " ", conditionMessage(err))
+  expect_match(
+    message,
+    "`wt_mod` must be fit to every row `outcome_mod` was fit to for \"linearization\" standard errors",
+    fixed = TRUE
+  )
+  expect_match(message, "`wt_mod` was fit to 400 observations", fixed = TRUE)
+
+  # The other direction, an outcome model fit to fewer rows because some
+  # outcomes are missing, is the one linearization reads, over every row the
+  # propensity score model was fit to.
+  ps_full <- glm(z ~ x1, family = binomial(), data = dat)
+  dat$w_full <- wt_ate(ps_full)
+  gapped <- dat
+  gapped$y[seq(1, nrow(gapped), by = 10)] <- NA
+  gapped_mod <- lm(y ~ z, data = gapped, weights = w_full)
+  res <- ipw(ps_full, gapped_mod, .data = gapped, se_method = "linearization")
+  expect_equal(
+    res$estimates$estimate[res$estimates$effect == "diff"],
+    unname(coef(gapped_mod)[["z"]]),
+    tolerance = 1e-8
+  )
+})
+
 test_that("M-estimation refuses missing outcomes without .data on its own terms", {
   skip_if_not_installed("nnet")
   dat <- model_rows_data()
@@ -604,6 +761,52 @@ test_that("the fewer-rows refusal offers linearization only where it takes the c
     refusal(lm(y ~ z, data = dat, weights = w_num)),
     "linearization",
     fixed = TRUE
+  )
+
+  # Nor are weights for an estimand linearization has no influence functions
+  # for, or weights stabilized on the marginal rate of exposure, which it
+  # cannot rebuild over rows with no outcome. Either would fail the call the
+  # hint names.
+  dat$w_atu <- wt_atu(ps_mod)
+  expect_no_match(
+    refusal(lm(y ~ z, data = dat, weights = w_atu)),
+    "linearization",
+    fixed = TRUE
+  )
+  expect_error(
+    ipw(
+      ps_mod,
+      lm(y ~ z, data = dat, weights = w_atu),
+      .data = dat,
+      se_method = "linearization"
+    ),
+    class = "propensity_method_error"
+  )
+
+  # Stabilized weights over rows with no outcome are refused before the row
+  # check, by the weight comparison, so the hint is read off directly.
+  dat$w_stab <- wt_ate(ps_mod, stabilize = TRUE)
+  plain_mod <- lm(y ~ z, data = dat, weights = w)
+  expect_true(
+    ipw_linearization_offered(plain_mod, "z", dat$w, estimand = NULL)
+  )
+  expect_false(
+    ipw_linearization_offered(plain_mod, "z", dat$w_stab, estimand = NULL)
+  )
+  expect_false(
+    ipw_linearization_offered(plain_mod, "z", dat$w, estimand = "atu")
+  )
+  expect_false(
+    ipw_linearization_offered(plain_mod, "z", dat$w_atu, estimand = NULL)
+  )
+  expect_false(
+    ipw_linearization_offered(
+      plain_mod,
+      "z",
+      dat$w,
+      estimand = NULL,
+      .by = rlang::quo(x1)
+    )
   )
 })
 
