@@ -704,7 +704,11 @@ numerator_model_probability <- function(numerator_model) {
     )
   }
 
-  y <- as.numeric(y)
+  # Under `na.action = na.exclude` the fitted values are padded to every unit
+  # the model was given, missing at the rows it dropped, while the response
+  # holds only the rows it kept. The response is padded the same way, so that
+  # each unit's numerator is read from its own fitted value and its own level.
+  y <- pad_dropped_rows(numerator_model, as.numeric(y))
 
   y * p + (1 - y) * (1 - p)
 }
