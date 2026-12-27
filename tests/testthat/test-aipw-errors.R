@@ -212,6 +212,27 @@ test_that("aipw() refuses a propensity score model fit with case weights", {
   expect_propensity_error(aipw(ps_wt, fx$out_mod))
 })
 
+test_that("aipw() refuses a propensity score model fit with an offset", {
+  fx <- aipw_error_fixture()
+  dat <- fx$dat
+  dat$off <- 0.8 * dat$x2
+  ps_term <- glm(z ~ x1 + offset(off), family = binomial(), data = dat)
+  ps_arg <- glm(z ~ x1, family = binomial(), data = dat, offset = off)
+
+  for (ps_off in list(ps_term, ps_arg)) {
+    cnd <- expect_error(
+      aipw(ps_off, fx$out_mod),
+      class = "propensity_ipw_offset_error"
+    )
+    expect_match(conditionMessage(cnd), "wt_mod", fixed = TRUE)
+    expect_error(
+      aipw(ps_off, fx$out_mod, .data = dat),
+      class = "propensity_ipw_offset_error"
+    )
+  }
+  expect_propensity_error(aipw(ps_term, fx$out_mod))
+})
+
 test_that("aipw() refuses a matrix outcome response in its own terms", {
   fx <- aipw_error_fixture()
   dat <- fx$dat
@@ -279,6 +300,46 @@ test_that("aipw() refuses a .data whose rows are not the fitted ones", {
     "aipw"
   )
   expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, .data = shuffled))
+})
+
+test_that("aipw() refuses rows reordered under a covariate far from zero", {
+  # A covariate near 1e9 moves by about 1 between rows, a change of one part in
+  # a billion. Reordering the rows within each cell of the exposure and the
+  # other covariate leaves those columns as they were, so only this one shows
+  # the reordering.
+  withr::local_seed(6)
+  n <- 300
+  dat <- data.frame(x2 = stats::rbinom(n, 1, 0.5))
+  dat$c9 <- 1e9 + stats::rnorm(n)
+  dat$z <- stats::rbinom(
+    n,
+    1,
+    stats::plogis(-0.3 + 0.8 * dat$x2 + 0.5 * (dat$c9 - 1e9))
+  )
+  dat$y <- 1 + dat$z + (dat$c9 - 1e9) + stats::rnorm(n)
+
+  idx <- seq_len(n)
+  cell <- interaction(dat$z, dat$x2)
+  for (level in levels(cell)) {
+    rows <- which(cell == level)
+    idx[rows] <- rows[sample.int(length(rows))]
+  }
+  reordered <- dat[idx, ]
+  rownames(reordered) <- NULL
+  expect_identical(reordered$z, dat$z)
+  expect_identical(reordered$x2, dat$x2)
+
+  # `glm()` pivots at a far smaller tolerance than `lm()`, so it keeps the
+  # covariate that `lm()` would drop as all but constant.
+  ps_mod <- glm(z ~ x2 + c9, family = binomial(), data = dat)
+  out_reordered <- glm(y ~ z + x2 + c9, family = gaussian(), data = reordered)
+  expect_false(anyNA(coef(ps_mod)))
+  expect_false(anyNA(coef(out_reordered)))
+
+  expect_error(
+    aipw(ps_mod, out_reordered),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
 })
 
 test_that("aipw() refuses models that read a shared variable as two types", {
