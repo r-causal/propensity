@@ -1200,3 +1200,43 @@ test_that("an upper percentile agrees with WeightIt::trim() where the quantile r
     weightit_trim(w, at = 0.99)
   )
 })
+
+test_that("a percentile bound on censoring weights reads the uncensored units", {
+  ps <- c(0.9, 0.8, 0.5, 0.4, 0.3, 0.2, 0.6, 0.7)
+  status <- c(0, 0, 0, 0, 0, 0, 1, 1)
+  w <- wt_cens(ps, status, exposure_type = "binary")
+  kept <- 1 / (1 - ps[status == 0])
+
+  out <- wt_trunc(w, method = "pctl", lower = 0.1, upper = 0.9)
+
+  upper_value <- unname(quantile(kept, 0.9))
+  lower_value <- unname(quantile(kept, 0.1))
+  expect_equal(
+    as.numeric(out),
+    c(pmin(pmax(kept, lower_value), upper_value), 0, 0)
+  )
+  expect_equal(attr(out, "psw_trunc_meta")$upper_value, upper_value)
+  expect_equal(attr(out, "psw_trunc_meta")$lower_value, lower_value)
+})
+
+test_that("a lower bound leaves a censored unit's zero weight at zero", {
+  ps <- c(0.9, 0.8, 0.5, 0.4, 0.6)
+  status <- c(0, 0, 0, 0, 1)
+  w_ate <- wt_ate(ps, c(1, 0, 1, 0, 1), exposure_type = "binary")
+  w <- w_ate * wt_cens(ps, status, exposure_type = "binary")
+  expect_equal(estimand(w), "ate, uncensored")
+
+  out <- wt_trunc(w, method = "wt", lower = 1.5, upper = 10)
+  expect_identical(as.numeric(out)[5], 0)
+  expect_false(5 %in% attr(out, "psw_trunc_meta")$truncated_idx)
+
+  counted <- wt_trunc(w, method = "count", lower = 1, upper = 1)
+  values <- sort(as.numeric(w)[1:4])
+  expect_identical(as.numeric(counted)[5], 0)
+  expect_equal(min(as.numeric(counted)[1:4]), values[[2]])
+})
+
+test_that("a zero in weights that record no censoring is read as a weight", {
+  out <- wt_trunc(c(0, 1, 2, 3, 4, 5), method = "wt", lower = 0.5, upper = 10)
+  expect_equal(as.numeric(out), c(0.5, 1, 2, 3, 4, 5))
+})

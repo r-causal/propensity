@@ -2,6 +2,21 @@
 
 ## Breaking changes
 
+* **`wt_cens()` reverses its coding.** The binary indicator is now 1 for a
+  censored unit and 0 for one that remained uncensored, the convention of
+  WeightIt and the censoring literature, and a numeric `.propensity` is now
+  each unit's probability of being censored, as `glm(censored ~ x, family =
+  binomial())` fits. An uncensored unit's weight is `1 / (1 - p)`, with the
+  stabilizer read for remaining uncensored, and a censored unit's weight is
+  exactly 0, stabilized or not, on every route. 0.1.0 read the indicator as 1
+  for remaining uncensored, read `.propensity` as the probability of remaining
+  uncensored, and gave censored units a nonzero weight. Code written for 0.1.0
+  must recode its indicator and pass the probability of being censored, or it
+  silently gets inverted weights. `wt_trunc()` reads the zeros in weights
+  whose estimand names `"uncensored"` as censored units: `method = "pctl"` and
+  `"count"` read their bounds from the other units, and no lower bound raises
+  a zero.
+
 * `ipw()` is now an S3 generic owned by causalgenerics and re-exported here,
   with methods for `glm`, `lm`, `multinom`, `joint_wt_models`, and a default;
   register methods against `causalgenerics::ipw()`. `estimand()`,

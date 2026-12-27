@@ -465,28 +465,30 @@ wts_calibrated <- wt_ate(ps_calibrated, dat$z)
 
 ### Censoring weights
 
-`wt_cens()` calculates weights with the same formula as `wt_ate()` and labels
-the result `"uncensored"`. For a binary indicator coded 1 for remaining
-uncensored, the unstabilized weight of an uncensored unit is the reciprocal of
-its estimated probability of remaining uncensored. The censored units also
-receive a weight, which an analysis of the uncensored units alone does not use:
+`wt_cens()` calculates inverse probability of censoring weights and labels the
+result `"uncensored"`. The indicator is coded 1 for a censored unit, and the
+score is the probability of being censored, which is what a logistic model of
+the indicator fits. An uncensored unit's unstabilized weight is the reciprocal
+of its estimated probability of remaining uncensored, and a censored unit's
+weight is 0, since it has no outcome to weight:
 
 ```{r censoring-weights}
-dat$uncensored <- rbinom(n, 1, plogis(1 + 0.2 * dat$x1 - 0.3 * dat$x2))
+dat$censored <- rbinom(n, 1, plogis(-1 - 0.2 * dat$x1 + 0.3 * dat$x2))
 
-# Model the probability of remaining uncensored
-cens_mod <- glm(uncensored ~ x1 + x2, data = dat, family = binomial())
+# Model the probability of being censored
+cens_mod <- glm(censored ~ x1 + x2, data = dat, family = binomial())
 wts_cens <- wt_cens(cens_mod)
 estimand(wts_cens)
 
-# The weights of the uncensored units
-summary(wts_cens[dat$uncensored == 1])
+# The weights of the uncensored units; the censored ones are all 0
+summary(wts_cens[dat$censored == 0])
 ```
 
 `wt_cens()` does not build risk sets or accumulate probabilities over time,
 so for a longitudinal analysis, fit the censoring model over the risk set at
-each time and multiply the probabilities of remaining uncensored over the
-follow-up before taking the reciprocal.
+each time, multiply the probabilities of remaining uncensored over the
+follow-up, and pass one minus that product as the probability of being
+censored.
 
 ### Learning more
 
