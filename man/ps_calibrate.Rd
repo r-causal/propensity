@@ -205,9 +205,9 @@ propensity scores estimated by gradient boosting, random forests, and
 multinomial logistic regression. It evaluated weighted estimates of the ATE
 and ATO.
 \itemize{
-\item Start with \code{"temperature"} (the default). Across the settings studied,
-its root mean squared error (RMSE) for the ATE was among the lowest of the
-methods compared.
+\item Start with \code{"temperature"} (the default). Across the settings with
+out-of-fold scores, its root mean squared error (RMSE) for the ATE was
+among the lowest of the methods compared.
 \item Consider \code{"isoreg"} when only in-sample predictions from a multinomial
 logistic model are available. In that setting, isotonic calibration
 reduced the RMSE of the ATE by about a quarter relative to the
@@ -217,18 +217,21 @@ unchanged. It may also be useful in larger samples.
 particular exposure levels, such as systematic overprediction of one
 level. In the simulations, its calibrated scores had the lowest held-out
 miscalibration, measured by the miscalibration component of the CORP
-Brier score decomposition, in 14 of the 16 combinations of score source
-and sample size. However, its weighted estimates of both the ATE and the
-ATO had the largest bias and the lowest confidence interval coverage
-among the three calibration methods. Average coverage of nominal 95\%
-intervals for the ATE ranged from 0.73 to 0.82 across the out-of-fold
-score sources.
-\item For \code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_atm]{wt_atm()}}, and \code{\link[=wt_entropy]{wt_entropy()}}, start with uncalibrated
-scores. These methods already produce bounded weights. In the
-simulations, estimates based on overlap weights were often most accurate
-without calibration. The study measured overlap weights only; the advice
-for \code{\link[=wt_atm]{wt_atm()}} and \code{\link[=wt_entropy]{wt_entropy()}} follows because their weights are also
-bounded.
+Brier score decomposition, in 11 of the 12 combinations of out-of-fold
+score source, sample size, and number of exposure levels. However, on
+average for every out-of-fold score source, its weighted estimates of
+both the ATE and the ATO had the largest bias and the lowest confidence
+interval coverage among the three calibration methods. Average coverage of
+nominal 95\% intervals for the ATE ranged from 0.73 to 0.82 across the
+out-of-fold score sources.
+\item For \code{\link[=wt_ato]{wt_ato()}} and \code{\link[=wt_atm]{wt_atm()}}, start with uncalibrated scores. Both
+produce weights no larger than 1. In the simulations, estimates based on
+overlap weights were often most accurate without calibration. The study
+did not evaluate matching weights; the advice for \code{\link[=wt_atm]{wt_atm()}} follows
+because its weights are bounded in the same way. The study did not
+evaluate \code{\link[=wt_entropy]{wt_entropy()}} either. Entropy weights are not bounded: they grow
+without limit as the score of the observed exposure level approaches 0,
+so this advice does not extend to them.
 }
 
 Whenever possible, calibrate out-of-fold predictions. Check covariate
@@ -253,9 +256,10 @@ includes an intercept and has converged to an unweighted, unpenalized
 maximum likelihood fit. This result assumes that calibration uses the same
 observations and exposure values as the original fit.
 
-Under these conditions, the original score equations have a solution at
-\code{T = 1}. The original fitted log odds also maximize the likelihood of the
-multinomial calibration model, up to numerical tolerance. Recalibration can
+Under these conditions, the score equations of the original fit imply that
+\code{T = 1} maximizes the temperature likelihood. The original fitted log odds
+also maximize the likelihood of the multinomial calibration model, up to
+numerical tolerance. Recalibration can
 change the predictions when the original model uses case weights or a
 penalty such as \code{decay}, omits the intercept, or stops before convergence.
 
@@ -323,8 +327,9 @@ fit reaches the iteration limit. If the fit reaches the iteration limit and
 either of the other conditions holds, a single warning reports both
 conditions.
 
-If a calibrated score rounds to exactly 0 or 1, \code{ps_calibrate()} raises a
-\code{propensity_range_error} without first issuing a convergence warning.
+If a calibrated score from the multinomial fit rounds to exactly 0 or 1,
+\code{ps_calibrate()} raises a \code{propensity_range_error} without first issuing a
+convergence warning.
 
 Changing the reference exposure level leaves the fitted probabilities
 unchanged up to numerical tolerance because the corresponding log score
