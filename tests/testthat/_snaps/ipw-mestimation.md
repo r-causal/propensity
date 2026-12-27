@@ -74,6 +74,16 @@
       i This is usually separation: some covariate pattern predicts the exposure without error, so the fit has no finite maximum likelihood estimate. An extreme covariate pattern can saturate the scores even where the estimate is finite.
       i Check overlap in `wt_mod` rather than the weights. Dropping or combining the covariate that separates, or penalizing the fit, gives a model with finite coefficients.
 
+# a propensity score model that diverged is reported as such
+
+    Code
+      expr
+    Condition <propensity_ipw_convergence_error>
+      Error in `ipw()`:
+      ! `wt_mod` must be a propensity score model that converged.
+      x `wt_mod` reports `converged = FALSE`, and its deviance exceeds the null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone.
+      i Refit `wt_mod` until it converges, for example from starting values supplied through `start`.
+
 # the missing-exposure error names the exposure and directs the user to refit
 
     Code

@@ -1307,11 +1307,12 @@
 #' solve another equation, and it errors with class
 #' `propensity_ipw_ps_weights_error`.
 #'
-#' Survey weights with a large mean, for example 90,000, can stall
-#' `glm(family = quasibinomial())`: it fails to converge, and `ipw()` then
-#' reports separation. Dividing the sampling weights by their mean before
-#' fitting avoids it and changes no estimate or standard error; pass the same
-#' rescaled vector to the model's `weights` and to `.sampling_weights`.
+#' Survey weights with a large mean, for example 90,000, can make the
+#' iterations of `glm(family = quasibinomial())` diverge, and `ipw()` refuses
+#' the fit with an error of class `propensity_ipw_convergence_error` that says
+#' so. Dividing the sampling weights by their mean before fitting avoids it and
+#' changes no estimate or standard error; pass the same rescaled vector to the
+#' model's `weights` and to `.sampling_weights`.
 #'
 #' The sandwich treats the sampling weights as fixed and known, which is the
 #' pseudo-likelihood reading of a weighted sample. It does not account for the
@@ -1579,6 +1580,14 @@
 #' alone leaves the unit's own weight undefined, and a softmax column for a level
 #' the unit was not assigned may reach zero without the fit being refused. A
 #' continuous exposure has no saturating inverse link and is not checked.
+#'
+#' A binary propensity score model whose iterations diverged is refused before
+#' that check, on every standard error method, with an error of class
+#' `propensity_ipw_convergence_error`. Divergence is read as a fit that reports
+#' `converged = FALSE` with a deviance above its null deviance, so that it fits
+#' the exposure worse than its intercept alone. A separated fit also reports
+#' `converged = FALSE`, but fits the exposure better than that, and is reported
+#' as separation; a fit stopped short by a small `maxit` is analyzed as before.
 #'
 #' The weight functions apply a stricter rule to the propensity scores they are
 #' handed: a categorical matrix holding an exact 0 or 1 anywhere is refused,
@@ -1863,6 +1872,10 @@ ipw.glm <- function(
   # Case weights on the propensity score model are read as sampling weights,
   # which only the stacked system carries into the variance.
   check_ipw_ps_weights_method(wt_mod, se_method)
+
+  # Before anything rebuilds the scores, whose saturation the separation guards
+  # on every route would otherwise report as separation.
+  check_ipw_ps_convergence(wt_mod)
 
   # Both standard error methods accept only the link `wt_mod` was fit with, so
   # the one value `ps_link` can carry without changing the result is the value
@@ -2530,6 +2543,64 @@ check_ipw_ps_weights_method <- function(
       i = "Use {.code se_method = \"mestimation\"}."
     ),
     error_class = "propensity_ipw_ps_weights_error",
+    call = call
+  )
+}
+
+# Refuse a binary propensity score model whose iterations diverged. `glm` hands
+# back whatever coefficients its last iteration reached, and a fit that diverged
+# can reach coefficients so large that every rebuilt score is exactly 0 or 1,
+# which the separation guard would then report as separation. Two records on
+# the fit tell the cases apart. A fit that did not converge has
+# `converged = FALSE`, and so does a separated one, whose coefficients have no
+# finite value to converge to, but a separated fit still fits the exposure
+# better than its intercept alone does, while a diverged one is worse than
+# that: a deviance above the null deviance is no maximum of the likelihood at
+# all. So the refusal asks for both, which leaves separation to the guard that
+# names it, and leaves a fit cut short by a small `maxit`, which is short of its
+# estimate but not lost, to be analyzed as it always has been.
+#
+# The usual cause is case weights of survey scale. A weighted binomial fit
+# starts each unit at its response pulled toward one half by an amount that
+# shrinks as its weight grows, so with weights in the hundreds or more it starts
+# almost at the responses themselves, on a linear predictor far out where the
+# iterations overshoot. Dividing the weights by their mean leaves every
+# estimate and standard error unchanged and the fit converges, so that is the
+# remedy offered when the weights are that large.
+check_ipw_ps_convergence <- function(wt_mod, call = rlang::caller_env()) {
+  diverged <- isFALSE(wt_mod$converged) &&
+    isTRUE(wt_mod$deviance > wt_mod$null.deviance)
+  if (!diverged) {
+    return(invisible(TRUE))
+  }
+
+  weights <- ipw_model_prior_weights(wt_mod)
+  mean_weight <- if (is.null(weights)) 1 else mean(weights)
+  remedy <- if (mean_weight > 10) {
+    c(
+      i = "{.arg wt_mod} was fit with case weights of mean \\
+      {.val {signif(mean_weight, 3)}}, and weights that large can make the \\
+      iterations of {.fun glm} diverge.",
+      i = "Divide the sampling weights by their mean, refit {.arg wt_mod} with \\
+      the rescaled weights, and pass the same rescaled vector to \\
+      {.arg .sampling_weights}. No estimate or standard error changes."
+    )
+  } else {
+    c(
+      i = "Refit {.arg wt_mod} until it converges, for example from starting \\
+      values supplied through {.arg start}."
+    )
+  }
+
+  abort(
+    c(
+      "{.arg wt_mod} must be a propensity score model that converged.",
+      x = "{.arg wt_mod} reports {.code converged = FALSE}, and its deviance \\
+      exceeds the null deviance, so {.fun glm} stopped at coefficients that \\
+      fit the exposure worse than an intercept alone.",
+      remedy
+    ),
+    error_class = "propensity_ipw_convergence_error",
     call = call
   )
 }

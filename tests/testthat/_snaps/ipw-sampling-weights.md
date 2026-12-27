@@ -131,6 +131,17 @@
       i `ipw()` reads the case weights of `wt_mod` as sampling weights and multiplies every estimating function by them, the numerator model's score among them.
       i Refit `stabilize` with `weights` set to the sampling weights `wt_mod` was fit with, and rebuild the weights from it.
 
+# a propensity score model stalled by survey-scale weights is reported as such
+
+    Code
+      expr
+    Condition <propensity_ipw_convergence_error>
+      Error in `ipw()`:
+      ! `wt_mod` must be a propensity score model that converged.
+      x `wt_mod` reports `converged = FALSE`, and its deviance exceeds the null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone.
+      i `wt_mod` was fit with case weights of mean 90000, and weights that large can make the iterations of `glm()` diverge.
+      i Divide the sampling weights by their mean, refit `wt_mod` with the rescaled weights, and pass the same rescaled vector to `.sampling_weights`. No estimate or standard error changes.
+
 # linearization and robust errors refuse a weighted propensity model
 
     Code
