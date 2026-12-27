@@ -18,7 +18,10 @@
 #' means, in the same table [ipw()] returns.
 #'
 #' @details
-#' For each exposure level `a`, the estimator averages the outcome model's
+#' # The estimator
+#'
+#' The augmented inverse probability weighted estimator (Robins, Rotnitzky, and
+#' Zhao, 1994) averages, for each exposure level `a`, the outcome model's
 #' prediction under `a` over the estimand's target population, and adds the
 #' weighted mean of its residuals among the units observed at `a`:
 #'
@@ -44,48 +47,122 @@
 #'   balancing-weight estimators of Mao, Li, and Greene (2019).
 #'
 #' The arm weights are the weights [wt_ate()], [wt_att()], [wt_atu()],
-#' [wt_ato()], [wt_atm()], and [wt_entropy()] build, split by arm. The residual
-#' mean is normalized by the sum of the weights rather than by the sample size,
-#' so each arm's correction is a weighted mean (the Hajek form).
+#' [wt_ato()], [wt_atm()], and [wt_entropy()] build, split by arm. Both terms
+#' are normalized by the sum of their weights rather than by the sample size,
+#' so each is a weighted mean (the Hajek form). For the `"ate"`, the augmented
+#' estimator Lunceford and Davidian (2004) study divides by the sample size
+#' instead; the two can differ in a given sample but agree asymptotically. The
+#' means are reported with their contrasts: the risk difference and both log
+#' ratios for a binary outcome, and the difference in means for a continuous
+#' one.
+#' [`augment()`][augment.aipw()] reports \eqn{e_i}, \eqn{h_i}, the arm weight,
+#' and both predictions for every unit, from which the means can be rebuilt.
 #'
-#' The `"att"` and `"atu"` take their sample form: the predictions are averaged
-#' over the focal units observed, and the focal arm's mean is its observed mean.
-#' The focal group of the `"att"` is the second level of the exposure, as in
-#' [ipw()], and that of the `"atu"` the first; relevel the exposure and refit
-#' both models to target the other group. Some software uses the tilt
-#' \eqn{h_i = e_i} for the `"att"` instead, which standardizes to the same
-#' population in expectation but can give a different estimate in a given
-#' sample.
+#' The `"att"` and `"atu"` take their sample form: the tilt is the focal arm's
+#' indicator, so the predictions are averaged over the focal units observed,
+#' and the focal arm's own mean reduces to its observed mean, which is then its
+#' own target. The focal group of the `"att"` is the second level of the
+#' exposure, as in [ipw()], and that of the `"atu"` the first; relevel the
+#' exposure and refit both models to target the other group. [ipw()] and some
+#' other software use the tilt \eqn{h_i = e_i} for the `"att"` instead, which
+#' standardizes to the same population in expectation but can give a different
+#' estimate in a given sample, and which depends on the propensity score model
+#' where the indicator does not.
 #'
-#' The `"ate"`, `"att"`, and `"atu"` estimates are consistent when either model
-#' is correctly specified. The target population of the `"ato"`, `"atm"`, and
-#' `"entropy"` is itself defined by the propensity score, so the estimate is
-#' consistent for that estimand when the propensity score model is correct;
-#' when only the outcome model is, it estimates the effect averaged over the
-#' tilt of the fitted propensity scores, the population the fitted model
-#' defines.
+#' # Double robustness
 #'
-#' The outcome model must contain the exposure. A model with an exposure
-#' interaction on every covariate, such as `y ~ z * (x1 + x2)`, is equivalent to
-#' fitting the outcome separately within each exposure group, which is the
-#' usual recommendation for augmented estimators. The outcome model must be fit
-#' without weights, and both models must be fit to the same rows.
+#' An augmented estimate is consistent when either of its two models is
+#' correctly specified (Bang and Robins, 2005):
+#'
+#' | Estimand | Consistent if the propensity score model is right | Consistent if the outcome model is right |
+#' |---|---|---|
+#' | `"ate"`, `"att"`, `"atu"` | Yes | Yes |
+#' | `"ato"`, `"atm"`, `"entropy"` | Yes | Yes, for the population the fitted propensity score model defines |
+#'
+#' The target population of the `"ato"`, `"atm"`, and `"entropy"` is itself
+#' defined by the propensity score, so their robustness is weaker. With a
+#' correct propensity score model the estimate is consistent for the estimand.
+#' With only the outcome model correct, the residual term vanishes and what is
+#' left is the effect averaged over the tilt of the fitted propensity scores: a
+#' well-defined population, but the one the misspecified model defines rather
+#' than the overlap, matching, or entropy population itself (Mao, Li, and
+#' Greene, 2019). The `"att"` and `"atu"` escape this because their sample form
+#' tilts by the observed exposure, which does not depend on the propensity
+#' score model.
+#'
+#' Kang and Schafer (2007) show that double robustness is no protection when
+#' both models are wrong, and that extreme weights can make an augmented
+#' estimate worse than either model used alone. Check the overlap of the
+#' propensity scores before relying on either property.
+#'
+#' # The outcome model
+#'
+#' The outcome model must contain the exposure, must be fit without weights,
+#' and must be fit to the same rows as the propensity score model. Fit the
+#' exposure interacted with every confounder, such as `y ~ z * (x1 + x2)`. That
+#' model is equivalent to fitting the outcome separately within each exposure
+#' group, which is the usual recommendation for augmented estimators: it lets
+#' the outcome model be right when the effect varies with the confounders, and a
+#' model that forces a common effect across them can only be right when it
+#' does not.
+#'
+#' # Comparison with ipw()
+#'
+#' Both functions take a fitted propensity score model and a fitted outcome
+#' model and return the same table of estimates. They differ in how the
+#' outcome model enters:
+#'
+#' | | [ipw()] | `aipw()` |
+#' |---|---|---|
+#' | Outcome model | Fit with the propensity score weights | Fit without weights |
+#' | Weights | Built by the user with [wt_ate()] and its counterparts, and checked against the propensity score model | Built internally from the propensity score model |
+#' | Estimate | The weighted outcome model's predictions, standardized over the estimand's target population | The unweighted outcome model's predictions, standardized the same way, plus the weighted mean of its residuals |
+#' | Doubly robust for the `"ate"`, `"att"`, and `"atu"` | The `"ate"` only, with an intercept, the exposure, and a canonical link in the outcome model (see **Double robustness** in [ipw()]) | All three, under any supported link |
+#' | Robustness for the `"ato"`, `"atm"`, and `"entropy"` | The weaker property in the table above, with a canonical link | The weaker property in the table above |
+#' | Exposures | Binary, categorical, and continuous | Binary |
+#' | Standard errors | M-estimation, linearization, or the robust diagnostic | M-estimation |
+#'
+#' # Standard errors
 #'
 #' The standard errors come from the empirical sandwich variance of the stacked
 #' estimating equations: the propensity score model's score, the outcome
 #' model's score, the augmented means, and the contrasts, solved together with
-#' deli. The propensity score model is stacked with the link it was fit with:
-#' logit, probit, or cloglog. The tilt and the arm weights are recomputed from
-#' the propensity score model's coefficients in every evaluation, so the
-#' variance accounts for the estimated target population as well as the
-#' estimated weights. The `"atm"` tilt \eqn{\min(e, 1 - e)} is not
-#' differentiable at a propensity score of 0.5; as in [ipw()], deli's central
-#' finite difference straddles the kink there and averages the one-sided
-#' slopes, which matters only when many observations sit at exactly 0.5.
+#' deli. There is no `se_method` argument; M-estimation is the only method.
+#' The propensity score model is stacked with the link it was fit with: logit,
+#' probit, or cloglog. The tilt and the arm weights are recomputed from the
+#' propensity score model's coefficients in every evaluation, so the variance
+#' accounts for the estimated target population as well as the estimated
+#' weights. The `"atm"` tilt \eqn{\min(e, 1 - e)} is not differentiable at a
+#' propensity score of 0.5; as in [ipw()], deli's central finite difference
+#' straddles the kink there and averages the one-sided slopes, which matters
+#' only when many observations sit at exactly 0.5.
 #'
-#' To estimate on a trimmed sample, trim the propensity scores with [ps_trim()]
-#' and fit both models to the rows the trimming keeps, which is the refit
-#' [ps_refit()] makes of the propensity score model.
+#' # Trimming
+#'
+#' [ps_refit()] returns refitted propensity scores, not a model, and `aipw()`
+#' needs the model to stack its score. To estimate on a trimmed sample, trim the
+#' scores with [ps_trim()], keep the rows the trimming retains, and fit both the
+#' propensity score model and the outcome model to those rows, as the examples
+#' show. The propensity score model fit to the retained rows is the model whose
+#' scores [ps_refit()] returns. The variance then treats the retained sample as
+#' given and does not account for the trimming rule itself.
+#'
+#' # Multiple imputation
+#'
+#' With missing data, fit both models once per imputed dataset and pool the
+#' results with [pool_ipw()], which applies Rubin's rules and returns an
+#' `aipw_pooled` result that [`tidy()`][tidy.ipw_pooled()] and
+#' [`glance()`][glance.ipw_pooled()] read:
+#'
+#' ```r
+#' imp <- mice::mice(dat, m = 20, print = FALSE)
+#' fits <- with(imp, {
+#'   ps <- glm(z ~ x1 + x2, family = binomial())
+#'   om <- lm(y ~ z * (x1 + x2))
+#'   aipw(ps, om)
+#' })
+#' pool_ipw(fits)
+#' ```
 #'
 #' @param wt_mod A fitted propensity score model of class [stats::glm()] with a
 #'   binomial or quasibinomial family and a logit, probit, or cloglog link, with
@@ -133,9 +210,9 @@
 #' types, such as a number in one and a factor in the other, error with the
 #' same class. A propensity score model fit with an offset errors with class
 #' `propensity_ipw_offset_error`. An outcome model whose data can no longer be
-#' reached errors with
-#' class `propensity_ipw_data_error`. A `.data` whose rows are not the ones the models
-#' were fit to errors with class `propensity_aipw_data_mismatch_error`. An
+#' reached errors with class `propensity_ipw_data_error`. A `.data` whose rows
+#' are not the ones the models were fit to errors with class
+#' `propensity_aipw_data_mismatch_error`. An
 #' `estimand` that names none of the supported estimands errors with class
 #' `propensity_aipw_estimand_error`, and a `conf_level` that is not a single
 #' number strictly between 0 and 1 with class
@@ -154,14 +231,16 @@
 #' set.seed(1)
 #' n <- 200
 #' x1 <- rnorm(n)
-#' z <- rbinom(n, 1, plogis(0.5 * x1))
-#' y <- 1 + 2 * z + x1 + rnorm(n)
-#' dat <- data.frame(x1, z, y)
+#' x2 <- rbinom(n, 1, 0.4)
+#' z <- rbinom(n, 1, plogis(0.5 * x1 - 0.3 * x2))
+#' y <- 1 + 2 * z + x1 + 0.5 * x2 + 0.5 * z * x1 + rnorm(n)
+#' dat <- data.frame(x1, x2, z, y)
 #'
-#' ps_mod <- glm(z ~ x1, family = binomial(), data = dat)
+#' ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = dat)
 #'
-#' # The outcome model is fit without weights.
-#' outcome_mod <- lm(y ~ z * x1, data = dat)
+#' # The outcome model is fit without weights, with the exposure interacted
+#' # with every confounder.
+#' outcome_mod <- lm(y ~ z * (x1 + x2), data = dat)
 #'
 #' aipw(ps_mod, outcome_mod)
 #'
@@ -170,12 +249,43 @@
 #' aipw(ps_mod, outcome_mod, estimand = "att")
 #' aipw(ps_mod, outcome_mod, estimand = "ato")
 #'
+#' # A binary outcome reports the risk difference and both log ratios.
+#' dat$yb <- rbinom(n, 1, plogis(-0.5 + 0.8 * z + 0.4 * x1))
+#' aipw(ps_mod, glm(yb ~ z * (x1 + x2), family = binomial(), data = dat))
+#'
+#' # Trimming: refit both models to the rows the trimmed scores keep.
+#' trimmed <- ps_trim(fitted(ps_mod), lower = 0.2, upper = 0.8)
+#' kept <- dat[!is_unit_trimmed(trimmed), ]
+#' aipw(
+#'   glm(z ~ x1 + x2, family = binomial(), data = kept),
+#'   lm(y ~ z * (x1 + x2), data = kept)
+#' )
+#'
 #' @references
+#' Robins JM, Rotnitzky A, Zhao LP. Estimation of regression coefficients when
+#' some regressors are not always observed. *Journal of the American
+#' Statistical Association*. 1994;89(427):846--866.
+#' \doi{10.1080/01621459.1994.10476818}
+#'
+#' Lunceford JK, Davidian M. Stratification and weighting via the propensity
+#' score in estimation of causal treatment effects: a comparative study.
+#' *Statistics in Medicine*. 2004;23(19):2937--2960. \doi{10.1002/sim.1903}
+#'
+#' Bang H, Robins JM. Doubly robust estimation in missing data and causal
+#' inference models. *Biometrics*. 2005;61(4):962--973.
+#' \doi{10.1111/j.1541-0420.2005.00377.x}
+#'
+#' Kang JDY, Schafer JL. Demystifying double robustness: a comparison of
+#' alternative strategies for estimating a population mean from incomplete
+#' data. *Statistical Science*. 2007;22(4):523--539. \doi{10.1214/07-STS227}
+#'
 #' Mao H, Li L, Greene T. Propensity score weighting analysis and treatment
 #' effect discovery. *Statistical Methods in Medical Research*.
 #' 2019;28(8):2439--2454. \doi{10.1177/0962280218781171}
 #'
-#' @seealso [ipw()] for the weighted-regression estimator, and [ps_trim()] and
+#' @seealso [ipw()] for the weighted-regression estimator,
+#'   [`augment()`][augment.aipw()] for the per-unit terms of the estimate,
+#'   [pool_ipw()] for pooling across imputations, and [ps_trim()] and
 #'   [ps_refit()] for trimming the sample first.
 #'
 #' @name aipw-methods

@@ -1,13 +1,50 @@
 # propensity (development version)
 
-* New `aipw()` method for a fitted binary propensity score model, an
-  augmented inverse probability weighted estimator that takes an unweighted
-  outcome model. It estimates the `"ate"`, `"att"`, `"atu"`, `"ato"`, `"atm"`,
-  and `"entropy"`, the last three as the augmented balancing-weight estimators
-  of Mao, Li, and Greene (2019). Its result answers to `tidy()`, `glance()`, and
-  `pool_ipw()` as an `ipw()` result does, and a new `augment()` method reports
-  each unit's propensity score, tilt, arm weight, and counterfactual
-  predictions.
+## New features
+
+* New `aipw()` method for a fitted binary propensity score model: an augmented
+  inverse probability weighted, doubly robust estimator that takes an outcome
+  model fit without weights and builds the weights from the propensity score
+  model itself.
+  * It estimates the `"ate"`, `"att"`, `"atu"`, `"ato"`, `"atm"`, and
+    `"entropy"`, the last three as the augmented balancing-weight estimators of
+    Mao, Li, and Greene (2019), and the `"att"` and `"atu"` in their sample
+    form. Both terms of each mean are normalized (the Hajek form).
+  * It accepts logit, probit, and cloglog propensity score models, and the
+    outcome models `ipw()` accepts for a binary exposure.
+  * Its standard errors come from the stacked estimating equations of both
+    models, solved by M-estimation with deli.
+  * A ratio whose augmented risk falls outside (0, 1) is reported as missing,
+    with a warning of class `propensity_aipw_contrast_warning`, and the other
+    effects are reported as usual.
+
+* `aipw()` returns an object of class `c("aipw", "ipw")`, built by
+  `causalgenerics::new_aipw()`, so it answers to the accessors and the
+  `tidy()`, `glance()`, `print()`, `as_marginal()`, and `as_conditional()`
+  methods an `ipw()` result answers to. `pool_ipw()` pools a set of them by
+  Rubin's rules into an `aipw_pooled` result.
+
+* New `augment()` method for `aipw()` results, which reports each unit's
+  propensity score, tilt, arm weight, and predictions under each exposure
+  level, from which the augmented means can be rebuilt.
+
+## Minor improvements and fixes
+
+* `augment()` on an `ipw()` or `aipw()` result now refuses a `data` frame
+  whose outcome column differs from the outcome the model was fit to, which is
+  what a frame holding the right rows in another order shows. It previously
+  returned residuals that paired the outcome of one observation with the
+  fitted value of a different one. The error has class
+  `propensity_augment_data_error`.
+
+## Documentation
+
+* `?ipw` has a new "Double robustness" section. A covariate-adjusted outcome
+  model makes `ipw()` doubly robust for the `"ate"` only, and only with an
+  intercept, the exposure, and a canonical link; the section explains why the
+  `"att"` is not, what the `"ato"`, `"atm"`, and `"entropy"` have instead, and
+  points to `aipw()`, which is doubly robust for the `"ate"`, `"att"`, and
+  `"atu"`.
 
 # propensity 0.2.0
 

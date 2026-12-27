@@ -35,6 +35,7 @@ propensity makes it easy to calculate propensity score weights and use them to e
 - Trimming and truncation of extreme propensity scores and weights
 - Calibration of estimated treatment probabilities
 - Inverse probability weighted estimation with standard errors that account for propensity score estimation
+- Augmented, doubly robust estimation for binary exposures, with an unweighted outcome model
 
 You can learn more in `vignette("propensity")`.
 
@@ -103,6 +104,16 @@ wts_dose <- wt_ate(ps_dose)
 msm <- lm(y_dose ~ a, data = dat, weights = wts_dose)
 ipw(ps_dose, msm)
 ```
+
+For a binary exposure, `aipw()` is the augmented counterpart of `ipw()`. It takes the same propensity score model and an outcome model fit *without* weights, builds the weights itself, and adds the weighted mean of the outcome model's residuals to its standardized predictions. For the ATE, ATT, and ATU the estimate is doubly robust: it is consistent when either the propensity score model or the outcome model is correctly specified. Fit the outcome model with the exposure interacted with every confounder:
+
+```{r usage-aipw}
+# The outcome model is fit without weights
+outcome_unweighted <- glm(y ~ z * x1, data = dat, family = binomial())
+aipw(ps_mod, outcome_unweighted)
+```
+
+`aipw()` estimates the same six estimands as `ipw()` for a binary exposure, with standard errors from the same stacked M-estimation, and its results answer to the same `tidy()`, `glance()`, `augment()`, and `pool_ipw()`.
 
 ## Estimands
 

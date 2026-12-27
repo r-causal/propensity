@@ -232,6 +232,42 @@
 #' model predictions** in [ps_tilt()] before taking such an average of a model fit
 #' for anything other than `"ate"`.
 #'
+#' ## Double robustness
+#'
+#' An outcome model adjusted for the confounders makes `ipw()` doubly robust,
+#' consistent when either model is correctly specified, only for the `"ate"`,
+#' and only when the outcome model has an intercept, contains the exposure, and
+#' uses its family's canonical link: the identity link for a gaussian model and
+#' the logit link for a binomial or quasibinomial one. The weighted score
+#' equations of such a model set the weighted mean of its residuals to zero
+#' within each exposure level, so the standardized predictions are the
+#' augmented estimate (Kang and Schafer, 2007). Under a log, identity, probit,
+#' or cloglog link for a binomial outcome the score equations do not do that,
+#' and the estimate is consistent when the outcome model is right but not when
+#' only the propensity score model is.
+#'
+#' The `"att"` is not doubly robust in general. With a canonical link the
+#' estimate is consistent when the propensity score model is right, but the
+#' predictions are standardized over the fitted propensity scores, the tilt
+#' of the `"att"`, so a misspecified propensity score model moves the
+#' population they are averaged over even when the outcome model is right. The
+#' exception is a logistic propensity score model with an intercept when each
+#' arm's outcome prediction is linear in that model's covariates: the score
+#' equations of such a model make the fitted scores sum each covariate as the
+#' observed exposure does, so the standardization reaches the treated
+#' population anyway.
+#'
+#' The `"ato"`, `"atm"`, and `"entropy"` define their target populations by
+#' the propensity score. With a canonical link the estimate is consistent for
+#' the estimand when the propensity score model is right, and when only the
+#' outcome model is, for the population the fitted propensity score model
+#' defines. That is the property [aipw()] has for them too.
+#'
+#' [aipw()] is doubly robust for the `"ate"`, `"att"`, and `"atu"` under any
+#' link it supports, and takes an outcome model fit without weights; the
+#' **Double robustness** table in [aipw()] sets out the weaker property of the
+#' other three estimands.
+#'
 #' # Effect measures
 #'
 #' A binary or categorical exposure reports the counterfactual mean at each
@@ -1504,6 +1540,10 @@
 #' Lunceford JK, Davidian M. Stratification and weighting via the propensity
 #' score in estimation of causal treatment effects: a comparative study.
 #' *Statistics in Medicine*. 2004;23(19):2937--2960. \doi{10.1002/sim.1903}
+#'
+#' Kang JDY, Schafer JL. Demystifying double robustness: a comparison of
+#' alternative strategies for estimating a population mean from incomplete
+#' data. *Statistical Science*. 2007;22(4):523--539. \doi{10.1214/07-STS227}
 #'
 #' Williamson EJ, Forbes A, White IR. Variance reduction in randomised trials by
 #' inverse probability weighting using the propensity score. *Statistics in

@@ -24,6 +24,8 @@ them to estimate causal effects. It supports:
 - Calibration of estimated treatment probabilities
 - Inverse probability weighted estimation with standard errors that
   account for propensity score estimation
+- Augmented, doubly robust estimation for binary exposures, with an
+  unweighted outcome model
 
 You can learn more in `vignette("propensity")`.
 
@@ -140,6 +142,45 @@ ipw(ps_dose, msm)
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 ```
+
+For a binary exposure, `aipw()` is the augmented counterpart of `ipw()`.
+It takes the same propensity score model and an outcome model fit
+*without* weights, builds the weights itself, and adds the weighted mean
+of the outcome model’s residuals to its standardized predictions. For
+the ATE, ATT, and ATU the estimate is doubly robust: it is consistent
+when either the propensity score model or the outcome model is correctly
+specified. Fit the outcome model with the exposure interacted with every
+confounder:
+
+``` r
+# The outcome model is fit without weights
+outcome_unweighted <- glm(y ~ z * x1, data = dat, family = binomial())
+aipw(ps_mod, outcome_unweighted)
+#> Augmented Inverse Probability Weight Estimator
+#> Estimand: ATE 
+#> Effects: marginal (population-averaged) 
+#> 
+#> Weight Estimator:
+#>   Call: glm(formula = z ~ x1, family = binomial(), data = dat) 
+#> 
+#> Outcome Model (unweighted):
+#>   Call: glm(formula = y ~ z * x1, family = binomial(), data = dat) 
+#> 
+#> Marginal estimates:
+#>                estimate  std.err       z  ci.lower ci.upper conf.level p.value    
+#> mean 0         0.439860 0.050651  8.6842 0.3405863  0.53913       0.95 < 2e-16 ***
+#> mean 1         0.582285 0.048699 11.9569 0.4868379  0.67773       0.95 < 2e-16 ***
+#> rd 1 vs 0      0.142426 0.070198  2.0289 0.0048402  0.28001       0.95 0.04247 *  
+#> log(rr) 1 vs 0 0.280505 0.142191  1.9727 0.0018159  0.55919       0.95 0.04853 *  
+#> log(or) 1 vs 0 0.573894 0.286694  2.0018 0.0119832  1.13580       0.95 0.04531 *  
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+```
+
+`aipw()` estimates the same six estimands as `ipw()` for a binary
+exposure, with standard errors from the same stacked M-estimation, and
+its results answer to the same `tidy()`, `glance()`, `augment()`, and
+`pool_ipw()`.
 
 ## Estimands
 
