@@ -336,6 +336,14 @@
   `propensity_ipw_data_mismatch_error`. 0.1.0 paired the rows by position and
   returned an estimate of no analysis without a condition.
 
+* `ipw()` refuses an outcome model whose exposure is coded differently from
+  the propensity score model's, other than a factor, character, or logical
+  exposure against the 0 and 1 that indicate its second level, with
+  `propensity_ipw_rows_mismatch_error`. 0.1.0 set the outcome model's exposure
+  to the propensity score model's values and so reported the means at the
+  wrong exposure values, and a difference scaled by the coding as well under
+  -1 and 1.
+
 * Categorical weights are faster to compute.
 
 * `print()` of an `ipw` result formats its columns correctly, and p-values

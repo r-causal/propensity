@@ -158,9 +158,16 @@ tolerance of \code{1e-10}, read against no less than a hundredth of the
 column's largest magnitude, and predictions against the size of the terms
 they sum, so a round trip through text does not count as a difference,
 nor do columns such as \code{poly()} or \code{splines::ns()} computed again from the
-round-tripped values. A variable coded one way in one fit and relabeled
-one to one in the other, such as an exposure coded \code{"a"} and \code{"b"} against
-0 and 1, is the same variable.
+round-tripped values. A covariate coded one way in one fit and another way
+in the other is the same covariate when the two codings are a strictly
+monotone function of each other, such as a centered or rescaled number,
+or, where its values repeat, pair one to one, such as a relabeled factor.
+The exposure is held to more, since the counterfactual designs set it to
+the values the propensity score model was fit to: the outcome model's
+exposure has to hold the same values, the same levels under other labels
+in the same order, or, for a factor, character, or logical exposure, the 0
+and 1 that indicate its second level. An exposure coded 1 and 2, or -1 and
+1, against 0 and 1 is refused.
 
 When the outcome model dropped rows the propensity score model kept, as a
 missing outcome does, the propensity score model's equations were solved

@@ -14,23 +14,21 @@
 # model together, and each caller names the condition class its own users are
 # told about.
 
-# Which rows of two columns hold different values. Numbers are compared to a
-# relative tolerance rather than exactly, since a round trip through text can
-# move a value by a few units in its last place without making it another
-# unit's. The tolerance is read against each value's own magnitude, so that a
-# covariate near 1e9 is told apart from its neighbors, but never against less
-# than a hundredth of the column's largest magnitude: a column derived from the
-# round-tripped values, such as a `poly()` or `ns()` basis or `log(w)` for `w`
-# near 1, carries rounding on the scale of the column into entries near zero.
-# `scale` is a further floor for each row, for values that are sums of terms
-# larger than themselves. Anything else is compared as the text it prints as, which reads a factor by
-# its levels rather than by the integer codes two codings of the same values
-# can disagree on. Two columns whose text differs can still be one variable
-# under two labelings, such as an exposure coded `"a"` and `"b"` in one fit and
-# 0 and 1 in the other; values that pair one to one, each value of one column
-# with a single value of the other and the reverse, are that, and differ in no
-# row. Matrix columns, such as a `poly()` term's, differ in a row where any of
-# their columns does. A missing value matches only another missing value.
+# Which rows of two columns hold different values, read as they are, with no
+# allowance for a recoding. Numbers are compared to a relative tolerance rather
+# than exactly, since a round trip through text can move a value by a few units
+# in its last place without making it another unit's. The tolerance is read
+# against each value's own magnitude, so that a covariate near 1e9 is told
+# apart from its neighbors, but never against less than a hundredth of the
+# column's largest magnitude: a column derived from the round-tripped values,
+# such as a `poly()` or `ns()` basis or `log(w)` for `w` near 1, carries
+# rounding on the scale of the column into entries near zero. `scale` is a
+# further floor for each row, for values that are sums of terms larger than
+# themselves. Dates, date-times, and time differences are compared as the
+# numbers they hold. Anything else is compared as the text it prints as, which
+# reads a factor by its levels rather than by its integer codes. Matrix
+# columns, such as a `poly()` term's, differ in a row where any of their
+# columns does. A missing value matches only another missing value.
 rows_values_differ <- function(x, y, tolerance = 1e-10, scale = NULL) {
   n <- NROW(x)
   if (!identical(NROW(y), n)) {
@@ -54,11 +52,9 @@ rows_values_differ <- function(x, y, tolerance = 1e-10, scale = NULL) {
     return(rep(FALSE, n))
   }
 
-  numeric_pair <- (is.numeric(x) || is.logical(x)) &&
-    (is.numeric(y) || is.logical(y))
-  if (numeric_pair) {
-    x <- as.double(x)
-    y <- as.double(y)
+  x <- rows_as_number(x)
+  y <- rows_as_number(y)
+  if (is.double(x) && is.double(y)) {
     present <- !is.na(x) & !is.na(y)
     magnitude <- pmax(abs(x), abs(y))
     column_floor <- if (any(present)) 1e-2 * max(magnitude[present]) else 0
@@ -76,21 +72,154 @@ rows_values_differ <- function(x, y, tolerance = 1e-10, scale = NULL) {
   present <- !is.na(x) & !is.na(y)
   differs <- xor(is.na(x), is.na(y))
   differs[present] <- x[present] != y[present]
+  differs
+}
 
-  if (any(differs[present]) && !any(xor(is.na(x), is.na(y)))) {
-    pairs <- unique(data.frame(x = x[present], y = y[present]))
-    one_to_one <- !anyDuplicated(pairs$x) && !anyDuplicated(pairs$y)
-    if (one_to_one) {
-      return(rep(FALSE, n))
+# A column as the numbers it holds where it holds numbers: numeric and logical
+# vectors, dates, date-times, and time differences. Anything else is returned
+# as it is, to be compared as text.
+rows_as_number <- function(x) {
+  if (inherits(x, "POSIXlt")) {
+    x <- as.POSIXct(x)
+  }
+  if (
+    is.numeric(x) ||
+      is.logical(x) ||
+      inherits(x, c("Date", "POSIXct", "difftime"))
+  ) {
+    return(as.double(unclass(x)))
+  }
+  x
+}
+
+# Whether two columns that differ in value are one covariate under two codings.
+# A model reads a covariate however it is coded, so a recoding changes no unit:
+# numbers that are a strictly monotone function of each other, in the same or
+# exactly the reverse order with ties in the same rows, such as a covariate
+# centered or rescaled in one fit, or values that pair one to one, each value
+# of one column with a single value of the other and the reverse, such as a
+# factor relabeled. A one-to-one pairing says something only where values
+# repeat: every pairing of distinct values is one to one, including a
+# shuffled identifier, so it is read only where the distinct values number at
+# most half the rows. Missing values have to sit in the same rows.
+rows_recoded <- function(x, y) {
+  if (is.matrix(x) || is.matrix(y)) {
+    x <- as.matrix(x)
+    y <- as.matrix(y)
+    if (!identical(ncol(x), ncol(y))) {
+      return(FALSE)
+    }
+    return(all(vapply(
+      seq_len(ncol(x)),
+      function(j) {
+        !any(rows_values_differ(x[, j], y[, j])) ||
+          rows_recoded(x[, j], y[, j])
+      },
+      logical(1)
+    )))
+  }
+
+  if (!is.atomic(x) || !is.atomic(y) || !identical(length(x), length(y))) {
+    return(FALSE)
+  }
+  x <- rows_as_number(x)
+  y <- rows_as_number(y)
+  if (!identical(is.na(x), is.na(y))) {
+    return(FALSE)
+  }
+  present <- !is.na(x)
+  x <- x[present]
+  y <- y[present]
+  if (length(x) == 0) {
+    return(TRUE)
+  }
+
+  if (is.double(x) && is.double(y)) {
+    rank_x <- rank(x, ties.method = "min")
+    if (
+      identical(rank_x, rank(y, ties.method = "min")) ||
+        identical(rank_x, rank(-y, ties.method = "min"))
+    ) {
+      return(TRUE)
     }
   }
 
-  differs
+  rows_one_to_one(x, y)
+}
+
+# Whether the values of two columns pair one to one, read only where values
+# repeat, as `rows_recoded()` describes.
+rows_one_to_one <- function(x, y) {
+  x <- as.character(x)
+  y <- as.character(y)
+  if (length(unique(x)) > length(x) / 2) {
+    return(FALSE)
+  }
+  pairs <- unique(data.frame(x = x, y = y))
+  !anyDuplicated(pairs$x) && !anyDuplicated(pairs$y)
+}
+
+# Whether two columns that differ in value are one exposure, or one outcome,
+# under two codings an estimator reads alike. The counterfactual designs set the
+# exposure to the propensity score model's values, so an outcome model fit to
+# it coded another way, such as 1 and 2 against 0 and 1, would be read at
+# values it never saw, and a relabeling is no recoding here. What is read alike
+# is the same levels under other labels in the same order, such as a factor
+# against a logical, and a two-level factor, character, or logical column
+# against the 0 and 1 that indicate its second level, which is the coding a
+# binary fit gives it. Missing values have to sit in the same rows.
+rows_same_coding <- function(x, y) {
+  if (!is.atomic(x) || !is.atomic(y) || !identical(length(x), length(y))) {
+    return(FALSE)
+  }
+  if (!identical(is.na(x), is.na(y))) {
+    return(FALSE)
+  }
+  present <- !is.na(x)
+  x <- x[present]
+  y <- y[present]
+
+  x_codes <- rows_level_codes(x)
+  y_codes <- rows_level_codes(y)
+  if (!is.null(x_codes) && !is.null(y_codes)) {
+    return(identical(x_codes, y_codes))
+  }
+  if (!is.null(x_codes) && is.numeric(y)) {
+    return(rows_is_focal_indicator(x_codes, y))
+  }
+  if (!is.null(y_codes) && is.numeric(x)) {
+    return(rows_is_focal_indicator(y_codes, x))
+  }
+  FALSE
+}
+
+# The position of each value among a labeled column's levels: a factor's own
+# order, `FALSE` before `TRUE`, and the sorted values of a character vector.
+# A numeric column has no levels to read and gives `NULL`.
+rows_level_codes <- function(x) {
+  if (is.factor(x)) {
+    return(as.integer(droplevels(x)))
+  }
+  if (is.logical(x)) {
+    return(as.integer(x) + 1L)
+  }
+  if (is.character(x)) {
+    return(match(x, sort(unique(x))))
+  }
+  NULL
+}
+
+rows_is_focal_indicator <- function(codes, indicator) {
+  length(unique(codes)) <= 2 &&
+    all(indicator %in% c(0, 1)) &&
+    identical(as.double(codes == 2L), as.double(indicator))
 }
 
 # Whether two fits made to the same number of rows hold the same units in the
 # same order, read from the variables both model frames hold, the exposure
-# among them. A name in parentheses is a column the frame adds itself, such as
+# among them. A covariate may be coded another way in each fit, as
+# `rows_recoded()` describes; the exposure, the weight model's response, only
+# in the ways `rows_same_coding()` describes. A name in parentheses is a column the frame adds itself, such as
 # `(weights)`, rather than a variable either model reads. Fits to different
 # numbers of rows are left to the checks that report the counts, and a fit
 # whose frame cannot be rebuilt to the check that reports that. `wt_frame` is
@@ -120,12 +249,19 @@ check_model_rows <- function(
     return(invisible(TRUE))
   }
 
+  exposure <- names(frames$wt)[[1]]
   shared <- intersect(names(frames$wt), names(frames$outcome))
   shared <- shared[!startsWith(shared, "(")]
 
   for (column in shared) {
-    differs <- rows_values_differ(frames$wt[[column]], frames$outcome[[column]])
+    x <- frames$wt[[column]]
+    y <- frames$outcome[[column]]
+    differs <- rows_values_differ(x, y)
     if (!any(differs)) {
+      next
+    }
+    is_exposure <- identical(column, exposure)
+    if (if (is_exposure) rows_same_coding(x, y) else rows_recoded(x, y)) {
       next
     }
 
@@ -135,9 +271,18 @@ check_model_rows <- function(
         "{.arg wt_mod} and {.arg outcome_mod} must be fit to the same rows.",
         x = "Both were fit to {n_wt} observations, but {.val {column}} \\
         differs between them in {n_differ} of those rows.",
-        i = "The two fits must hold the same units in the same order. Rows \\
-        sorted differently, or a different sample of the same size, are the \\
-        usual causes.",
+        i = if (is_exposure) {
+          "The two fits must hold the same units in the same order, with the \\
+          exposure coded the same way. Rows sorted differently, a different \\
+          sample of the same size, or an exposure recoded in one fit, such as \\
+          1 and 2 against 0 and 1, are the usual causes: the counterfactual \\
+          designs set the exposure to the values {.arg wt_mod} was fit to."
+        } else {
+          "The two fits must hold the same units in the same order. Rows \\
+          sorted differently, a different sample of the same size, or a \\
+          variable recoded in one fit in a way that is not one to one are the \\
+          usual causes."
+        },
         i = "Fit both models to the same data frame, or supply as {.arg .data} \\
         the data frame the outcome model was fit to."
       ),
@@ -204,7 +349,7 @@ check_outcome_data_rows <- function(
 
   checks <- list(
     list(
-      differs = rows_values_differ(outcome, fitted_response),
+      differs = rows_coded_differ(outcome, fitted_response),
       what = "its outcome values differ from the ones {.arg outcome_mod} was \\
       fit to"
     ),
@@ -241,4 +386,14 @@ check_outcome_data_rows <- function(
   }
 
   invisible(TRUE)
+}
+
+# The rows in which a column differs from another, unless the two are one
+# variable under codings `rows_same_coding()` reads alike.
+rows_coded_differ <- function(x, y) {
+  differs <- rows_values_differ(x, y)
+  if (any(differs) && rows_same_coding(x, y)) {
+    return(rep(FALSE, length(differs)))
+  }
+  differs
 }
