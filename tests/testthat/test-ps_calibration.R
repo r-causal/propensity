@@ -1397,48 +1397,39 @@ test_that("isotonic calibration leaves a unit with no exposure uncalibrated", {
   expect_false(anyNA(calibrated[-3]))
 })
 
-# What calibration does with a matrix of scores ------------------------------
+# What calibration does with an array of scores -----------------------------
 
-# The route through `ps_calibrate()` reads `ps` as one score per unit. A matrix
-# of scores, the shape the categorical routes take, has no reading here: with
-# one column it is flattened and its dimensions are dropped without a word, and
-# with more than one the length check reports a count of cells against a count
-# of units. Neither tells the caller that the shape is what is wrong. The same
-# error the function already raises for a `ps` that is not a numeric vector is
-# the answer a matrix deserves too.
+# The route through `ps_calibrate()` reads one score per unit, or a matrix of
+# scores with one column per level of the exposure, which
+# `test-ps_calibration-categorical.R` pins. An array of three or more
+# dimensions is neither, and the error the function already raises for a
+# `.propensity` that is not a numeric vector is the answer it deserves.
 
-test_that("ps_calibrate refuses a matrix of propensity scores", {
+test_that("ps_calibrate refuses an array of three or more dimensions", {
   skip_on_cran()
   exposure <- c(0, 1, 0, 1)
-  one_column <- matrix(c(0.2, 0.4, 0.6, 0.8), ncol = 1)
-  two_columns <- cbind(c(0.2, 0.4, 0.6, 0.8), c(0.8, 0.6, 0.4, 0.2))
+  scores <- array(c(0.2, 0.4, 0.6, 0.8), dim = c(2, 1, 2))
 
   expect_error(
-    ps_calibrate(one_column, exposure, smooth = FALSE),
-    class = "propensity_type_error"
-  )
-  expect_error(
-    ps_calibrate(two_columns, exposure, smooth = FALSE),
+    ps_calibrate(scores, exposure, smooth = FALSE),
     class = "propensity_type_error"
   )
 })
 
-test_that("ps_calibrate reports a matrix of propensity scores informatively", {
+test_that("ps_calibrate reports an array of propensity scores informatively", {
   skip_on_cran()
   expect_propensity_error(
     ps_calibrate(
-      cbind(c(0.2, 0.4, 0.6, 0.8), c(0.8, 0.6, 0.4, 0.2)),
+      array(c(0.2, 0.4, 0.6, 0.8), dim = c(2, 1, 2)),
       c(0, 1, 0, 1),
       smooth = FALSE
     )
   )
 })
 
-# The contrast to the matrix above: a data frame of predicted probabilities is
-# the shape a fitted model's predictions arrive in, and calibration reduces it
-# to one column the way trimming and truncation do rather than refusing it. A
-# matrix carries no such route, since `.propensity_col` and the announcement
-# both belong to the frame methods.
+# A data frame of predicted probabilities is the shape a fitted model's
+# predictions arrive in, and for a binary exposure calibration reduces it to one
+# column the way trimming and truncation do.
 test_that("ps_calibrate reads a data frame of propensity scores", {
   scores <- data.frame(a = c(0.2, 0.4, 0.6, 0.8), b = c(0.8, 0.6, 0.4, 0.2))
   exposure <- c(0, 1, 0, 1)
@@ -1477,10 +1468,8 @@ test_that("ps_calibrate accepts a one-dimensional array of propensity scores", {
 # else the rename moves, it must not move what a call that names nothing
 # returns.
 #
-# Unlike `ps_trim()` and `ps_trunc()`, `ps_calibrate()` is a plain function
-# rather than a generic, so there is no dispatch to preserve. What stands in
-# for the dispatch pins is the refusal of a matrix of scores, which names the
-# argument and so has to follow the rename.
+# The refusal of an array of scores names the argument, so it has to follow the
+# rename too.
 
 calib_rename_scores <- function() {
   c(0.10, 0.18, 0.27, 0.35, 0.44, 0.52, 0.61, 0.69, 0.78, 0.86, 0.92, 0.96)
@@ -1585,11 +1574,11 @@ test_that("ps_calibrate() refuses the propensity scores under both names", {
   expect_match(msg, "`ps`", fixed = TRUE)
 })
 
-test_that("ps_calibrate() names .propensity when refusing a matrix of scores", {
+test_that("ps_calibrate() names .propensity when refusing an array of scores", {
   skip_on_cran()
   err <- expect_error(
     ps_calibrate(
-      .propensity = matrix(calib_rename_scores(), nrow = 6),
+      .propensity = array(calib_rename_scores(), dim = c(6, 1, 2)),
       .exposure = calib_rename_exposure()[1:6],
       method = "logistic",
       smooth = FALSE

@@ -1,0 +1,614 @@
+# Calibrating a matrix of propensity scores ----------------------------------
+
+# A categorical exposure is described by one column of scores per level, and
+# calibrating it returns a matrix of the same shape whose rows are still
+# probability vectors. The tests below pin the class that comes back and what it
+# records, the temperature scaling it is computed by, the rows it leaves
+# missing, and the routes that lead to it from a data frame or send a matrix of
+# a binary exposure to the binary path instead.
+
+calib_softmax <- function(z) {
+  e <- exp(z - apply(z, 1, max))
+  e / rowSums(e)
+}
+
+# Scores for a three-level exposure drawn from softmax(eta), reported as
+# softmax(eta * scale). A scale above 1 makes the scores overconfident and one
+# below 1 makes them too timid; the temperature that undoes it is the scale
+# itself, since softmax(log(softmax(eta * scale)) / scale) is softmax(eta).
+calib_matrix_data <- function(n = 300, scale = 1, seed = 20251226) {
+  withr::local_seed(seed)
+  x1 <- stats::rnorm(n)
+  x2 <- stats::rnorm(n)
+  eta <- cbind(0, 0.8 * x1 - 0.4 * x2, -0.6 * x1 + 0.7 * x2)
+  truth <- calib_softmax(eta)
+  cumulative <- t(apply(truth, 1, cumsum))
+  u <- stats::runif(n)
+  exposure <- factor(
+    c("a", "b", "c")[1 + rowSums(u > cumulative[, 1:2])],
+    levels = c("a", "b", "c")
+  )
+
+  scores <- calib_softmax(eta * scale)
+  colnames(scores) <- levels(exposure)
+
+  list(scores = scores, exposure = exposure, truth = truth)
+}
+
+# An independent maximum likelihood fit of the temperature. A multinomial logit
+# with one coefficient on a covariate that varies by level is a Poisson model of
+# the level indicators with a fixed effect for each unit, so `glm()` fits the
+# inverse temperature without any of the code under test.
+calib_temperature_oracle <- function(scores, exposure) {
+  n <- nrow(scores)
+  k <- ncol(scores)
+  long <- data.frame(
+    unit = factor(rep(seq_len(n), times = k)),
+    log_score = as.vector(log(pmax(scores, 1e-12))),
+    chosen = as.vector(outer(as.integer(exposure), seq_len(k), `==`)) * 1
+  )
+  fit <- stats::glm(
+    chosen ~ 0 + unit + log_score,
+    family = stats::poisson(),
+    data = long,
+    control = stats::glm.control(epsilon = 1e-12, maxit = 100)
+  )
+
+  1 / unname(stats::coef(fit)[["log_score"]])
+}
+
+calib_values <- function(x) {
+  out <- unclass(x)
+  attr(out, "ps_calib_meta") <- NULL
+  out
+}
+
+test_that("ps_calibrate() returns a ps_calib_matrix for a categorical exposure", {
+  fx <- calib_matrix_data()
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "temperature")
+
+  expect_s3_class(
+    calibrated,
+    c("ps_calib_matrix", "ps_calib", "matrix"),
+    exact = TRUE
+  )
+  expect_identical(dim(calibrated), dim(fx$scores))
+  expect_identical(colnames(calibrated), levels(fx$exposure))
+
+  meta <- ps_calib_meta(calibrated)
+  expect_identical(meta$method, "temperature")
+  expect_true(is.numeric(meta$temperature) && length(meta$temperature) == 1)
+  expect_true(meta$is_matrix)
+  expect_identical(meta$n_obs, nrow(fx$scores))
+  expect_true(is_ps_calibrated(calibrated))
+})
+
+test_that("temperature scaling is the default for a matrix of scores", {
+  fx <- calib_matrix_data()
+
+  expect_identical(
+    ps_calibrate(fx$scores, fx$exposure),
+    ps_calibrate(fx$scores, fx$exposure, method = "temperature")
+  )
+})
+
+test_that("temperature scaling divides the log scores by the fitted temperature", {
+  fx <- calib_matrix_data(scale = 1.5)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  temperature <- ps_calib_meta(calibrated)$temperature
+
+  expected <- calib_softmax(log(fx$scores) / temperature)
+  expect_equal(calib_values(calibrated), expected, tolerance = 1e-12)
+})
+
+test_that("the temperature is the maximum likelihood fit", {
+  fx <- calib_matrix_data(n = 200, scale = 1.7)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  expect_equal(
+    ps_calib_meta(calibrated)$temperature,
+    calib_temperature_oracle(fx$scores, fx$exposure),
+    tolerance = 1e-6
+  )
+})
+
+# Scores made as softmax(eta * 2) are twice as confident as the truth, and a
+# temperature of 2 undoes that; scores made as softmax(eta / 2) are half as
+# confident, and a temperature of 1/2 undoes it. Over 2000 units the fitted
+# temperature has a standard deviation of about 4 percent of its value, so a
+# 15 percent tolerance is more than three standard deviations wide.
+test_that("temperature scaling recovers the temperature that miscalibrated the scores", {
+  overconfident <- calib_matrix_data(n = 2000, scale = 2)
+  timid <- calib_matrix_data(n = 2000, scale = 0.5)
+  true_scores <- calib_matrix_data(n = 2000, scale = 1)
+
+  temperature_of <- function(fx) {
+    ps_calib_meta(ps_calibrate(fx$scores, fx$exposure))$temperature
+  }
+
+  expect_equal(temperature_of(overconfident), 2, tolerance = 0.15)
+  expect_equal(temperature_of(timid), 0.5, tolerance = 0.15)
+  expect_equal(temperature_of(true_scores), 1, tolerance = 0.15)
+})
+
+test_that("calibrated rows sum to one and every cell lies inside the unit interval", {
+  fx <- calib_matrix_data(scale = 2)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  values <- calib_values(calibrated)
+
+  expect_true(all(abs(rowSums(values) - 1) < 1e-6))
+  expect_true(all(values > 0 & values < 1))
+})
+
+# A separated multinomial fit reports cells of exactly 0 and 1. Calibration
+# reads them, as the binary path does, and returns scores strictly inside the
+# interval, including for units whose observed level was given a score of 0.
+test_that("calibration reads scores of exactly 0 and 1 and returns interior scores", {
+  fx <- calib_matrix_data()
+  scores <- fx$scores
+  scores[1:5, ] <- rep(c(1, 0, 0), each = 5)
+  scores[6:8, ] <- rep(c(0, 0, 1), each = 3)
+
+  calibrated <- ps_calibrate(scores, fx$exposure)
+  values <- calib_values(calibrated)
+
+  expect_true(all(abs(rowSums(values) - 1) < 1e-6))
+  expect_true(all(values > 0 & values < 1))
+})
+
+test_that("columns are matched to the exposure levels by name", {
+  fx <- calib_matrix_data(scale = 1.5)
+  shuffled <- fx$scores[, c("c", "a", "b")]
+
+  from_shuffled <- ps_calibrate(shuffled, fx$exposure)
+  from_ordered <- ps_calibrate(fx$scores, fx$exposure)
+
+  expect_identical(colnames(from_shuffled), levels(fx$exposure))
+  expect_equal(
+    calib_values(from_shuffled),
+    calib_values(from_ordered),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    ps_calib_meta(from_shuffled),
+    ps_calib_meta(from_ordered),
+    tolerance = 1e-12
+  )
+})
+
+test_that("predicted probability columns named .pred_<level> are matched", {
+  fx <- calib_matrix_data()
+  predicted <- fx$scores
+  colnames(predicted) <- paste0(".pred_", colnames(predicted))
+
+  expect_equal(
+    unname(calib_values(ps_calibrate(predicted, fx$exposure))),
+    unname(calib_values(ps_calibrate(fx$scores, fx$exposure))),
+    tolerance = 1e-12
+  )
+})
+
+# A row with a missing cell has no probability vector to rescale, so it comes
+# back missing and takes no part in the fit. A unit with a missing exposure but
+# a complete row tells the fit nothing, so it is left out of the fit, and is
+# still rescaled by the temperature the other units chose, as the logistic
+# binary path reads such a unit off its curve.
+test_that("incomplete rows come back missing and take no part in the fit", {
+  fx <- calib_matrix_data(scale = 1.5)
+  scores <- fx$scores
+  scores[3, 2] <- NA
+  scores[7, ] <- NA
+
+  calibrated <- ps_calibrate(scores, fx$exposure)
+  values <- calib_values(calibrated)
+
+  expect_true(all(is.na(values[c(3, 7), ])))
+  expect_false(anyNA(values[-c(3, 7), ]))
+
+  without <- ps_calibrate(fx$scores[-c(3, 7), ], fx$exposure[-c(3, 7)])
+  expect_equal(
+    ps_calib_meta(calibrated)$temperature,
+    ps_calib_meta(without)$temperature,
+    tolerance = 1e-10
+  )
+  expect_equal(
+    values[-c(3, 7), ],
+    calib_values(without),
+    tolerance = 1e-10
+  )
+})
+
+test_that("a unit with a missing exposure is rescaled but not fit", {
+  fx <- calib_matrix_data(scale = 1.5)
+  exposure <- fx$exposure
+  exposure[c(2, 9)] <- NA
+
+  calibrated <- ps_calibrate(fx$scores, exposure)
+  without <- ps_calibrate(fx$scores[-c(2, 9), ], fx$exposure[-c(2, 9)])
+  temperature <- ps_calib_meta(calibrated)$temperature
+
+  expect_equal(
+    temperature,
+    ps_calib_meta(without)$temperature,
+    tolerance = 1e-10
+  )
+  expect_false(anyNA(calib_values(calibrated)))
+  expect_equal(
+    calib_values(calibrated)[c(2, 9), ],
+    calib_softmax(log(fx$scores[c(2, 9), ]) / temperature),
+    tolerance = 1e-12
+  )
+})
+
+test_that("a data frame of scores for a categorical exposure is read as a matrix", {
+  fx <- calib_matrix_data(scale = 1.5)
+
+  expect_identical(
+    ps_calibrate(as.data.frame(fx$scores), fx$exposure),
+    ps_calibrate(fx$scores, fx$exposure)
+  )
+})
+
+# A matrix of scores for a binary exposure is read on the binary path, the way
+# a data frame of the same scores is: the second column of two, or the only
+# column of one, under the binary defaults.
+test_that("a matrix of scores for a binary exposure is read on the binary path", {
+  ps <- c(0.2, 0.4, 0.6, 0.8, 0.3, 0.7)
+  exposure <- c(0, 1, 0, 1, 1, 0)
+  two_columns <- cbind(control = 1 - ps, treated = ps)
+  one_column <- matrix(ps, ncol = 1)
+
+  expect_identical(
+    ps_calibrate(two_columns, exposure, smooth = FALSE),
+    ps_calibrate(ps, exposure, smooth = FALSE)
+  )
+  expect_identical(
+    ps_calibrate(one_column, exposure, smooth = FALSE),
+    ps_calibrate(ps, exposure, smooth = FALSE)
+  )
+  expect_identical(
+    ps_calibrate(two_columns, exposure, method = "isoreg"),
+    ps_calibrate(ps, exposure, method = "isoreg")
+  )
+})
+
+test_that("a truncated score matrix is calibrated from the scores it holds", {
+  fx <- calib_matrix_data(scale = 1.5)
+  truncated <- ps_trunc(fx$scores, lower = 0.05, .exposure = fx$exposure)
+
+  calibrated <- ps_calibrate(truncated, fx$exposure)
+  plain <- unclass(truncated)
+  attr(plain, "ps_trunc_meta") <- NULL
+
+  expect_identical(calibrated, ps_calibrate(plain, fx$exposure))
+})
+
+# Refusals on the matrix path ------------------------------------------------
+
+test_that("the matrix path refuses what it cannot read", {
+  fx <- calib_matrix_data()
+
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "logistic"),
+    class = "propensity_method_error"
+  )
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, smooth = FALSE),
+    class = "propensity_unsupported_arg_error"
+  )
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, .focal_level = "a"),
+    class = "propensity_unsupported_arg_error"
+  )
+  expect_error(
+    ps_calibrate(fx$scores),
+    class = "propensity_missing_arg_error"
+  )
+  expect_error(
+    ps_calibrate(fx$scores[, 1, drop = FALSE], fx$exposure),
+    class = "propensity_matrix_dims_error"
+  )
+  expect_error(
+    ps_calibrate(fx$scores * 2, fx$exposure),
+    class = "propensity_matrix_sum_error"
+  )
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "platt"),
+    class = "rlang_error"
+  )
+})
+
+test_that("a calibrated score matrix is not calibrated again", {
+  fx <- calib_matrix_data()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  expect_error(
+    ps_calibrate(calibrated, fx$exposure),
+    class = "propensity_already_calibrated_error"
+  )
+})
+
+# These two methods are accepted by the argument check and not yet computed.
+test_that("the multinomial and isotonic matrix methods are not yet available", {
+  fx <- calib_matrix_data()
+
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+    class = "propensity_not_implemented_error"
+  )
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "isoreg"),
+    class = "propensity_not_implemented_error"
+  )
+})
+
+test_that("refusals on the matrix path name ps_calibrate()", {
+  fx <- calib_matrix_data()
+
+  expect_identical(
+    condition_call_name(
+      ps_calibrate(fx$scores, fx$exposure, method = "logistic")
+    ),
+    "ps_calibrate"
+  )
+  expect_identical(
+    condition_call_name(
+      ps_calibrate(as.data.frame(fx$scores), fx$exposure, smooth = TRUE)
+    ),
+    "ps_calibrate"
+  )
+  expect_identical(
+    condition_call_name(ps_calibrate(fx$scores[, 1:2], fx$exposure)),
+    "ps_calibrate"
+  )
+})
+
+test_that("the matrix path reports its refusals informatively", {
+  fx <- calib_matrix_data()
+
+  expect_propensity_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "logistic")
+  )
+  expect_propensity_error(ps_calibrate(fx$scores, fx$exposure, smooth = FALSE))
+  expect_propensity_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
+})
+
+# The ps_calib_matrix class ---------------------------------------------------
+
+calib_small_matrix <- function() {
+  exposure <- factor(c("a", "b", "c", "a", "b", "c", "a", "c"))
+  scores <- rbind(
+    c(0.60, 0.25, 0.15),
+    c(0.20, 0.50, 0.30),
+    c(0.10, 0.30, 0.60),
+    c(0.30, 0.40, 0.30),
+    c(0.45, 0.35, 0.20),
+    c(0.25, 0.25, 0.50),
+    c(0.50, 0.30, 0.20),
+    c(0.20, 0.20, 0.60)
+  )
+  colnames(scores) <- levels(exposure)
+
+  list(scores = scores, exposure = exposure)
+}
+
+test_that("a ps_calib_matrix prints its method and temperature", {
+  fx <- calib_small_matrix()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  expect_snapshot(print(calibrated))
+  expect_snapshot(print(calibrated, n = 3))
+})
+
+test_that("subsetting rows keeps the class and the calibration record", {
+  fx <- calib_small_matrix()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  rows <- calibrated[2:5, ]
+  expect_s3_class(
+    rows,
+    c("ps_calib_matrix", "ps_calib", "matrix"),
+    exact = TRUE
+  )
+  expect_equal(calib_values(rows), calib_values(calibrated)[2:5, ])
+  expect_identical(
+    ps_calib_meta(rows)$temperature,
+    ps_calib_meta(calibrated)$temperature
+  )
+  expect_identical(ps_calib_meta(rows)$n_obs, 4L)
+
+  reordered <- calibrated[, c("c", "a", "b")]
+  expect_s3_class(reordered, "ps_calib_matrix")
+})
+
+test_that("subsets that are no longer score matrices are plain values", {
+  fx <- calib_small_matrix()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  values <- calib_values(calibrated)
+
+  expect_identical(calibrated[2, 3], values[2, 3])
+  expect_identical(calibrated[, 1], values[, 1])
+  expect_identical(calibrated[2, ], values[2, ])
+  expect_identical(calibrated[, 1:2], values[, 1:2])
+  expect_identical(calibrated[5], values[5])
+  expect_identical(
+    calibrated[cbind(1:3, c(1, 2, 3))],
+    values[cbind(1:3, c(1, 2, 3))]
+  )
+})
+
+# Transformed scores are no longer propensity scores, as on the vector class.
+test_that("arithmetic and math on a ps_calib_matrix return plain matrices", {
+  fx <- calib_small_matrix()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  values <- calib_values(calibrated)
+
+  expect_identical(1 / calibrated, 1 / values)
+  expect_identical(calibrated * 2, values * 2)
+  expect_identical(calibrated > 0.3, values > 0.3)
+  expect_identical(log(calibrated), log(values))
+  expect_identical(as.numeric(calibrated), as.numeric(values))
+  expect_identical(rowSums(calibrated), rowSums(values))
+})
+
+test_that("as.data.frame() and as_tibble() keep the calibration record", {
+  fx <- calib_small_matrix()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  frame <- as.data.frame(calibrated)
+  expect_identical(names(frame), colnames(calibrated))
+  for (column in names(frame)) {
+    expect_s3_class(frame[[column]], "ps_calib")
+    expect_identical(ps_calib_meta(frame[[column]]), ps_calib_meta(calibrated))
+    expect_identical(
+      vctrs::vec_data(frame[[column]]),
+      unname(calib_values(calibrated)[, column])
+    )
+  }
+
+  tbl <- tibble::as_tibble(calibrated)
+  expect_s3_class(tbl, "tbl_df")
+  expect_s3_class(tbl$b, "ps_calib")
+})
+
+# Weights from a calibrated score matrix --------------------------------------
+
+calib_weight_oracle <- function(fn, calibrated, exposure, ...) {
+  fn(calib_values(calibrated), .exposure = exposure, ...)
+}
+
+test_that("the weight functions read a ps_calib_matrix as calibrated scores", {
+  fx <- calib_matrix_data(scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  cases <- list(
+    ate = list(fn = wt_ate, args = list()),
+    att = list(fn = wt_att, args = list(.focal_level = "b")),
+    atu = list(fn = wt_atu, args = list(.focal_level = "b")),
+    ato = list(fn = wt_ato, args = list()),
+    atm = list(fn = wt_atm, args = list()),
+    entropy = list(fn = wt_entropy, args = list())
+  )
+
+  for (label in names(cases)) {
+    case <- cases[[label]]
+    weights <- do.call(
+      case$fn,
+      c(list(calibrated, .exposure = fx$exposure), case$args)
+    )
+    oracle <- do.call(
+      calib_weight_oracle,
+      c(list(case$fn, calibrated, fx$exposure), case$args)
+    )
+
+    expect_s3_class(weights, "psw")
+    expect_identical(
+      estimand(weights),
+      paste0(estimand(oracle), "; calibrated")
+    )
+    expect_true(isTRUE(attr(weights, "calibrated")), info = label)
+    expect_true(is_ps_calibrated(weights), info = label)
+    expect_identical(
+      attr(weights, "ps_calib_meta"),
+      ps_calib_meta(calibrated),
+      info = label
+    )
+    expect_equal(
+      as.numeric(weights),
+      as.numeric(oracle),
+      tolerance = 1e-12,
+      info = label
+    )
+  }
+})
+
+test_that("weights from the data frame of a ps_calib_matrix match the matrix's", {
+  fx <- calib_matrix_data(scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  expect_identical(
+    wt_ate(as.data.frame(calibrated), .exposure = fx$exposure),
+    wt_ate(calibrated, .exposure = fx$exposure)
+  )
+})
+
+test_that("ipw() refuses weights built from a calibrated score matrix", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+  dat <- data.frame(
+    z = fx$exposure,
+    x = log(fx$scores[, "b"] / fx$scores[, "a"]),
+    w = log(fx$scores[, "c"] / fx$scores[, "a"])
+  )
+  dat$y <- stats::rnorm(nrow(dat)) + as.integer(dat$z)
+  fit <- nnet::multinom(z ~ x + w, data = dat, trace = FALSE)
+  calibrated <- ps_calibrate(stats::fitted(fit), dat$z)
+  dat$wts <- wt_ate(calibrated, .exposure = dat$z)
+
+  expect_error(
+    ipw(fit, lm(y ~ z, data = dat, weights = wts)),
+    class = "propensity_ipw_calibrated_error"
+  )
+})
+
+# Trimming and truncating a calibrated score matrix ---------------------------
+
+test_that("ps_trunc() bounds a calibrated score matrix and records the calibration", {
+  fx <- calib_matrix_data(scale = 2)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  truncated <- ps_trunc(calibrated, lower = 0.05, .exposure = fx$exposure)
+  oracle <- ps_trunc(
+    calib_values(calibrated),
+    lower = 0.05,
+    .exposure = fx$exposure
+  )
+
+  expect_s3_class(
+    truncated,
+    c("ps_trunc_matrix", "ps_trunc", "matrix"),
+    exact = TRUE
+  )
+  expect_true(ps_trunc_meta(truncated)$calibrated)
+  expect_true(is_ps_calibrated(truncated))
+  expect_equal(
+    unclass(truncated)[,],
+    unclass(oracle)[,],
+    tolerance = 1e-12
+  )
+
+  weights <- wt_ate(truncated, .exposure = fx$exposure)
+  expect_identical(estimand(weights), "ate; truncated; calibrated")
+  expect_true(is_ps_calibrated(weights))
+})
+
+test_that("ps_trim() trims a calibrated score matrix and records the calibration", {
+  fx <- calib_matrix_data(scale = 2)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  trimmed <- ps_trim(calibrated, lower = 0.05, .exposure = fx$exposure)
+  oracle <- ps_trim(
+    calib_values(calibrated),
+    lower = 0.05,
+    .exposure = fx$exposure
+  )
+
+  expect_s3_class(
+    trimmed,
+    c("ps_trim_matrix", "ps_trim", "matrix"),
+    exact = TRUE
+  )
+  expect_true(ps_trim_meta(trimmed)$calibrated)
+  expect_true(is_ps_calibrated(trimmed))
+  expect_identical(
+    ps_trim_meta(trimmed)$trimmed_idx,
+    ps_trim_meta(oracle)$trimmed_idx
+  )
+  expect_equal(unclass(trimmed)[,], unclass(oracle)[,], tolerance = 1e-12)
+})
