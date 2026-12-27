@@ -491,12 +491,17 @@ test_that("an augmented risk just above 1 is reported as above 1", {
 })
 
 test_that("an undefined ratio is announced only once the solve succeeds", {
-  # Every exposed unit has the event and no unexposed unit does, so the
-  # exposed risk is exactly 1 and the solve has no variance to report.
-  dat <- aipw_sim_data()
-  dat$yb <- dat$z
-  ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = dat)
-  out_mod <- suppressWarnings(glm(yb ~ z + x1, family = binomial(), data = dat))
+  # The unexposed risk is below 0, so both ratios are undefined, and the solve
+  # is made to find no variance, as it does for a design whose derivatives are
+  # not finite at the solution. The refusal is then all the user reads.
+  dat <- aipw_negative_risk_data()
+  ps_mod <- glm(z ~ x, family = binomial(), data = dat)
+  out_mod <- glm(yb ~ z + x, family = binomial(), data = dat)
+  local_mocked_bindings(
+    ipw_solve = function(m) {
+      list(fit = NULL, unsolved = FALSE, no_variance = TRUE)
+    }
+  )
 
   seen <- new.env(parent = emptyenv())
   seen$classes <- character()
@@ -511,6 +516,43 @@ test_that("an undefined ratio is announced only once the solve succeeds", {
     class = "propensity_ipw_variance_error"
   )
   expect_false("propensity_aipw_contrast_warning" %in% seen$classes)
+})
+
+test_that("an outcome that is the exposure gives the same result in any row order", {
+  # Every exposed unit has the event and no unexposed unit does, so the risks
+  # lie on 1 and 0 to within rounding, on whichever side the order of the rows
+  # puts them. The difference is 1 with no sampling variability, which the fit
+  # reports with a degenerate standard error, and both ratios are undefined.
+  dat <- aipw_sim_data()
+  dat$yb <- dat$z
+  orders <- c(
+    list(seq_len(nrow(dat))),
+    withr::with_seed(1, lapply(1:3, function(i) sample(nrow(dat))))
+  )
+
+  for (i in seq_along(orders)) {
+    d <- dat[orders[[i]], ]
+    ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = d)
+    out_mod <- suppressWarnings(glm(yb ~ z + x1, family = binomial(), data = d))
+
+    seen <- new.env(parent = emptyenv())
+    seen$classes <- character()
+    res <- withCallingHandlers(
+      aipw(ps_mod, out_mod),
+      warning = function(cnd) {
+        seen$classes <- c(seen$classes, class(cnd)[[1]])
+        invokeRestart("muffleWarning")
+      }
+    )
+    est <- res$estimates
+
+    expect_equal(est$estimate[est$effect == "rd"], 1, tolerance = 1e-12)
+    expect_true(all(is.na(est$estimate[
+      est$effect %in% c("log(rr)", "log(or)")
+    ])))
+    expect_true("propensity_aipw_contrast_warning" %in% seen$classes)
+    expect_true("propensity_ipw_degenerate_se_warning" %in% seen$classes)
+  }
 })
 
 # ---- surfaces -----------------------------------------------------------------
