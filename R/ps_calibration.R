@@ -199,10 +199,22 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' it reports, and the exposure is then read off the model as well unless
 #' `.exposure` is supplied. The variable read is announced;
 #' `options(propensity.quiet = TRUE)` silences the announcement. A binomial
-#' [stats::glm()] and a two-level `nnet::multinom()` report the one score per
-#' unit calibration reads. A `nnet::multinom()` of three or more levels is
-#' refused with an error of class `propensity_model_family_error`; pass a
-#' matrix of its out-of-fold predicted probabilities instead.
+#' [stats::glm()] and a two-level `nnet::multinom()` report one score per unit
+#' and are calibrated on the binary path, under its methods and defaults. A
+#' `nnet::multinom()` of three or more levels reports a column of fitted
+#' probabilities for each level and is calibrated as a matrix of scores, under
+#' the matrix methods and default (see **Categorical exposures** below);
+#' `"logistic"`, `smooth`, and the arguments that name a focal level are
+#' refused as they are for a matrix.
+#'
+#' Recalibrating a model's own in-sample fit with `"temperature"` or
+#' `"multinomial"` returns it essentially unchanged: at the maximum likelihood
+#' fit of a multinomial logit with an intercept the fitted temperature is 1,
+#' and the fit's log ratios lie inside the family multinomial calibration fits.
+#' Such a call announces this and suggests calibrating out-of-fold predicted
+#' probabilities instead; `options(propensity.quiet = TRUE)` or
+#' [suppressMessages()] silences the message. Isotonic calibration of a fitted
+#' model is not announced.
 #'
 #' **Missing values:**
 #' A unit with a missing exposure tells the calibration model nothing, so it is
@@ -411,6 +423,16 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'
 #' # Isotonic calibration of each column, floored and renormalized
 #' ps_calibrate(scores, arm, method = "isoreg")
+#'
+#' # A multinomial fit of three or more levels is calibrated as the matrix of
+#' # probabilities it fits. Recalibrating its own in-sample fit with
+#' # temperature scaling or the multinomial method returns it essentially
+#' # unchanged, so calibrate out-of-fold predictions in practice.
+#' if (rlang::is_installed("nnet")) {
+#'   z <- rnorm(200)
+#'   arm_fit <- nnet::multinom(arm ~ z, trace = FALSE)
+#'   ps_calibrate(arm_fit, method = "isoreg")
+#' }
 #'
 #' @importFrom stats glm binomial predict
 #' @export
@@ -886,48 +908,14 @@ ps_calibrate.matrix <- function(
     call = call
   )
 
-  matrix_methods <- c("temperature", "multinomial", "isoreg")
-  if (!method_supplied) {
-    method <- "temperature"
-  } else if (identical(method, "logistic")) {
-    abort(
-      c(
-        "Method {.val logistic} calibrates one propensity score per
-         observation.",
-        x = "{.arg .propensity} holds one column of scores for each level of a
-             categorical exposure.",
-        i = "Use {.or {.val {matrix_methods}}} for a matrix of scores."
-      ),
-      error_class = "propensity_method_error",
-      call = call
-    )
-  } else {
-    method <- rlang::arg_match(
-      method,
-      values = matrix_methods,
-      error_call = call
-    )
-  }
-
-  if (smooth_supplied) {
-    abort(
-      c(
-        "{.arg smooth} does not apply to a matrix of propensity scores.",
-        x = "It shapes the logistic calibration curve for one score per
-             observation, and a matrix of scores for a categorical exposure is
-             calibrated with method {.val {method}}.",
-        i = "Drop {.arg smooth}."
-      ),
-      error_class = "propensity_unsupported_arg_error",
-      call = call
-    )
-  }
-
-  check_no_focal_levels(
-    .focal_level,
-    .reference_level,
-    .treated,
-    .untreated,
+  method <- resolve_matrix_calibration_args(
+    method,
+    method_supplied = method_supplied,
+    smooth_supplied = smooth_supplied,
+    .focal_level = .focal_level,
+    .reference_level = .reference_level,
+    .treated = .treated,
+    .untreated = .untreated,
     call = call
   )
 
@@ -1034,6 +1022,69 @@ check_binary_calibration_method <- function(
 
 is_categorical_calibration_method <- function(method) {
   rlang::is_string(method) && method %in% c("temperature", "multinomial")
+}
+
+# The method a matrix of scores is calibrated with, and the arguments that do
+# not apply to it. A method left unnamed is the matrix default; "logistic",
+# `smooth`, and the arguments that name a focal level belong to the binary path
+# and are refused. A fitted model of three or more levels is checked here before
+# anything is read off it, so that a refused call announces nothing.
+resolve_matrix_calibration_args <- function(
+  method,
+  method_supplied,
+  smooth_supplied,
+  .focal_level,
+  .reference_level,
+  .treated,
+  .untreated,
+  call = rlang::caller_env()
+) {
+  matrix_methods <- c("temperature", "multinomial", "isoreg")
+  if (!method_supplied) {
+    method <- "temperature"
+  } else if (identical(method, "logistic")) {
+    abort(
+      c(
+        "Method {.val logistic} calibrates one propensity score per
+         observation.",
+        x = "{.arg .propensity} holds one column of scores for each level of a
+             categorical exposure.",
+        i = "Use {.or {.val {matrix_methods}}} for a matrix of scores."
+      ),
+      error_class = "propensity_method_error",
+      call = call
+    )
+  } else {
+    method <- rlang::arg_match(
+      method,
+      values = matrix_methods,
+      error_call = call
+    )
+  }
+
+  if (smooth_supplied) {
+    abort(
+      c(
+        "{.arg smooth} does not apply to a matrix of propensity scores.",
+        x = "It shapes the logistic calibration curve for one score per
+             observation, and a matrix of scores for a categorical exposure is
+             calibrated with method {.val {method}}.",
+        i = "Drop {.arg smooth}."
+      ),
+      error_class = "propensity_unsupported_arg_error",
+      call = call
+    )
+  }
+
+  check_no_focal_levels(
+    .focal_level,
+    .reference_level,
+    .treated,
+    .untreated,
+    call = call
+  )
+
+  method
 }
 
 # A binary exposure is read from one column of scores, or from the second of
@@ -1512,7 +1563,11 @@ ps_calibrate.glm <- function(
 # A `multinom` is `c("multinom", "nnet")` and inherits from neither `glm` nor
 # `lm`, so it reaches a method of its own. What it was fit to is checked before
 # anything reads it, so that a fit the route cannot read is reported as such
-# rather than as whatever its fitted values are made of.
+# rather than as whatever its fitted values are made of. A fit of two levels
+# reports one score per unit and is read on the binary path; a fit of three or
+# more reports a column per level and is calibrated on the matrix path, under
+# the matrix defaults, which is why the method and smoothing arguments travel
+# on with whether they were supplied.
 #' @export
 ps_calibrate.multinom <- function(
   .propensity,
@@ -1531,6 +1586,22 @@ ps_calibrate.multinom <- function(
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_multinom_response(.propensity, call = call)
 
+  if (model_fits_levels(.propensity)) {
+    return(calibrate_from_categorical_model(
+      .propensity,
+      .exposure = rlang::maybe_missing(.exposure, NULL),
+      method = method,
+      method_supplied = !missing(method),
+      smooth_supplied = !missing(smooth),
+      .focal_level = .focal_level,
+      .reference_level = .reference_level,
+      .treated = .treated,
+      .untreated = .untreated,
+      call = call,
+      user_env = rlang::caller_env()
+    ))
+  }
+
   calibrate_from_model(
     .propensity,
     .exposure = rlang::maybe_missing(.exposure, NULL),
@@ -1545,12 +1616,10 @@ ps_calibrate.multinom <- function(
   )
 }
 
-# Calibration reads one propensity score for each unit and the exposure those
-# scores are calibrated against, so a fit is always read for its probability of
-# a binary exposure. A fit of three or more levels reports a column for each of
-# them and no single probability to calibrate, which is refused here rather than
-# on the binary reading, whose remedy is about the weights a categorical
-# exposure takes and so has nothing to offer a caller calibrating scores.
+# A fit read here reports one propensity score for each unit, the probability
+# of a binary exposure, and the exposure those scores are calibrated against.
+# A fit of three or more levels is calibrated by
+# `calibrate_from_categorical_model()` instead.
 #
 # The default method is reached by a call rather than by dispatch, so it is
 # handed the frame the route was entered on. Left to its own, a refusal here
@@ -1567,9 +1636,6 @@ calibrate_from_model <- function(
   call,
   user_env
 ) {
-  if (model_fits_levels(model)) {
-    abort_calibrate_levels(model, call = call)
-  }
   # The method is checked before the exposure read off the model is
   # announced, so that a refused call announces nothing, and after the fit's
   # family, so that a fit the binary route cannot read at all is reported as
@@ -1604,26 +1670,71 @@ calibrate_from_model <- function(
   )
 }
 
-# A fit of three or more levels holds one probability for each level and no
-# single score to calibrate. A matrix of those probabilities has a calibration
-# of its own, and out-of-fold predictions are the ones worth calibrating, since
-# a model's in-sample fit is already the one its own likelihood prefers.
-abort_calibrate_levels <- function(model, call = rlang::caller_env()) {
-  fit_levels <- model_levels(model)
-  n_levels <- length(fit_levels)
-
-  abort(
-    c(
-      "Calibration reads one propensity score for each unit.",
-      x = "{.arg .propensity} was fit to {n_levels} levels
-           ({.val {fit_levels}}), so it fits one probability for each level rather
-           than one for each unit.",
-      i = "Calibrate a matrix of out-of-fold predicted probabilities, one
-           column per level, against the exposure instead."
-    ),
-    error_class = "propensity_model_family_error",
+# A fit of three or more levels reports a column of fitted probabilities for
+# each level, which is calibrated as a matrix of scores against the exposure
+# read off the fit. The method and the arguments that do not apply are checked
+# before anything is read, so that a refused call announces nothing.
+#
+# Temperature scaling and multinomial calibration of a fit's own in-sample
+# probabilities return them essentially unchanged: at the maximum likelihood fit
+# of a multinomial logit with an intercept, the score equations put the fitted
+# temperature at 1, and the fit's log ratios lie inside the family the
+# multinomial calibration searches, where they are already its maximum. That is
+# announced, since what is worth calibrating is out-of-fold predictions.
+# Isotonic calibration does not return the fit, so it is not announced.
+calibrate_from_categorical_model <- function(
+  model,
+  .exposure,
+  method,
+  method_supplied,
+  smooth_supplied,
+  .focal_level,
+  .reference_level,
+  .treated,
+  .untreated,
+  call,
+  user_env
+) {
+  method <- resolve_matrix_calibration_args(
+    method,
+    method_supplied = method_supplied,
+    smooth_supplied = smooth_supplied,
+    .focal_level = .focal_level,
+    .reference_level = .reference_level,
+    .treated = .treated,
+    .untreated = .untreated,
     call = call
   )
+
+  args <- prepare_model_ps(
+    model,
+    .exposure,
+    needs_exposure = TRUE,
+    fn_name = "ps_calibrate",
+    call = call,
+    user_env = user_env
+  )
+
+  calibrated <- ps_calibrate.matrix(
+    args$propensity,
+    args$exposure,
+    method = method,
+    user_env = user_env,
+    call = call
+  )
+
+  if (method %in% c("temperature", "multinomial")) {
+    reason <- switch(
+      method,
+      temperature = "the fitted temperature is close to 1",
+      multinomial = "the fit's log ratios lie inside the family the calibration fits"
+    )
+    alert_info(
+      "Recalibrating a model's own in-sample fit with method {.val {method}} returns it essentially unchanged, since {reason}. Calibrate out-of-fold predicted probabilities instead."
+    )
+  }
+
+  calibrated
 }
 
 #' Constructor for ps_calib objects

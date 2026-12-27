@@ -175,10 +175,22 @@ sample.
 it reports, and the exposure is then read off the model as well unless
 \code{.exposure} is supplied. The variable read is announced;
 \code{options(propensity.quiet = TRUE)} silences the announcement. A binomial
-\code{\link[stats:glm]{stats::glm()}} and a two-level \code{nnet::multinom()} report the one score per
-unit calibration reads. A \code{nnet::multinom()} of three or more levels is
-refused with an error of class \code{propensity_model_family_error}; pass a
-matrix of its out-of-fold predicted probabilities instead.
+\code{\link[stats:glm]{stats::glm()}} and a two-level \code{nnet::multinom()} report one score per unit
+and are calibrated on the binary path, under its methods and defaults. A
+\code{nnet::multinom()} of three or more levels reports a column of fitted
+probabilities for each level and is calibrated as a matrix of scores, under
+the matrix methods and default (see \strong{Categorical exposures} below);
+\code{"logistic"}, \code{smooth}, and the arguments that name a focal level are
+refused as they are for a matrix.
+
+Recalibrating a model's own in-sample fit with \code{"temperature"} or
+\code{"multinomial"} returns it essentially unchanged: at the maximum likelihood
+fit of a multinomial logit with an intercept the fitted temperature is 1,
+and the fit's log ratios lie inside the family multinomial calibration fits.
+Such a call announces this and suggests calibrating out-of-fold predicted
+probabilities instead; \code{options(propensity.quiet = TRUE)} or
+\code{\link[=suppressMessages]{suppressMessages()}} silences the message. Isotonic calibration of a fitted
+model is not announced.
 
 \strong{Missing values:}
 A unit with a missing exposure tells the calibration model nothing, so it is
@@ -338,6 +350,16 @@ if (rlang::is_installed("nnet")) {
 
 # Isotonic calibration of each column, floored and renormalized
 ps_calibrate(scores, arm, method = "isoreg")
+
+# A multinomial fit of three or more levels is calibrated as the matrix of
+# probabilities it fits. Recalibrating its own in-sample fit with
+# temperature scaling or the multinomial method returns it essentially
+# unchanged, so calibrate out-of-fold predictions in practice.
+if (rlang::is_installed("nnet")) {
+  z <- rnorm(200)
+  arm_fit <- nnet::multinom(arm ~ z, trace = FALSE)
+  ps_calibrate(arm_fit, method = "isoreg")
+}
 
 }
 \references{

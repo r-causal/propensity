@@ -155,7 +155,9 @@
 
 * `ps_trim()`, `ps_trunc()`, and `ps_tilt()` accept a fitted propensity score
   model, including a `nnet::multinom()` fit. `ps_calibrate()` accepts a fitted
-  model of a binary exposure.
+  model of a binary exposure, and calibrates a `nnet::multinom()` fit of three
+  or more levels as the matrix of probabilities it fits, noting that
+  recalibrating a model's own in-sample fit returns it essentially unchanged.
 
 * `ps_trunc()` accepts a categorical score matrix with cells of exactly 0 or 1,
   as a separated `nnet::multinom()` fit produces.

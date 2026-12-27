@@ -219,3 +219,29 @@
       x `nnet::multinom()` stopped after 10 iterations, before its tolerance was met.
       i Check the scores for levels some units are nearly certain not to receive, and check covariate balance on the weighted sample.
 
+# recalibrating a multinomial fit's own probabilities is announced
+
+    Code
+      out <- ps_calibrate(fit, .exposure = dat$trt)
+    Message
+      i Treating `.exposure` as categorical
+      i Recalibrating a model's own in-sample fit with method "temperature" returns it essentially unchanged, since the fitted temperature is close to 1. Calibrate out-of-fold predicted probabilities instead.
+
+---
+
+    Code
+      out <- ps_calibrate(fit, .exposure = dat$trt, method = "multinomial")
+    Message
+      i Treating `.exposure` as categorical
+      i Recalibrating a model's own in-sample fit with method "multinomial" returns it essentially unchanged, since the fit's log ratios lie inside the family the calibration fits. Calibrate out-of-fold predicted probabilities instead.
+
+# a multinomial fit of three or more levels refuses what the matrix path refuses
+
+    Code
+      expr
+    Condition <propensity_method_error>
+      Error in `ps_calibrate()`:
+      ! Method "logistic" calibrates one propensity score per observation.
+      x `.propensity` holds one column of scores for each level of a categorical exposure.
+      i Use "temperature", "multinomial", or "isoreg" for a matrix of scores.
+
