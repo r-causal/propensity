@@ -1545,6 +1545,17 @@ test_that("a multinomial calibration that rounds separated scores to 0 or 1 is r
       class = "propensity_range_error"
     )
   )
+
+  # The refusal describes what any of the matrix methods can do, not the
+  # sharpening only a small temperature performs.
+  refusal <- rlang::catch_cnd(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+    classes = "propensity_range_error"
+  )
+  expect_no_match(conditionMessage(refusal), "sharpened")
+  expect_propensity_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
 })
 
 # The message of the convergence warning an expression raises, or `NA` when it
@@ -1846,6 +1857,7 @@ test_that("recalibrating a multinomial fit's own probabilities is announced", {
   expect_length(notices("multinomial"), 1)
   expect_length(notices("isoreg"), 0)
   expect_match(notices("temperature"), "unweighted, unpenalized")
+  expect_match(notices("multinomial"), "with an intercept")
   expect_no_match(notices("temperature"), "close to 1")
   expect_silent(
     suppressMessages(ps_calibrate(fit, .exposure = dat$trt))
