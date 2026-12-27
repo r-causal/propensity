@@ -1369,6 +1369,73 @@ test_that("a binomial gam numerator model is still refused", {
   )
 })
 
+# ---- fits made under na.exclude ---------------------------------------------
+
+test_that("a binomial gam fit under na.exclude is read over the rows it kept", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  dat$x1[c(5, 17)] <- NA
+  kept <- dat[stats::complete.cases(dat), ]
+
+  # `model.matrix()` on an additive fit pads its design back to the full data
+  # under `na.exclude`, while its response and its coefficients belong to the
+  # rows it kept. Read over those rows, the fit is the one made on them
+  # directly, under every method.
+  ps_exclude <- gam_binary_ps(dat, na.action = na.exclude)
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(ps_exclude, dat$z)
+  )
+  outcome_exclude <- glm(
+    y ~ z,
+    data = dat,
+    family = quasibinomial(),
+    weights = wts,
+    na.action = na.exclude,
+    control = glm.control(epsilon = 1e-14, maxit = 200)
+  )
+  omitted <- fit_gam_binary(kept)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    expect_equal(
+      ipw(ps_exclude, outcome_exclude, se_method = method)$estimates,
+      ipw(omitted$ps_mod, omitted$outcome_mod, se_method = method)$estimates,
+      tolerance = 1e-6,
+      label = paste(method, "estimates")
+    )
+  }
+})
+
+test_that("a gam dose model fit under na.exclude is read over the rows it kept", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_dose()
+  dat$x1[c(5, 17)] <- NA
+
+  ps_mod <- mgcv::gam(
+    A ~ s(x1) + s(x2),
+    data = dat,
+    method = "REML",
+    na.action = na.exclude
+  )
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(ps_mod, dat$A, exposure_type = "continuous", stabilize = TRUE)
+  )
+  outcome_mod <- lm(yc ~ A, data = dat, weights = wts, na.action = na.exclude)
+
+  res <- ipw(ps_mod, outcome_mod)
+  expect_equal(
+    unname(coef(res$fit)[seq_along(coef(ps_mod))]),
+    unname(coef(ps_mod)),
+    tolerance = 1e-8
+  )
+  expect_equal(
+    res$estimates$estimate,
+    unname(coef(outcome_mod)[["A"]]),
+    tolerance = 1e-8
+  )
+})
+
 # ---- linearization for a binomial gam ---------------------------------------
 
 test_that("linearization reads a binomial gam at its penalized information", {
