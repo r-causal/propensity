@@ -571,6 +571,7 @@ test_that("M-estimation with .data refuses an exposure coded another way in the 
   outcome_dat$z <- dat$z + 1
   outcome_dat$w <- wt_ate(fx$ps_mod)
   outcome_dat$yb <- as.integer(dat$y > 0.5)
+  ps_dat$yb <- outcome_dat$yb
   expect_error(
     ipw(
       fx$ps_mod,

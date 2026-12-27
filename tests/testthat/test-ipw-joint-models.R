@@ -1710,3 +1710,36 @@ test_that("a joint treatment model that relabels its response the other way roun
   # from the level comparison.
   expect_s3_class(cnd, "propensity_ipw_weights_mismatch_error")
 })
+
+test_that("the joint designs follow the outcome model's coding of each treatment", {
+  withr::local_seed(5)
+  n <- 600
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  d$z <- rbinom(n, 1, plogis(0.4 * d$x))
+  d$z2 <- rbinom(n, 1, plogis(0.3 * d$z - 0.3 * d$x))
+  d$y <- rnorm(n, d$z + 0.5 * d$z2 + d$x)
+  labeled <- d
+  labeled$z <- factor(c("a", "b")[d$z + 1])
+  labeled$z2 <- factor(c("p", "q")[d$z2 + 1])
+
+  # Treatment models of labeled treatments, and an outcome model of their 0
+  # and 1. The designs write the outcome model's numbers, so the contrasts in
+  # force at the call do not code the treatments the fit read as numbers.
+  pa <- glm(z ~ x + v, data = labeled, family = binomial())
+  pz <- glm(z2 ~ z + x, data = labeled, family = binomial())
+  d$w <- wt_joint(wt_ate(pa), wt_ate(pz))
+  mods <- joint_wt_models(z = pa, z2 = pz)
+  outcome_mod <- lm(y ~ z * z2, data = d, weights = w)
+  expected <- ipw(mods, outcome_mod)$estimates$estimate
+
+  for (contrast in c("contr.sum", "contr.SAS")) {
+    withr::with_options(list(contrasts = c(contrast, "contr.poly")), {
+      expect_equal(
+        ipw(mods, outcome_mod)$estimates$estimate,
+        expected,
+        tolerance = 1e-8,
+        label = contrast
+      )
+    })
+  }
+})
