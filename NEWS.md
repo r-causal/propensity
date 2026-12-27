@@ -11,8 +11,13 @@
   exclude its `s.weights`, the product is returned, so it agrees with
   `W$weights * W$s.weights`. Invalid sampling weights are refused
   (`propensity_sampling_weights_error`), as is a model or a numerator model fit
-  with case weights not proportional to them
-  (`propensity_sampling_weights_model_error`). `wt_trunc()`,
+  with case weights not proportional to them, and a `MASS::rlm()` propensity
+  score model fit with case weights under its default
+  `wt.method = "inv.var"`, which reads them as inverse variances
+  (`propensity_sampling_weights_model_error`). Survey weights with a large
+  mean can stall `glm(family = quasibinomial())`; dividing them by their mean
+  before fitting, and passing the same rescaled vector to `.sampling_weights`,
+  avoids it and changes no estimate. `wt_trunc()`,
   `wt_trunc_sensitivity()`, and `wt_joint()` refuse sampling weights for now
   (`propensity_sampling_weights_unsupported_error`).
 
@@ -49,10 +54,13 @@
   finite-population corrections. For a binary or categorical exposure the
   estimates and standard errors agree with `lm_weightit()` and
   `glm_weightit()` from WeightIt with `vcov = "asympt"`. For a continuous
-  exposure the estimates agree and the standard errors differ slightly,
-  because the equation of the conditional variance is multiplied by the
-  sampling weight whole, `s (r^2 - sigma^2)`, where WeightIt multiplies the
-  squared residual alone. Outcome weights that leave the sampling weights out,
+  exposure with `numerator = "integrated"` and the normal density, the
+  numerator WeightIt uses, the weights and estimates agree and the standard
+  errors differ slightly, in the meat of the sandwich alone, because the
+  equation of the conditional variance is multiplied by the sampling weight
+  whole, `s (r^2 - sigma^2)`, where WeightIt multiplies the squared residual
+  alone. The default marginal numerator gives other weights and adds rows to
+  the stack that WeightIt does not have. Outcome weights that leave the sampling weights out,
   or that carry them while the propensity score model does not, are refused
   with a hint saying so (`propensity_ipw_weights_mismatch_error`), and a
   numerator model must be fit with the same case weights as the propensity

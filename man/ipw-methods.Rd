@@ -1573,16 +1573,30 @@ exposure the estimates and standard errors agree with the ones WeightIt
 reports for weights fit with \code{s.weights}, through \code{lm_weightit()} or
 \code{glm_weightit()} with \code{vcov = "asympt"}.
 
-For a continuous exposure the weights and estimates agree with those of
-WeightIt, and the standard errors differ slightly. Each estimating function
-is multiplied by the sampling weight whole, so the equation of the
-conditional variance is \eqn{s_i (r_i^2 - \sigma^2)}, while WeightIt
-multiplies only the squared residual, \eqn{s_i r_i^2 - \sigma^2}. The two
-equations have the same root and differ in the meat of the sandwich alone.
+For a continuous exposure, the numerator WeightIt uses is the integrated
+one, so the comparison holds for weights built with
+\code{numerator = "integrated"} and the normal density. There the weights and
+estimates agree with those WeightIt reports for \code{method = "glm"}, and the
+standard errors differ slightly. Each
+estimating function is multiplied by the sampling weight whole, so the
+equation of the conditional variance is \eqn{s_i (r_i^2 - \sigma^2)},
+while WeightIt multiplies only the squared residual,
+\eqn{s_i r_i^2 - \sigma^2}. The two equations have the same root, and with
+the integrated numerator they differ in the meat of the sandwich alone. The
+default marginal numerator is another numerator: its weights differ from
+the ones WeightIt builds, and its mean and spread add rows to the stack that
+WeightIt does not have, so neither the weights nor the standard errors are
+comparable.
 A \code{\link[MASS:rlm]{MASS::rlm()}} fit with case weights under its default
 \code{wt.method = "inv.var"} reads them as inverse variances, so its coefficients
 solve another equation, and it errors with class
 \code{propensity_ipw_ps_weights_error}.
+
+Survey weights with a large mean, for example 90,000, can stall
+\code{glm(family = quasibinomial())}: it fails to converge, and \code{ipw()} then
+reports separation. Dividing the sampling weights by their mean before
+fitting avoids it and changes no estimate or standard error; pass the same
+rescaled vector to the model's \code{weights} and to \code{.sampling_weights}.
 
 The sandwich treats the sampling weights as fixed and known, which is the
 pseudo-likelihood reading of a weighted sample. It does not account for the
@@ -1592,7 +1606,11 @@ survey package is the tool for a design-based variance.
 A numerator model given to \code{\link[=wt_ate]{wt_ate()}}'s \code{stabilize} must be fit with the
 same case weights as the propensity score model, value for value. One fit
 without them, or with other case weights, proportional ones included, errors
-with class \code{propensity_ipw_ps_weights_error}. A stratum of \code{.by} whose units
+with class \code{propensity_ipw_ps_weights_error}. The two are compared at the
+rows both models kept, each padded under \code{na.action = na.exclude}, so a
+numerator model that drops rows for a covariate of its own is held to the
+sampling weights of the rows it kept; one fit to other data errors with
+class \code{propensity_ipw_numerator_error}. A stratum of \code{.by} whose units
 at some exposure level all have sampling weight zero holds no such unit in
 the population the fit describes, and errors with class
 \code{propensity_ipw_by_levels_error}. With \code{.data}, the sampling weights are

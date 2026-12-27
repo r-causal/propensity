@@ -315,19 +315,29 @@
 #' sampling weights. Sampling weights all equal to one give the weights built
 #' without them.
 #'
+#' Survey weights with a large mean, for example 90,000, can stall
+#' `glm(family = quasibinomial())`: it fails to converge, and [ipw()] then
+#' reports separation. Dividing the sampling weights by their mean before
+#' fitting avoids it and changes no estimate; pass the same rescaled vector to
+#' the model's `weights` and to `.sampling_weights`.
+#'
 #' A propensity score model fit with prior weights that are not proportional to
 #' `.sampling_weights` is refused with an error of class
 #' `propensity_sampling_weights_model_error`, and so is such a numerator model,
 #' whose error also carries the class `propensity_numerator_error`. A model fit
-#' without case weights is accepted. A model's prior weights are never read as
+#' without case weights is accepted. A [MASS::rlm()] propensity score model fit
+#' with case weights has to read them as case weights, with
+#' `wt.method = "case"`; under its default, `wt.method = "inv.var"`, it reads
+#' them as inverse variances and solves another equation, and it is refused with
+#' an error of class `propensity_sampling_weights_model_error`. A model's prior weights are never read as
 #' sampling weights on their own: a binomial model's weights can count trials,
 #' and weights built without `.sampling_weights` are built for the sample as
 #' before.
 #'
-#' [ipw()] does read them, for a binary or categorical exposure: it takes the
-#' case weights of the propensity score model as the sampling weights and
-#' holds the outcome model's weights to the weights it rebuilds times them, so
-#' a model headed there has to be fit with the vector passed to
+#' [ipw()] does read them, for a binary, categorical, or continuous exposure:
+#' it takes the case weights of the propensity score model as the sampling
+#' weights and holds the outcome model's weights to the weights it rebuilds
+#' times them, so a model headed there has to be fit with the vector passed to
 #' `.sampling_weights` itself rather than a multiple of it. See **Sampling
 #' weights** in [ipw()].
 #'

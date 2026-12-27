@@ -1288,16 +1288,30 @@
 #' reports for weights fit with `s.weights`, through `lm_weightit()` or
 #' `glm_weightit()` with `vcov = "asympt"`.
 #'
-#' For a continuous exposure the weights and estimates agree with those of
-#' WeightIt, and the standard errors differ slightly. Each estimating function
-#' is multiplied by the sampling weight whole, so the equation of the
-#' conditional variance is \eqn{s_i (r_i^2 - \sigma^2)}, while WeightIt
-#' multiplies only the squared residual, \eqn{s_i r_i^2 - \sigma^2}. The two
-#' equations have the same root and differ in the meat of the sandwich alone.
+#' For a continuous exposure, the numerator WeightIt uses is the integrated
+#' one, so the comparison holds for weights built with
+#' `numerator = "integrated"` and the normal density. There the weights and
+#' estimates agree with those WeightIt reports for `method = "glm"`, and the
+#' standard errors differ slightly. Each
+#' estimating function is multiplied by the sampling weight whole, so the
+#' equation of the conditional variance is \eqn{s_i (r_i^2 - \sigma^2)},
+#' while WeightIt multiplies only the squared residual,
+#' \eqn{s_i r_i^2 - \sigma^2}. The two equations have the same root, and with
+#' the integrated numerator they differ in the meat of the sandwich alone. The
+#' default marginal numerator is another numerator: its weights differ from
+#' the ones WeightIt builds, and its mean and spread add rows to the stack that
+#' WeightIt does not have, so neither the weights nor the standard errors are
+#' comparable.
 #' A [MASS::rlm()] fit with case weights under its default
 #' `wt.method = "inv.var"` reads them as inverse variances, so its coefficients
 #' solve another equation, and it errors with class
 #' `propensity_ipw_ps_weights_error`.
+#'
+#' Survey weights with a large mean, for example 90,000, can stall
+#' `glm(family = quasibinomial())`: it fails to converge, and `ipw()` then
+#' reports separation. Dividing the sampling weights by their mean before
+#' fitting avoids it and changes no estimate or standard error; pass the same
+#' rescaled vector to the model's `weights` and to `.sampling_weights`.
 #'
 #' The sandwich treats the sampling weights as fixed and known, which is the
 #' pseudo-likelihood reading of a weighted sample. It does not account for the
@@ -1307,7 +1321,11 @@
 #' A numerator model given to [wt_ate()]'s `stabilize` must be fit with the
 #' same case weights as the propensity score model, value for value. One fit
 #' without them, or with other case weights, proportional ones included, errors
-#' with class `propensity_ipw_ps_weights_error`. A stratum of `.by` whose units
+#' with class `propensity_ipw_ps_weights_error`. The two are compared at the
+#' rows both models kept, each padded under `na.action = na.exclude`, so a
+#' numerator model that drops rows for a covariate of its own is held to the
+#' sampling weights of the rows it kept; one fit to other data errors with
+#' class `propensity_ipw_numerator_error`. A stratum of `.by` whose units
 #' at some exposure level all have sampling weight zero holds no such unit in
 #' the population the fit describes, and errors with class
 #' `propensity_ipw_by_levels_error`. With `.data`, the sampling weights are

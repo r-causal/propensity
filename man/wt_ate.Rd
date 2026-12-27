@@ -881,19 +881,29 @@ a ratio of sampling-weighted sums, so the weights themselves scale with the
 sampling weights. Sampling weights all equal to one give the weights built
 without them.
 
+Survey weights with a large mean, for example 90,000, can stall
+\code{glm(family = quasibinomial())}: it fails to converge, and \code{\link[=ipw]{ipw()}} then
+reports separation. Dividing the sampling weights by their mean before
+fitting avoids it and changes no estimate; pass the same rescaled vector to
+the model's \code{weights} and to \code{.sampling_weights}.
+
 A propensity score model fit with prior weights that are not proportional to
 \code{.sampling_weights} is refused with an error of class
 \code{propensity_sampling_weights_model_error}, and so is such a numerator model,
 whose error also carries the class \code{propensity_numerator_error}. A model fit
-without case weights is accepted. A model's prior weights are never read as
+without case weights is accepted. A \code{\link[MASS:rlm]{MASS::rlm()}} propensity score model fit
+with case weights has to read them as case weights, with
+\code{wt.method = "case"}; under its default, \code{wt.method = "inv.var"}, it reads
+them as inverse variances and solves another equation, and it is refused with
+an error of class \code{propensity_sampling_weights_model_error}. A model's prior weights are never read as
 sampling weights on their own: a binomial model's weights can count trials,
 and weights built without \code{.sampling_weights} are built for the sample as
 before.
 
-\code{\link[=ipw]{ipw()}} does read them, for a binary or categorical exposure: it takes the
-case weights of the propensity score model as the sampling weights and
-holds the outcome model's weights to the weights it rebuilds times them, so
-a model headed there has to be fit with the vector passed to
+\code{\link[=ipw]{ipw()}} does read them, for a binary, categorical, or continuous exposure:
+it takes the case weights of the propensity score model as the sampling
+weights and holds the outcome model's weights to the weights it rebuilds
+times them, so a model headed there has to be fit with the vector passed to
 \code{.sampling_weights} itself rather than a multiple of it. See \strong{Sampling
 weights} in \code{\link[=ipw]{ipw()}}.
 
