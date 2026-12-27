@@ -37,22 +37,29 @@
   only as numbers, with a warning (`propensity_coercion_warning`), and the
   printed type says `sampling-weighted`.
 
-* `ipw()` accepts sampling weights for a binary exposure fit with `glm()` and
-  a categorical exposure fit with `nnet::multinom()`, with
-  `se_method = "mestimation"`. Fit the propensity score model with the
-  sampling weights as case weights, pass the same vector to the weight
-  function as `.sampling_weights`, and fit the outcome model with the weights
-  it returns. `ipw()` reads the sampling weights off the propensity score
-  model and multiplies every estimating function by them, so the estimates and
-  standard errors agree with `lm_weightit()` and `glm_weightit()` from WeightIt
-  with `vcov = "asympt"`; the sandwich treats the sampling weights as fixed and
-  ignores strata, clusters, and finite-population corrections. Outcome weights
-  that leave the sampling weights out, or that carry them while the propensity
-  score model does not, are refused with a hint saying so
-  (`propensity_ipw_weights_mismatch_error`), and a numerator model must be fit
-  with the same case weights as the propensity score model
-  (`propensity_ipw_ps_weights_error`). 0.2.0 refused a propensity score model
-  fit with case weights on this route.
+* `ipw()` accepts sampling weights for a binary exposure fit with `glm()`, a
+  categorical exposure fit with `nnet::multinom()`, and a continuous exposure
+  fit with `lm()`, a gaussian `glm()`, `MASS::rlm(wt.method = "case")`, or
+  `mgcv::gam()`, with `se_method = "mestimation"`. Fit the propensity score
+  model with the sampling weights as case weights, pass the same vector to the
+  weight function as `.sampling_weights`, and fit the outcome model with the
+  weights it returns. `ipw()` reads the sampling weights off the propensity
+  score model and multiplies every estimating function by them; the sandwich
+  treats the sampling weights as fixed and ignores strata, clusters, and
+  finite-population corrections. For a binary or categorical exposure the
+  estimates and standard errors agree with `lm_weightit()` and
+  `glm_weightit()` from WeightIt with `vcov = "asympt"`. For a continuous
+  exposure the estimates agree and the standard errors differ slightly,
+  because the equation of the conditional variance is multiplied by the
+  sampling weight whole, `s (r^2 - sigma^2)`, where WeightIt multiplies the
+  squared residual alone. Outcome weights that leave the sampling weights out,
+  or that carry them while the propensity score model does not, are refused
+  with a hint saying so (`propensity_ipw_weights_mismatch_error`), and a
+  numerator model must be fit with the same case weights as the propensity
+  score model (`propensity_ipw_ps_weights_error`). A `MASS::rlm()` fit with
+  case weights under its default `wt.method = "inv.var"`, which reads them as
+  inverse variances, is refused with the same class. 0.2.0 refused a
+  propensity score model fit with case weights on this route.
 
 ## Minor improvements and fixes
 

@@ -153,3 +153,54 @@
       i `ipw()` reads the case weights of a propensity score model as sampling weights, and only `se_method = "mestimation"` carries them into the variance.
       i Use `se_method = "mestimation"`.
 
+# a robust dose fit with inverse-variance weights is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! `ipw()` reads the weights of a <rlm/lm> propensity score model as sampling weights only from a fit made with `wt.method = "case"`.
+      x `wt_mod` was fit with case weights under `wt.method = "inv.var"`, which reads them as inverse variances, so its coefficients are not the root of the weighted score stacked for it.
+      i Refit `wt_mod` with `wt.method = "case"` and rebuild the weights from that fit.
+
+# a dose numerator model fit with other case weights is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! A numerator model must be fit with the case weights of the propensity score model.
+      x `stabilize` was fit without case weights.
+      i `ipw()` reads the case weights of `wt_mod` as sampling weights and multiplies every estimating function by them, the numerator model's score among them.
+      i Refit `stabilize` with `weights` set to the sampling weights `wt_mod` was fit with, and rebuild the weights from it.
+
+# dose weights built without the sampling weights are diagnosed
+
+    Code
+      expr
+    Condition <propensity_ipw_weights_mismatch_error>
+      Error in `ipw()`:
+      ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
+      i The estimand the weights were built for may differ from the one `ipw()` resolved.
+      i `wt_mod` was fit with case weights, which `ipw()` reads as sampling weights, but the weights supplied to `outcome_mod` are the balancing weights without them. Pass the same sampling weights to the weight function through `.sampling_weights`, which multiplies them in.
+      i `ipw()` rebuilt these weights as a "normal" density with a "marginal" numerator.
+      i Weights built with an observation-level `.sigma`, such as `influence(model)$sigma`, are one cause: `ipw()` models the conditional density with a single spread, the one its family estimates, which is what `wt_ate()` uses when no `.sigma` is given.
+      i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
+      i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
+      i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
+
+# sampling-weighted dose weights on an unweighted model are diagnosed
+
+    Code
+      expr
+    Condition <propensity_ipw_weights_mismatch_error>
+      Error in `ipw()`:
+      ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
+      i The estimand the weights were built for may differ from the one `ipw()` resolved.
+      i The weights supplied to `outcome_mod` carry sampling weights, but `wt_mod` was fit without case weights, and `ipw()` reads the sampling weights off the propensity score model. Fit the propensity score model with the sampling weights as case weights, as in `lm(..., weights = s)`, and build the weights from that fit.
+      i `ipw()` rebuilt these weights as a "normal" density with a "marginal" numerator.
+      i Weights built with an observation-level `.sigma`, such as `influence(model)$sigma`, are one cause: `ipw()` models the conditional density with a single spread, the one its family estimates, which is what `wt_ate()` uses when no `.sigma` is given.
+      i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
+      i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
+      i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
+

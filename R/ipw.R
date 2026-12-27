@@ -1078,10 +1078,10 @@
 #'    penalized fit rather than the Bayesian covariance mgcv reports by default,
 #'    so `vcov()` on the stacked fit reads like `vcov(fit, freq = TRUE)` and
 #'    will not match `vcov(fit)`.
-#' 3. The envelope is the one every other continuous fit has: a gaussian family,
-#'    an identity or a log link, and no prior weights. A fit outside it is
-#'    refused where every other model of the wrong family, link, or weighting
-#'    is.
+#' 3. The envelope is the one every other continuous fit has: a gaussian family
+#'    and an identity or a log link. A fit outside it is refused where every
+#'    other model of the wrong family or link is. Prior weights are read as
+#'    sampling weights, as **Sampling weights** below describes.
 #' 4. Coverage degrades as the weights grow heavier tails, and the interval is
 #'    optimistic once the effective sample size falls much below 60 percent of
 #'    the observations. That holds whatever the dose model is: the same
@@ -1125,9 +1125,10 @@
 #' registry refuses a propensity score model in, naming `stabilize`. A model of
 #' a response other than the exposure, or one fit to a different set of
 #' observations, errors with class `propensity_ipw_numerator_error`. One fit
-#' with case weights errors with class `propensity_ipw_ps_weights_error`, for
-#' the reason a weighted propensity score model does: the block written for it
-#' is its unweighted score, and its coefficients are not at the root of that.
+#' with case weights other than the propensity score model's errors with class
+#' `propensity_ipw_ps_weights_error`: the block written for it is its score
+#' weighted by the propensity score model's case weights, read as sampling
+#' weights, and its coefficients are not at the root of that.
 #'
 #' A dose numerator model's design is one of the designs `ipw()` rebuilds when
 #' `.data` is supplied, on the terms a discrete exposure's is: it is rebuilt
@@ -1244,10 +1245,11 @@
 #'
 #' Sampling (survey) weights reach `ipw()` through the propensity score model.
 #' Fit that model with the sampling weights as its case weights, as in
-#' `glm(z ~ x, family = quasibinomial(), weights = s)` or
-#' `nnet::multinom(z ~ x, weights = s)`; pass the same vector to the weight
-#' function as `.sampling_weights`, which returns the balancing weights times
-#' the sampling weights; and fit the outcome model with the weights it returns.
+#' `glm(z ~ x, family = quasibinomial(), weights = s)`,
+#' `nnet::multinom(z ~ x, weights = s)`, or `lm(a ~ x, weights = s)`; pass the
+#' same vector to the weight function as `.sampling_weights`, which returns the
+#' balancing weights times the sampling weights; and fit the outcome model with
+#' the weights it returns.
 #' `ipw()` reads the sampling weights back off the propensity score model as its
 #' prior weights, and holds the outcome model's weights to the weights it
 #' rebuilds from that model times them. A propensity score model whose prior
@@ -1263,21 +1265,38 @@
 #' `.sampling_weights` from a propensity score model fit without them.
 #'
 #' Sampling weights are supported with `se_method = "mestimation"` for a binary
-#' exposure, whose propensity score model is a [stats::glm()], and for a
-#' categorical exposure, whose propensity score model is a [nnet::multinom()].
-#' Every estimating function of a unit is multiplied by its sampling weight: the
-#' propensity score model's score, the stabilizer, a numerator model's score,
-#' the outcome model's weighted score, and the marginal means, including the
-#' means within each stratum of `.by`. Each quantity is then estimated in the
-#' population the sample stands for. The default stabilizer is the
-#' sampling-weighted share of each exposure level, as it is in [wt_ate()], and
-#' the marginal means standardize the counterfactual predictions over the
-#' sampling-weighted sample. A unit of sampling weight zero contributes nothing
-#' to either side of the sandwich. Multiplying the sampling weights by a
-#' constant leaves the estimates and the standard errors unchanged. The
-#' estimates and standard errors agree with the ones WeightIt reports for
-#' weights fit with `s.weights`, through `lm_weightit()` or `glm_weightit()`
-#' with `vcov = "asympt"`.
+#' exposure, whose propensity score model is a [stats::glm()], for a
+#' categorical exposure, whose propensity score model is a [nnet::multinom()],
+#' and for a continuous exposure, whose propensity score model is a
+#' [stats::lm()], a gaussian [stats::glm()], a [MASS::rlm()] fit with
+#' `wt.method = "case"`, or a [mgcv::gam()]. Every estimating function of a
+#' unit is multiplied by its sampling weight: the propensity score model's
+#' score, the stabilizer, a numerator model's score, the outcome model's
+#' weighted score, and the marginal means, including the means within each
+#' stratum of `.by`. For a continuous exposure that covers the equation of the
+#' conditional spread, the marginal numerator's mean and spread, and a
+#' numerator model's spread, and an integrated numerator averages the
+#' conditional density over the propensity score model's units with their
+#' sampling weights. Each quantity is then estimated in the population the
+#' sample stands for. The default stabilizer is the sampling-weighted share of
+#' each exposure level, as it is in [wt_ate()], and the marginal means
+#' standardize the counterfactual predictions over the sampling-weighted
+#' sample. A unit of sampling weight zero contributes nothing to either side of
+#' the sandwich. Multiplying the sampling weights by a constant leaves the
+#' estimates and the standard errors unchanged. For a binary or categorical
+#' exposure the estimates and standard errors agree with the ones WeightIt
+#' reports for weights fit with `s.weights`, through `lm_weightit()` or
+#' `glm_weightit()` with `vcov = "asympt"`.
+#'
+#' For a continuous exposure the weights and estimates agree with WeightIt's,
+#' and the standard errors differ slightly. Each estimating function is
+#' multiplied by the sampling weight whole, so the equation of the conditional
+#' variance is \eqn{s_i (r_i^2 - \sigma^2)}, while WeightIt multiplies only the
+#' squared residual, \eqn{s_i r_i^2 - \sigma^2}. The two equations have the
+#' same root and differ in the meat of the sandwich alone. A [MASS::rlm()] fit
+#' with case weights under its default `wt.method = "inv.var"` reads them as
+#' inverse variances, so its coefficients solve another equation, and it errors
+#' with class `propensity_ipw_ps_weights_error`.
 #'
 #' The sandwich treats the sampling weights as fixed and known, which is the
 #' pseudo-likelihood reading of a weighted sample. It does not account for the
@@ -1303,9 +1322,10 @@
 #' score model fit with case weights, with an error of class
 #' `propensity_ipw_ps_weights_error`: the linearization's influence functions
 #' are the unweighted ones, and the diagnostic reads the weights as known
-#' constants. A continuous exposure's propensity score model fit with case
-#' weights is refused with the same class for now, and so are the treatment
-#' models of a joint exposure. A [causalgenerics::joint_exposure()] modeled by
+#' constants. The treatment models of a joint exposure fit with case weights
+#' are refused with the same class for now, and a kernel density, which
+#' [wt_ate()] refuses with sampling weights, has no sandwich here with or
+#' without them. A [causalgenerics::joint_exposure()] modeled by
 #' one [nnet::multinom()] over its cells is a categorical exposure here and is
 #' accepted with sampling weights; its cell means and their standard errors are
 #' the ones a plain factor over the same cells gives.
@@ -1558,8 +1578,8 @@
 #' as **Sampling weights** above describes, and only the stacked system carries
 #' them. A propensity score model fit with case weights is refused on the
 #' linearization and robust paths, whose influence functions are unweighted,
-#' and, for now, on the continuous and joint treatment routes, each with an
-#' error of class `propensity_ipw_ps_weights_error`.
+#' and, for now, on the joint treatment route, each with an error of class
+#' `propensity_ipw_ps_weights_error`.
 #'
 #' @references
 #' Stefanski LA, Boos DD. The calculus of M-estimation. *The American
