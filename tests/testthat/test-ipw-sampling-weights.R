@@ -1071,6 +1071,34 @@ test_that("the sampling weights follow `.data` to the refusal of rows the outcom
   )
 })
 
+test_that("the two readers of case weights from `.data` agree", {
+  # M-estimation reads a propensity score model's case weights off the fit,
+  # padded under `na.exclude` and restricted to the rows of `.data` the models
+  # were fit to. The linearization reads them by evaluating the fit's `weights`
+  # over those rows. For a fit whose weights are a column of the frame it was
+  # given, the two have to be the same sampling weights.
+  dat <- ipw_sampling_data
+  dat$x3[c(4, 41, 78)] <- NA
+  dat$w_fit <- dat$s
+  ps_mod <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = dat,
+    weights = w_fit,
+    family = stats::quasibinomial(),
+    na.action = stats::na.exclude
+  )
+  kept <- stats::complete.cases(dat[c("z", "x1", "x2", "x3")])
+
+  from_fit <- ipw_ps_sampling_weights(ps_mod, sum(kept), data_rows = kept)
+  from_data <- ipw_read_prior_weights(
+    ps_mod,
+    dat[kept, , drop = FALSE],
+    call = rlang::current_env()
+  )
+  expect_identical(from_fit, from_data)
+  expect_identical(from_fit, dat$s[kept])
+})
+
 test_that("a .data whose rows the sampling weights do not cover is refused", {
   skip_on_cran()
   dat <- ipw_sampling_data
