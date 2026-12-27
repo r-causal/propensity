@@ -804,6 +804,125 @@ test_that("pava_weighted preserves original order", {
   expect_equal(result, y)
 })
 
+# The pool-adjacent-violators fit is pinned against a frozen copy of the
+# merge-and-step-back implementation it replaced, which copied the block vectors
+# on every merge and so took time quadratic in the number of units. Both find
+# the unique weighted isotonic fit, so they agree up to the order in which the
+# block sums are accumulated. Tied `x` values are not pooled: they keep the
+# order they were given in, which the matrix path relies on when it sorts the
+# units of a level ahead of the others within a run of tied scores.
+pava_weighted_reference <- function(x, y, w = rep(1, length(x))) {
+  n <- length(x)
+  if (n <= 1L) {
+    return(y)
+  }
+
+  ord <- order(x)
+  block_val <- y[ord]
+  block_wt <- w[ord]
+  block_end <- seq_len(n)
+  n_blocks <- n
+
+  i <- 1L
+  while (i < n_blocks) {
+    if (block_val[i] > block_val[i + 1L]) {
+      new_wt <- block_wt[i] + block_wt[i + 1L]
+      new_val <- (block_val[i] *
+        block_wt[i] +
+        block_val[i + 1L] * block_wt[i + 1L]) /
+        new_wt
+      block_val[i] <- new_val
+      block_wt[i] <- new_wt
+      block_end[i] <- block_end[i + 1L]
+
+      keep <- seq_len(n_blocks)[-(i + 1L)]
+      block_val <- block_val[keep]
+      block_wt <- block_wt[keep]
+      block_end <- block_end[keep]
+      n_blocks <- n_blocks - 1L
+
+      if (i > 1L) i <- i - 1L
+    } else {
+      i <- i + 1L
+    }
+  }
+
+  fitted <- numeric(n)
+  start <- 1L
+  for (j in seq_len(n_blocks)) {
+    fitted[start:block_end[j]] <- block_val[j]
+    start <- block_end[j] + 1L
+  }
+
+  fitted[order(ord)]
+}
+
+expect_pava_matches_reference <- function(x, y, w = rep(1, length(x))) {
+  expect_equal(
+    pava_weighted(x, y, w),
+    pava_weighted_reference(x, y, w),
+    tolerance = 1e-12
+  )
+}
+
+test_that("pava_weighted() matches the reference fit on random inputs", {
+  withr::local_seed(20251227)
+  for (n in c(3, 10, 100, 1000, 3000)) {
+    x <- stats::runif(n)
+    expect_pava_matches_reference(x, stats::rbinom(n, 1, x))
+    expect_pava_matches_reference(x, stats::rnorm(n, mean = x))
+  }
+})
+
+test_that("pava_weighted() matches the reference fit on monotone and constant inputs", {
+  for (n in c(2, 5, 500)) {
+    x <- seq_len(n)
+    expect_pava_matches_reference(x, x / n)
+    expect_pava_matches_reference(x, rev(x) / n)
+    expect_pava_matches_reference(x, rep(0.3, n))
+    expect_pava_matches_reference(rev(x), x / n)
+  }
+  expect_equal(pava_weighted(1:500, 500:1), rep(250.5, 500))
+})
+
+test_that("pava_weighted() keeps tied x values in the order given", {
+  x <- c(2, 1, 1, 1, 2, 2, 3)
+  y <- c(1, 1, 0, 1, 0, 1, 0)
+  expect_pava_matches_reference(x, y)
+  # Reversing the tied units changes the fit, so the ties are neither pooled
+  # nor reordered.
+  expect_false(isTRUE(all.equal(
+    pava_weighted(c(1, 1), c(0, 1)),
+    pava_weighted(c(1, 1), c(1, 0))
+  )))
+  expect_equal(pava_weighted(c(1, 1), c(0, 1)), c(0, 1))
+  expect_equal(pava_weighted(c(1, 1), c(1, 0)), c(0.5, 0.5))
+
+  withr::local_seed(20251228)
+  for (n in c(20, 400, 2000)) {
+    x <- sample(1:10, n, replace = TRUE)
+    expect_pava_matches_reference(x, stats::rbinom(n, 1, x / 10))
+  }
+})
+
+test_that("pava_weighted() matches the reference fit with non-unit weights", {
+  withr::local_seed(20251229)
+  for (n in c(2, 50, 1000)) {
+    x <- stats::runif(n)
+    y <- stats::rbinom(n, 1, x)
+    expect_pava_matches_reference(x, y, w = stats::runif(n, 0.1, 5))
+    expect_pava_matches_reference(x, y, w = rep(2.5, n))
+  }
+})
+
+test_that("pava_weighted() matches the reference fit on zero, one, and two units", {
+  expect_identical(pava_weighted(numeric(), numeric()), numeric())
+  expect_identical(pava_weighted(0.4, 1), 1)
+  expect_pava_matches_reference(c(0.2, 0.8), c(1, 0))
+  expect_pava_matches_reference(c(0.2, 0.8), c(0, 1))
+  expect_pava_matches_reference(c(0.8, 0.2), c(0, 1), w = c(3, 1))
+})
+
 # An exposure with dimensions reaches the same coding the weight functions use,
 # where its cells were read in storage order rather than one value per
 # observation.
