@@ -2,20 +2,18 @@
 
 ## Breaking changes
 
-* **`wt_cens()` reverses its coding.** The binary indicator is now 1 for a
-  censored unit and 0 for one that remained uncensored, the convention of
-  WeightIt and the censoring literature, and a numeric `.propensity` is now
-  each unit's probability of being censored, as `glm(censored ~ x, family =
-  binomial())` fits. An uncensored unit's weight is `1 / (1 - p)`, with the
-  stabilizer read for remaining uncensored, and a censored unit's weight is
-  exactly 0, stabilized or not, on every route. 0.1.0 read the indicator as 1
-  for remaining uncensored, read `.propensity` as the probability of remaining
-  uncensored, and gave censored units a nonzero weight. Code written for 0.1.0
-  must recode its indicator and pass the probability of being censored, or it
-  silently gets inverted weights. `wt_trunc()` reads the zeros in weights
-  whose estimand names `"uncensored"` as censored units: `method = "pctl"` and
-  `"count"` read their bounds from the other units, and no lower bound raises
-  a zero.
+* **`wt_cens()` codes its indicator as 1 for a censored unit and gives
+  censored units weight 0.** A numeric `.propensity` is each unit's
+  probability of being censored, as `glm(censored ~ x, family = binomial())`
+  fits, and an uncensored unit's weight is `1 / (1 - p)`. 0.1.0 used the
+  `wt_ate()` formula, which gives an uncensored unit the same weight,
+  `1 / P(uncensored)`, under either coding, and gave censored units a nonzero
+  weight. Code that coded 1 as uncensored, as the 0.1.0 example and vignette
+  did, must recode, or it silently gets inverted weights. Code that already
+  passed 1 for censored with the probability of being censored keeps its
+  uncensored units' weights, and its censored units now get 0. `wt_trunc()`
+  reads these zeros as censored units: no lower bound raises them, and
+  `method = "pctl"` and `"count"` read their bounds from the other units.
 
 * `ipw()` is now an S3 generic owned by causalgenerics and re-exported here,
   with methods for `glm`, `lm`, `multinom`, `joint_wt_models`, and a default;

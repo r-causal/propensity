@@ -28,16 +28,19 @@
 #'   probability of remaining uncensored a numerator model gives. A censored
 #'   unit's weight is exactly 0, stabilized or not, since it has no outcome for
 #'   the analysis to weight. A unit with a missing indicator, or one a trimmed
-#'   score set aside, keeps a missing weight. This coding is the reverse of
-#'   0.1.0's, which read the indicator as 1 for remaining uncensored and gave
-#'   censored units a nonzero weight. `wt_cens()` does not build
-#'   risk sets or accumulate probabilities over follow-up, so for a
-#'   longitudinal analysis supply one minus the cumulative probability of
-#'   remaining uncensored over the risk set the analysis uses. It accepts
-#'   binary and
-#'   continuous variables and refuses categorical ones; a continuous variable
-#'   is weighted exactly as `wt_ate()` weights a continuous exposure, from its
-#'   conditional density.
+#'   score set aside, keeps a missing weight. 0.1.0 used the `wt_ate()`
+#'   formula, which gives an uncensored unit the same weight under either
+#'   coding and gave censored units a nonzero weight. Code that coded the
+#'   indicator as 1 for remaining uncensored, as the 0.1.0 example and
+#'   vignette did, must recode it, or it silently gets inverted weights; code
+#'   that already passed 1 for censored with the probability of being censored
+#'   keeps its uncensored units' weights, and its censored units now get 0.
+#'   `wt_cens()` does not build risk sets or accumulate probabilities over
+#'   follow-up, so for a longitudinal analysis supply one minus the cumulative
+#'   probability of remaining uncensored over the risk set the analysis uses.
+#'   It accepts binary and continuous variables and refuses categorical ones;
+#'   a continuous variable is weighted exactly as `wt_ate()` weights a
+#'   continuous exposure, from its conditional density.
 #'
 #' `.propensity` accepts a numeric vector of predicted probabilities (or, for a
 #' continuous exposure, fitted conditional means), a `data.frame` or matrix of
