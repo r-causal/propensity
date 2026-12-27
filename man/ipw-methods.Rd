@@ -104,6 +104,9 @@ be supplied by name. Anything left in them, such as a \code{.data} argument
 given by position or a misspelled argument name, errors.}
 
 \item{.data}{A data frame containing the exposure, outcome, and covariates.
+When the weights were stabilized on a fitted numerator model, it must also
+contain the columns that model reads, since its design is rebuilt from
+\code{.data} alongside the others.
 If \code{NULL} (the default), \code{ipw()} extracts data from the model objects.
 Supply \code{.data} explicitly if the outcome model formula contains
 transformations that prevent extraction of the exposure variable from

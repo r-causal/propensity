@@ -627,3 +627,34 @@ test_that("the robust diagnostic reads a na.exclude numerator at the kept rows",
     tolerance = 1e-10
   )
 })
+
+test_that("a numerator fit to other rows is refused the same way on both routes", {
+  withr::local_seed(8102)
+  n <- 300
+  dat <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  dat$z <- rbinom(n, 1, plogis(0.4 * dat$x - 0.7 * dat$v))
+  dat$y <- rnorm(n, 0.8 * dat$z + 0.5 * dat$x + 0.6 * dat$v)
+
+  # The propensity score model drops the rows missing `x`, which the numerator
+  # does not read, so the numerator keeps two rows the other models do not.
+  dat$x[c(5, 12)] <- NA
+  ps_mod <- glm(
+    z ~ x + v,
+    data = dat,
+    family = binomial(),
+    na.action = na.exclude
+  )
+  num_mod <- glm(z ~ v, data = dat, family = binomial(), na.action = na.exclude)
+  dat$w <- wt_ate(ps_mod, stabilize = num_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+  for (se_method in c("robust", "mestimation")) {
+    expect_warning(
+      expect_error(
+        ipw(ps_mod, outcome_mod, se_method = se_method),
+        class = "propensity_ipw_numerator_error"
+      ),
+      class = "propensity_ipw_stabilizer_coverage_warning"
+    )
+  }
+})

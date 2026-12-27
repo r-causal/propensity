@@ -40,6 +40,9 @@
 #'   converted to `0`/`1` following glm's coding (the first factor level is the
 #'   failure, every other level is the success).
 #' @param .data A data frame containing the exposure, outcome, and covariates.
+#'   When the weights were stabilized on a fitted numerator model, it must also
+#'   contain the columns that model reads, since its design is rebuilt from
+#'   `.data` alongside the others.
 #'   If `NULL` (the default), `ipw()` extracts data from the model objects.
 #'   Supply `.data` explicitly if the outcome model formula contains
 #'   transformations that prevent extraction of the exposure variable from
@@ -1953,6 +1956,18 @@ ipw.glm <- function(
   # was dropped in a length-changing operation be caught here rather than
   # silently rebuilt from the wrong stabilizer.
   stab_score <- stabilization_score(wts)
+
+  # A numerator model is read over the rows it kept, and without `.data` those
+  # are its own rather than the ones the other models kept. A fit that kept
+  # other rows is refused the way the M-estimation route refuses it, rather
+  # than read against scores of another length.
+  num_prob <- if (!is.null(num_mod)) {
+    ipw_numerator_fitted(num_mod, model_data)
+  }
+  if (!is.null(num_prob)) {
+    check_ipw_numerator_rows(length(num_prob), length(exposure))
+  }
+
   recomputed_wts <- ipw_weight_fn("binary", estimand)(
     ps,
     exposure_binary,
@@ -1962,8 +1977,8 @@ ipw.glm <- function(
       # linearization refuses such weights above; the robust diagnostic reaches
       # here with them, and rebuilding them from the marginal seed would report
       # a disagreement about weights that agree.
-      stab_prob = if (!is.null(num_mod)) {
-        ipw_numerator_fitted(num_mod, model_data)
+      stab_prob = if (!is.null(num_prob)) {
+        num_prob
       } else if (is_stabilized(wts) && is.null(stab_score)) {
         ipw_default_stab_seed(exposure_binary)
       },
@@ -2318,23 +2333,6 @@ ipw_outcome_model_variables <- function(outcome_mod) {
   all.vars(model_terms)
 }
 
-# Weights stabilized on a fitted numerator model, refused for the linearization.
-#
-# The influence functions this path composes treat the stabilizer as a factor
-# that does not depend on any estimated parameter: `effective_stabilizer()`
-# multiplies the unstabilized weight derivatives by it and nothing
-# differentiates it. That is exact for the default stabilizer, which is one
-# constant per exposure arm and cancels from each arm's Hajek ratio, and exact
-# for a `stabilization_score` the caller fixed, which is a constant by
-# construction. A numerator model is neither: its coefficients were fit to the
-# same data, they move with it, and the terms carrying that estimation into the
-# variance are not written here. Reading it as fixed would report a standard
-# error for a numerator nobody knew, so the method is refused rather than the
-# weights, which are exactly what they claim to be.
-#
-# `se_method = "robust"` treats the weights as fixed throughout, that being what
-# the diagnostic is, so it is not refused: it reports the outcome model's own
-# sandwich, which is what it reports for every other stabilizer too.
 # The probability a fitted numerator model reports for each unit, over the rows
 # the propensity scores are read over. With `.data` that is the restricted frame
 # the model is predicted on. Without it, the fit's own fitted values over the
@@ -2353,6 +2351,23 @@ ipw_numerator_fitted <- function(num_mod, .data = NULL) {
   ))
 }
 
+# Weights stabilized on a fitted numerator model, refused for the linearization.
+#
+# The influence functions this path composes treat the stabilizer as a factor
+# that does not depend on any estimated parameter: `effective_stabilizer()`
+# multiplies the unstabilized weight derivatives by it and nothing
+# differentiates it. That is exact for the default stabilizer, which is one
+# constant per exposure arm and cancels from each arm's Hajek ratio, and exact
+# for a `stabilization_score` the caller fixed, which is a constant by
+# construction. A numerator model is neither: its coefficients were fit to the
+# same data, they move with it, and the terms carrying that estimation into the
+# variance are not written here. Reading it as fixed would report a standard
+# error for a numerator nobody knew, so the method is refused rather than the
+# weights, which are exactly what they claim to be.
+#
+# `se_method = "robust"` treats the weights as fixed throughout, that being what
+# the diagnostic is, so it is not refused: it reports the outcome model's own
+# sandwich, which is what it reports for every other stabilizer too.
 check_ipw_linearization_numerator <- function(
   wts,
   se_method,
