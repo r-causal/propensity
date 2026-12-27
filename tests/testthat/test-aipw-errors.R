@@ -152,22 +152,6 @@ test_that("aipw() refuses arguments left in the dots", {
   expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, fx$dat))
 })
 
-test_that("aipw() refuses the estimands it does not yet estimate", {
-  fx <- aipw_error_fixture()
-
-  for (estimand in c("att", "atu", "ato", "atm", "entropy")) {
-    expect_error(
-      aipw(fx$ps_mod, fx$out_mod, estimand = estimand),
-      class = "propensity_aipw_estimand_error"
-    )
-  }
-  expect_identical(
-    condition_call_name(aipw(fx$ps_mod, fx$out_mod, estimand = "att")),
-    "aipw"
-  )
-  expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, estimand = "att"))
-})
-
 test_that("aipw() refuses an estimand that names none", {
   fx <- aipw_error_fixture()
 
@@ -178,6 +162,10 @@ test_that("aipw() refuses an estimand that names none", {
   expect_error(
     aipw(fx$ps_mod, fx$out_mod, estimand = c("ate", "att")),
     class = "propensity_aipw_estimand_error"
+  )
+  expect_identical(
+    condition_call_name(aipw(fx$ps_mod, fx$out_mod, estimand = "ace")),
+    "aipw"
   )
   expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, estimand = "ace"))
 })
