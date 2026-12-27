@@ -899,7 +899,7 @@ test_that("a standard error of exactly zero is reported whatever the estimate", 
 })
 
 test_that("the degenerate signature reads the test statistic, not the scale", {
-  threshold <- 1 / sqrt(.Machine$double.eps)
+  threshold <- 1 / (1e6 * .Machine$double.eps)
 
   # a standard error of exactly zero, whatever the estimate beside it
   expect_true(ipw_degenerate_se(1, 0))
@@ -951,7 +951,7 @@ degenerate_se_min_z <- function(res) {
 
 test_that("healthy fits clear the degenerate-standard-error threshold by orders", {
   skip_if_not_installed("nnet")
-  threshold <- 1 / sqrt(.Machine$double.eps)
+  threshold <- 1 / (1e6 * .Machine$double.eps)
   fits <- list()
 
   dat <- rank_data()
@@ -1011,7 +1011,7 @@ test_that("healthy fits clear the degenerate-standard-error threshold by orders"
 
 test_that("every reported row of a degenerate fit carries the signature", {
   skip_if_not_installed("MASS")
-  threshold <- 1 / sqrt(.Machine$double.eps)
+  threshold <- 1 / (1e6 * .Machine$double.eps)
   fits <- list()
 
   mods <- constant_outcome_fit()
