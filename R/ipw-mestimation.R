@@ -2467,6 +2467,7 @@ ipw_spec_continuous <- function(
   }
   if (stacked) {
     check_ipw_continuous_model(ps_model, call = call)
+    check_ipw_rlm_case_weights(ps_mod, call = call)
   }
 
   exposure_name <- fmla_extract_left_chr(ps_mod)

@@ -2117,6 +2117,34 @@ test_that("a robust dose fit with inverse-variance weights is refused", {
     class = "propensity_ipw_ps_weights_error"
   )
   expect_identical(condition_call_name(ipw(ps_mod, outcome_mod)), "ipw")
+
+  # A robust numerator model is held to the same reading of its weights.
+  ps_mod <- ipw_sampling_dose("lm")
+  for (wt_method in c("inv.var", "case")) {
+    num_mod <- MASS::rlm(
+      a ~ x2,
+      data = dat,
+      weights = w_fit,
+      wt.method = wt_method,
+      acc = 1e-12,
+      maxit = 200
+    )
+    dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+    outcome_mod <- stats::lm(y ~ a + x2, data = dat, weights = wts)
+    if (identical(wt_method, "inv.var")) {
+      expect_error(
+        ipw(ps_mod, outcome_mod),
+        class = "propensity_ipw_ps_weights_error"
+      )
+    } else {
+      fit <- ipw(ps_mod, outcome_mod)
+      expect_equal(
+        unname(coef(fit$fit)[c("stab_(Intercept)", "stab_x2")]),
+        unname(coef(num_mod)),
+        tolerance = 1e-8
+      )
+    }
+  }
 })
 
 test_that("a sampling-weighted additive dose matches the hand sandwich", {

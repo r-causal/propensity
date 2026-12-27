@@ -477,46 +477,6 @@ ipw_continuous_rlm_entry <- function(
     ))
   }
 
-  # Case weights are read as sampling weights, and the score stacked for them is
-  # the psi score with each unit's term multiplied by its weight. That is the
-  # equation `rlm` solves under `wt.method = "case"`. Under its default,
-  # `"inv.var"`, it reads the weights as inverse variances instead and scales
-  # each residual by the root of its weight before the psi clips it, which is
-  # another equation with another root.
-  weights <- ipw_model_prior_weights(ps_mod)
-  weighted <- !is.null(weights) && !all(weights == 1)
-  wt_method <- ipw_rlm_wt_method(ps_mod)
-  if (weighted && !identical(wt_method, "case")) {
-    found <- if (is.null(wt_method)) {
-      "{.arg {entry$label}} was fit with case weights under a
-       {.arg wt.method} that cannot be read off its call."
-    } else {
-      "{.arg {entry$label}} was fit with case weights under
-       {.code wt.method = \"inv.var\"}, which reads them as inverse
-       variances, so its coefficients are not the root of the weighted score
-       stacked for it."
-    }
-
-    return(ipw_continuous_entry(
-      kind = "rlm",
-      classes = classes,
-      link = "identity",
-      stackable = FALSE,
-      psi = psi_name,
-      label = label,
-      role = role,
-      error_class = "propensity_ipw_ps_weights_error",
-      reason = c(
-        "{.fun ipw} reads the weights of a {.cls {entry$classes}} {entry$role}
-         as sampling weights only from a fit made with
-         {.code wt.method = \"case\"}.",
-        x = found,
-        i = "Refit {.arg {entry$label}} with {.code wt.method = \"case\"} and
-             rebuild the weights from that fit."
-      )
-    ))
-  }
-
   ipw_continuous_entry(
     kind = "rlm",
     classes = classes,
@@ -525,6 +485,53 @@ ipw_continuous_rlm_entry <- function(
     psi = psi_name,
     psi_loss = ipw_rlm_psi_losses[[psi_name]],
     psi_k = ipw_rlm_psi_constants(ps_mod, psi_name)
+  )
+}
+
+# Refuse a robust fit whose case weights are about to be read as sampling
+# weights when it read them as something else. The score stacked for a model
+# with sampling weights is its psi score with each unit's term multiplied by its
+# weight, which is the equation `rlm` solves under `wt.method = "case"`. Under
+# its default, `"inv.var"`, it reads the weights as inverse variances instead
+# and scales each residual by the root of its weight before the psi clips it,
+# which is another equation with another root. Only the routes that read
+# sampling weights ask this; every other route refuses a weighted fit outright.
+check_ipw_rlm_case_weights <- function(
+  fit,
+  label = "wt_mod",
+  role = "propensity score model",
+  call = rlang::caller_env()
+) {
+  if (!inherits(fit, "rlm")) {
+    return(invisible(TRUE))
+  }
+
+  weights <- ipw_model_prior_weights(fit)
+  wt_method <- ipw_rlm_wt_method(fit)
+  if (is.null(weights) || all(weights == 1) || identical(wt_method, "case")) {
+    return(invisible(TRUE))
+  }
+
+  found <- if (is.null(wt_method)) {
+    "{.arg {label}} was fit with case weights under a {.arg wt.method} that
+     cannot be read off its call."
+  } else {
+    "{.arg {label}} was fit with case weights under
+     {.code wt.method = \"inv.var\"}, which reads them as inverse variances,
+     so its coefficients are not the root of the weighted score stacked for
+     it."
+  }
+
+  abort(
+    c(
+      "{.fun ipw} reads the case weights of a {.cls {class(fit)}} {role} as
+       sampling weights only from a fit made with {.code wt.method = \"case\"}.",
+      x = found,
+      i = "Refit {.arg {label}} with {.code wt.method = \"case\"} and rebuild
+           the weights from that fit."
+    ),
+    error_class = "propensity_ipw_ps_weights_error",
+    call = call
   )
 }
 
@@ -1100,6 +1107,12 @@ ipw_numerator_model_block <- function(
     numerator_model,
     component = component,
     ps_weights = ps_weights,
+    call = call
+  )
+  check_ipw_rlm_case_weights(
+    numerator_model,
+    label = "stabilize",
+    role = "numerator model",
     call = call
   )
 

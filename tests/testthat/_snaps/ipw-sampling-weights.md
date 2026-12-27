@@ -153,16 +153,6 @@
       i `ipw()` reads the case weights of a propensity score model as sampling weights, and only `se_method = "mestimation"` carries them into the variance.
       i Use `se_method = "mestimation"`.
 
-# a robust dose fit with inverse-variance weights is refused
-
-    Code
-      expr
-    Condition <propensity_ipw_ps_weights_error>
-      Error in `ipw()`:
-      ! `ipw()` reads the weights of a <rlm/lm> propensity score model as sampling weights only from a fit made with `wt.method = "case"`.
-      x `wt_mod` was fit with case weights under `wt.method = "inv.var"`, which reads them as inverse variances, so its coefficients are not the root of the weighted score stacked for it.
-      i Refit `wt_mod` with `wt.method = "case"` and rebuild the weights from that fit.
-
 # a dose numerator model fit with other case weights is refused
 
     Code
