@@ -858,8 +858,8 @@ there can refuse the call, even a conditional density of exactly zero far
 out in a tail. The grid of the integrated numerator still spans its
 exposure, as the grid WeightIt builds does, and WeightIt reaches the same
 zero by setting the infinite weight it computes there to zero, with a
-warning. A unit with no exposure or no fitted mean has a missing weight
-whatever its sampling weight. A spread that is zero among the units with a
+warning. A unit with no exposure, no fitted mean, or a missing per-observation
+\code{.sigma} has a missing weight whatever its sampling weight. A spread that is zero among the units with a
 positive sampling weight while a unit of sampling weight zero would have
 widened it, such as residuals of exactly zero at every unit with a positive
 sampling weight, is refused with an error of class

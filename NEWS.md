@@ -26,8 +26,9 @@
   supply and the spread a density trim records are used as given. A unit of
   sampling weight zero gets a weight of exactly zero and no density is
   evaluated at it, so a unit far out in a tail does not refuse the call. A
-  spread that is zero among the units with a positive sampling weight, and a
-  numerator model with no residual at any of them, are refused
+  spread that is zero among the units with a positive sampling weight while a
+  unit of sampling weight zero would have widened it, and a numerator model
+  with no residual at any of them, are refused
   (`propensity_sampling_weights_error`). A kernel density refuses sampling
   weights (`propensity_sampling_weights_density_error`).
 
