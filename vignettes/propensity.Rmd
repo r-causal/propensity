@@ -490,11 +490,13 @@ follow-up before taking the reciprocal.
 
 ### Sampling weights
 
-Data from a survey often come with sampling weights, which say how many units
-of the population each sampled unit stands for. To estimate an effect in that
-population rather than in the sample, fit the propensity score model with the
-sampling weights as case weights, and pass the same vector to the weight
-function as `.sampling_weights`:
+Survey data often include sampling weights. Each weight is the number of
+units in the population that a sampled unit represents.
+
+To estimate an effect in that population rather than in the sample, fit the
+propensity score model with the sampling weights as case weights. Pass the same
+vector to the weight function as `.sampling_weights`, then fit the outcome
+model with the weights it returns:
 
 ```{r sampling-weights}
 set.seed(21)
@@ -508,15 +510,16 @@ out_sw <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts_sw)
 ipw(ps_sw, out_sw)
 ```
 
-The weights returned are the balancing weights times the sampling weights, so
-they are the weights to fit the outcome model with. WeightIt differs here: its
-`$weights` exclude its `s.weights`, and the comparable quantity there is
-`$weights * $s.weights`. `ipw()` reads the sampling weights back off the
-propensity score model, so they are not passed to it again, and it multiplies
-every estimating function by them. Its standard errors treat the sampling
-weights as fixed and known. They do not account for the strata, clusters, or
-finite-population corrections of a survey design; for a design-based
-variance, use the survey package.
+Here `wts_sw` holds the balancing weights times the sampling weights, so the
+outcome model uses it directly. `ipw()` obtains the sampling weights from
+`ps_sw` and multiplies each unit's contribution to every estimating function by
+its sampling weight, so `dat$s` is not passed to `ipw()` again. A WeightIt fit
+`W` stores the balancing weights and the sampling weights separately, and the
+equivalent product there is `W$weights * W$s.weights`.
+
+The standard errors of `ipw()` treat the sampling weights as fixed and known.
+They do not account for the strata, clusters, or finite-population corrections
+of a survey design; for a design-based variance, use the survey package.
 
 Survey weights often have a mean in the thousands, which can make the
 iterations of `glm()` diverge. Dividing the sampling weights by their mean
@@ -525,13 +528,16 @@ avoids that and changes no estimate or standard error.
 
 Not everything takes sampling weights yet. `wt_trunc()`,
 `wt_trunc_sensitivity()`, and `wt_joint()` refuse weights built with them. A
-kernel density (`dens_kernel()`) refuses them, and so does `ipw()` for joint
-treatments and for `se_method = "linearization"` or `"robust"`. `ps_trim()`,
-`ps_trunc()`, `ps_calibrate()`, and `ps_refit()` take no `.sampling_weights`:
-their bounds and calibrations are computed in the sample, and `ps_refit()`
-keeps whatever case weights the model was fit with. The weight functions accept
-`.sampling_weights` for the scores these return. See **Sampling weights** in
-`?wt_ate` and `?ipw` for the details.
+kernel density (`dens_kernel()`) refuses them, and so does `ipw()` for
+`se_method = "linearization"` or `"robust"` and for a joint treatment whose
+components are modeled separately (`joint_wt_models()`). A joint treatment
+modeled by one `nnet::multinom()` over its cells is a categorical exposure to
+`ipw()` and is supported. `ps_trim()`, `ps_trunc()`, `ps_calibrate()`, and
+`ps_refit()` take no `.sampling_weights`: their bounds and calibrations are
+computed in the sample, and `ps_refit()` keeps whatever case weights the model
+was fit with. The weight functions accept `.sampling_weights` for the scores
+these return. For the details, see the **Sampling weights** sections of
+`?wt_ate` and `help("ipw-methods")`.
 
 ### Learning more
 

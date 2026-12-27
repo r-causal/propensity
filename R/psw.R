@@ -26,9 +26,9 @@
 #' * [is_wt_truncated()] returns `TRUE` if the weights themselves were
 #'   truncated, which is recorded apart from whether the propensity scores they
 #'   were built from were.
-#' * `is_sampling_weighted()` returns `TRUE` if the weights were built with
-#'   sampling weights, and so are the balancing weights times those sampling
-#'   weights; see **Sampling weights** in [wt_ate()].
+#' * `is_sampling_weighted()` returns `TRUE` if the weights include sampling
+#'   weights, that is, if the balancing weights have already been multiplied by
+#'   the sampling weights. See **Sampling weights** in [wt_ate()].
 #' * `stabilization_score()` returns the user-supplied stabilization score, or
 #'   `NULL` when none was recorded or when a per-observation score was dropped
 #'   because an operation changed the length of the weights.
@@ -217,9 +217,11 @@
 #' @param wt_truncated Logical. Were the weights themselves truncated? This is
 #'   separate from `truncated`, which describes the propensity scores the
 #'   weights were built from. Defaults to `FALSE`.
-#' @param sampling_weighted Logical. Were the weights built with sampling
-#'   weights, so that they are the balancing weights times the sampling weights?
-#'   Defaults to `FALSE`. The sampling weights themselves are not recorded.
+#' @param sampling_weighted Logical. Set to `TRUE` if the supplied weights
+#'   already include the sampling weights, that is, if they are the balancing
+#'   weights times the sampling weights. Defaults to `FALSE`. This argument
+#'   records whether sampling weights were used. It does not store the sampling
+#'   weights themselves.
 #' @param stabilization_score Optional numeric stabilization score to record on
 #'   the object, either a single value or one value per observation. Every value
 #'   must be positive and finite. Defaults to `NULL`, meaning no fixed score was

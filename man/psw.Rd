@@ -73,9 +73,11 @@ supplied.}
 separate from \code{truncated}, which describes the propensity scores the
 weights were built from. Defaults to \code{FALSE}.}
 
-\item{sampling_weighted}{Logical. Were the weights built with sampling
-weights, so that they are the balancing weights times the sampling weights?
-Defaults to \code{FALSE}. The sampling weights themselves are not recorded.}
+\item{sampling_weighted}{Logical. Set to \code{TRUE} if the supplied weights
+already include the sampling weights, that is, if they are the balancing
+weights times the sampling weights. Defaults to \code{FALSE}. This argument
+records whether sampling weights were used. It does not store the sampling
+weights themselves.}
 
 \item{...}{Additional attributes stored on the object (developer use only).}
 
@@ -117,9 +119,9 @@ assumes \code{x} is already a double vector and performs minimal validation.
 \item \code{\link[=is_wt_truncated]{is_wt_truncated()}} returns \code{TRUE} if the weights themselves were
 truncated, which is recorded apart from whether the propensity scores they
 were built from were.
-\item \code{is_sampling_weighted()} returns \code{TRUE} if the weights were built with
-sampling weights, and so are the balancing weights times those sampling
-weights; see \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}.
+\item \code{is_sampling_weighted()} returns \code{TRUE} if the weights include sampling
+weights, that is, if the balancing weights have already been multiplied by
+the sampling weights. See \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}.
 \item \code{stabilization_score()} returns the user-supplied stabilization score, or
 \code{NULL} when none was recorded or when a per-observation score was dropped
 because an operation changed the length of the weights.

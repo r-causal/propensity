@@ -25,9 +25,11 @@
   weights agree with those of WeightIt. A `.sigma` you supply and the spread a
   density trim records are used as given.
 
-* A unit of sampling weight zero gets a weight of exactly zero. For a
-  continuous exposure no density is evaluated at it, so a unit far out in a
-  tail does not refuse the call.
+* A unit of sampling weight zero gets a weight of exactly zero, unless its
+  exposure, fitted mean, or per-observation `.sigma` is missing, which gives a
+  missing weight whatever the sampling weight. For a continuous exposure no
+  density is evaluated at such a unit, so a unit far out in a tail does not
+  cause an error.
 
 * Invalid sampling weights are refused (`propensity_sampling_weights_error`).
   So are, for a continuous exposure, a spread that is zero among the units
@@ -46,9 +48,10 @@
   (`propensity_sampling_weights_unsupported_error`), and a kernel density
   refuses sampling weights (`propensity_sampling_weights_density_error`).
 
-* `psw()` and `new_psw()` gain `sampling_weighted`, read back with the new
-  `is_sampling_weighted()`. The printed type says `sampling-weighted`, and
-  weights with and without sampling weights combine only as numbers, with a
+* `psw()` and `new_psw()` gain a `sampling_weighted` argument. Use the new
+  `is_sampling_weighted()` to check whether a `psw` vector includes sampling
+  weights. The printed type includes `sampling-weighted`. Combining vectors
+  with different `sampling_weighted` values returns a numeric vector with a
   warning (`propensity_coercion_warning`).
 
 * `ipw()` accepts sampling weights with `se_method = "mestimation"` for a
@@ -68,7 +71,9 @@
   `numerator = "integrated"` and the normal density, the weights and estimates
   agree and the standard errors differ slightly, because the equation of the
   conditional variance is multiplied by the sampling weight whole,
-  `s (r^2 - sigma^2)`, where WeightIt multiplies the squared residual alone.
+  `s (r^2 - sigma^2)`, where WeightIt multiplies the squared residual alone by
+  sampling weights it has divided by their mean. The two equations have the
+  same root because of that normalization.
   The default marginal numerator gives other weights and adds rows to the
   stack that WeightIt does not have.
 

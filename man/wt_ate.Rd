@@ -432,26 +432,29 @@ the exposure type resolves the default that way.}
 
 \item{...}{These dots are for future extensions and must be empty.}
 
-\item{.sampling_weights}{Optional sampling (survey) weights: a numeric
-vector holding one value per unit, in the order of \code{.exposure}, saying how
-many units of the target population each sampled unit stands for. For a
-fitted model that is one value for each unit the model reports a score for,
-which under \code{na.action = na.exclude} includes the rows it dropped. \code{NULL},
-the default, builds weights for the sample itself. See \strong{Sampling weights}
-in Details.
+\item{.sampling_weights}{Optional numeric vector of sampling (survey)
+weights, supplied by name because it follows \code{...}. Each value is the
+number of units in the target population that a sampled unit represents.
+Supply one value per unit in the order of \code{.exposure}. For a fitted model,
+supply one value for each unit the model reports a score for, which under
+\code{na.action = na.exclude} includes the rows it dropped. The default, \code{NULL},
+targets the sample itself. See \strong{Sampling weights} in Details.
 
-Every value must be finite and not negative, and none may be missing.
-Among the units with an observed exposure they may not all be zero. Any
-other input, including a vector of another length or a matrix of more than
-one column, is refused with an error of class
-\code{propensity_sampling_weights_error}. A zero is allowed and gives that unit
-a weight of zero and no part in any population quantity the weights read;
-for a continuous exposure no density is evaluated at that unit.
-For a continuous exposure they also may not all be zero among the units
-with both an exposure and a fitted mean, and a kernel density refuses them
-with an error of class \code{propensity_sampling_weights_density_error}.
+All values must be finite, non-negative, and non-missing. At least one
+unit with an observed exposure must have a positive sampling weight.
+Invalid inputs, including a vector of the wrong length or a matrix with
+more than one column, raise an error of class
+\code{propensity_sampling_weights_error}. A zero is allowed: that unit takes no
+part in any population quantity the weights are built from, and for a
+continuous exposure no density is evaluated at it. Its weight is zero
+unless its exposure, fitted mean, or per-observation \code{.sigma} is missing,
+in which case its weight is missing, as it is whatever the sampling
+weight.
 
-\code{.sampling_weights} comes after \code{...} and so can only be supplied by name.}
+For a continuous exposure, at least one unit with both an observed
+exposure and a fitted mean must have a positive sampling weight. Using
+sampling weights with a kernel density raises an error of class
+\code{propensity_sampling_weights_density_error}.}
 
 \item{.density}{The family of the conditional density for continuous
 exposures, described under \strong{Continuous exposures} in Details. One of the
@@ -799,78 +802,100 @@ they are. Asking for it is an error.
 
 \subsection{Sampling weights}{
 
-When the units are a sample drawn with unequal probabilities, such as a
-survey sample, the population the weights should describe is the one the
-sample stands for rather than the sample itself. Supply the sampling weights
-in two places: fit the propensity score model with them as case weights,
-for example \code{glm(A ~ X, weights = s, family = quasibinomial())} (the
-quasibinomial family gives the binomial fit without a warning about
-non-integer counts), \code{nnet::multinom(Z ~ X, weights = s)}, or
-\code{lm(A ~ X, weights = s)} for a continuous exposure, and pass the same vector
-to \code{.sampling_weights}.
+When units have unequal probabilities of selection, as in many surveys, use
+sampling weights to target the population the sample represents. Supply the
+sampling weights in two places.
+\enumerate{
+\item Fit the propensity score model with the sampling weights as case
+weights. Examples include
+\code{glm(A ~ X, weights = s, family = quasibinomial())} for a binary
+exposure, \code{nnet::multinom(Z ~ X, weights = s)} for a categorical
+exposure, and \code{lm(A ~ X, weights = s)} for a continuous exposure.
+\item Pass the same vector to \code{.sampling_weights}.
+}
 
-The weights returned are then the balancing weights times the sampling
-weights, \eqn{w_i s_i}, and that product is what the outcome model is fit
-with. This differs from WeightIt, whose \verb{$weights} exclude its \code{s.weights}:
-the same quantity there is \code{W$weights * W$s.weights}.
+For a binary exposure, the quasibinomial family gives the same fit as the
+binomial family without a warning about non-integer counts.
 
-Stabilization reads the population the weights describe. The default
-stabilizer of a binary ATE weight is the sampling-weighted share of the focal
-level, \eqn{\sum_{A_i = 1} s_i / \sum_i s_i}, and that of a categorical one
-is each level's sampling-weighted share, each sum taken over the units with
-an observed exposure. A \code{stabilization_score} is used as given. A numerator
-model supplied to \code{stabilize} may be fit without case weights or with the
-sampling weights as its case weights. The other estimands have no population
-quantity beyond the propensity scores themselves, so their weights are the
-balancing weights times the sampling weights.
+The weight function returns the product of the balancing weights and the
+sampling weights, \eqn{w_i s_i}. Use these weights to fit the outcome model.
+In WeightIt, \verb{$weights} excludes the sampling weights. For a WeightIt fit
+\code{W}, the equivalent product is \code{W$weights * W$s.weights}.
 
-A continuous exposure's weights read every spread and every numerator in the
-population too, each over the units with both an exposure and a fitted mean:
+If you plan to use \code{\link[=ipw]{ipw()}}, fit the propensity score model with exactly the
+vector you pass to \code{.sampling_weights}. Case weights proportional to it are
+enough for the weight functions but not for \code{\link[=ipw]{ipw()}}. For binary,
+categorical, and continuous exposures, \code{\link[=ipw]{ipw()}} uses the propensity score
+model's case weights as sampling weights. It checks that the outcome model's
+weights equal the balancing weights it reconstructs multiplied by those
+sampling weights. See \strong{Sampling weights} in \code{\link[=ipw]{ipw()}}.
+
+The default stabilizer of an ATE weight uses sampling-weighted exposure
+proportions. For a binary exposure, the proportion at the focal level is
+\eqn{\sum_{A_i = 1} s_i / \sum_i s_i}. For a categorical exposure, each
+level has its own sampling-weighted proportion. All sums exclude units with
+a missing exposure. If you supply \code{stabilization_score}, the weight function
+uses it unchanged. If you supply a numerator model to \code{stabilize}, you can
+fit it without case weights or with the sampling weights as case weights;
+see \code{\link[=ipw]{ipw()}} for its stricter requirements. The other estimands have no
+population quantity beyond the propensity scores themselves, so their
+weights are the balancing weights times the sampling weights.
+
+For a continuous exposure, the weight function uses the sampling weights to
+estimate spreads and numerators. These calculations include only units with
+both an observed exposure and a fitted mean.
 \itemize{
-\item The spread of the conditional density is the sampling-weighted one: the
-root mean square of the residuals \eqn{r_i} taken about zero,
-\eqn{\sqrt{\sum_i s_i r_i^2 / \sum_i s_i}}, as WeightIt computes it, or,
-for a family whose scale is fit by maximum likelihood, the scale that
-maximizes the likelihood in which each residual counts \eqn{s_i} times:
-the weighted mean absolute residual for \code{\link[=dens_laplace]{dens_laplace()}}, and the root of
-the weighted score for \code{\link[=dens_t]{dens_t()}}.
-\item The marginal numerator is read at the exposure's sampling-weighted mean
-and the sampling-weighted spread around it, by the same estimator.
+\item The default conditional spread is the sampling-weighted root mean square
+of the residuals \eqn{r_i}, \eqn{\sqrt{\sum_i s_i r_i^2 / \sum_i s_i}}, as
+in WeightIt. For a family that estimates its scale by maximum likelihood,
+each residual enters the log likelihood with weight \eqn{s_i}. The
+resulting scale is the weighted mean absolute residual for
+\code{\link[=dens_laplace]{dens_laplace()}} and the root of the weighted score equation for
+\code{\link[=dens_t]{dens_t()}}.
+\item The marginal numerator uses the sampling-weighted mean of the exposure and
+its sampling-weighted spread about that mean. The spread estimator is the
+same as for the conditional density.
 \item The integrated numerator averages the units' conditional densities with
 their sampling weights, \eqn{\sum_i s_i f(t \mid X_i) / \sum_i s_i},
 which is the numerator WeightIt builds with \code{s.weights}, so
 \code{wt_ate(lm(A ~ X, weights = s), numerator = "integrated", .sampling_weights = s)} agrees with \code{W$weights * W$s.weights} for
 \code{W <- WeightIt::weightit(A ~ X, method = "glm", s.weights = s)}. The grid
 the average is interpolated from still spans every exposure.
-\item A numerator model supplied to \code{stabilize} is read at its own fitted means
-and the sampling-weighted spread of its residuals.
+\item If you supply a numerator model to \code{stabilize}, the numerator uses that
+model's fitted means and the sampling-weighted spread of its residuals.
 }
 
-A spread supplied to \code{.sigma} is used as given, and so is the spread a
-density trim records: \code{\link[=ps_trim]{ps_trim()}} reads it from the residuals without
-sampling weights, and \code{\link[=ps_refit]{ps_refit()}} estimates it again the same way from the
-refit model. The marginal and integrated numerators of trimmed weights are
-still read with the sampling weights of the units kept.
+The weight function uses a spread supplied to \code{.sigma}, or one recorded by a
+density trim, unchanged. \code{\link[=ps_trim]{ps_trim()}} estimates that spread from the
+residuals without sampling weights, and \code{\link[=ps_refit]{ps_refit()}} repeats that
+calculation on the residuals of the refit model. After trimming, the
+marginal and integrated numerators still use the sampling weights of the
+units kept.
 
-A unit of sampling weight zero takes no part in any of these, and its weight
-is exactly zero: neither density is evaluated at its exposure, so nothing
-there can refuse the call, even a conditional density of exactly zero far
-out in a tail. The grid of the integrated numerator still spans its
-exposure, as the grid WeightIt builds does, and WeightIt reaches the same
-zero by setting the infinite weight it computes there to zero, with a
-warning. A unit with no exposure, no fitted mean, or a missing
-per-observation \code{.sigma} has a missing weight whatever its sampling weight.
-A spread that is zero among the units with a positive sampling weight while
-a unit of sampling weight zero would have widened it, such as residuals of
-exactly zero at every unit with a positive sampling weight, is refused with
-an error of class
-\code{propensity_sampling_weights_error} that also carries
-\code{propensity_density_error}, and so is a numerator model with no residual at
-any unit with a positive sampling weight, with an error of class
-\code{propensity_sampling_weights_error}. A kernel density,
-\code{\link[=dens_kernel]{dens_kernel()}}, is fit to the residuals of the sample and is refused with
-sampling weights, with an error of class
-\code{propensity_sampling_weights_density_error} that also carries
+If the exposure, the fitted mean, or a per-observation \code{.sigma} of a unit is
+missing, its weight is missing regardless of its sampling weight. Otherwise
+a unit of sampling weight zero takes no part in any of these calculations,
+and its weight is exactly zero: neither density is evaluated at its
+exposure, so nothing there can cause an error, even a conditional density of
+exactly zero far out in a tail. The grid of the integrated numerator still
+spans its exposure, as the grid WeightIt builds does, and WeightIt reaches
+the same zero by setting the infinite weight it computes there to zero, with
+a warning.
+
+Two conditions produce an error of class \code{propensity_sampling_weights_error}
+for a continuous exposure:
+\itemize{
+\item A spread is zero among the units with a positive sampling weight but would
+be positive if the units with a sampling weight of zero were included, as
+when every unit with a positive sampling weight has a residual of exactly
+zero. This error also has class \code{propensity_density_error}.
+\item A numerator model supplied to \code{stabilize} has no residual at any unit with
+a positive sampling weight.
+}
+
+\code{\link[=dens_kernel]{dens_kernel()}} estimates the density from the residuals of the sample and
+does not support sampling weights. Supplying both raises an error of class
+\code{propensity_sampling_weights_density_error} that also has class
 \code{propensity_density_error}.
 
 propensity never normalizes the sampling weights or the weights built from
@@ -883,35 +908,28 @@ without them.
 
 Survey weights with a large mean, for example 1,000 or 90,000, can make the
 iterations of \code{glm(family = quasibinomial())} diverge, even in a fit that
-reports \code{converged = TRUE}, which \code{\link[=ipw]{ipw()}} refuses with an error of class
-\code{propensity_ipw_convergence_error}. Dividing the sampling weights by their
-mean before fitting avoids it and changes no estimate; pass the same
-rescaled vector to the model's \code{weights} and to \code{.sampling_weights}.
+reports \code{converged = TRUE}. \code{\link[=ipw]{ipw()}} rejects such a fit with an error of class
+\code{propensity_ipw_convergence_error}. To avoid this problem, divide the
+sampling weights by their mean before fitting, and pass the same rescaled
+vector to the model's \code{weights} and to \code{.sampling_weights}. This rescaling
+changes no estimate.
 
-A propensity score model fit with prior weights that are not proportional to
-\code{.sampling_weights} is refused with an error of class
-\code{propensity_sampling_weights_model_error}, and so is such a numerator model,
-whose error also carries the class \code{propensity_numerator_error}. A model fit
-without case weights is accepted. A \code{\link[MASS:rlm]{MASS::rlm()}} propensity score model or
-numerator model fit with case weights has to read them as case weights, with
-\code{wt.method = "case"}; under its default, \code{wt.method = "inv.var"}, it reads
-them as inverse variances and solves another equation, and it is refused with
-an error of class \code{propensity_sampling_weights_model_error}, which for a
-numerator model also carries the class \code{propensity_numerator_error}. A
-model's prior weights are never read as sampling weights on their own: a
-binomial model's weights can count trials, and weights built without
-\code{.sampling_weights} are built for the sample as before.
+The weight functions accept propensity score and numerator models fit
+without case weights. If either model has prior weights, they must be
+proportional to \code{.sampling_weights}. Otherwise, the weight function raises an
+error of class \code{propensity_sampling_weights_model_error}, which for a
+numerator model also has class \code{propensity_numerator_error}. When fitting a
+\code{\link[MASS:rlm]{MASS::rlm()}} propensity score or numerator model with sampling weights, set
+\code{wt.method = "case"}. The default, \code{wt.method = "inv.var"}, treats the
+weights as inverse variances and solves another estimating equation, and the
+weight functions reject that fit with the same error. The weight functions
+do not infer sampling weights from a model's prior weights, which can count
+trials in a binomial model. If you omit \code{.sampling_weights}, the weights
+target the sample, as before.
 
-\code{\link[=ipw]{ipw()}} does read them, for a binary, categorical, or continuous exposure:
-it takes the case weights of the propensity score model as the sampling
-weights and holds the outcome model's weights to the weights it rebuilds
-times them, so a model headed there has to be fit with the vector passed to
-\code{.sampling_weights} itself rather than a multiple of it. See \strong{Sampling
-weights} in \code{\link[=ipw]{ipw()}}.
-
-The modifiers of the propensity scores take no sampling weights. The bounds
-\code{\link[=ps_trim]{ps_trim()}} and \code{\link[=ps_trunc]{ps_trunc()}} compute from quantiles or from an adaptive rule,
-and the calibration \code{\link[=ps_calibrate]{ps_calibrate()}} fits, are read in the sample, and
+The propensity score modifiers do not accept \code{.sampling_weights}.
+\code{\link[=ps_trim]{ps_trim()}} and \code{\link[=ps_trunc]{ps_trunc()}} compute quantile-based or adaptive bounds in the
+sample, \code{\link[=ps_calibrate]{ps_calibrate()}} fits the calibration in the sample, and
 \code{\link[=ps_refit]{ps_refit()}} refits the model from its own call, keeping whatever case
 weights it was fit with. Weights built from any of these with
 \code{.sampling_weights} treat the units the modification set aside as they would

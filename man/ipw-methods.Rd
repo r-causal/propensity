@@ -1528,65 +1528,98 @@ diagnostic ones is the method it records, \code{se_method = "robust"}.
 }
 
 \section{Sampling weights}{
-Sampling (survey) weights reach \code{ipw()} through the propensity score model.
-Fit that model with the sampling weights as its case weights, as in
-\code{glm(z ~ x, family = quasibinomial(), weights = s)},
-\code{nnet::multinom(z ~ x, weights = s)}, or \code{lm(a ~ x, weights = s)}; pass the
-same vector to the weight function as \code{.sampling_weights}, which returns the
-balancing weights times the sampling weights; and fit the outcome model with
-the weights it returns.
-\code{ipw()} reads the sampling weights back off the propensity score model as its
-prior weights, and holds the outcome model's weights to the weights it
-rebuilds from that model times them. A propensity score model whose prior
-weights are all one is read as one fit without sampling weights.
+\code{ipw()} obtains sampling (survey) weights from the propensity score model.
+To use sampling weights with \code{ipw()}, follow these steps.
+\enumerate{
+\item Fit the propensity score model with the sampling weights as case
+weights, as in \code{glm(z ~ x, family = quasibinomial(), weights = s)},
+\code{nnet::multinom(z ~ x, weights = s)}, or \code{lm(a ~ x, weights = s)}.
+\item Pass the same vector to the weight function as \code{.sampling_weights}.
+The function returns the balancing weights multiplied by the sampling
+weights.
+\item Fit the outcome model with the returned weights.
+}
 
-Weights that do not match error with class
-\code{propensity_ipw_weights_mismatch_error}, and the message says which of three
-common slips it looks like: weights built without \code{.sampling_weights} from a
-model fit with case weights, whether or not they were stabilized by the share
-of each exposure level, weights built with sampling weights proportional to
-the model's case weights rather than equal to them, which the weight
-functions accept but \code{ipw()} cannot read back, and weights built with
-\code{.sampling_weights} from a propensity score model fit without them.
+With \code{se_method = "mestimation"}, \code{ipw()} supports sampling weights for the
+following exposure types and propensity score models:
+\itemize{
+\item Binary exposure: \code{\link[stats:glm]{stats::glm()}}.
+\item Categorical exposure: \code{\link[nnet:multinom]{nnet::multinom()}}.
+\item Continuous exposure: \code{\link[stats:lm]{stats::lm()}}, a gaussian \code{\link[stats:glm]{stats::glm()}},
+\code{\link[MASS:rlm]{MASS::rlm()}} with \code{wt.method = "case"}, or \code{\link[mgcv:gam]{mgcv::gam()}}.
+}
 
-Sampling weights are supported with \code{se_method = "mestimation"} for a binary
-exposure, whose propensity score model is a \code{\link[stats:glm]{stats::glm()}}, for a
-categorical exposure, whose propensity score model is a \code{\link[nnet:multinom]{nnet::multinom()}},
-and for a continuous exposure, whose propensity score model is a
-\code{\link[stats:lm]{stats::lm()}}, a gaussian \code{\link[stats:glm]{stats::glm()}}, a \code{\link[MASS:rlm]{MASS::rlm()}} fit with
-\code{wt.method = "case"}, or a \code{\link[mgcv:gam]{mgcv::gam()}}. Every estimating function of a
-unit is multiplied by its sampling weight: the propensity score model's
-score, the stabilizer, a numerator model's score, the outcome model's
-weighted score, and the marginal means, including the means within each
-stratum of \code{.by}. For a continuous exposure that covers the equation of the
-conditional spread, the marginal numerator's mean and spread, and a
-numerator model's spread, and an integrated numerator averages the
-conditional density over the propensity score model's units with their
-sampling weights. Each quantity is then estimated in the population the
-sample stands for. The default stabilizer is the sampling-weighted share of
-each exposure level, as it is in \code{\link[=wt_ate]{wt_ate()}}, and the marginal means
-standardize the counterfactual predictions over the sampling-weighted
-sample. A unit of sampling weight zero contributes nothing to either side of
-the sandwich. Multiplying the sampling weights by a constant leaves the
-estimates and the standard errors unchanged. For a binary or categorical
-exposure the estimates and standard errors agree with the ones WeightIt
-reports for weights fit with \code{s.weights}, through \code{lm_weightit()} or
-\code{glm_weightit()} with \code{vcov = "asympt"}.
+If you supply a numerator model to \code{stabilize} in \code{\link[=wt_ate]{wt_ate()}}, fit it with
+exactly the same case weights as the propensity score model. Omitting the
+case weights or using different values, even proportional ones, raises an
+error of class \code{propensity_ipw_ps_weights_error}. The two are compared at
+the rows both models kept, each padded under \code{na.action = na.exclude}, so a
+numerator model that drops rows for a covariate of its own is held to the
+sampling weights of the rows it kept; one fit to other data errors with
+class \code{propensity_ipw_numerator_error}.
+
+\code{ipw()} uses the propensity score model's prior weights as sampling weights.
+It reconstructs the balancing weights and checks that their product with the
+sampling weights matches the outcome model's weights. If all prior weights
+equal one, \code{ipw()} treats the propensity score model as unweighted.
+
+If the weights do not match, \code{ipw()} raises an error of class
+\code{propensity_ipw_weights_mismatch_error}. The message helps identify three
+common causes:
+\itemize{
+\item The propensity score model was fit with case weights, but the weights were
+built without \code{.sampling_weights}, with or without stabilization by the
+exposure proportions.
+\item The weights were built with sampling weights proportional to the model's
+case weights but different in value. The weight functions accept these
+weights, but \code{ipw()} cannot recover them from the model.
+\item The weights were built with \code{.sampling_weights} from a propensity score
+model fit without case weights.
+}
+
+\code{ipw()} multiplies each unit's contribution to every estimating function by
+its sampling weight. This applies to the propensity score model's score, the
+stabilizer, a numerator model's score, the outcome model's weighted score,
+and the marginal means, including those within each stratum of \code{.by}. For a
+continuous exposure that covers the equation of the conditional spread, the
+marginal numerator's mean and spread, and a numerator model's spread, and an
+integrated numerator averages the conditional density over the propensity
+score model's units with their sampling weights. Each quantity is then
+estimated in the population the sample stands for. The default stabilizer
+is the sampling-weighted share of each exposure level, as it is in
+\code{\link[=wt_ate]{wt_ate()}}, and the marginal means standardize the counterfactual
+predictions over the sampling-weighted sample. A unit of sampling weight
+zero contributes nothing to either side of the sandwich. Multiplying the
+sampling weights by a constant leaves the estimates and the standard errors
+unchanged.
+
+The sandwich variance estimator treats the sampling weights as fixed and
+known, consistent with a pseudo-likelihood approach. It does not account for
+survey strata, clusters, or finite-population corrections. Use the survey
+package to estimate a design-based variance.
+
+For a binary or categorical exposure the estimates and standard errors agree
+with the ones WeightIt reports for weights fit with \code{s.weights}, through
+\code{lm_weightit()} or \code{glm_weightit()} with \code{vcov = "asympt"}.
 
 For a continuous exposure, the numerator WeightIt uses is the integrated
 one, so the comparison holds for weights built with
 \code{numerator = "integrated"} and the normal density. There the weights and
 estimates agree with those WeightIt reports for \code{method = "glm"}, and the
-standard errors differ slightly. Each
-estimating function is multiplied by the sampling weight whole, so the
-equation of the conditional variance is \eqn{s_i (r_i^2 - \sigma^2)},
-while WeightIt multiplies only the squared residual,
-\eqn{s_i r_i^2 - \sigma^2}. The two equations have the same root, and with
-the integrated numerator they differ in the meat of the sandwich alone. The
-default marginal numerator is another numerator: its weights differ from
-the ones WeightIt builds, and its mean and spread add rows to the stack that
-WeightIt does not have, so neither the weights nor the standard errors are
+standard errors differ slightly. \code{ipw()} multiplies the entire estimating
+function for the conditional variance by the sampling weight, giving
+\eqn{s_i (r_i^2 - \sigma^2)}. For a continuous exposure WeightIt first
+divides the sampling weights by their mean,
+\eqn{\tilde{s}_i = s_i / \bar{s}}, and multiplies only the squared
+residual by them, giving \eqn{\tilde{s}_i r_i^2 - \sigma^2}. Because of
+that normalization the two equations have the same root,
+\eqn{\sigma^2 = \sum_i s_i r_i^2 / \sum_i s_i}, and with the integrated
+numerator they differ in the meat of the sandwich alone. The default
+marginal numerator is another numerator: its weights differ from the ones
+WeightIt builds, and its mean and spread add rows to the stack that WeightIt
+does not have, so neither the weights nor the standard errors are
 comparable.
+
 A \code{\link[MASS:rlm]{MASS::rlm()}} fit with case weights under its default
 \code{wt.method = "inv.var"} reads them as inverse variances, so its coefficients
 solve another equation, and it errors with class
@@ -1600,29 +1633,16 @@ weights by their mean before fitting avoids it and changes no estimate or
 standard error; pass the same rescaled vector to the model's \code{weights} and
 to \code{.sampling_weights}.
 
-The sandwich treats the sampling weights as fixed and known, which is the
-pseudo-likelihood reading of a weighted sample. It does not account for the
-strata, clusters, or finite-population corrections of a survey design; the
-survey package is the tool for a design-based variance.
-
-A numerator model given to \code{\link[=wt_ate]{wt_ate()}}'s \code{stabilize} must be fit with the
-same case weights as the propensity score model, value for value. One fit
-without them, or with other case weights, proportional ones included, errors
-with class \code{propensity_ipw_ps_weights_error}. The two are compared at the
-rows both models kept, each padded under \code{na.action = na.exclude}, so a
-numerator model that drops rows for a covariate of its own is held to the
-sampling weights of the rows it kept; one fit to other data errors with
-class \code{propensity_ipw_numerator_error}. A stratum of \code{.by} whose units
-at some exposure level all have sampling weight zero holds no such unit in
-the population the fit describes, and errors with class
-\code{propensity_ipw_by_levels_error}. With \code{.data}, the sampling weights are
-read over the rows the propensity score model analyzed, padded under
-\code{na.action = na.exclude} the way its scores are, and restricted to the rows
-of \code{.data} the models were fit to; case weights that cover other rows error
-with class \code{propensity_ipw_data_error}. A propensity score model fit under
-\code{na.action = na.omit} keeps its case weights over the rows it used alone, so
-once the outcome model drops other rows they cannot be matched to the rows of
-\code{.data}; fit it under \code{na.action = na.exclude} instead.
+A stratum of \code{.by} whose units at some exposure level all have sampling
+weight zero holds no such unit in the population the fit describes, and
+errors with class \code{propensity_ipw_by_levels_error}. With \code{.data}, the
+sampling weights are read over the rows the propensity score model analyzed,
+padded under \code{na.action = na.exclude} the way its scores are, and restricted
+to the rows of \code{.data} the models were fit to; case weights that cover other
+rows error with class \code{propensity_ipw_data_error}. A propensity score model
+fit under \code{na.action = na.omit} keeps its case weights over the rows it used
+alone, so once the outcome model drops other rows they cannot be matched to
+the rows of \code{.data}; fit it under \code{na.action = na.exclude} instead.
 
 \code{se_method = "linearization"} and \code{se_method = "robust"} refuse a propensity
 score model fit with case weights, with an error of class
