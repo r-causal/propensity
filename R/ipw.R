@@ -1256,8 +1256,9 @@
 #' Weights that do not match error with class
 #' `propensity_ipw_weights_mismatch_error`, and the message says which of three
 #' common slips it looks like: weights built without `.sampling_weights` from a
-#' model fit with case weights, weights built with sampling weights proportional
-#' to the model's case weights rather than equal to them, which the weight
+#' model fit with case weights, whether or not they were stabilized by the share
+#' of each exposure level, weights built with sampling weights proportional to
+#' the model's case weights rather than equal to them, which the weight
 #' functions accept but `ipw()` cannot read back, and weights built with
 #' `.sampling_weights` from a propensity score model fit without them.
 #'
@@ -1293,7 +1294,10 @@
 #' read over the rows the propensity score model analyzed, padded under
 #' `na.action = na.exclude` the way its scores are, and restricted to the rows
 #' of `.data` the models were fit to; case weights that cover other rows error
-#' with class `propensity_ipw_data_error`.
+#' with class `propensity_ipw_data_error`. A propensity score model fit under
+#' `na.action = na.omit` keeps its case weights over the rows it used alone, so
+#' once the outcome model drops other rows they cannot be matched to the rows of
+#' `.data`; fit it under `na.action = na.exclude` instead.
 #'
 #' `se_method = "linearization"` and `se_method = "robust"` refuse a propensity
 #' score model fit with case weights, with an error of class
@@ -1301,7 +1305,10 @@
 #' are the unweighted ones, and the diagnostic reads the weights as known
 #' constants. A continuous exposure's propensity score model fit with case
 #' weights is refused with the same class for now, and so are the treatment
-#' models of a joint exposure.
+#' models of a joint exposure. A [causalgenerics::joint_exposure()] modeled by
+#' one [nnet::multinom()] over its cells is a categorical exposure here and is
+#' accepted with sampling weights; its cell means and their standard errors are
+#' the ones a plain factor over the same cells gives.
 #'
 #' # Multiple imputation
 #'

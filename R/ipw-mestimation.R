@@ -241,13 +241,33 @@ ipw_ps_sampling_weights <- function(
   }
 
   if (length(s) != n || anyNA(s)) {
+    # A fit made under `na.omit` dropped rows of the frame it was given and
+    # kept its case weights over the rows that remained, which no padding can
+    # place back among the rows of `.data`. Supplying other data does not help
+    # there, since the frame the models were fit to is the one at hand; a fit
+    # made under `na.exclude` is padded and can be matched to it.
+    remedy <- if (
+      !is.null(data_rows) && inherits(stats::na.action(ps_mod), "omit")
+    ) {
+      c(
+        i = "{.arg wt_mod} was fit with {.code na.action = na.omit}, which \\
+        keeps its case weights over the rows it used alone, so they cannot be \\
+        matched to the rows of {.arg .data}.",
+        i = "Refit {.arg wt_mod} with {.code na.action = na.exclude}, which \\
+        pads them to the frame it was given, and rebuild the weights from \\
+        that fit."
+      )
+    } else {
+      c(i = "Supply the data the models were fit to, or omit {.arg .data}.")
+    }
+
     abort(
       c(
         "The case weights of {.arg wt_mod} must cover the rows of \\
         {.arg .data}.",
         x = "{.arg wt_mod} was fit with {n_fit} case weight{?s}, read as \\
         sampling weights, and {.arg .data} has {n} row{?s}.",
-        i = "Supply the data the models were fit to, or omit {.arg .data}."
+        remedy
       ),
       error_class = "propensity_ipw_data_error",
       call = call
@@ -2944,10 +2964,16 @@ ipw_check_weight_consistency <- function(
 ) {
   # The weights the system rebuilds are the balancing weights times the
   # sampling weights, which is what the weight functions return when handed
-  # `.sampling_weights`. The balancing weights alone are kept to say which of
-  # the two factors a mismatch is missing.
+  # `.sampling_weights`. The weights the same function returns without them are
+  # kept to say which of the two factors a mismatch is missing.
   balancing <- ipw_weights_at_init(spec, layout, call = call)
   recomputed <- ipw_sampling_product(balancing, spec$sampling_weights)
+  unsampled <- ipw_weights_without_sampling(
+    spec,
+    layout,
+    balancing,
+    call = call
+  )
 
   ipw_compare_weights(
     recomputed,
@@ -2976,7 +3002,7 @@ ipw_check_weight_consistency <- function(
       )]
     },
     sampling_hint = ipw_sampling_weights_hint(
-      balancing,
+      unsampled,
       recomputed,
       observed_wts,
       spec$sampling_weights,
@@ -2987,13 +3013,56 @@ ipw_check_weight_consistency <- function(
   )
 }
 
+# The weights a weight function returns from a model fit with case weights
+# when it is not handed `.sampling_weights`, or `NULL` for a spec without
+# sampling weights. These are the balancing weights the system rebuilds, except
+# that the default stabilizer of a binary or categorical exposure is the
+# unweighted share of each level rather than the sampling-weighted one the
+# system estimates: without sampling weights the weight function has only the
+# unweighted share to stabilize by. A numerator model carries its own case
+# weights, which the system already holds to the propensity score model's, and
+# a stabilization score is used as given, so neither moves here, and the
+# balancing weights already rebuilt are the answer.
+ipw_weights_without_sampling <- function(
+  spec,
+  layout,
+  balancing,
+  call = rlang::caller_env()
+) {
+  if (is.null(spec$sampling_weights)) {
+    return(NULL)
+  }
+
+  stab <- spec$stab
+  default_stabilizer <- isTRUE(stab$stabilized) &&
+    is.null(stab$score) &&
+    is.null(stab$model) &&
+    length(layout$idx$stab) > 0
+  share <- if (default_stabilizer) {
+    switch(
+      spec$exposure_type,
+      binary = ipw_default_stab_seed(spec$exposure),
+      categorical = ipw_categorical_stab_seed(spec$exposure)[-1],
+      NULL
+    )
+  }
+  if (is.null(share)) {
+    return(balancing)
+  }
+
+  layout$init[layout$idx$stab] <- share
+  ipw_weights_at_init(spec, layout, call = call)
+}
+
 # What a mismatch between the rebuilt weights and the outcome model's says
 # about sampling weights, where it says anything. Three readings are specific
 # enough to name:
 #
 # * the outcome weights are the balancing weights alone, though `wt_mod` was
 #   fit with case weights: the weight function was not handed them, and it
-#   never reads them off a model on its own;
+#   never reads them off a model on its own. With the default stabilizer the
+#   weights it builds then stabilize by the unweighted share of each level,
+#   which is what `unsampled` holds;
 # * the outcome weights are a constant multiple of the rebuilt ones: the weight
 #   function was handed sampling weights proportional to the case weights,
 #   which it accepts, while `ipw()` reads the case weights themselves;
@@ -3005,7 +3074,7 @@ ipw_check_weight_consistency <- function(
 # Anything else is left to the causes the mismatch already lists. A fit with no
 # sampling weights anywhere reads none of this.
 ipw_sampling_weights_hint <- function(
-  balancing,
+  unsampled,
   recomputed,
   observed,
   sampling_weights,
@@ -3020,7 +3089,7 @@ ipw_sampling_weights_hint <- function(
   }
 
   if (!is.null(sampling_weights)) {
-    if (agrees(balancing)) {
+    if (agrees(unsampled)) {
       return(
         "{.arg wt_mod} was fit with case weights, which {.fun ipw} reads as \\
         sampling weights, but the weights supplied to {.arg outcome_mod} are \\

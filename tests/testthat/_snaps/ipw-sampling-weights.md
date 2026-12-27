@@ -30,7 +30,32 @@
       x `wt_mod` was fit with 500 case weights, read as sampling weights, and `.data` has 495 rows.
       i Supply the data the models were fit to, or omit `.data`.
 
+# an na.omit fit whose case weights cannot follow `.data` is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_data_error>
+      Error in `ipw()`:
+      ! The case weights of `wt_mod` must cover the rows of `.data`.
+      x `wt_mod` was fit with 498 case weights, read as sampling weights, and `.data` has 495 rows.
+      i `wt_mod` was fit with `na.action = na.omit`, which keeps its case weights over the rows it used alone, so they cannot be matched to the rows of `.data`.
+      i Refit `wt_mod` with `na.action = na.exclude`, which pads them to the frame it was given, and rebuild the weights from that fit.
+
 # outcome weights built without the sampling weights are diagnosed
+
+    Code
+      expr
+    Condition <propensity_ipw_weights_mismatch_error>
+      Error in `ipw()`:
+      ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
+      i The estimand or the focal level the weights were built for may differ from the ones `ipw()` resolved.
+      i `wt_mod` was fit with case weights, which `ipw()` reads as sampling weights, but the weights supplied to `outcome_mod` are the balancing weights without them. Pass the same sampling weights to the weight function through `.sampling_weights`, which multiplies them in.
+      i A non-default `.focal_level` or `.reference_level` in the weights is one cause: `ipw()` treats the second sorted level of a binary exposure as focal.
+      i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
+      i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
+      i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
+
+# stabilized outcome weights built without the sampling weights are diagnosed
 
     Code
       expr
