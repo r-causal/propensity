@@ -318,6 +318,14 @@
   further below it the more outcomes are missing. `.data` must then hold every
   row the propensity score model was fit to.
 
+* `ipw(se_method = "mestimation")`, the default, refuses an outcome model fit
+  to fewer rows than the propensity score model with
+  `propensity_ipw_rows_mismatch_error`, since solving the propensity score
+  equations again over the rows with an outcome would estimate another model
+  than the one the weights came from. Use `se_method = "linearization"`, which reads the
+  propensity score model over its own rows, or refit the propensity score
+  model on the rows the outcome model uses.
+
 * `ipw()` refuses a propensity score model and an outcome model fit to the
   same units in different orders, and a `.data` whose rows are not the outcome
   model's in its order, with `propensity_ipw_rows_mismatch_error` and

@@ -102,8 +102,13 @@
 #'   mean equations over the rows with an outcome, which is the stacked
 #'   sandwich of the two fits as they were made; `.data` has to hold every row
 #'   the propensity score model was fit to, or the call errors with class
-#'   `propensity_ipw_data_error`. The robust diagnostic reads the outcome
-#'   model's rows alone.
+#'   `propensity_ipw_data_error`. `se_method = "mestimation"` refuses such a
+#'   pair with class `propensity_ipw_rows_mismatch_error`, since solving the
+#'   propensity score equations again over the rows with an outcome would
+#'   estimate another model than the one the weights came from; use
+#'   linearization for a binary exposure, or refit the propensity score model
+#'   on the rows the outcome model uses. The robust diagnostic reads the
+#'   outcome model's rows alone.
 #' @param .by A single unquoted variable naming a modifier to report effects
 #'   within, or `NULL` (the default) to report the effect for the sample as a
 #'   whole and nothing else. The variable is looked up in `.data` when you
@@ -756,7 +761,12 @@
 #' supplied as another type errors with class `propensity_ipw_data_error`,
 #' naming the fits that recorded it, a treatment model by the treatment it fits.
 #' A set of fits made under `na.action = na.exclude` is reconciled with the
-#' frame they were given by restricting `.data` to the rows they analyzed.
+#' frame they were given by restricting `.data` to the rows they analyzed. A
+#' treatment model fit to rows the outcome model dropped, as a missing outcome
+#' leaves, errors with class `propensity_ipw_rows_mismatch_error`: solving its
+#' equations again over the rows with an outcome would estimate another model
+#' than the one the weights came from, so refit it on the rows the outcome
+#' model uses.
 #'
 #' The dose model contributes its coefficients and the conditional scale its
 #' conditional density is read at, all as parameters of the same stacked system.
@@ -4003,9 +4013,9 @@ ipw_linearization_prior_weights <- function(
       abort(
         c(
           "{.fun ipw} can't place the case weights {.arg wt_mod} was fit with.",
-          x = "There are {n_weights} case weights for the {n} rows the \
+          x = "There are {n_weights} case weights for the {n} rows the \\
           propensity score equations are read over.",
-          i = "Supply the data frame {.arg wt_mod} was fit to as \
+          i = "Supply the data frame {.arg wt_mod} was fit to as \\
           {.arg .data}."
         ),
         error_class = "propensity_ipw_ps_weights_error",
@@ -4038,16 +4048,16 @@ ipw_linearization_prior_weights <- function(
 ipw_read_prior_weights <- function(wt_mod, data, call) {
   weights_expr <- wt_mod$call$weights
   weights_vars <- if (is.null(weights_expr)) NULL else all.vars(weights_expr)
-  headline <- "{.fun ipw} can't read the case weights {.arg wt_mod} was fit \
+  headline <- "{.fun ipw} can't read the case weights {.arg wt_mod} was fit \\
   with from {.arg .data}."
 
   if (is.null(weights_expr) || length(weights_vars) == 0) {
     abort(
       c(
         headline,
-        x = "The call that fit {.arg wt_mod} names no column its weights are \
+        x = "The call that fit {.arg wt_mod} names no column its weights are \\
         read from.",
-        i = "Refit {.arg wt_mod} with {.code weights =} a bare column name of \
+        i = "Refit {.arg wt_mod} with {.code weights =} a bare column name of \\
         its data, or omit {.arg .data}."
       ),
       error_class = "propensity_ipw_ps_weights_error",
@@ -4064,20 +4074,20 @@ ipw_read_prior_weights <- function(wt_mod, data, call) {
     by_name <- any(c("$", "[[", "@") %in% all.names(weights_expr))
     remedy <- if (by_name) {
       c(
-        i = "{.arg wt_mod} read its weights from another object by name. Refit \
-        it with {.code weights =} a bare column name of its data, or omit \
+        i = "{.arg wt_mod} read its weights from another object by name. Refit \\
+        it with {.code weights =} a bare column name of its data, or omit \\
         {.arg .data}."
       )
     } else {
       c(
-        i = "Add {cli::qty(missing_vars)}{?that column/those columns} to \
+        i = "Add {cli::qty(missing_vars)}{?that column/those columns} to \\
         {.arg .data}, or omit {.arg .data}."
       )
     }
     abort(
       c(
         headline,
-        x = "{.arg wt_mod} read its weights from {.code {expr_text}}, and \
+        x = "{.arg wt_mod} read its weights from {.code {expr_text}}, and \\
         {.arg .data} has no column {.val {missing_vars}}.",
         remedy
       ),
@@ -4104,7 +4114,7 @@ ipw_read_prior_weights <- function(wt_mod, data, call) {
     abort(
       c(
         headline,
-        x = "Evaluated over {.arg .data}, they are not one number for each of \
+        x = "Evaluated over {.arg .data}, they are not one number for each of \\
         its {n_rows} rows."
       ),
       error_class = "propensity_ipw_ps_weights_error",
@@ -4133,10 +4143,10 @@ check_ipw_read_prior_weights <- function(
   ps_link,
   call
 ) {
-  headline <- "The case weights in {.arg .data} are not the ones {.arg wt_mod} \
+  headline <- "The case weights in {.arg .data} are not the ones {.arg wt_mod} \\
   was fit with."
   remedy <- c(
-    i = "A column that shares a name with the weights the fit read, or one \
+    i = "A column that shares a name with the weights the fit read, or one \\
     changed after the fit, is the usual cause.",
     i = "Supply the data frame {.arg wt_mod} was fit to as {.arg .data}."
   )
@@ -4153,7 +4163,7 @@ check_ipw_read_prior_weights <- function(
     abort(
       c(
         headline,
-        x = "Read from {.arg .data}, they take other values than the fit's, \
+        x = "Read from {.arg .data}, they take other values than the fit's, \\
         beyond a constant multiple.",
         remedy
       ),
@@ -4188,8 +4198,8 @@ check_ipw_read_prior_weights <- function(
     abort(
       c(
         headline,
-        x = "They hold the fit's values on other units: at the coefficients of \
-        {.arg wt_mod}, the weighted score over the rows of {.arg .data} is not \
+        x = "They hold the fit's values on other units: at the coefficients of \\
+        {.arg wt_mod}, the weighted score over the rows of {.arg .data} is not \\
         zero.",
         remedy
       ),

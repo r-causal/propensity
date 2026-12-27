@@ -785,7 +785,7 @@ ipw_extract_ps_design <- function(
   ps_X = NULL,
   numerator_mod = NULL,
   integrated = FALSE,
-  outcome_rows = c("ignore", "stack", "refuse"),
+  outcome_rows = c("refuse", "stack", "ignore"),
   call = rlang::caller_env()
 ) {
   outcome_rows <- rlang::arg_match(outcome_rows)
@@ -1029,22 +1029,25 @@ ipw_extract_ps_design <- function(
     # analysis has no outcome for. A route that stacks those equations reads
     # them over every row the model was fit to; one that would solve them again
     # over the rows with an outcome would report the estimate of another model,
-    # and is refused.
+    # and is refused. The refusal is made with the row check, after every
+    # guard on what `.data` and the weights supply, so that a frame with a
+    # fault of its own is told about that fault.
     n_ps <- NROW(ps_mod$fitted.values)
     if (n_ps > n_fitted && !identical(outcome_rows, "ignore")) {
       if (identical(outcome_rows, "refuse")) {
-        abort_ipw_fewer_outcome_rows(n_ps, n_fitted, call = call)
+        rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
+      } else {
+        ps_rows <- ipw_ps_rows(
+          ps_mod,
+          data_full,
+          required,
+          exposure_name = exposure_name,
+          n_ps = n_ps,
+          n_fitted = n_fitted,
+          ps_design = ps_design,
+          call = call
+        )
       }
-      ps_rows <- ipw_ps_rows(
-        ps_mod,
-        data_full,
-        required,
-        exposure_name = exposure_name,
-        n_ps = n_ps,
-        n_fitted = n_fitted,
-        ps_design = ps_design,
-        call = call
-      )
     }
   }
 
@@ -1066,10 +1069,21 @@ ipw_spec_rows_check <- function(spec, extracted) {
   spec
 }
 
-# The `.data` row check prepared by the design extraction, made on its own
-# terms. `rows_check` is `NULL` when no `.data` was supplied.
+# The `.data` row checks prepared by the design extraction, made on their own
+# terms: an outcome model fit to fewer rows than the propensity score model, on
+# a route that refuses one, and a `.data` whose rows are not the outcome
+# model's. `rows_check` is `NULL` when no `.data` was supplied.
 ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
   if (is.null(rows_check)) {
+    return(invisible(TRUE))
+  }
+
+  counts <- rows_check$fewer_outcome_rows
+  if (!is.null(counts)) {
+    abort_ipw_fewer_outcome_rows(counts[[1]], counts[[2]], call = call)
+  }
+
+  if (is.null(rows_check$outcome_mod)) {
     return(invisible(TRUE))
   }
 
@@ -1120,10 +1134,10 @@ ipw_ps_rows <- function(
     abort(
       c(
         "{.arg .data} must hold every row {.arg wt_mod} was fit to.",
-        x = "{.arg wt_mod} was fit to {n_ps} observations and \
+        x = "{.arg wt_mod} was fit to {n_ps} observations and \\
         {.arg outcome_mod} to {n_fitted}; {.arg .data} has {n_rows} rows.",
-        i = "The propensity score equations are read over every row \
-        {.arg wt_mod} was fit to, the rows with no outcome among them, so \
+        i = "The propensity score equations are read over every row \\
+        {.arg wt_mod} was fit to, the rows with no outcome among them, so \\
         {.arg .data} has to hold those rows as well.",
         i = "Supply the data frame {.arg wt_mod} was fit to."
       ),
@@ -1163,16 +1177,18 @@ abort_ipw_fewer_outcome_rows <- function(
 ) {
   abort(
     c(
-      "{.arg outcome_mod} must be fit to every row {.arg wt_mod} was fit to \
+      "{.arg outcome_mod} must be fit to every row {.arg wt_mod} was fit to \\
       for {.val mestimation} standard errors.",
-      x = "{.arg wt_mod} was fit to {n_ps} observations and \
+      x = "{.arg wt_mod} was fit to {n_ps} observations and \\
       {.arg outcome_mod} to {n_fitted}.",
-      i = "A missing outcome is the usual cause: the outcome model drops the \
-      row, and the propensity score model, which does not read the outcome, \
-      keeps it.",
-      i = "For a binary exposure, {.code se_method = \"linearization\"} reads \
-      the propensity score model over every row it was fit to; otherwise, fit \
-      {.arg wt_mod} to the rows with an outcome."
+      i = "A missing outcome is the usual cause: the outcome model drops the \\
+      row, and the propensity score model, which does not read the outcome, \\
+      keeps it. Solving the propensity score equations again over the rows \\
+      with an outcome would estimate another model than the one the weights \\
+      came from.",
+      i = "For a binary exposure, {.code se_method = \"linearization\"} reads \\
+      the propensity score model over every row it was fit to.",
+      i = "Otherwise, refit {.arg wt_mod} on the rows {.arg outcome_mod} uses."
     ),
     error_class = "propensity_ipw_rows_mismatch_error",
     call = call
@@ -2538,6 +2554,7 @@ ipw_spec_continuous <- function(
     ps_X = ps_model$design,
     numerator_mod = numerator_mod,
     integrated = integrated,
+    outcome_rows = if (stacked) "refuse" else "ignore",
     call = call
   )
   exposure <- as.double(extracted$exposure)

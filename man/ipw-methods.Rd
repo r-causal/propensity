@@ -166,8 +166,13 @@ then reads those equations over every row the model was fit to and the
 mean equations over the rows with an outcome, which is the stacked
 sandwich of the two fits as they were made; \code{.data} has to hold every row
 the propensity score model was fit to, or the call errors with class
-\code{propensity_ipw_data_error}. The robust diagnostic reads the outcome
-model's rows alone.}
+\code{propensity_ipw_data_error}. \code{se_method = "mestimation"} refuses such a
+pair with class \code{propensity_ipw_rows_mismatch_error}, since solving the
+propensity score equations again over the rows with an outcome would
+estimate another model than the one the weights came from; use
+linearization for a binary exposure, or refit the propensity score model
+on the rows the outcome model uses. The robust diagnostic reads the
+outcome model's rows alone.}
 
 \item{.by}{A single unquoted variable naming a modifier to report effects
 within, or \code{NULL} (the default) to report the effect for the sample as a
@@ -1032,7 +1037,12 @@ from \code{.data} errors with class \code{propensity_columns_exist_error}, and o
 supplied as another type errors with class \code{propensity_ipw_data_error},
 naming the fits that recorded it, a treatment model by the treatment it fits.
 A set of fits made under \code{na.action = na.exclude} is reconciled with the
-frame they were given by restricting \code{.data} to the rows they analyzed.
+frame they were given by restricting \code{.data} to the rows they analyzed. A
+treatment model fit to rows the outcome model dropped, as a missing outcome
+leaves, errors with class \code{propensity_ipw_rows_mismatch_error}: solving its
+equations again over the rows with an outcome would estimate another model
+than the one the weights came from, so refit it on the rows the outcome
+model uses.
 
 The dose model contributes its coefficients and the conditional scale its
 conditional density is read at, all as parameters of the same stacked system.

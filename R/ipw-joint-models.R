@@ -588,7 +588,19 @@ ipw_spec_joint_models <- function(
     integer(1)
   )
 
-  list(
+  # A treatment model fit to rows the outcome model dropped would be solved
+  # again over the rows with an outcome, as on the single-model routes, and is
+  # refused where they refuse it: once everything `.data` supplies has been
+  # checked on its own terms.
+  rows_check <- NULL
+  if (!is.null(.data)) {
+    n_fits <- vapply(fits, function(fit) NROW(fit$fitted.values), integer(1))
+    if (any(n_fits > n)) {
+      rows_check <- list(fewer_outcome_rows = c(max(n_fits), n))
+    }
+  }
+
+  spec <- list(
     exposure_type = "joint_models",
     estimand = estimand,
     n = n,
@@ -681,6 +693,8 @@ ipw_spec_joint_models <- function(
     focal_level = NULL,
     reference_level = if (!dose) cells[[1]]
   )
+  attr(spec, "rows_check") <- rows_check
+  spec
 }
 
 # The pairs of treatment types this route estimates: two discrete treatments,
