@@ -513,3 +513,35 @@ test_that("arithmetic that stays stabilized keeps the numerator model", {
     stats::coef(binary_numerator_model)
   )
 })
+
+test_that("a binary numerator model that dropped rows lines up with the units", {
+  # Under `na.exclude` the fitted probabilities are padded to every unit while
+  # the model's response holds only the rows it kept, so the two have to be
+  # read at the same length or the response recycles against the wrong units.
+  dat <- binary_numerator_dat
+  dat$v[c(3, 10)] <- NA
+  num <- stats::glm(
+    z ~ v,
+    data = dat,
+    family = stats::binomial(),
+    na.action = stats::na.exclude
+  )
+
+  z <- binary_numerator_dat$z
+  p <- as.numeric(stats::fitted(num))
+  expected <- (z * p + (1 - z) * (1 - p)) * binary_unstabilized_wt()
+
+  weights <- wt_ate(binary_numerator_ps, z, stabilize = num)
+  expect_length(weights, length(z))
+  expect_true(all(is.na(weights[c(3, 10)])))
+  expect_equal(as.numeric(weights), expected, tolerance = 1e-12)
+
+  # A model fit with `y = FALSE` reads its response back out of the model frame,
+  # which holds the kept rows too.
+  num_no_y <- stats::update(num, y = FALSE)
+  expect_equal(
+    as.numeric(wt_ate(binary_numerator_ps, z, stabilize = num_no_y)),
+    expected,
+    tolerance = 1e-12
+  )
+})

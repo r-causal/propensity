@@ -777,3 +777,31 @@ test_that("categorical arithmetic that stays stabilized keeps the numerator mode
     stats::coef(categorical_numerator_model())
   )
 })
+
+test_that("a categorical numerator model that dropped rows lines up with the units", {
+  skip_if_not_installed("nnet")
+
+  # Under `na.exclude` the fitted probabilities are padded to every unit, so
+  # each unit's numerator is read from its own row.
+  dat <- categorical_numerator_dat
+  dat$v[c(3, 10)] <- NA
+  num <- fit_categorical_numerator_model(
+    z ~ v,
+    dat,
+    na.action = stats::na.exclude
+  )
+
+  weights <- wt_ate(
+    categorical_numerator_ps(),
+    categorical_numerator_dat$z,
+    exposure_type = "categorical",
+    stabilize = num
+  )
+  expect_length(weights, nrow(dat))
+  expect_true(all(is.na(weights[c(3, 10)])))
+  expect_equal(
+    as.numeric(weights),
+    categorical_unstabilized_wt() * categorical_numerator_gather(model = num),
+    tolerance = 1e-12
+  )
+})
