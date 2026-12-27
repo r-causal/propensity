@@ -153,25 +153,34 @@
 
 ### Categorical exposures
 
-* `ps_trim()`, `ps_trunc()`, and `ps_tilt()` accept a fitted propensity score
-  model, including a `nnet::multinom()` fit. `ps_calibrate()` accepts a fitted
-  model of a binary exposure, and calibrates a `nnet::multinom()` fit of three
-  or more levels as the matrix of probabilities it fits, noting that
-  temperature scaling and multinomial calibration barely change the in-sample
-  predictions of an unweighted, unpenalized maximum likelihood fit.
+* `ps_trim()`, `ps_trunc()`, `ps_tilt()`, and `ps_calibrate()` accept a fitted
+  propensity score model, including a `nnet::multinom()` fit.
 
 * `ps_trunc()` accepts a categorical score matrix with cells of exactly 0 or 1,
   as a separated `nnet::multinom()` fit produces.
 
 * `ps_calibrate()` calibrates a matrix or data frame of scores for a
-  categorical exposure with `method = "temperature"`, temperature scaling
-  fit by maximum likelihood; `method = "multinomial"`, a multinomial logit on
-  the log ratios of the scores fit with `nnet::multinom()`; or
-  `method = "isoreg"`, isotonic regression of each column, floored and
-  renormalized. It returns a `ps_calib_matrix` whose rows still sum to 1.
-  The weight functions, `ps_trunc()`, and `ps_trim()` accept it, and `ipw()`
-  refuses weights built from it as it refuses other calibrated weights. A
+  categorical exposure, and a `nnet::multinom()` fit of three or more levels
+  as the matrix of probabilities it fits. It offers three methods:
+  `"temperature"` (the default), temperature scaling fit by maximum
+  likelihood; `"multinomial"`, a multinomial logit on the log ratios of the
+  scores fit with `nnet::multinom()`; and `"isoreg"`, isotonic regression of
+  each column, floored and renormalized. The documentation says how to choose
+  among them. Recalibrating a fitted model's own in-sample predictions with
+  `"temperature"` or `"multinomial"` is announced, since it changes little for
+  an unweighted, unpenalized maximum likelihood fit with an intercept. A
   matrix of scores for a binary exposure is read on the binary path.
+
+* The result is a `ps_calib_matrix` whose rows still sum to 1. The weight
+  functions, `ps_trunc()`, and `ps_trim()` accept it, `as.data.frame()` and
+  `tibble::as_tibble()` return one `ps_calib` column per level, and `ipw()`
+  refuses weights built from it as it refuses other calibrated weights.
+  `ps_calib` columns of two differently fitted categorical calibrations do not
+  combine under the first one's record: `c()`, `vctrs::vec_rbind()`, and
+  `dplyr::bind_rows()` warn and return plain numbers, while a cast, an
+  assignment, and base `rbind()` of data frames holding such columns are
+  refused. Assigning another calibration's `ps_calib` or `ps_calib_matrix`
+  scores into a `ps_calib_matrix` with `[<-` or `[[<-` is refused as well.
 
 ### Joint treatments
 
@@ -256,16 +265,6 @@
   once the scores are sorted. It previously took time quadratic in the number
   of units, several seconds at 20,000 of them.
 
-* Combining calibrated scores, or weights built from them, compares the fitted
-  calibration (the temperature, the multinomial coefficients, or the isotonic
-  floors) as well as the method and smoothing. `ps_calib` columns of two
-  differently fitted categorical calibrations no longer combine silently under
-  the first one's record: `c()`, `vctrs::vec_rbind()`, and
-  `dplyr::bind_rows()` warn and return plain numbers, while a cast, an
-  assignment, and base `rbind()` of data frames holding such columns are
-  refused. Assigning another calibration's `ps_calib` or `ps_calib_matrix`
-  scores into a `ps_calib_matrix` with `[<-` or `[[<-` is refused as well.
-
 * `ps_trim()` trims truncated scores, and `ps_trunc()` truncates trimmed
   scores, where both previously failed. The result carries only the last
   modification's record.
@@ -301,9 +300,8 @@
   a binomial `mgcv::gam()` fit.
 
 * `ps_calibrate()` calibrates units with a missing exposure under
-  `smooth = FALSE`, announces when `smooth = TRUE` falls back to a straight
-  line, and refuses a score matrix. The unused `ps_calib_matrix` class is
-  removed.
+  `smooth = FALSE`, and announces when `smooth = TRUE` falls back to a
+  straight line.
 
 * The weight functions validate `.sigma`, `stabilization_score`, `stabilize`,
   `.focal_level`, `.reference_level`, and `.exposure` more thoroughly, resolve

@@ -453,8 +453,8 @@ wt_ate(multinom_model)
 observed treatment frequencies. Where trimming and truncation deal with the
 tails, calibration reshapes the whole distribution, and it does not by itself
 make the scores less extreme or the covariates better balanced, so check both
-afterward. It supports logistic calibration (the default) and isotonic
-regression:
+afterward. For a binary exposure it supports logistic calibration (the
+default) and isotonic regression:
 
 ```{r calibrate, eval = FALSE}
 ps_calibrated <- ps_calibrate(ps, dat$z, method = "logistic", smooth = FALSE)
@@ -462,6 +462,13 @@ is_ps_calibrated(ps_calibrated)
 
 wts_calibrated <- wt_ate(ps_calibrated, dat$z)
 ```
+
+For a matrix of scores for a categorical exposure, or a `nnet::multinom()` fit
+of three or more levels, it supports temperature scaling (the default),
+multinomial calibration, and isotonic regression of each column. Calibrate
+out-of-fold predicted probabilities: temperature scaling and multinomial
+calibration barely change the in-sample predictions of a multinomial logit fit
+by maximum likelihood. `?ps_calibrate` describes how to choose a method.
 
 ### Censoring weights
 
