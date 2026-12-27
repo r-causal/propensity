@@ -867,6 +867,14 @@
 #' wt_cens(cens_ps, cens_ind)
 #' estimand(wt_cens(cens_ps, cens_ind))  # "uncensored"
 #'
+#' # A factor indicator names its censored level with `.focal_level`; here
+#' # "lost" is the first level, so without it "kept" would be read as censored
+#' cens_status <- factor(
+#'   ifelse(cens_ind == 1, "lost", "kept"),
+#'   levels = c("lost", "kept")
+#' )
+#' wt_cens(cens_ps, cens_status, .focal_level = "lost")
+#'
 #' @examplesIf requireNamespace("nnet", quietly = TRUE)
 #' # -- Categorical exposure from a multinomial fit ---------------------
 #' set.seed(5)
