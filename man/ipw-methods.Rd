@@ -143,7 +143,31 @@ and such a model is g-computation on the model as specified. Without
 model's own model frame, which holds each such term at the values it was fit
 on. A term that has to derive the exposure's levels from the values it sees,
 such as \code{factor(a)}, is therefore rejected on that route, with \code{.data} named
-as the remedy.}
+as the remedy.
+
+The models and \code{.data} are read together unit by unit, so they have to
+describe the same units in the same order. Without \code{.data}, the variables
+the propensity score model and the outcome model both hold, the exposure
+among them, are compared row by row, and two fits that disagree, such as an
+outcome model fit to the rows sorted or shuffled, error with class
+\code{propensity_ipw_rows_mismatch_error}. With \code{.data}, its outcome and the
+outcome model's predictions rebuilt from it are compared with the fit row
+by row, and a \code{.data} in another order errors with class
+\code{propensity_ipw_data_mismatch_error}. Numbers are compared to a relative
+tolerance near \code{sqrt(.Machine$double.eps)}, so a round trip through text
+does not count as a difference, and a variable coded one way in one fit
+and relabeled one to one in the other, such as an exposure coded \code{"a"} and
+\code{"b"} against 0 and 1, is the same variable.
+
+When the outcome model dropped rows the propensity score model kept, as a
+missing outcome does, the propensity score model's equations were solved
+over rows the analysis has no outcome for. \code{se_method = "linearization"}
+then reads those equations over every row the model was fit to and the
+mean equations over the rows with an outcome, which is the stacked
+sandwich of the two fits as they were made; \code{.data} has to hold every row
+the propensity score model was fit to, or the call errors with class
+\code{propensity_ipw_data_error}. The robust diagnostic reads the outcome
+model's rows alone.}
 
 \item{.by}{A single unquoted variable naming a modifier to report effects
 within, or \code{NULL} (the default) to report the effect for the sample as a
@@ -1785,9 +1809,17 @@ variance. For any other link they use the expected information in place of
 the observed. With \code{.data}, the case weights are read from its rows the way
 the fit read them from its own data, so a frame whose rows are sorted or
 shuffled is read correctly, and every column the fit's \code{weights} reads must
-be in \code{.data}. Weights that cannot be read that way, because a column is
-missing or because the fit read them from outside its data, are refused with
-an error of class \code{propensity_ipw_ps_weights_error}. Without \code{.data} the
+be in \code{.data}; a \code{subset} the fit was made under is not applied again, since
+\code{.data} already holds the rows it kept. The weights read are then checked
+against the fit's: they must be its values up to a constant multiple, which
+cancels from the correction, and at the fitted coefficients the weighted
+score over the rows of \code{.data} must vanish as the fit's did, which it does
+only when each weight sits with the unit it was given to. Weights that cannot
+be read that way, because a column is missing or because the fit read them
+from outside its data, and weights that fail either check, such as a column
+that shares a name with the weights the fit read or one changed after the
+fit, are refused with an error of class \code{propensity_ipw_ps_weights_error}.
+Without \code{.data} the
 fit's own weights are read in the order of its own rows, and an outcome model
 fit to other rows is refused before they are read, with an error of class
 \code{propensity_length_error} when the row counts differ and

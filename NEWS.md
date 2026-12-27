@@ -306,9 +306,23 @@
   sandwich of the weighted fit, up to a factor of `sqrt(n / (n - 1))`; other
   links use the expected information. 0.1.0 applied the correction for an
   unweighted fit, which can make the standard errors far too small. With
-  `.data`, the weights are read from its rows, so a sorted or shuffled frame is
-  handled, and weights it lacks the columns for are refused with
+  `.data`, the weights are read from its rows and checked against the fit's,
+  so a sorted or shuffled frame is handled, and weights it lacks the columns
+  for, or holds other values or other placements of, are refused with
   `propensity_ipw_ps_weights_error`.
+
+* When the outcome model drops rows the propensity score model kept, as a
+  missing outcome does, `ipw(se_method = "linearization")` now reads the
+  propensity score equations over every row that model was fit to, so its
+  standard errors are those of the stacked sandwich rather than ones that fall
+  further below it the more outcomes are missing. `.data` must then hold every
+  row the propensity score model was fit to.
+
+* `ipw()` refuses a propensity score model and an outcome model fit to the
+  same units in different orders, and a `.data` whose rows are not the outcome
+  model's in its order, with `propensity_ipw_rows_mismatch_error` and
+  `propensity_ipw_data_mismatch_error`. 0.1.0 paired the rows by position and
+  returned an estimate of no analysis without a condition.
 
 * Categorical weights are faster to compute.
 
