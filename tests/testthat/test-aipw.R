@@ -294,3 +294,155 @@ test_that("aipw() estimates over the rows a trimmed propensity score keeps", {
     tolerance = 1e-8
   )
 })
+
+# ---- outcome links ------------------------------------------------------------
+
+# A link other than the canonical one leaves IRLS a little short of its score's
+# root, which the solver then reaches, so the plug-in from the fitted values
+# agrees to the fit's convergence tolerance rather than to rounding.
+test_that("every binomial outcome link reports the augmented means", {
+  fx <- aipw_fixture()
+  dat <- fx$dat
+
+  for (link in c("probit", "cloglog", "log", "identity")) {
+    # The log and identity links are fit on the binary covariate alone, which
+    # keeps every fitted risk inside (0, 1) without starting values.
+    f <- if (link %in% c("log", "identity")) {
+      yb ~ z + x2
+    } else {
+      yb ~ z + x1 + x2 + x3
+    }
+    out <- glm(f, family = binomial(link = link), data = dat)
+
+    res <- aipw(fx$ps_mod, out)
+    plugin <- aipw_plugin_means(fx$ps_mod, out, dat)
+
+    expect_identical(
+      res$estimates$effect,
+      c("mean", "mean", "rd", "log(rr)", "log(or)")
+    )
+    expect_equal(
+      res$estimates$estimate[1:2],
+      unname(plugin[c("mu0", "mu1")]),
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("a quasibinomial fit on either side is stacked as its binomial fit", {
+  fx <- aipw_fixture()
+  dat <- fx$dat
+  ps_quasi <- glm(
+    z ~ x1 + I(x1^2) + x2 + x3,
+    family = quasibinomial(),
+    data = dat
+  )
+  out_quasi <- glm(yb ~ z + x1 + x2 + x3, family = quasibinomial(), data = dat)
+
+  res <- aipw(fx$ps_mod, fx$out_bin)
+  res_ps <- aipw(ps_quasi, fx$out_bin)
+  res_out <- aipw(fx$ps_mod, out_quasi)
+  plugin <- aipw_plugin_means(ps_quasi, out_quasi, dat)
+
+  expect_equal(res_ps$estimates, res$estimates)
+  expect_equal(res_out$estimates, res$estimates)
+  expect_equal(
+    aipw(ps_quasi, out_quasi)$estimates$estimate[1:2],
+    unname(plugin[c("mu0", "mu1")]),
+    tolerance = 1e-8
+  )
+})
+
+# ---- rows ---------------------------------------------------------------------
+
+test_that("the same rows under different row names are the same rows", {
+  fx <- aipw_fixture()
+  kept <- fx$dat[fx$dat$x1 > -1, ]
+  renamed <- kept
+  rownames(renamed) <- NULL
+  ps_kept <- glm(z ~ x1 + I(x1^2) + x2 + x3, family = binomial(), data = kept)
+
+  res <- aipw(ps_kept, lm(y ~ z + x1 + I(x1^2) + x2 + x3, data = kept))
+  res_renamed <- aipw(
+    ps_kept,
+    lm(y ~ z + x1 + I(x1^2) + x2 + x3, data = renamed)
+  )
+  res_data <- aipw(
+    ps_kept,
+    lm(y ~ z + x1 + I(x1^2) + x2 + x3, data = renamed),
+    .data = renamed
+  )
+
+  expect_equal(res_renamed$estimates, res$estimates)
+  expect_equal(res_data$estimates, res$estimates, tolerance = 1e-10)
+})
+
+# ---- undefined ratios ---------------------------------------------------------
+
+# An exposure group with almost no events under a confounder that pushes the
+# augmentation below zero: the augmented risk among the unexposed is negative,
+# so neither ratio of the two risks exists.
+aipw_negative_risk_data <- function() {
+  withr::with_seed(13, {
+    n <- 150
+    x <- stats::rnorm(n)
+    z <- stats::rbinom(n, 1, stats::plogis(1.5 * x))
+    yb <- stats::rbinom(
+      n,
+      1,
+      ifelse(z == 1, stats::plogis(-2 + 2 * x), 0.03)
+    )
+    data.frame(x = x, z = z, yb = yb)
+  })
+}
+
+test_that("an augmented risk outside (0, 1) reports the ratios as missing", {
+  dat <- aipw_negative_risk_data()
+  ps_mod <- glm(z ~ x, family = binomial(), data = dat)
+  out_mod <- glm(yb ~ z + x, family = binomial(), data = dat)
+  plugin <- aipw_plugin_means(ps_mod, out_mod, dat)
+  expect_lt(plugin[["mu0"]], 0)
+
+  res <- expect_propensity_warning(aipw(ps_mod, out_mod))
+  est <- res$estimates
+
+  expect_s3_class(res, "aipw")
+  expect_identical(est$effect, c("mean", "mean", "rd", "log(rr)", "log(or)"))
+  expect_equal(
+    est$estimate[1:3],
+    unname(c(plugin[c("mu0", "mu1")], plugin[["mu1"]] - plugin[["mu0"]])),
+    tolerance = 1e-8
+  )
+  expect_true(all(is.finite(est$std.err[1:3])))
+  expect_true(all(is.na(est$estimate[4:5])))
+  expect_true(all(is.na(est$std.err[4:5])))
+  expect_identical(dim(vcov(res)), c(5L, 5L))
+  expect_true(all(is.na(vcov(res)[4:5, ])))
+})
+
+test_that("the undefined ratios are reported in aipw()'s own terms", {
+  dat <- aipw_negative_risk_data()
+  ps_mod <- glm(z ~ x, family = binomial(), data = dat)
+  out_mod <- glm(yb ~ z + x, family = binomial(), data = dat)
+
+  expect_warning(
+    aipw(ps_mod, out_mod),
+    class = "propensity_aipw_contrast_warning"
+  )
+  expect_no_warning(
+    aipw(ps_mod, out_mod),
+    class = "propensity_ipw_contrast_warning"
+  )
+})
+
+# ---- surfaces -----------------------------------------------------------------
+
+test_that("tidy() and glance() read an augmented result", {
+  fx <- aipw_fixture()
+  res <- aipw(fx$ps_mod, fx$out_bin)
+
+  tidied <- tidy(res)
+  expect_identical(nrow(tidied), 5L)
+  expect_equal(tidied$estimate, res$estimates$estimate)
+  expect_identical(glance(res)$nobs, nrow(fx$dat))
+})

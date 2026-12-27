@@ -228,3 +228,148 @@ test_that("aipw() refuses a matrix outcome response in its own terms", {
   )
   expect_propensity_error(aipw(fx$ps_mod, out_cbind))
 })
+
+# ---- rows the two fits share --------------------------------------------------
+
+test_that("aipw() refuses an outcome model fit to the rows in another order", {
+  fx <- aipw_error_fixture()
+  shuffled <- withr::with_seed(1, fx$dat[sample(nrow(fx$dat)), ])
+  rownames(shuffled) <- NULL
+  out_shuffled <- lm(y ~ z + x1 + x2, data = shuffled)
+
+  expect_error(
+    aipw(fx$ps_mod, out_shuffled),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
+  expect_propensity_error(aipw(fx$ps_mod, out_shuffled))
+})
+
+test_that("aipw() refuses tibbles of different rows that number the same", {
+  fx <- aipw_error_fixture()
+  tb <- tibble::as_tibble(fx$dat)
+  ps_tb <- glm(z ~ x1 + x2, family = binomial(), data = tb[-1, ])
+  out_tb <- lm(y ~ z + x1 + x2, data = tb[-2, ])
+
+  expect_error(
+    aipw(ps_tb, out_tb),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
+  expect_error(
+    aipw(ps_tb, out_tb, .data = tb[-1, ]),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
+})
+
+test_that("aipw() refuses a .data whose rows are not the fitted ones", {
+  fx <- aipw_error_fixture()
+  shuffled <- withr::with_seed(1, fx$dat[sample(nrow(fx$dat)), ])
+  rownames(shuffled) <- NULL
+  other <- aipw_sim_data(n = 200, seed = 99)
+
+  expect_error(
+    aipw(fx$ps_mod, fx$out_mod, .data = shuffled),
+    class = "propensity_aipw_data_mismatch_error"
+  )
+  expect_error(
+    aipw(fx$ps_mod, fx$out_mod, .data = other),
+    class = "propensity_aipw_data_mismatch_error"
+  )
+  expect_identical(
+    condition_call_name(aipw(fx$ps_mod, fx$out_mod, .data = other)),
+    "aipw"
+  )
+  expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, .data = shuffled))
+})
+
+test_that("aipw() refuses a .data whose outcome is not the fitted one", {
+  fx <- aipw_error_fixture()
+  changed <- fx$dat
+  changed$y <- changed$y + 1
+
+  expect_error(
+    aipw(fx$ps_mod, fx$out_mod, .data = changed),
+    class = "propensity_aipw_data_mismatch_error"
+  )
+  expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, .data = changed))
+})
+
+test_that("aipw() refuses a .data whose outcome design is not the fitted one", {
+  fx <- aipw_error_fixture()
+  dat <- fx$dat
+  dat$w <- dat$x1^2
+  ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = dat)
+  out_mod <- lm(y ~ z + x1 + x2 + w, data = dat)
+  changed <- dat
+  changed$w <- rev(changed$w)
+
+  expect_error(
+    aipw(ps_mod, out_mod, .data = changed),
+    class = "propensity_aipw_data_mismatch_error"
+  )
+  expect_propensity_error(aipw(ps_mod, out_mod, .data = changed))
+})
+
+test_that("aipw() refuses a multivariate outcome model as a matrix response", {
+  fx <- aipw_error_fixture()
+  out_mlm <- lm(cbind(y, x1) ~ z + x2, data = fx$dat)
+
+  expect_error(
+    aipw(fx$ps_mod, out_mlm),
+    class = "propensity_ipw_response_error"
+  )
+})
+
+# ---- conf_level ---------------------------------------------------------------
+
+test_that("aipw() refuses a conf_level that is not a probability", {
+  fx <- aipw_error_fixture()
+
+  for (bad in list(0, 1, 1.5, -0.1, NA_real_, c(0.9, 0.95), "0.95", NULL)) {
+    expect_error(
+      aipw(fx$ps_mod, fx$out_mod, conf_level = bad),
+      class = "propensity_aipw_conf_level_error"
+    )
+  }
+  expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, conf_level = 95))
+  expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, conf_level = "0.95"))
+})
+
+# ---- shared refusals, in aipw()'s name ----------------------------------------
+
+test_that("the shared data refusals name aipw() when it is the caller", {
+  fx <- aipw_error_fixture()
+  holes <- fx$dat
+  holes$x2[5] <- NA
+
+  expect_error(
+    aipw(fx$ps_mod, fx$out_mod, .data = holes),
+    class = "propensity_ipw_data_error"
+  )
+  expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, .data = holes))
+
+  dat <- fx$dat
+  dat$zf <- factor(dat$z, levels = c(0, 1))
+  ps_f <- glm(zf ~ x1 + x2, family = binomial(), data = dat)
+  out_f <- lm(y ~ zf + x1 + x2, data = dat)
+  releveled <- dat
+  releveled$zf <- factor(releveled$zf, levels = c(1, 0))
+
+  expect_error(
+    aipw(ps_f, out_f, .data = releveled),
+    class = "propensity_ipw_exposure_error"
+  )
+  expect_propensity_error(aipw(ps_f, out_f, .data = releveled))
+})
+
+test_that("the outcome rank refusal names aipw() when it is the caller", {
+  fx <- aipw_error_fixture()
+  dat <- fx$dat
+  dat$x1_twice <- 2 * dat$x1
+  out_rank <- lm(y ~ z + x1 + x1_twice, data = dat)
+
+  expect_error(
+    aipw(fx$ps_mod, out_rank),
+    class = "propensity_ipw_rank_error"
+  )
+  expect_propensity_error(aipw(fx$ps_mod, out_rank))
+})
