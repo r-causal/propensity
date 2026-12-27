@@ -518,6 +518,26 @@ test_that("linearization without case weights matches the unweighted stacked san
   expect_equal(linearization_mean_ses(res), reference, tolerance = 1e-6)
 })
 
+test_that("linearization refuses case weights over rows the analysis does not use", {
+  skip_on_cran()
+  dat <- case_weighted_ps_data(n = 300)
+  dat$y[1:3] <- NA
+  fits <- case_weighted_ps_fits(dat)
+
+  # The outcome model drops the three rows with no outcome, so the analysis
+  # runs over 297 rows while the propensity model's case weights describe 300,
+  # and there is no reading of which weight belongs to which row.
+  expect_error(
+    ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = fits$dat,
+      se_method = "linearization"
+    ),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
 test_that("constant case weights leave the linearization standard errors unchanged", {
   skip_on_cran()
   dat <- case_weighted_ps_data()
