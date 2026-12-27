@@ -1737,8 +1737,10 @@ test_that("a separated multinomial fit stopped at the iteration limit says so in
 # exposure read off the fit. The tests pin that the result is the calibration
 # of the fitted matrix against that exposure, under the matrix defaults and
 # refusals, and that recalibrating the fit's own in-sample probabilities with
-# temperature scaling or the multinomial model, which return them essentially
-# unchanged, is announced as such.
+# temperature scaling or the multinomial model is announced. Those methods
+# change little the probabilities of an unweighted, unpenalized maximum
+# likelihood fit, and the notice states that as a property of such fits, not
+# as a claim about the result at hand.
 calib_multinom_data <- function(n = 300, k = 3, seed = 20251226) {
   withr::local_seed(seed)
   x1 <- stats::rnorm(n)
@@ -1807,10 +1809,11 @@ test_that("weights from a calibrated multinomial fit are calibrated weights", {
   expect_identical(estimand(weights), "ate; calibrated")
 })
 
-# The in-sample fit of a multinomial logit with an intercept satisfies the score
-# equations that put the fitted temperature at 1, and its log ratios lie inside
-# the family the multinomial calibration fits, so both return it up to the
-# tolerance at which the two fits stop.
+# The unweighted, unpenalized, converged fit of a multinomial logit with an
+# intercept satisfies the score equations that put the fitted temperature at 1,
+# and its log ratios lie inside the family the multinomial calibration fits, so
+# calibrating it against its own response returns it up to the tolerance at
+# which the two fits stop.
 test_that("recalibrating a multinomial fit's own probabilities returns them nearly unchanged", {
   skip_if_not_installed("nnet")
   for (k in c(3, 4)) {
@@ -1842,12 +1845,81 @@ test_that("recalibrating a multinomial fit's own probabilities is announced", {
   expect_length(notices("temperature"), 1)
   expect_length(notices("multinomial"), 1)
   expect_length(notices("isoreg"), 0)
+  expect_match(notices("temperature"), "unweighted, unpenalized")
+  expect_no_match(notices("temperature"), "close to 1")
   expect_silent(
     suppressMessages(ps_calibrate(fit, .exposure = dat$trt))
   )
   expect_snapshot(out <- ps_calibrate(fit, .exposure = dat$trt))
   expect_snapshot(
     out <- ps_calibrate(fit, .exposure = dat$trt, method = "multinomial")
+  )
+})
+
+# A weighted or penalized fit does not satisfy the unweighted score equations
+# the calibration solves, so recalibrating it moves its probabilities. The
+# notice still appears, because it describes when these methods change little
+# rather than asserting that this result is unchanged.
+calib_multinom_fit_departures <- function(dat) {
+  dat$w <- exp(dat$x1)
+  list(
+    weighted = nnet::multinom(
+      trt ~ x1 + x2,
+      data = dat,
+      weights = w,
+      trace = FALSE
+    ),
+    penalized = nnet::multinom(
+      trt ~ x1 + x2,
+      data = dat,
+      decay = 5,
+      trace = FALSE
+    )
+  )
+}
+
+test_that("recalibrating a weighted or penalized multinomial fit moves it and is still announced", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = FALSE)
+  dat <- calib_multinom_data()
+  fits <- calib_multinom_fit_departures(dat)
+
+  for (fit in fits) {
+    scores <- stats::fitted(fit)
+    for (method in c("temperature", "multinomial")) {
+      messages <- testthat::capture_messages(ps_calibrate(fit, method = method))
+      calibrated <- suppressMessages(ps_calibrate(fit, method = method))
+      expect_length(grep("unweighted, unpenalized", messages), 1)
+      expect_gt(max(abs(calib_values(calibrated) - scores)), 0.01)
+    }
+  }
+})
+
+test_that("`propensity.quiet` silences the in-sample notice", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = TRUE)
+  dat <- calib_multinom_data()
+  fit <- calib_multinom_fit(dat)
+
+  for (method in c("temperature", "multinomial")) {
+    expect_no_message(ps_calibrate(fit, .exposure = dat$trt, method = method))
+  }
+})
+
+# The dots exist to match the generic. A misspelled argument absorbed there
+# would otherwise calibrate with the default method as though nothing had been
+# asked for.
+test_that("a multinomial fit of three or more levels refuses unused arguments", {
+  skip_if_not_installed("nnet")
+  fit <- calib_multinom_fit(calib_multinom_data())
+
+  expect_identical(
+    calib_refusal(ps_calibrate(fit, mehtod = "isoreg")),
+    list(class = "rlib_error_dots_nonempty", call = "ps_calibrate")
+  )
+  expect_identical(
+    calib_refusal(ps_calibrate(fit, smoth = FALSE)),
+    list(class = "rlib_error_dots_nonempty", call = "ps_calibrate")
   )
 })
 
