@@ -1775,24 +1775,43 @@ test_that("the joint route reads each treatment's values from its rows and refus
     )
   }
 
-  # Codings that do not: the arms reversed, or the indicator of the first
-  # level. These used to be refused, and the counterfactual values must not
-  # make them read.
-  refused <- list(
+  # Codings that hold another value on each arm, the arms reversed among
+  # them: the joint route reads the treatments only through its designs,
+  # which write each arm's value as the outcome model holds it on that arm's
+  # rows, so each one gives the reference with or without `.data`.
+  recoded <- list(
     "levels b,a" = factor(c("a", "b")[z + 1], levels = c("b", "a")),
     "reversed logical" = z == 0,
     "factor(1 - z)" = factor(1 - z),
     "reversed 0/1" = 1 - z,
-    "1/2" = z + 1
+    "1/2" = z + 1,
+    "-1/1" = 2 * z - 1
   )
-  for (label in names(refused)) {
+  for (label in names(recoded)) {
     for (supplied in list(NULL, numeric_d)) {
-      expect_error(
-        ipw(mods, outcome_on(refused[[label]]), .data = supplied),
-        class = "propensity_ipw_rows_mismatch_error",
+      expect_equal(
+        ipw(
+          mods,
+          outcome_on(recoded[[label]]),
+          .data = supplied
+        )$estimates$estimate,
+        expected,
+        tolerance = 1e-8,
         label = label
       )
     }
+  }
+
+  # A coding that holds two values on one arm's rows pairs with no value to
+  # write and is refused.
+  shuffled <- z
+  shuffled[which(z == 1)[1:20]] <- 0
+  shuffled[which(z == 0)[1:20]] <- 1
+  for (supplied in list(NULL, numeric_d)) {
+    expect_error(
+      ipw(mods, outcome_on(shuffled), .data = supplied),
+      class = "propensity_ipw_rows_mismatch_error"
+    )
   }
 
   # Treatment models of labels: an outcome factor on the same labels in

@@ -1227,9 +1227,9 @@ test_that("an exposure whose labels the two fits give to opposite arms is refuse
 
 test_that("the exposure-coding refusal offers M-estimation only where it gives the right answer", {
   dat <- model_rows_coding_data()
-  refusal <- function(fx) {
+  refusal <- function(fx, ...) {
     err <- expect_error(
-      ipw(fx$ps_mod, fx$outcome_mod, se_method = "linearization"),
+      ipw(fx$ps_mod, fx$outcome_mod, se_method = "linearization", ...),
       class = "propensity_ipw_exposure_error"
     )
     gsub("[[:space:]]+", " ", conditionMessage(err))
@@ -1244,15 +1244,19 @@ test_that("the exposure-coding refusal offers M-estimation only where it gives t
   expect_match(refusal(fx), "se_method = \"mestimation\"", fixed = TRUE)
   expect_means_by_label(ipw(fx$ps_mod, fx$outcome_mod), fx, "0/1 against 1 - z")
 
-  # It refuses this one, so the refusal does not send the call there.
+  # It refuses this one, so the refusal does not send the call there. Without
+  # `.data` the row check refuses it on every route before the type is read, so
+  # `.data` is what lets linearization reach the type.
   fx <- model_rows_paired_fit(
     dat,
     function(z) z,
     function(z) factor(c("a", "b")[z + 1], levels = c("b", "a"))
   )
-  expect_no_match(refusal(fx), "mestimation", fixed = TRUE)
-  expect_error(
-    ipw(fx$ps_mod, fx$outcome_mod),
-    class = "propensity_ipw_rows_mismatch_error"
-  )
+  expect_no_match(refusal(fx, .data = fx$ps_dat), "mestimation", fixed = TRUE)
+  for (supplied in list(NULL, fx$ps_dat)) {
+    expect_error(
+      ipw(fx$ps_mod, fx$outcome_mod, .data = supplied),
+      class = "propensity_ipw_rows_mismatch_error"
+    )
+  }
 })
