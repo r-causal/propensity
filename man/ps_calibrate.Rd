@@ -49,9 +49,9 @@ and binary or categorical for a matrix or data frame of them.}
 
 \item{method}{Calibration method. For a binary exposure, \code{"logistic"} (the
 default) or \code{"isoreg"}. For a matrix of scores for a categorical
-exposure, \code{"temperature"} (the default) is available now, and
-\code{"multinomial"} and \code{"isoreg"} are accepted by the argument check but
-not yet computed. \code{"logistic"} is refused for a matrix of scores.
+exposure, \code{"temperature"} (the default) or \code{"multinomial"}; \code{"isoreg"}
+is accepted by the argument check but not yet computed. \code{"logistic"} is
+refused for a matrix of scores.
 The binary methods:
 \describe{
 \item{\code{"logistic"}}{(Default) Logistic calibration. Fits a binomial
@@ -66,12 +66,18 @@ monotone step function. More flexible than logistic calibration
 because it makes no distributional assumption, but needs larger
 samples for stable estimates.}
 }
-The categorical method:
+The categorical methods:
 \describe{
 \item{\code{"temperature"}}{(Default for a matrix) Temperature scaling.
 Divides the log scores of every row by one temperature \code{T} and maps
 the row back onto the simplex with a softmax, so each calibrated row
 is \code{softmax(log(p) / T)}. See \strong{Categorical exposures} below.}
+\item{\code{"multinomial"}}{Multinomial logistic calibration, the Dirichlet
+calibration of Kull et al. (2019). Fits a multinomial logit of
+\code{.exposure} on the log ratios \code{log(p_k / p_1)} of every level's score
+to the first level's with \code{nnet::multinom()}, and returns its fitted
+probabilities. Requires the \code{nnet} package. See \strong{Categorical
+exposures} below.}
 }}
 
 \item{smooth}{Logical. When \code{method = "logistic"}, controls the form of the
@@ -121,7 +127,10 @@ For a binary exposure, a \code{ps_calib} vector the same length as
 For a categorical exposure, a \code{ps_calib_matrix}, a matrix of the same
 dimensions as \code{.propensity} with columns in the order of the exposure
 levels. Its \code{ps_calib_meta} attribute holds the method, the fitted
-parameters (\code{temperature} for temperature scaling), \code{is_matrix = TRUE},
+parameters (\code{temperature} for temperature scaling; \code{coefficients} for
+multinomial calibration, a matrix with one row per level after the first
+and columns for the intercept and the log ratio of each of those levels'
+scores to the first level's), \code{is_matrix = TRUE},
 and \code{n_obs}, the number of rows. A subset of its rows keeps the class;
 \code{\link[=as.data.frame]{as.data.frame()}} and \code{tibble::as_tibble()} return one \code{ps_calib} column
 per level, carrying the same metadata, which the weight functions read as
@@ -200,19 +209,35 @@ so it corrects scores that are uniformly too confident or too timid. It
 cannot correct miscalibration specific to one level, such as the scores of
 one arm running high.
 
+With \code{method = "multinomial"}, every level after the first has an intercept
+and a coefficient on each log ratio, so the calibration can shift and
+rescale the scores of each level separately. The model is fit by
+\code{nnet::multinom()} with at most 1000 iterations and a relative tolerance of
+\code{1e-10}, and a fit that stops at the iteration limit is reported with a
+warning of class \code{propensity_convergence_warning}. Scores are floored at
+\code{1e-12} before their logarithm is taken, as for temperature scaling. The
+fitted probabilities do not depend on which level is first, among the
+columns or in the exposure, since the log ratios to any level span the same
+model. Each level must be taken by at least one unit in the fit, or the
+calibration is refused with an error of class
+\code{propensity_categorical_levels_error}.
+
 Calibration conditions on the score, not on the covariates. The calibrated
 score estimates the probability of each level given the estimated score,
 which is smoother than the probability given the covariates, so calibration
 trades variance for bias in the weights, as truncation does, rather than
 repairing a misspecified model. Calibrate scores the calibration was not fit
 to, such as out-of-fold predictions: the in-sample fit of a multinomial
-model is already the one its own likelihood prefers, and temperature
-scaling returns it nearly unchanged, with \code{T} close to 1. Check covariate balance on the
-weighted sample afterwards, for example with \code{halfmoon::check_balance()}.
+model is already the one its own likelihood prefers, so temperature scaling
+returns it nearly unchanged, with \code{T} close to 1, and multinomial
+calibration of the in-sample fit of a multinomial logit linear in the
+covariates returns it unchanged. Check covariate balance on the weighted
+sample afterwards, for example with \code{halfmoon::check_balance()}.
 
 A row with a missing score comes back missing and takes no part in the fit.
 A complete row whose exposure is missing is left out of the fit and is still
-rescaled by the fitted temperature. Arguments that name a focal level, and
+calibrated by it: rescaled by the fitted temperature, or read off the fitted
+multinomial model. Arguments that name a focal level, and
 \code{smooth}, are refused for a categorical exposure.
 
 \strong{Arithmetic behavior:}
@@ -268,11 +293,21 @@ cal_matrix <- ps_calibrate(scores, arm)
 cal_matrix
 wt_ate(cal_matrix, arm)
 
+# Multinomial calibration of the same scores
+if (rlang::is_installed("nnet")) {
+  ps_calibrate(scores, arm, method = "multinomial")
+}
+
 }
 \references{
 Guo, C., Pleiss, G., Sun, Y., & Weinberger, K. Q. (2017). On calibration of
 modern neural networks. \emph{Proceedings of Machine Learning Research}, 70,
 1321--1330.
+
+Kull, M., Perello-Nieto, M., Kängsepp, M., Silva Filho, T., Song, H., &
+Flach, P. (2019). Beyond temperature scaling: Obtaining well-calibrated
+multi-class probabilities with Dirichlet calibration. \emph{Advances in Neural
+Information Processing Systems}, 32.
 
 Platt, J. (1999). Probabilistic outputs for support vector machines and
 comparisons to regularized likelihood methods. \emph{Advances in Large Margin

@@ -162,8 +162,9 @@
 
 * `ps_calibrate()` calibrates a matrix or data frame of scores for a
   categorical exposure with `method = "temperature"`, temperature scaling
-  fit by maximum likelihood, and returns a `ps_calib_matrix` whose rows still
-  sum to 1. The weight functions, `ps_trunc()`, and `ps_trim()` accept it, and
+  fit by maximum likelihood, or `method = "multinomial"`, a multinomial logit
+  on the log ratios of the scores fit with `nnet::multinom()`, and returns a
+  `ps_calib_matrix` whose rows still sum to 1. The weight functions, `ps_trunc()`, and `ps_trim()` accept it, and
   `ipw()` refuses weights built from it as it refuses other calibrated
   weights. A matrix of scores for a binary exposure is read on the binary
   path.

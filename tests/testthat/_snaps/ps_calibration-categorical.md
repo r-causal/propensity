@@ -94,3 +94,34 @@
       ! `.propensity` must hold at least one column of scores.
       x It has no columns.
 
+# a ps_calib_matrix prints its multinomial coefficients
+
+    Code
+      print(calibrated, n = 2)
+    Output
+      <ps_calib_matrix[300 x 3]; method=multinomial; coef b=(-0.114, 0.61, -0.162), c=(-0.0196, 0.0902, 0.702)>
+                   a         b          c
+      [1,] 0.3516581 0.1853669 0.46297499
+      [2,] 0.3050398 0.6048184 0.09014181
+      # ... with 298 more rows
+
+# a multinomial calibration that does not converge is reported
+
+    Code
+      out <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+    Condition <propensity_convergence_warning>
+      Warning in `ps_calibrate()`:
+      The multinomial calibration model did not converge.
+      x `nnet::multinom()` stopped after 1 iteration.
+      i Scores that separate the exposure levels almost perfectly have no finite fit. Check the scores before calibrating them.
+
+# multinomial calibration refuses an exposure level no fitted unit takes
+
+    Code
+      expr
+    Condition <propensity_categorical_levels_error>
+      Error in `ps_calibrate()`:
+      ! Method "multinomial" needs a unit in every exposure level.
+      x No unit with a complete row of scores takes levels "c" and "d".
+      i Drop levels the exposure never takes, or use "temperature", which fits one parameter for every level.
+
