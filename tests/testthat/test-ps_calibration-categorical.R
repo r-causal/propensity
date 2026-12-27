@@ -681,6 +681,19 @@ test_that("three or more columns of scores for a binary exposure are refused", {
     class = "propensity_matrix_dims_error"
   )
   expect_propensity_error(ps_calibrate(fx$scores, binary))
+
+  # The column count is the first thing wrong, so it is reported ahead of a
+  # method that does not apply to a binary exposure.
+  for (method in c("temperature", "multinomial")) {
+    expect_error(
+      ps_calibrate(fx$scores, binary, method = method),
+      class = "propensity_matrix_dims_error"
+    )
+    expect_error(
+      ps_calibrate(as.data.frame(fx$scores), binary, method = method),
+      class = "propensity_matrix_dims_error"
+    )
+  }
 })
 
 # Scores that rank the observed level highest for every unit want a temperature
@@ -975,8 +988,9 @@ test_that("multinomial calibration matches columns to levels by name before the 
 # The log ratios are taken to the first level, but the span of an intercept and
 # the log ratios to any one level is the same, so the fitted probabilities do
 # not depend on which level comes first. The model itself is fit here with
-# each level in turn first, among the columns and in the exposure, so the log ratios are taken to a different level each
-# time, and the fitted probabilities agree up to the tolerance of the fit.
+# each level in turn first, among the columns and in the exposure, so the log
+# ratios are taken to a different level each time, and the fitted
+# probabilities agree up to the tolerance of the fit.
 test_that("the multinomial calibration model does not depend on which level is first", {
   skip_if_not_installed("nnet")
   fx <- calib_matrix_data_k(k = 4, scale = 1.5)
@@ -1484,14 +1498,14 @@ test_that("the categorical methods are refused for scores of a binary exposure",
 # Scores that rank each unit's observed level highest, by a margin `bump` on the
 # log scale, separate the levels, and the multinomial fit runs its coefficients
 # toward infinity until nnet's absolute tolerance stops it.
-calib_separated_scores <- function(bump, seed = 2, n = 100) {
+calib_separated_scores <- function(bump, seed = 2, n = 100, noise = 0.1) {
   withr::local_seed(seed)
   level_names <- c("a", "b", "c")
   exposure <- factor(
     sample(level_names, n, replace = TRUE),
     levels = level_names
   )
-  eta <- matrix(stats::runif(n * 3, -0.1, 0.1), n)
+  eta <- matrix(stats::runif(n * 3, -noise, noise), n)
   observed <- cbind(seq_len(n), as.integer(exposure))
   eta[observed] <- eta[observed] + bump
   scores <- calib_softmax(eta)
@@ -1524,10 +1538,78 @@ test_that("a multinomial calibration that rounds separated scores to 0 or 1 is r
   skip_if_not_installed("nnet")
   fx <- calib_separated_scores(bump = 2)
 
-  expect_error(
-    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
-    class = "propensity_range_error"
+  # The refusal says what is wrong, and no warning comes ahead of it.
+  expect_no_warning(
+    expect_error(
+      ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+      class = "propensity_range_error"
+    )
   )
+})
+
+# The message of the convergence warning an expression raises, or `NA` when it
+# raises none, so a test can say which of the warnings fired.
+calib_convergence_message <- function(expr) {
+  cnd <- rlang::catch_cnd(expr, classes = "propensity_convergence_warning")
+  if (is.null(cnd)) NA_character_ else conditionMessage(cnd)
+}
+
+# Six units separated by a margin of 1 drive the fit's negative log-likelihood
+# below nnet's absolute tolerance while every calibrated score stays more than
+# 1e-8 from 0 and 1, so the separation is read from the fit alone.
+test_that("a multinomial fit stopped by separation is reported as separation", {
+  skip_if_not_installed("nnet")
+  fx <- calib_separated_scores(bump = 1, seed = 1, n = 6, noise = 0.01)
+
+  calibrated <- suppressWarnings(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+    classes = "propensity_convergence_warning"
+  )
+  values <- calib_values(calibrated)
+  expect_true(all(values > 1e-8 & values < 1 - 1e-8))
+  expect_match(
+    calib_convergence_message(
+      ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+    ),
+    "separate the exposure levels"
+  )
+  expect_propensity_warning(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
+})
+
+# Scores that are the true probabilities of a multinomial logit, with one level
+# nearly impossible for some units, overlap and fit with a large negative
+# log-likelihood, but some calibrated scores come within 1e-8 of 0. That is
+# reported as what it is, not as separation.
+test_that("a calibrated score near 0 or 1 without separation is reported as such", {
+  skip_if_not_installed("nnet")
+  withr::local_seed(102)
+  x <- stats::rnorm(300)
+  scores <- calib_softmax(cbind(0, 0.8 * x, -6 + 6 * x))
+  level_names <- c("a", "b", "c")
+  colnames(scores) <- level_names
+  exposure <- factor(
+    level_names[apply(scores, 1, function(p) sample(3, 1, prob = p))],
+    levels = level_names
+  )
+
+  calibrated <- suppressWarnings(
+    ps_calibrate(scores, exposure, method = "multinomial"),
+    classes = "propensity_convergence_warning"
+  )
+  values <- calib_values(calibrated)
+  expect_true(any(values < 1e-8 | values > 1 - 1e-8))
+  message <- calib_convergence_message(
+    ps_calibrate(scores, exposure, method = "multinomial")
+  )
+  expect_match(message, "within 1e-8 of 0 or 1", fixed = TRUE)
+  expect_no_match(message, "separat")
+  expect_propensity_warning(ps_calibrate(
+    scores,
+    exposure,
+    method = "multinomial"
+  ))
 })
 
 test_that("a fitted binary model refuses the categorical methods", {
@@ -1543,6 +1625,13 @@ test_that("a fitted binary model refuses the categorical methods", {
   expect_identical(
     calib_refusal(ps_calibrate(fit, method = "multinomial")),
     list(class = "propensity_method_error", call = "ps_calibrate")
+  )
+
+  # A fit the binary route cannot read at all is reported as such first.
+  gaussian_fit <- stats::glm(x ~ z)
+  expect_error(
+    ps_calibrate(gaussian_fit, method = "temperature"),
+    class = "propensity_model_family_error"
   )
 })
 
