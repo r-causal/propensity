@@ -1962,3 +1962,219 @@ test_that("a refused multinomial fit of three or more levels announces nothing f
     )
   )
 })
+
+# Combining calibrated scores --------------------------------------------------
+
+# A calibration record describes the fit the scores were calibrated with: its
+# method and, on the matrix path, the temperature, the coefficients, or the
+# floors it fitted. Columns of two different fits describe two calibrations
+# even when they share a method, so a combine compares the fitted parameters as
+# well, with a numerical tolerance, and keeps the record only when they agree.
+# The count of rows is not part of the description, so row subsets of one fit
+# still combine with nothing to say.
+calib_combine_fits <- function(method = "temperature") {
+  first <- calib_matrix_data(scale = 1)
+  second <- calib_matrix_data(scale = 2, seed = 20251227)
+  list(
+    first = ps_calibrate(first$scores, first$exposure, method = method),
+    second = ps_calibrate(second$scores, second$exposure, method = method),
+    exposure = first$exposure
+  )
+}
+
+test_that("columns of one calibrated score matrix combine and keep its record", {
+  fits <- calib_combine_fits()
+  calibrated <- fits$first
+  head_rows <- as.data.frame(calibrated[1:100, ])
+  tail_rows <- as.data.frame(calibrated[101:300, ])
+
+  expect_no_warning(
+    combined <- vctrs::vec_c(head_rows$a, tail_rows$a)
+  )
+  expect_s3_class(combined, "ps_calib")
+  expect_identical(
+    ps_calib_meta(combined)$temperature,
+    ps_calib_meta(calibrated)$temperature
+  )
+  expect_identical(
+    vctrs::vec_data(combined),
+    unname(calib_values(calibrated)[, "a"])
+  )
+
+  expect_no_warning(rows <- vctrs::vec_rbind(head_rows, tail_rows))
+  expect_s3_class(rows$b, "ps_calib")
+})
+
+test_that("columns of differently fitted calibrations combine only as numbers", {
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    fits <- calib_combine_fits(method)
+    first <- as.data.frame(fits$first)
+    second <- as.data.frame(fits$second)
+
+    expect_warning(
+      vctrs::vec_c(first$a, second$a),
+      "different calibration parameters",
+      class = "propensity_coercion_warning"
+    )
+    combined <- suppressWarnings(
+      vctrs::vec_c(first$a, second$a),
+      classes = "propensity_coercion_warning"
+    )
+    expect_false(inherits(combined, "ps_calib"))
+    expect_identical(
+      combined,
+      c(vctrs::vec_data(first$a), vctrs::vec_data(second$a))
+    )
+
+    # Each column of the frames meets its counterpart and warns for itself.
+    rows <- suppressWarnings(
+      vctrs::vec_rbind(first, second),
+      classes = "propensity_coercion_warning"
+    )
+    expect_false(any(vapply(rows, inherits, logical(1), "ps_calib")))
+    expect_identical(
+      rows$c,
+      c(vctrs::vec_data(first$c), vctrs::vec_data(second$c))
+    )
+  }
+})
+
+test_that("columns calibrated with different methods combine only as numbers", {
+  data <- calib_matrix_data()
+  temperature <- as.data.frame(ps_calibrate(data$scores, data$exposure))
+  multinomial <- as.data.frame(
+    ps_calibrate(data$scores, data$exposure, method = "multinomial")
+  )
+
+  expect_warning(
+    combined <- vctrs::vec_c(temperature$a, multinomial$a),
+    class = "propensity_coercion_warning"
+  )
+  expect_false(inherits(combined, "ps_calib"))
+})
+
+test_that("fitted parameters that agree to numerical tolerance combine", {
+  fits <- calib_combine_fits()
+  column <- as.data.frame(fits$first)$a
+  nudged <- column
+  meta <- ps_calib_meta(nudged)
+  meta$temperature <- meta$temperature * (1 + 1e-12)
+  attr(nudged, "ps_calib_meta") <- meta
+
+  expect_no_warning(combined <- vctrs::vec_c(column, nudged))
+  expect_s3_class(combined, "ps_calib")
+})
+
+test_that("a differently fitted calibration cannot be cast or assigned into another", {
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    fits <- calib_combine_fits(method)
+    first <- as.data.frame(fits$first)$a
+    second <- as.data.frame(fits$second)$a
+
+    expect_error(
+      vctrs::vec_cast(second, to = first),
+      "different calibration parameters",
+      class = "vctrs_error_incompatible_type"
+    )
+    expect_error(
+      first[1:3] <- second[1:3],
+      "different calibration parameters",
+      class = "vctrs_error_incompatible_type"
+    )
+  }
+})
+
+test_that("the warning for differently fitted calibrations names the disagreement", {
+  fits <- calib_combine_fits()
+  expect_propensity_warning(
+    vctrs::vec_c(as.data.frame(fits$first)$a, as.data.frame(fits$second)$a)
+  )
+})
+
+# Assigning into a calibrated score matrix replaces some of the scores of one
+# fit, so the scores assigned must come from that fit or carry no record at all.
+# Scores of another calibration would leave the matrix describing a fit some of
+# its rows were never calibrated by, and are refused as the vector class
+# refuses them.
+test_that("assigning scores of the same fit into a ps_calib_matrix keeps its record", {
+  calibrated <- calib_combine_fits()$first
+  assigned <- calibrated
+  assigned[1:5, ] <- calibrated[6:10, ]
+
+  expect_s3_class(
+    assigned,
+    c("ps_calib_matrix", "ps_calib", "matrix"),
+    exact = TRUE
+  )
+  expect_identical(ps_calib_meta(assigned), ps_calib_meta(calibrated))
+  expect_identical(
+    calib_values(assigned)[1:5, ],
+    calib_values(calibrated)[6:10, ]
+  )
+
+  plain <- calibrated
+  plain[1, ] <- c(0.2, 0.3, 0.5)
+  expect_identical(ps_calib_meta(plain), ps_calib_meta(calibrated))
+  expect_identical(unname(calib_values(plain)[1, ]), c(0.2, 0.3, 0.5))
+})
+
+test_that("assigning scores of another fit into a ps_calib_matrix is refused", {
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    fits <- calib_combine_fits(method)
+    assigned <- fits$first
+
+    expect_error(
+      assigned[1:5, ] <- fits$second[1:5, ],
+      "different calibration parameters",
+      class = "vctrs_error_incompatible_type"
+    )
+    expect_error(
+      assigned[, 1] <- as.data.frame(fits$second)$a,
+      "different calibration parameters",
+      class = "vctrs_error_incompatible_type"
+    )
+    expect_identical(assigned, fits$first)
+  }
+})
+
+# Base `rbind()` and `cbind()` build a new matrix from the values of their
+# inputs and keep none of their attributes, so no record survives to describe
+# the result wrongly.
+test_that("rbind() and cbind() of calibrated score matrices return a plain matrix", {
+  fits <- calib_combine_fits()
+
+  rows <- rbind(fits$first, fits$second)
+  expect_identical(
+    rows,
+    rbind(calib_values(fits$first), calib_values(fits$second))
+  )
+  expect_null(attr(rows, "ps_calib_meta"))
+
+  columns <- cbind(fits$first, fits$second)
+  expect_identical(
+    columns,
+    cbind(calib_values(fits$first), calib_values(fits$second))
+  )
+  expect_null(attr(columns, "ps_calib_meta"))
+})
+
+# Weights carry the calibration record of the scores they were built from, and
+# a combine of weights compares it the way a combine of scores does.
+test_that("weights from differently fitted calibrations drop the calibration record", {
+  fits <- calib_combine_fits()
+  second_data <- calib_matrix_data(scale = 2, seed = 20251227)
+  first <- wt_ate(fits$first, .exposure = fits$exposure)
+  second <- wt_ate(fits$second, .exposure = second_data$exposure)
+
+  expect_warning(
+    combined <- c(first, second),
+    class = "propensity_metadata_conflict_warning"
+  )
+  expect_null(attr(combined, "ps_calib_meta"))
+
+  expect_no_warning(same <- c(first[1:100], first[101:300]))
+  expect_identical(
+    attr(same, "ps_calib_meta"),
+    attr(first, "ps_calib_meta")
+  )
+})

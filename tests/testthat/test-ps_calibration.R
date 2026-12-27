@@ -1644,6 +1644,39 @@ test_that("casting between differently calibrated ps_calib objects names the dis
   )
 })
 
+# A binary calibration record holds the method and whether the fit was
+# smoothed, and nothing fitted, so those are what a combine compares: pieces of
+# one calibration combine and keep the record, and calibrations that differ in
+# either combine only as numbers.
+test_that("binary calibrated scores combine on their method and smoothing", {
+  x <- calib_vctrs_fixture()
+
+  expect_no_warning(same <- vctrs::vec_c(x[1:4], x[5:8]))
+  expect_s3_class(same, "ps_calib")
+  expect_identical(ps_calib_meta(same), ps_calib_meta(x))
+
+  smoothed <- new_ps_calib(
+    vec_data(x),
+    ps_calib_meta = list(method = "logistic", smooth = TRUE)
+  )
+  isotonic <- new_ps_calib(
+    vec_data(x),
+    ps_calib_meta = list(method = "isoreg", smooth = FALSE)
+  )
+  for (other in list(smoothed, isotonic)) {
+    expect_warning(
+      vctrs::vec_c(x, other),
+      "different calibration parameters",
+      class = "propensity_coercion_warning"
+    )
+    combined <- suppressWarnings(
+      vctrs::vec_c(x, other),
+      classes = "propensity_coercion_warning"
+    )
+    expect_identical(combined, c(vec_data(x), vec_data(other)))
+  }
+})
+
 test_that("ps_calibrate() falls back to a straight line without reaching for mgcv", {
   # Five distinct scores are too few to place the knots of a spline, so the
   # fallback fits a logistic regression and mgcv takes no part in the
