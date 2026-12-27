@@ -2310,6 +2310,69 @@ test_that("the separation error reads in the user's terms and points at the mode
 # the same unclamped inverse link. Those pins live beside the rest of the
 # linearization coverage, in test-ipw-se-method.R.
 
+# ---- a propensity score model that diverged ---------------------------------
+
+test_that("a separated fit that stopped short of converging is still separation", {
+  # The separated fixture never converges, since its coefficients have no
+  # finite value to converge to, but it fits the exposure better than the
+  # intercept alone does, so separation is the accurate diagnosis.
+  mods <- separation_models(separation_data())
+  expect_false(mods$ps_mod$converged)
+  expect_lt(mods$ps_mod$deviance, mods$ps_mod$null.deviance)
+  for (se_method in c("mestimation", "linearization")) {
+    expect_error(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = se_method),
+      class = "propensity_ipw_separation_error"
+    )
+  }
+})
+
+test_that("a fit cut short of converging is analyzed as before", {
+  # One iteration leaves the fit short of its estimate but nowhere near
+  # diverging, and nothing about such a fit changes.
+  dat <- sim_binary()
+  ps_mod <- suppressWarnings(glm(
+    z ~ x1 + x2,
+    data = dat,
+    family = binomial(),
+    control = glm.control(maxit = 1)
+  ))
+  expect_false(ps_mod$converged)
+  expect_lt(ps_mod$deviance, ps_mod$null.deviance)
+  dat$wts <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  expect_s3_class(ipw(ps_mod, outcome_mod), "ipw")
+})
+
+test_that("a propensity score model that diverged is reported as such", {
+  # A fit that stopped at coefficients worse than the intercept alone is not
+  # near any estimate, whatever saturates. Such a fit is rare without case
+  # weights, so the record of one is written onto a fit that converged.
+  dat <- sim_binary()
+  ps_mod <- glm(z ~ x1 + x2, data = dat, family = binomial())
+  dat$wts <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  diverged <- ps_mod
+  diverged$converged <- FALSE
+  diverged$deviance <- 2 * ps_mod$null.deviance
+
+  expect_propensity_error(ipw(diverged, outcome_mod))
+  for (se_method in c("mestimation", "linearization", "robust")) {
+    expect_error(
+      ipw(diverged, outcome_mod, se_method = se_method),
+      class = "propensity_ipw_convergence_error"
+    )
+  }
+  expect_identical(condition_call_name(ipw(diverged, outcome_mod)), "ipw")
+
+  # Either record alone is not divergence.
+  for (field in c("converged", "deviance")) {
+    edited <- ps_mod
+    edited[[field]] <- diverged[[field]]
+    expect_s3_class(ipw(edited, outcome_mod), "ipw")
+  }
+})
+
 # ---- the outcome model must contain the exposure -----------------------------
 #
 # The counterfactual designs are built by setting the exposure to each level in

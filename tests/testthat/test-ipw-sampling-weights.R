@@ -1325,6 +1325,48 @@ test_that("a categorical numerator model fit with other case weights is refused"
   )
 })
 
+# ---- survey-scale sampling weights ------------------------------------------
+
+test_that("a propensity score model stalled by survey-scale weights is reported as such", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  big <- dat$s / mean(dat$s) * 90000
+
+  # Survey weights of this size make the iterations of a weighted binomial fit
+  # diverge. The fit stops at coefficients that fit the exposure worse than the
+  # intercept alone, and the scores rebuilt from them saturate, which used to be
+  # reported as separation.
+  ps_mod <- suppressWarnings(ipw_sampling_ps(weights = big))
+  expect_false(ps_mod$converged)
+  expect_gt(ps_mod$deviance, ps_mod$null.deviance)
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = big)
+  outcome_mod <- stats::lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_convergence_error"
+  )
+  expect_identical(condition_call_name(ipw(ps_mod, outcome_mod)), "ipw")
+
+  # The remedy the message gives: the same weights divided by their mean give a
+  # fit that converges, and the estimates of the weights of mean three.
+  rescaled <- big / mean(big)
+  fit_with <- function(s) {
+    ps_mod <- ipw_sampling_ps(weights = s)
+    dat$wts <- wt_ate(ps_mod, .sampling_weights = s)
+    ipw(ps_mod, stats::lm(y ~ z, data = dat, weights = wts))
+  }
+  fit <- fit_with(rescaled)
+  base <- fit_with(dat$s)
+  expect_equal(
+    fit$estimates$estimate,
+    base$estimates$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(fit$estimates$std.err, base$estimates$std.err, tolerance = 1e-6)
+})
+
 # ---- standard error methods that refuse case weights ------------------------
 
 test_that("linearization and robust errors refuse a weighted propensity model", {
@@ -2186,10 +2228,26 @@ test_that("a robust dose fit with inverse-variance weights is refused", {
   )
   expect_identical(condition_call_name(ipw(ps_mod, outcome_mod)), "ipw")
 
+  # A propensity score model whose reading of its weights cannot be read off
+  # its call is refused the same way.
+  case_mod <- MASS::rlm(
+    a ~ x1 + x2 + x3,
+    data = dat,
+    weights = w_fit,
+    wt.method = "case"
+  )
+  dat$wts <- wt_ate(case_mod, stabilize = TRUE, .sampling_weights = dat$s)
+  outcome_mod <- stats::lm(y ~ a, data = dat, weights = wts)
+  case_mod$call$wt.method <- "bogus"
+  expect_error(
+    ipw(case_mod, outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
+
   # A robust numerator model is held to the same reading of its weights.
   ps_mod <- ipw_sampling_dose("lm")
-  for (wt_method in c("inv.var", "case")) {
-    num_mod <- MASS::rlm(
+  fit_numerator <- function(wt_method) {
+    MASS::rlm(
       a ~ x2,
       data = dat,
       weights = w_fit,
@@ -2197,22 +2255,30 @@ test_that("a robust dose fit with inverse-variance weights is refused", {
       acc = 1e-12,
       maxit = 200
     )
-    dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
-    outcome_mod <- stats::lm(y ~ a + x2, data = dat, weights = wts)
-    if (identical(wt_method, "inv.var")) {
-      expect_error(
-        ipw(ps_mod, outcome_mod),
-        class = "propensity_ipw_ps_weights_error"
-      )
-    } else {
-      fit <- ipw(ps_mod, outcome_mod)
-      expect_equal(
-        unname(coef(fit$fit)[c("stab_(Intercept)", "stab_x2")]),
-        unname(coef(num_mod)),
-        tolerance = 1e-8
-      )
-    }
   }
+  num_mod <- fit_numerator("case")
+  dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+  outcome_mod <- stats::lm(y ~ a + x2, data = dat, weights = wts)
+  fit <- ipw(ps_mod, outcome_mod)
+  expect_equal(
+    unname(coef(fit$fit)[c("stab_(Intercept)", "stab_x2")]),
+    unname(coef(num_mod)),
+    tolerance = 1e-8
+  )
+
+  # The weight functions refuse a numerator fit under the inverse-variance
+  # reading, so the weights a caller who bypasses that refusal would hold are
+  # built from the case fit and record the other one as their numerator model.
+  inv_var_mod <- fit_numerator("inv.var")
+  wts <- dat$wts
+  attr(wts, "numerator_model") <- inv_var_mod
+  expect_identical(numerator_model(wts), inv_var_mod)
+  dat$wts <- wts
+  outcome_mod <- stats::lm(y ~ a + x2, data = dat, weights = wts)
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
 })
 
 test_that("a sampling-weighted additive dose matches the hand sandwich", {

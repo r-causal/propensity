@@ -180,6 +180,16 @@
       x It was fit with `weights` under `wt.method = "inv.var"`, which reads them as inverse variances rather than as case weights.
       i Refit the model with `wt.method = "case"`.
 
+# a robust fit whose weight reading cannot be read off its call is refused
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_model_error>
+      Error in `wt_ate()`:
+      ! A <rlm> propensity score model fit with `.sampling_weights` must read them as case weights.
+      x It was fit with `weights` under a `wt.method` that cannot be read off its call.
+      i Refit the model with `wt.method = "case"`.
+
 # weight truncation refuses sampling-weighted weights
 
     Code

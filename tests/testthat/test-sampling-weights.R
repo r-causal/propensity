@@ -2298,6 +2298,98 @@ test_that("a robust dose model reading its weights as inverse variances is refus
   expect_no_error(wt_ate(fit))
 })
 
+test_that("a robust numerator model reading its weights as inverse variances is refused", {
+  skip_if_not_installed("MASS")
+  s <- sampling_data$s
+  a <- sampling_data$a
+  fit <- sampling_lm()
+  data <- sampling_data
+  data$w_fit <- s
+
+  # A numerator model supplied to `stabilize` is read with the sampling weights
+  # the way the propensity score model is, so it is held to the same reading of
+  # its case weights.
+  num_mod <- MASS::rlm(a ~ x2, data = data, weights = w_fit)
+  expect_propensity_error(
+    wt_ate(fit, stabilize = num_mod, .sampling_weights = s)
+  )
+  for (fn in list(wt_ate, wt_cens)) {
+    expect_error(
+      fn(fit, stabilize = num_mod, .sampling_weights = s),
+      class = "propensity_sampling_weights_model_error"
+    )
+    expect_error(
+      fn(fit, stabilize = num_mod, .sampling_weights = s),
+      class = "propensity_numerator_error"
+    )
+  }
+  expect_error(
+    wt_ate(
+      as.numeric(fitted(fit)),
+      a,
+      stabilize = num_mod,
+      .sampling_weights = s
+    ),
+    class = "propensity_sampling_weights_model_error"
+  )
+  expect_identical(
+    condition_call_name(wt_ate(
+      fit,
+      stabilize = num_mod,
+      .sampling_weights = s
+    )),
+    "wt_ate"
+  )
+
+  # The case reading of the same weights is accepted, and without sampling
+  # weights a weighted numerator model is refused as before.
+  case_mod <- MASS::rlm(
+    a ~ x2,
+    data = data,
+    weights = w_fit,
+    wt.method = "case"
+  )
+  w <- wt_ate(fit, stabilize = case_mod, .sampling_weights = s)
+  expect_identical(numerator_model(w), case_mod)
+  expect_error(
+    wt_ate(as.numeric(fitted(fit)), a, stabilize = num_mod),
+    class = "propensity_numerator_error"
+  )
+})
+
+test_that("a robust fit whose weight reading cannot be read off its call is refused", {
+  skip_if_not_installed("MASS")
+  s <- sampling_data$s
+  data <- sampling_data
+  data$w_fit <- s
+  fit <- MASS::rlm(
+    a ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    wt.method = "case"
+  )
+
+  # `rlm` records how it read its weights only in its call. A value that names
+  # neither reading, or that cannot be evaluated, says nothing about which
+  # equation the fit solved, so the fit is refused rather than read as either.
+  unreadable <- list(
+    unmatched = "bogus",
+    unevaluable = quote(a_wt_method_that_does_not_exist)
+  )
+  for (wt_method in unreadable) {
+    edited <- fit
+    edited$call$wt.method <- wt_method
+    expect_null(ipw_rlm_wt_method(edited))
+    expect_error(
+      wt_ate(edited, .sampling_weights = s),
+      class = "propensity_sampling_weights_model_error"
+    )
+  }
+  edited <- fit
+  edited$call$wt.method <- "bogus"
+  expect_propensity_error(wt_ate(edited, .sampling_weights = s))
+})
+
 test_that("a zero-weight unit whose squared residual overflows leaves the spread finite", {
   withr::local_seed(3)
   n <- 50
