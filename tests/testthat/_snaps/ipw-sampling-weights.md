@@ -153,6 +153,30 @@
       i `wt_mod` was fit with case weights of mean 1000, and weights that large can make the iterations of `glm()` diverge.
       i Divide the sampling weights by their mean, refit `wt_mod` with the rescaled weights, and pass the same rescaled vector to `.sampling_weights`. No estimate or standard error changes.
 
+# linearization and robust errors refuse sampling-weighted outcome weights
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "linearization" standard errors for outcome weights that carry sampling weights.
+      x The weights `outcome_mod` was fit with were built with `.sampling_weights`.
+      i The linearization and the robust diagnostic have no influence functions for sampling weights.
+      i Use `se_method = "mestimation"`, which reads the case weights `wt_mod` was fit with as sampling weights and carries them into every estimating function.
+      i To describe the unweighted sample instead, fit `outcome_mod` with the weights built from `wt_mod` without `.sampling_weights`.
+
+# linearization and robust errors refuse plain outcome weights that multiply in the case weights
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "robust" standard errors for outcome weights that carry sampling weights.
+      x The weights `outcome_mod` was fit with are the balancing weights times the case weights of `wt_mod`, which makes those case weights sampling weights.
+      i The linearization and the robust diagnostic have no influence functions for sampling weights.
+      i Use `se_method = "mestimation"`, which reads the case weights `wt_mod` was fit with as sampling weights and carries them into every estimating function.
+      i To describe the unweighted sample instead, fit `outcome_mod` with the weights built from `wt_mod` without `.sampling_weights`.
+
 # a robust dose fit with inverse-variance weights is refused
 
     Code

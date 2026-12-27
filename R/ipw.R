@@ -2058,6 +2058,7 @@ ipw.glm <- function(
   # obliquely. Both standard error methods share these guards.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
+  check_ipw_sampling_weights_method(wts, se_method)
   check_ipw_binary_focal(wts, wt_mod, .data = .data, estimand = estimand)
   check_ipw_linearization_numerator(wts, se_method)
 
@@ -2284,6 +2285,13 @@ ipw.glm <- function(
       },
       score = stab_score
     )
+  )
+  check_ipw_sampled_outcome_weights(
+    wt_mod,
+    recomputed_wts,
+    wts,
+    model_data,
+    se_method
   )
   ipw_compare_weights(recomputed_wts, wts, "binary", estimand)
   ipw_run_rows_check(extracted$rows_check)
@@ -2783,6 +2791,139 @@ ipw_padded_prior_weights <- function(fit) {
   }
 
   pad_dropped_rows(fit, as.double(weights))
+}
+
+# Refuse weights built with sampling weights on a standard error method other
+# than M-estimation. A propensity score model fit with case weights describes
+# one of two analyses, and the outcome weights say which: the balancing weights
+# alone describe the unweighted sample, which the linearization reads by
+# carrying the case weights into its correction for the estimated scores, and
+# the balancing weights times the case weights describe the population the
+# sampling weights stand for, which only the stacked system reads. The
+# linearization's influence functions and the robust diagnostic's are those of
+# unweighted means, so weights that record sampling weights are refused there
+# before any data is rebuilt. Plain weights that carry the case weights without
+# a record of them are caught where the weights are compared, by
+# `check_ipw_sampled_outcome_weights()`.
+check_ipw_sampling_weights_method <- function(
+  wts,
+  se_method,
+  call = rlang::caller_env()
+) {
+  if (identical(se_method, "mestimation") || !is_sampling_weighted(wts)) {
+    return(invisible(TRUE))
+  }
+
+  abort_ipw_sampled_outcome_weights(se_method, recorded = TRUE, call = call)
+}
+
+# Refuse outcome weights that are the balancing weights times the case weights
+# of the propensity score model, on the routes that read the case weights as
+# part of that model only. Such weights carry no record of sampling weights when
+# they are plain numbers, so they are read against the weights rebuilt from the
+# model: where the two disagree and the outcome weights are a constant multiple
+# of the rebuilt weights times the case weights, as sampling weights
+# proportional to the case weights give, the refusal names the sampling weights
+# rather than leaving the mismatch to the general report. The case weights are
+# read the way the linearization reads them, from the rows of `.data` when it
+# was supplied and off the fit otherwise; where they cannot be read that way
+# the general report stands.
+check_ipw_sampled_outcome_weights <- function(
+  wt_mod,
+  recomputed,
+  wts,
+  data,
+  se_method,
+  call = rlang::caller_env()
+) {
+  fit_weights <- ipw_model_prior_weights(wt_mod)
+  if (is.null(fit_weights) || all(fit_weights == fit_weights[[1]])) {
+    return(invisible(TRUE))
+  }
+
+  recomputed <- as.double(recomputed)
+  observed <- as.double(wts)
+  if (ipw_weights_proportional(recomputed, observed)) {
+    return(invisible(TRUE))
+  }
+
+  case_weights <- if (is.null(data)) {
+    unname(as.double(fit_weights))
+  } else {
+    tryCatch(
+      ipw_read_prior_weights(wt_mod, data, call = call),
+      propensity_error = function(e) NULL
+    )
+  }
+  if (!identical(length(case_weights), length(observed))) {
+    return(invisible(TRUE))
+  }
+
+  if (ipw_weights_proportional(recomputed * case_weights, observed)) {
+    abort_ipw_sampled_outcome_weights(se_method, recorded = FALSE, call = call)
+  }
+
+  invisible(TRUE)
+}
+
+# Whether `observed` is a positive constant multiple of `rebuilt`, to the
+# relative tolerance the weight comparison reads, with both zero at the same
+# units.
+ipw_weights_proportional <- function(rebuilt, observed) {
+  if (
+    !identical(length(rebuilt), length(observed)) ||
+      !all(is.finite(rebuilt)) ||
+      !all(is.finite(observed))
+  ) {
+    return(FALSE)
+  }
+
+  zero <- rebuilt == 0
+  if (!identical(zero, observed == 0) || all(zero)) {
+    return(FALSE)
+  }
+
+  ratio <- observed[!zero] / rebuilt[!zero]
+  ratio[[1]] > 0 &&
+    isTRUE(all.equal(ratio, rep(ratio[[1]], length(ratio)), tolerance = 1e-6))
+}
+
+# The refusal both checks above make, naming what carried the sampling weights
+# into the outcome weights: the record `.sampling_weights` leaves on them when
+# `recorded` is `TRUE`, and their agreement with the rebuilt weights times the
+# case weights otherwise.
+abort_ipw_sampled_outcome_weights <- function(
+  se_method,
+  recorded,
+  call = rlang::caller_env()
+) {
+  abort(
+    c(
+      "{.fun ipw} does not support {.val {se_method}} standard errors for \\
+      outcome weights that carry sampling weights.",
+      x = if (recorded) {
+        "The weights {.arg outcome_mod} was fit with were built with \\
+        {.arg .sampling_weights}."
+      } else {
+        "The weights {.arg outcome_mod} was fit with are the balancing weights \\
+        times the case weights of {.arg wt_mod}, which makes those case \\
+        weights sampling weights."
+      },
+      i = "The linearization and the robust diagnostic have no influence \\
+      functions for sampling weights.",
+      i = "Use {.code se_method = \"mestimation\"}, which reads the case \\
+      weights {.arg wt_mod} was fit with as sampling weights and carries them \\
+      into every estimating function.",
+      i = "To describe the unweighted sample instead, fit {.arg outcome_mod} \\
+      with the weights built from {.arg wt_mod} without \\
+      {.arg .sampling_weights}."
+    ),
+    error_class = c(
+      "propensity_ipw_ps_weights_error",
+      "propensity_ipw_se_method_unavailable_error"
+    ),
+    call = call
+  )
 }
 
 # Refuse a binary propensity score model whose iterations diverged. `glm` hands
