@@ -91,15 +91,34 @@
       x It was fit with `weights` that are not proportional to `.sampling_weights`, so what it estimates is the numerator in another population.
       i Refit the model with `weights` set to the sampling weights, and stabilize on that fit.
 
-# a continuous exposure refuses sampling weights for now
+# the t scale reads its degenerate case in the sampling weights
+
+    Code
+      t_sigma_mle(r, df = 4, weights = c(5, 5, 5, 1, 1))
+    Condition
+      Error:
+      ! The scale of a "t" density cannot be estimated by maximum likelihood from these residuals.
+      x 3 of the 5 residuals of the model of the exposure are exactly zero and hold 88% of the sampling weight, and with 4 degrees of freedom that leaves the likelihood no maximum at a positive scale.
+      i Use `sigma_method = "rms"`, or supply a spread with `.sigma`.
+
+# a kernel density refuses sampling weights
 
     Code
       expr
-    Condition <propensity_sampling_weights_unsupported_error>
+    Condition <propensity_sampling_weights_density_error>
       Error in `wt_ate()`:
-      ! `.sampling_weights` cannot be used with a continuous exposure.
-      x The conditional and marginal densities a continuous exposure's weights are a ratio of are not yet estimated in the sampling-weighted population.
-      i Supply sampling weights for a binary or categorical exposure, or leave `.sampling_weights` unset.
+      ! `.sampling_weights` cannot be used with a kernel density.
+      x A kernel density is fit to the residuals of the sample, and is not yet estimated in the population the sampling weights describe.
+      i Use a parametric family such as `dens_normal()`, `dens_t()`, or `dens_laplace()`, or leave `.sampling_weights` unset.
+
+# sampling weights held only by units with no fitted mean are refused
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_ate()`:
+      ! `.sampling_weights` must not all be zero.
+      x Every unit with an observed exposure and a fitted conditional mean has a sampling weight of zero, so the weights would describe no population.
 
 # weight truncation refuses sampling-weighted weights
 

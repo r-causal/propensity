@@ -445,8 +445,10 @@ Among the units with an observed exposure they may not all be zero. Any
 other input, including a vector of another length or a matrix of more than
 one column, is refused with an error of class
 \code{propensity_sampling_weights_error}. A zero is allowed and gives that unit
-a weight of zero. Sampling weights for a continuous exposure are refused
-with an error of class \code{propensity_sampling_weights_unsupported_error}.
+a weight of zero and no part in any population quantity the weights read.
+For a continuous exposure they also may not all be zero among the units
+with both an exposure and a fitted mean, and a kernel density refuses them
+with an error of class \code{propensity_sampling_weights_density_error}.
 
 \code{.sampling_weights} comes after \code{...} and so can only be supplied by name.}
 
@@ -800,8 +802,9 @@ sample stands for rather than the sample itself. Supply the sampling weights
 in two places: fit the propensity score model with them as case weights,
 for example \code{glm(A ~ X, weights = s, family = quasibinomial())} (the
 quasibinomial family gives the binomial fit without a warning about
-non-integer counts), \code{nnet::multinom(Z ~ X, weights = s)}, and pass the
-same vector to \code{.sampling_weights}.
+non-integer counts), \code{nnet::multinom(Z ~ X, weights = s)}, or
+\code{lm(A ~ X, weights = s)} for a continuous exposure, and pass the same vector
+to \code{.sampling_weights}.
 
 The weights returned are then the balancing weights times the sampling
 weights, \eqn{w_i s_i}, and that product is what the outcome model is fit
@@ -818,12 +821,45 @@ sampling weights as its case weights. The other estimands have no population
 quantity beyond the propensity scores themselves, so their weights are the
 balancing weights times the sampling weights.
 
+A continuous exposure's weights read every spread and every numerator in the
+population too, each over the units with both an exposure and a fitted mean:
+\itemize{
+\item The spread of the conditional density is the sampling-weighted one: the
+root mean square of the residuals \eqn{r_i} taken about zero,
+\eqn{\sqrt{\sum_i s_i r_i^2 / \sum_i s_i}}, as WeightIt computes it, or,
+for a family whose scale is fit by maximum likelihood, the scale that
+maximizes the likelihood in which each residual counts \eqn{s_i} times:
+the weighted mean absolute residual for \code{\link[=dens_laplace]{dens_laplace()}}, and the root of
+the weighted score for \code{\link[=dens_t]{dens_t()}}.
+\item The marginal numerator is read at the exposure's sampling-weighted mean
+and the sampling-weighted spread around it, by the same estimator.
+\item The integrated numerator averages the units' conditional densities with
+their sampling weights, \eqn{\sum_i s_i f(t \mid X_i) / \sum_i s_i},
+which is the numerator WeightIt builds with \code{s.weights}, so
+\code{wt_ate(lm(A ~ X, weights = s), numerator = "integrated", .sampling_weights = s)} agrees with \code{W$weights * W$s.weights} for
+\code{W <- WeightIt::weightit(A ~ X, method = "glm", s.weights = s)}. The grid
+the average is interpolated from still spans every exposure.
+\item A numerator model supplied to \code{stabilize} is read at its own fitted means
+and the sampling-weighted spread of its residuals.
+}
+
+A spread supplied to \code{.sigma} is used as given, and so is the spread a
+density trim records: \code{\link[=ps_trim]{ps_trim()}} reads it from the residuals without
+sampling weights, and \code{\link[=ps_refit]{ps_refit()}} estimates it again the same way from the
+refit model. The marginal and integrated numerators of trimmed weights are
+still read with the sampling weights of the units kept. A kernel density,
+\code{\link[=dens_kernel]{dens_kernel()}}, is fit to the residuals of the sample and is refused with
+sampling weights, with an error of class
+\code{propensity_sampling_weights_density_error} that also carries
+\code{propensity_density_error}.
+
 propensity never normalizes the sampling weights or the weights built from
 them. The balancing part of the weights is unchanged when the sampling
 weights are multiplied by a constant, since a propensity score model fit with
-proportional case weights is the same fit and each share is a ratio, so the
-weights themselves scale with the sampling weights. Sampling weights all
-equal to one give the weights built without them.
+proportional case weights is the same fit and each share, mean, and spread is
+a ratio of sampling-weighted sums, so the weights themselves scale with the
+sampling weights. Sampling weights all equal to one give the weights built
+without them.
 
 A propensity score model fit with prior weights that are not proportional to
 \code{.sampling_weights} is refused with an error of class

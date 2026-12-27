@@ -1671,11 +1671,6 @@ record_exposure_attrs <- function(psw_obj, wts, exposure_type) {
 # and takes no part in any share the weights are built from. They cannot all be
 # zero over the units whose exposure is observed, since those are the units the
 # shares are read over, and a population of none of them is no population.
-#
-# A continuous exposure is refused before anything is checked, since its
-# weights are a ratio of densities whose spreads and numerator are not yet read
-# in the sampling-weighted population, and checking a vector that cannot be used
-# would only send the caller to fix it for nothing.
 check_sampling_weights <- function(
   .sampling_weights,
   exposure_type,
@@ -1687,21 +1682,6 @@ check_sampling_weights <- function(
   }
 
   n <- length(.exposure)
-
-  if (identical(exposure_type, "continuous")) {
-    abort(
-      c(
-        "{.arg .sampling_weights} cannot be used with a continuous exposure.",
-        x = "The conditional and marginal densities a continuous exposure's
-             weights are a ratio of are not yet estimated in the
-             sampling-weighted population.",
-        i = "Supply sampling weights for a binary or categorical exposure, or
-             leave {.arg .sampling_weights} unset."
-      ),
-      error_class = "propensity_sampling_weights_unsupported_error",
-      call = call
-    )
-  }
 
   if (!is.numeric(.sampling_weights)) {
     abort(
@@ -1803,6 +1783,69 @@ check_sampling_weights <- function(
   }
 
   s
+}
+
+# A continuous exposure's population quantities are read over the units with
+# both an exposure and a fitted mean, which can be fewer than those with an
+# exposure: a trim or a model that dropped rows leaves no mean at some of them.
+# Sampling weights that are zero at every unit left would make each spread and
+# each moment a ratio of nothing to nothing, so they are refused as sampling
+# weights that are zero at every observed exposure are. With no such unit at all
+# there is nothing to read, and the weights are built as they are without
+# sampling weights.
+check_continuous_sampling_weights <- function(
+  sampling_weights,
+  kept,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights) || !any(kept)) {
+    return(invisible(NULL))
+  }
+
+  if (any(sampling_weights[kept] > 0)) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.arg .sampling_weights} must not all be zero.",
+      x = "Every unit with an observed exposure and a fitted conditional mean
+           has a sampling weight of zero, so the weights would describe no
+           population."
+    ),
+    error_class = "propensity_sampling_weights_error",
+    call = call
+  )
+}
+
+# A kernel density is fit to the residuals as a sample, and reading it in the
+# population the sampling weights describe would mean fitting it with them,
+# which this version does not do. It is refused rather than fit unweighted, so
+# the weights never mix a population spread with a sample-shaped density.
+check_sampling_weights_density <- function(
+  sampling_weights,
+  density,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights) || !identical(density$family, "kernel")) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.arg .sampling_weights} cannot be used with a kernel density.",
+      x = "A kernel density is fit to the residuals of the sample, and is not
+           yet estimated in the population the sampling weights describe.",
+      i = "Use a parametric family such as {.fun dens_normal},
+           {.fun dens_t}, or {.fun dens_laplace}, or leave
+           {.arg .sampling_weights} unset."
+    ),
+    error_class = c(
+      "propensity_sampling_weights_density_error",
+      "propensity_density_error"
+    ),
+    call = call
+  )
 }
 
 # Weights described by sampling weights are the balancing weights times the

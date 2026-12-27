@@ -237,8 +237,9 @@
 #' in two places: fit the propensity score model with them as case weights,
 #' for example `glm(A ~ X, weights = s, family = quasibinomial())` (the
 #' quasibinomial family gives the binomial fit without a warning about
-#' non-integer counts), `nnet::multinom(Z ~ X, weights = s)`, and pass the
-#' same vector to `.sampling_weights`.
+#' non-integer counts), `nnet::multinom(Z ~ X, weights = s)`, or
+#' `lm(A ~ X, weights = s)` for a continuous exposure, and pass the same vector
+#' to `.sampling_weights`.
 #'
 #' The weights returned are then the balancing weights times the sampling
 #' weights, \eqn{w_i s_i}, and that product is what the outcome model is fit
@@ -255,12 +256,45 @@
 #' quantity beyond the propensity scores themselves, so their weights are the
 #' balancing weights times the sampling weights.
 #'
+#' A continuous exposure's weights read every spread and every numerator in the
+#' population too, each over the units with both an exposure and a fitted mean:
+#'
+#' * The spread of the conditional density is the sampling-weighted one: the
+#'   root mean square of the residuals \eqn{r_i} taken about zero,
+#'   \eqn{\sqrt{\sum_i s_i r_i^2 / \sum_i s_i}}, as WeightIt computes it, or,
+#'   for a family whose scale is fit by maximum likelihood, the scale that
+#'   maximizes the likelihood in which each residual counts \eqn{s_i} times:
+#'   the weighted mean absolute residual for [dens_laplace()], and the root of
+#'   the weighted score for [dens_t()].
+#' * The marginal numerator is read at the exposure's sampling-weighted mean
+#'   and the sampling-weighted spread around it, by the same estimator.
+#' * The integrated numerator averages the units' conditional densities with
+#'   their sampling weights, \eqn{\sum_i s_i f(t \mid X_i) / \sum_i s_i},
+#'   which is the numerator WeightIt builds with `s.weights`, so
+#'   `wt_ate(lm(A ~ X, weights = s), numerator = "integrated",
+#'   .sampling_weights = s)` agrees with `W$weights * W$s.weights` for
+#'   `W <- WeightIt::weightit(A ~ X, method = "glm", s.weights = s)`. The grid
+#'   the average is interpolated from still spans every exposure.
+#' * A numerator model supplied to `stabilize` is read at its own fitted means
+#'   and the sampling-weighted spread of its residuals.
+#'
+#' A spread supplied to `.sigma` is used as given, and so is the spread a
+#' density trim records: [ps_trim()] reads it from the residuals without
+#' sampling weights, and [ps_refit()] estimates it again the same way from the
+#' refit model. The marginal and integrated numerators of trimmed weights are
+#' still read with the sampling weights of the units kept. A kernel density,
+#' [dens_kernel()], is fit to the residuals of the sample and is refused with
+#' sampling weights, with an error of class
+#' `propensity_sampling_weights_density_error` that also carries
+#' `propensity_density_error`.
+#'
 #' propensity never normalizes the sampling weights or the weights built from
 #' them. The balancing part of the weights is unchanged when the sampling
 #' weights are multiplied by a constant, since a propensity score model fit with
-#' proportional case weights is the same fit and each share is a ratio, so the
-#' weights themselves scale with the sampling weights. Sampling weights all
-#' equal to one give the weights built without them.
+#' proportional case weights is the same fit and each share, mean, and spread is
+#' a ratio of sampling-weighted sums, so the weights themselves scale with the
+#' sampling weights. Sampling weights all equal to one give the weights built
+#' without them.
 #'
 #' A propensity score model fit with prior weights that are not proportional to
 #' `.sampling_weights` is refused with an error of class
@@ -694,8 +728,10 @@
 #'   other input, including a vector of another length or a matrix of more than
 #'   one column, is refused with an error of class
 #'   `propensity_sampling_weights_error`. A zero is allowed and gives that unit
-#'   a weight of zero. Sampling weights for a continuous exposure are refused
-#'   with an error of class `propensity_sampling_weights_unsupported_error`.
+#'   a weight of zero and no part in any population quantity the weights read.
+#'   For a continuous exposure they also may not all be zero among the units
+#'   with both an exposure and a fitted mean, and a kernel density refuses them
+#'   with an error of class `propensity_sampling_weights_density_error`.
 #'
 #'   `.sampling_weights` comes after `...` and so can only be supplied by name.
 #' @param .treated `r lifecycle::badge("deprecated")` Use `.focal_level` instead.
@@ -1109,9 +1145,8 @@ wt_ate.numeric <- function(
     call = call
   )
 
-  # Checked as soon as the exposure type is known, since a continuous exposure
-  # refuses sampling weights outright and every other type reads them against
-  # the number of units.
+  # Checked as soon as the exposure type is known, since every type reads them
+  # against the number of units.
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
@@ -1135,6 +1170,7 @@ wt_ate.numeric <- function(
   # in the same place and for the same reason.
   .density <- as_density_spec(.density, arg = ".density", call = call)
   check_density_arg(.density, exposure_type, call = call)
+  check_sampling_weights_density(.sampling_weights, .density, call = call)
 
   # `sigma_source` says the spread in `.sigma` is one a trimming record holds
   # rather than one the caller wrote, and names how the record came by it. The
@@ -1229,6 +1265,7 @@ wt_ate.numeric <- function(
       stabilize = stabilize,
       stabilization_score = stabilization_score,
       sigma_source = sigma_source,
+      sampling_weights = .sampling_weights,
       call = call
     )
   } else {
@@ -1539,6 +1576,7 @@ ate_continuous <- function(
   stabilize = FALSE,
   stabilization_score = NULL,
   sigma_source = NULL,
+  sampling_weights = NULL,
   call = rlang::caller_env()
 ) {
   # Every quantity below is computed from the exposure and the fitted means
@@ -1547,16 +1585,27 @@ ate_continuous <- function(
   check_continuous_finite(.exposure, ".exposure", call = call)
   check_continuous_finite(.propensity, ".propensity", call = call)
 
+  # The units every population quantity below is read over: those with both an
+  # exposure and a fitted mean. A unit missing either has no residual, so its
+  # sampling weight is read nowhere, and sampling weights held only by such
+  # units leave every quantity below a ratio of nothing to nothing.
+  kept <- !is.na(.exposure) & !is.na(.propensity)
+  check_continuous_sampling_weights(sampling_weights, kept, call = call)
+
   # The conditional density f_{A|X}(A_i | X_i) is the one the propensity model
   # estimates, so its spread is the spread of that model's residuals: the
   # observation-level `.sigma` when the caller supplies one, the scale the
   # density asks to be fit by maximum likelihood when it asks for one, and the
-  # pooled residual root mean square otherwise.
+  # pooled residual root mean square otherwise. With sampling weights an
+  # estimated spread is the one the residuals have in the population the
+  # sample stands for; a supplied one, including one a trimming record holds,
+  # is used as given.
   sigma_i <- continuous_sigma(
     .exposure,
     .propensity,
     .sigma,
     density = .density,
+    weights = sampling_weights,
     call = call
   )
 
@@ -1581,7 +1630,12 @@ ate_continuous <- function(
   mu_n <- NULL
   sigma_n <- NULL
   if (identical(numerator, "model")) {
-    moments <- numerator_model_moments(numerator_model, .density, call = call)
+    moments <- numerator_model_moments(
+      numerator_model,
+      .density,
+      weights = sampling_weights,
+      call = call
+    )
     mu_n <- moments$mu
     sigma_n <- moments$sigma
   }
@@ -1596,18 +1650,19 @@ ate_continuous <- function(
   #
   # Its spread is read by the estimator the family asks for, which is the one
   # the conditional density above was spread by, so the two halves of the ratio
-  # are densities of the same width.
+  # are densities of the same width. With sampling weights both moments are the
+  # population's.
   mu_a <- NULL
   sigma_a <- NULL
   if (identical(numerator, "marginal")) {
-    kept <- !is.na(.exposure) & !is.na(.propensity)
-    exposure_kept <- .exposure[kept]
-    mu_a <- mean(exposure_kept)
-    sigma_a <- density_scale_estimate(
-      exposure_kept - mu_a,
+    moments <- continuous_marginal_moments(
+      .exposure[kept],
       .density,
+      weights = sampling_weights[kept],
       call = call
     )
+    mu_a <- moments$mu
+    sigma_a <- moments$sigma
   }
 
   # Whether the weights this call is about to build have a finite second moment.
@@ -1633,6 +1688,7 @@ ate_continuous <- function(
     mu_n = mu_n,
     sigma_n = sigma_n,
     score = stabilization_score,
+    avg_weights = sampling_weights,
     call = call
   )
 

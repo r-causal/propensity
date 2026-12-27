@@ -1358,10 +1358,14 @@ test_that("the conditional spread is sampling-weighted under every family", {
       g = function(z) stats::dt(z, df = 4),
       sigma = sw_t_scale_mle(r, s, df = 4)
     ),
+    # The likelihood search settles to about the square root of the machine
+    # epsilon, so the oracle is read to that; the closed form it confirms is
+    # read exactly in the tests below.
     list(
       input = "laplace",
       g = function(z) exp(-abs(z)) / 2,
-      sigma = sw_laplace_scale_mle(r, s)
+      sigma = sw_laplace_scale_mle(r, s),
+      tolerance = 1e-6
     )
   )
 
@@ -1377,7 +1381,7 @@ test_that("the conditional spread is sampling-weighted under every family", {
     expect_equal(
       as.numeric(w),
       s * family$sigma / family$g(r / family$sigma),
-      tolerance = 1e-9,
+      tolerance = if (is.null(family$tolerance)) 1e-9 else family$tolerance,
       ignore_attr = TRUE
     )
 
@@ -1425,13 +1429,15 @@ test_that("the marginal numerator reads the sampling-weighted moments", {
     ignore_attr = TRUE
   )
 
+  # The Laplace scale is the weighted mean absolute residual in closed form.
   g_l <- function(z) exp(-abs(z)) / 2
-  sigma <- sw_laplace_scale_mle(r, s)
-  sigma_a <- sw_laplace_scale_mle(r_a, s)
+  sigma <- sw_mean_abs(r, s)
+  sigma_a <- sw_mean_abs(r_a, s)
+  expect_equal(sigma, sw_laplace_scale_mle(r, s), tolerance = 1e-6)
   expect_equal(
     as.numeric(wt_ate(fit, .density = "laplace", .sampling_weights = s)),
     s * (g_l(r_a / sigma_a) / sigma_a) / (g_l(r / sigma) / sigma),
-    tolerance = 1e-9,
+    tolerance = 1e-12,
     ignore_attr = TRUE
   )
 })
@@ -1458,8 +1464,8 @@ test_that("the integrated numerator averages the units with their sampling weigh
       numerator = "integrated",
       .sampling_weights = s
     )),
-    sw_integrated(g_l, a, mu, s, sigma = sw_laplace_scale_mle(r, s)),
-    tolerance = 1e-9,
+    sw_integrated(g_l, a, mu, s, sigma = sw_mean_abs(r, s)),
+    tolerance = 1e-12,
     ignore_attr = TRUE
   )
 })
@@ -1501,6 +1507,29 @@ test_that("each sampling-weighted spread is the root of its weighted row", {
     sum(s * density_scale_row(a - moments$mu, moments$sigma^2, dens_t(df = 4))),
     0,
     tolerance = 1e-10
+  )
+})
+
+test_that("the t scale reads its degenerate case in the sampling weights", {
+  r <- c(0, 0, 0, 1, 2)
+
+  # Unweighted, two of five residuals are not zero, which leaves the score
+  # positive at a scale of nothing. Weighted so that the zeros hold most of the
+  # population, the likelihood has no maximum at a positive scale.
+  expect_gt(t_sigma_mle(r, df = 4), 0)
+  expect_error(
+    t_sigma_mle(r, df = 4, weights = c(5, 5, 5, 1, 1)),
+    class = "propensity_density_error"
+  )
+  expect_snapshot(
+    t_sigma_mle(r, df = 4, weights = c(5, 5, 5, 1, 1)),
+    error = TRUE
+  )
+
+  # A unit of sampling weight zero counts for no one.
+  expect_identical(
+    t_sigma_mle(c(r, 50), df = 4, weights = c(1, 1, 1, 1, 1, 0)),
+    t_sigma_mle(r, df = 4, weights = c(1, 1, 1, 1, 1))
   )
 })
 

@@ -3,18 +3,29 @@
 ## New features
 
 * `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atc()`, `wt_atm()`, `wt_ato()`,
-  `wt_entropy()`, and `wt_cens()` gain `.sampling_weights` for binary and
-  categorical exposures. Fit the propensity score model with the sampling
-  weights as case weights and pass the same vector here: the weights returned
-  are the balancing weights times the sampling weights, and the default
-  stabilizer of an ATE weight is the sampling-weighted share of each level.
-  Unlike WeightIt, whose `$weights` exclude its `s.weights`, the product is
-  returned, so it agrees with `W$weights * W$s.weights`. Invalid sampling
-  weights are refused (`propensity_sampling_weights_error`), as is a model or a
-  numerator model fit with case weights not proportional to them
-  (`propensity_sampling_weights_model_error`). A continuous exposure,
-  `wt_trunc()`, `wt_trunc_sensitivity()`, and `wt_joint()` refuse sampling
-  weights for now (`propensity_sampling_weights_unsupported_error`).
+  `wt_entropy()`, and `wt_cens()` gain `.sampling_weights`. Fit the propensity
+  score model with the sampling weights as case weights and pass the same
+  vector here: the weights returned are the balancing weights times the
+  sampling weights, and the default stabilizer of an ATE weight is the
+  sampling-weighted share of each level. Unlike WeightIt, whose `$weights`
+  exclude its `s.weights`, the product is returned, so it agrees with
+  `W$weights * W$s.weights`. Invalid sampling weights are refused
+  (`propensity_sampling_weights_error`), as is a model or a numerator model fit
+  with case weights not proportional to them
+  (`propensity_sampling_weights_model_error`). `wt_trunc()`,
+  `wt_trunc_sensitivity()`, and `wt_joint()` refuse sampling weights for now
+  (`propensity_sampling_weights_unsupported_error`).
+
+* For a continuous exposure, `.sampling_weights` enters every population
+  quantity the weights estimate: the spread of the conditional density (the
+  sampling-weighted root mean square of the residuals, or the weighted maximum
+  likelihood scale of `dens_t()` and `dens_laplace()`), the mean and spread of
+  the marginal numerator, the spread of a numerator model's residuals, and the
+  average over units that `numerator = "integrated"` takes, so integrated
+  weights agree with `W$weights * W$s.weights` from WeightIt. A `.sigma` you
+  supply and the spread a density trim records are used as given. A kernel
+  density refuses sampling weights
+  (`propensity_sampling_weights_density_error`).
 
 * `psw()` and `new_psw()` gain `sampling_weighted`, read back with the new
   `is_sampling_weighted()`. Weights with and without sampling weights combine
