@@ -556,17 +556,17 @@ test_that("M-estimation refuses missing outcomes without .data on its own terms"
   }
 
   # The routes that read the propensity score model over its own rows need
-  # `.data` to say which rows those are, and say so.
+  # `.data` to say which rows those are, and without it report the lengths
+  # that do not match.
   ps_mod <- model_rows_ps(dat, "binary")
   dat$w <- model_rows_weights(ps_mod, "binary")
   outcome_mod <- lm(y ~ z, data = dat, weights = w)
   for (se_method in c("linearization", "robust")) {
-    err <- expect_error(
+    expect_error(
       ipw(ps_mod, outcome_mod, se_method = se_method),
-      class = "propensity_ipw_data_error",
+      class = "propensity_length_error",
       label = se_method
     )
-    expect_match(conditionMessage(err), ".data", fixed = TRUE)
   }
 })
 

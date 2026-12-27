@@ -375,8 +375,9 @@ check_outcome_data_rows <- function(
         order it was fit to them.",
         x = paste0("In {n_differ} of its {n} rows, ", check$what, "."),
         i = "{.arg .data} rebuilds the designs, the exposure, and the outcome, \\
-        so rows sorted differently, or a different sample of the same size, \\
-        are estimated as though the fits had been made to them.",
+        so rows sorted differently, a different sample of the same size, or a \\
+        variable recoded since the fit are estimated as though the fits had \\
+        been made to them.",
         i = "Supply the data frame the outcome model was fit to, or omit \\
         {.arg .data}."
       ),

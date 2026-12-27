@@ -252,6 +252,9 @@ ipw_spec_binary <- function(
     exposure_name = exposure_name,
     check_exposure_levels = TRUE,
     numerator_mod = numerator_mod,
+    linearization_hint = is.null(numerator_mod) &&
+      ipw_by_absent(.by) &&
+      ipw_linearization_takes_outcome(outcome_mod, exposure_name),
     call = call
   )
   exposure <- extracted$exposure
@@ -786,6 +789,7 @@ ipw_extract_ps_design <- function(
   numerator_mod = NULL,
   integrated = FALSE,
   outcome_rows = c("refuse", "stack", "ignore"),
+  linearization_hint = FALSE,
   call = rlang::caller_env()
 ) {
   outcome_rows <- rlang::arg_match(outcome_rows)
@@ -865,6 +869,21 @@ ipw_extract_ps_design <- function(
       wt_frame = ps_extract$frame,
       call = call
     )
+
+    # Fits to different numbers of rows cannot be paired without a frame that
+    # says which rows each kept. A route that would read the propensity score
+    # model over the outcome model's rows refuses the pair outright, as it does
+    # with `.data`; the others report the lengths further on.
+    n_ps <- NROW(ps_mod$fitted.values)
+    n_out <- NROW(outcome_mod$fitted.values)
+    if (!identical(n_ps, n_out) && identical(outcome_rows, "refuse")) {
+      abort_ipw_fewer_outcome_rows(
+        n_ps,
+        n_out,
+        linearization = linearization_hint,
+        call = call
+      )
+    }
 
     # The outcome model's frame gets the same treatment. Every public `ipw()`
     # method reads the weights out of that frame before any design work, so a
@@ -1029,25 +1048,26 @@ ipw_extract_ps_design <- function(
     # analysis has no outcome for. A route that stacks those equations reads
     # them over every row the model was fit to; one that would solve them again
     # over the rows with an outcome would report the estimate of another model,
-    # and is refused. The refusal is made with the row check, after every
-    # guard on what `.data` and the weights supply, so that a frame with a
-    # fault of its own is told about that fault.
+    # and is refused. So is one fit to fewer rows than the outcome model, whose
+    # equations such a route would solve over rows it never read. The refusal
+    # is made with the row check, after every guard on what `.data` and the
+    # weights supply, so that a frame with a fault of its own is told about
+    # that fault.
     n_ps <- NROW(ps_mod$fitted.values)
-    if (n_ps > n_fitted && !identical(outcome_rows, "ignore")) {
-      if (identical(outcome_rows, "refuse")) {
-        rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
-      } else {
-        ps_rows <- ipw_ps_rows(
-          ps_mod,
-          data_full,
-          required,
-          exposure_name = exposure_name,
-          n_ps = n_ps,
-          n_fitted = n_fitted,
-          ps_design = ps_design,
-          call = call
-        )
-      }
+    if (n_ps != n_fitted && identical(outcome_rows, "refuse")) {
+      rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
+      rows_check$linearization <- linearization_hint
+    } else if (n_ps > n_fitted && identical(outcome_rows, "stack")) {
+      ps_rows <- ipw_ps_rows(
+        ps_mod,
+        data_full,
+        required,
+        exposure_name = exposure_name,
+        n_ps = n_ps,
+        n_fitted = n_fitted,
+        ps_design = ps_design,
+        call = call
+      )
     }
   }
 
@@ -1080,7 +1100,12 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
 
   counts <- rows_check$fewer_outcome_rows
   if (!is.null(counts)) {
-    abort_ipw_fewer_outcome_rows(counts[[1]], counts[[2]], call = call)
+    abort_ipw_fewer_outcome_rows(
+      counts[[1]],
+      counts[[2]],
+      linearization = isTRUE(rows_check$linearization),
+      call = call
+    )
   }
 
   if (is.null(rows_check$outcome_mod)) {
@@ -1167,32 +1192,64 @@ ipw_ps_rows <- function(
 }
 
 # The refusal for a route that would solve the propensity score equations again
-# over the rows with an outcome. Its estimate would be that of a propensity
-# score model fit to those rows, which is not the model the weights came from,
-# and its variance would be that other model's.
+# over the rows the outcome model was fit to, when those are not the rows the
+# propensity score model was fit to. Its estimate would be that of a propensity
+# score model fit to the outcome model's rows, which is not the model the
+# weights came from, and its variance would be that other model's. Fewer rows
+# are what a missing outcome leaves; more are what weights predicted for rows
+# the propensity score model never read leave. `linearization` says whether
+# `se_method = "linearization"` could take the call, which it can for a binary
+# exposure whose outcome model it supports and whose weights no numerator model
+# stabilized, and only when the outcome model has fewer rows.
 abort_ipw_fewer_outcome_rows <- function(
   n_ps,
   n_fitted,
+  linearization = FALSE,
   call = rlang::caller_env()
 ) {
+  fewer <- n_fitted < n_ps
   abort(
     c(
-      "{.arg outcome_mod} must be fit to every row {.arg wt_mod} was fit to \\
-      for {.val mestimation} standard errors.",
+      if (fewer) {
+        "{.arg outcome_mod} must be fit to every row {.arg wt_mod} was fit to \\
+        for {.val mestimation} standard errors."
+      } else {
+        "{.arg wt_mod} must be fit to every row {.arg outcome_mod} was fit to \\
+        for {.val mestimation} standard errors."
+      },
       x = "{.arg wt_mod} was fit to {n_ps} observations and \\
       {.arg outcome_mod} to {n_fitted}.",
-      i = "A missing outcome is the usual cause: the outcome model drops the \\
-      row, and the propensity score model, which does not read the outcome, \\
-      keeps it. Solving the propensity score equations again over the rows \\
-      with an outcome would estimate another model than the one the weights \\
-      came from.",
-      i = "For a binary exposure, {.code se_method = \"linearization\"} reads \\
-      the propensity score model over every row it was fit to.",
-      i = "Otherwise, refit {.arg wt_mod} on the rows {.arg outcome_mod} uses."
+      i = if (fewer) {
+        "A missing outcome is the usual cause: the outcome model drops the \\
+        row, and the propensity score model, which does not read the outcome, \\
+        keeps it. Solving the propensity score equations again over the rows \\
+        with an outcome would estimate another model than the one the weights \\
+        came from."
+      } else {
+        "Weights predicted from {.arg wt_mod} for rows it was not fit to are \\
+        the usual cause. Solving the propensity score equations over every row \\
+        the outcome model was fit to would estimate another model than the one \\
+        the weights came from."
+      },
+      i = if (fewer && linearization) {
+        "{.code se_method = \"linearization\"}, with {.arg .data} holding \\
+        every row {.arg wt_mod} was fit to, reads the propensity score model \\
+        over its own rows."
+      },
+      i = "Refit {.arg wt_mod} on the rows {.arg outcome_mod} uses."
     ),
     error_class = "propensity_ipw_rows_mismatch_error",
     call = call
   )
+}
+
+# Whether `se_method = "linearization"` supports this outcome model: one of the
+# exposure alone, with an intercept, as `check_ipw_linearization_outcome()`
+# requires.
+ipw_linearization_takes_outcome <- function(outcome_mod, exposure_name) {
+  outcome_terms <- stats::terms(outcome_mod)
+  identical(attr(outcome_terms, "term.labels"), exposure_name) &&
+    identical(attr(outcome_terms, "intercept"), 1L)
 }
 
 # The exposure and the propensity score design, read off the fit rather than

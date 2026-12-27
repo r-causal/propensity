@@ -181,8 +181,12 @@ pair with class \code{propensity_ipw_rows_mismatch_error}, since solving the
 propensity score equations again over the rows with an outcome would
 estimate another model than the one the weights came from; use
 linearization for a binary exposure, or refit the propensity score model
-on the rows the outcome model uses. The robust diagnostic reads the
-outcome model's rows alone.}
+on the rows the outcome model uses. It refuses a propensity score model
+fit to fewer rows than the outcome model the same way, as weights predicted
+for rows that model never read leave, and both refusals are made with or
+without \code{.data}. Linearization and the robust diagnostic need \code{.data} to
+say which rows the outcome model kept; the robust diagnostic then reads
+the outcome model's rows alone.}
 
 \item{.by}{A single unquoted variable naming a modifier to report effects
 within, or \code{NULL} (the default) to report the effect for the sample as a

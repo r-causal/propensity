@@ -595,8 +595,8 @@ ipw_spec_joint_models <- function(
   rows_check <- NULL
   if (!is.null(.data)) {
     n_fits <- vapply(fits, function(fit) NROW(fit$fitted.values), integer(1))
-    if (any(n_fits > n)) {
-      rows_check <- list(fewer_outcome_rows = c(max(n_fits), n))
+    if (any(n_fits != n)) {
+      rows_check <- list(fewer_outcome_rows = c(n_fits[n_fits != n][[1]], n))
     }
   }
 
