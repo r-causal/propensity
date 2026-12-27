@@ -772,12 +772,16 @@ wt_trunc_censored <- function(.weights, x) {
 
 # Whether an estimand label names a censoring weight among its parts. Labels
 # are joined with ", " when weights are multiplied and suffixed with "; ..."
-# when a score or the weights are modified, so the label is split at both.
+# when a score or the weights are modified. A factor's suffix stays with that
+# factor, so "ate; truncated, uncensored" has the parts "ate; truncated" and
+# "uncensored": the label is split into its factors first and each factor's
+# suffix is dropped after, since dropping everything after the first "; "
+# would drop every factor that follows a modified one.
 estimand_records_censoring <- function(estimand) {
   if (!is.character(estimand) || length(estimand) != 1L) {
     return(FALSE)
   }
 
-  parts <- strsplit(sub(";.*$", "", estimand), ", ", fixed = TRUE)[[1]]
-  "uncensored" %in% trimws(parts)
+  parts <- strsplit(estimand, ", ", fixed = TRUE)[[1]]
+  "uncensored" %in% trimws(sub(";.*$", "", parts))
 }
