@@ -2139,13 +2139,13 @@ vec_arith.ps_trim <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trim default
 vec_arith.ps_trim.default <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trim ps_trim
 vec_arith.ps_trim.ps_trim <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
@@ -2162,19 +2162,29 @@ vec_arith.ps_trim.MISSING <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trim numeric
 vec_arith.ps_trim.numeric <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.numeric ps_trim
 vec_arith.numeric.ps_trim <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
+}
+
+#' @export
+#' @method vec_arith.logical ps_trim
+vec_arith.logical.ps_trim <- function(op, x, y, ...) {
+  if (is_logical_array(x)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  stop_incompatible_op(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trim integer
 vec_arith.ps_trim.integer <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export

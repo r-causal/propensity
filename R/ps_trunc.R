@@ -1665,13 +1665,13 @@ vec_arith.ps_trunc <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trunc default
 vec_arith.ps_trunc.default <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trunc ps_trunc
 vec_arith.ps_trunc.ps_trunc <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
@@ -1688,19 +1688,29 @@ vec_arith.ps_trunc.MISSING <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trunc numeric
 vec_arith.ps_trunc.numeric <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.numeric ps_trunc
 vec_arith.numeric.ps_trunc <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
+}
+
+#' @export
+#' @method vec_arith.logical ps_trunc
+vec_arith.logical.ps_trunc <- function(op, x, y, ...) {
+  if (is_logical_array(x)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  stop_incompatible_op(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trunc integer
 vec_arith.ps_trunc.integer <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 # Combining / Casting

@@ -775,13 +775,13 @@ vec_arith.ps_calib <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_calib default
 vec_arith.ps_calib.default <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_calib ps_calib
 vec_arith.ps_calib.ps_calib <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
@@ -798,13 +798,23 @@ vec_arith.ps_calib.MISSING <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_calib numeric
 vec_arith.ps_calib.numeric <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.numeric ps_calib
 vec_arith.numeric.ps_calib <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
+}
+
+#' @export
+#' @method vec_arith.logical ps_calib
+vec_arith.logical.ps_calib <- function(op, x, y, ...) {
+  if (is_logical_array(x)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  stop_incompatible_op(op, x, y)
 }
 
 # A comparison asks about the values a vector holds, not about the type holding

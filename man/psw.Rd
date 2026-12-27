@@ -156,6 +156,15 @@ and documented at \code{\link[causalgenerics:estimand]{causalgenerics::estimand(
 Arithmetic operations on \code{psw} objects preserve the class and attributes,
 so operations like normalization (\code{weights / sum(weights)}) retain metadata.
 
+The exception is arithmetic with a matrix or array, including one of type
+logical, in either order. The result is no longer one weight per
+observation, so it is exactly what base R gives for the same operation on
+\code{as.numeric(weights)}: a plain matrix or array with no \code{psw} class or
+attributes of its own, keeping the matrix's dimensions and attributes, and
+recycling and warning as base R does. A \verb{1 x n} matrix times \code{n} weights is
+therefore a \verb{1 x n} matrix. This lets a \code{psw} weight a covariate or design
+matrix wherever a numeric vector of weights is expected.
+
 An operation between two \code{psw} objects merges what each of them records. Two
 different estimands are pasted together, and an estimand only one operand
 names stands for the result; the result is stabilized only when both operands

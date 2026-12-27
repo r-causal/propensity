@@ -250,6 +250,12 @@
   integer vector gives a numeric result rather than failing or truncating the
   values.
 
+* Arithmetic between a `psw`, `ps_trim`, `ps_trunc`, or `ps_calib` and a
+  numeric or logical matrix or array, in either order, returns exactly what
+  base R gives for `as.numeric()` of the vector, rather than failing or
+  recycling the matrix's rows. A `psw` can then be passed as weights to
+  functions such as `cobalt::bal.tab()` that weight a covariate matrix.
+
 * Comparisons on `psw` and `ps_calib` objects are silent, and
   `broom::tidy(glm_fit, conf.int = TRUE)` works on a model weighted by a `psw`.
 

@@ -454,3 +454,44 @@ subscript_row_positions <- function(i, x) {
 squash_whitespace <- function(x) {
   gsub("[[:space:]]+", " ", x)
 }
+
+# A weight or score vector holds one value per observation, and a matrix or
+# array holds a shape of its own, so arithmetic between them is not an operation
+# on the weights or scores. It is handed to the base operator on the underlying
+# numbers, in the order the caller wrote, and gives exactly what base R gives
+# for `as.numeric()` of the vector: the matrix's shape and attributes (such as
+# the `assign` and `contrasts` of a `model.matrix()`), base R's recycling and
+# its warnings, and a 1 x n row against n values left as a row. No class or
+# record is attached, since each describes one value per unit and none describes
+# a matrix. vctrs' own arithmetic would instead recycle the matrix's rows to the
+# vector's length, turning a 1 x n row into an n x n product.
+has_array_operand <- function(x, y) {
+  is.array(x) || is.array(y)
+}
+
+arith_with_array <- function(op, x, y) {
+  op_fn <- getExportedValue("base", op)
+  op_fn(array_arith_data(x), array_arith_data(y))
+}
+
+array_arith_data <- function(x) {
+  if (inherits(x, "vctrs_vctr")) as.numeric(vec_data(x)) else x
+}
+
+# The arithmetic a score modifier allows, which is base arithmetic on its values
+# with no class kept, and arithmetic against a matrix or array in base R's terms.
+vec_arith_values <- function(op, x, y) {
+  if (has_array_operand(x, y)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  vec_arith_base(op, x, y)
+}
+
+# A logical vector is no set of weights to scale by, and for psw it is refused
+# as an operand. A logical matrix is accepted wherever a numeric one is: the
+# result keeps no class, so nothing is left to protect, and it behaves as an
+# integer matrix of zeros and ones would.
+is_logical_array <- function(x) {
+  is.logical(x) && is.array(x) && !is.object(x)
+}
