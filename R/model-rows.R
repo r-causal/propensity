@@ -152,7 +152,7 @@ rows_recoded <- function(x, y) {
 rows_one_to_one <- function(x, y) {
   x <- as.character(x)
   y <- as.character(y)
-  if (length(unique(x[!is.na(x)])) > length(x) / 2) {
+  if (length(unique(x[!is.na(x)])) > sum(!is.na(x)) / 2) {
     return(FALSE)
   }
   pairs <- unique(data.frame(x = x, y = y))
@@ -259,11 +259,14 @@ check_model_rows <- function(
   wt_mod,
   outcome_mod,
   error_class,
-  exposure_type = c("binary", "categorical", "continuous"),
+  exposure_type,
   wt_frame = NULL,
   call = rlang::caller_env()
 ) {
-  exposure_type <- rlang::arg_match(exposure_type)
+  exposure_type <- rlang::arg_match0(
+    exposure_type,
+    c("binary", "categorical", "continuous")
+  )
   n_wt <- NROW(wt_mod$fitted.values)
   n_out <- NROW(outcome_mod$fitted.values)
   if (!identical(n_wt, n_out)) {
@@ -403,7 +406,7 @@ abort_model_rows_differ <- function(
       exposure coded the same way.",
       usual,
       if (identical(route, "continuous")) {
-        "Another is a dose transformed in one fit, such as a dose centered or \\
+        "Another is a dose transformed in one fit, such as one centered or \\
         rescaled."
       } else if (data_supplied) {
         "Another is an exposure recoded in one fit, such as 1 and 2 against 0 \\
@@ -420,7 +423,10 @@ abort_model_rows_differ <- function(
       "{.arg wt_mod} and {.arg outcome_mod} must be fit to the same rows.",
       differ,
       i = hint,
-      i = if (data_supplied) {
+      i = if (data_supplied && identical(route, "joint")) {
+        "Refit {.arg outcome_mod} on each treatment as {.arg wt_mod} and \\
+        {.arg .data} code it."
+      } else if (data_supplied) {
         "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} and \\
         {.arg .data} code it."
       } else {
@@ -537,14 +543,14 @@ rows_exposure_pairing <- function(x, y, by_label = FALSE) {
   for (k in 1:2) {
     if (!is.atomic(columns[[k]])) {
       return(refused(paste(
-        "{.val {column}} is not an atomic vector in",
+        "{.val {column}} is a list column in",
         paste0(fits[[k]], ","),
         "so its rows hold no values to pair."
       )))
     }
     if (is.matrix(columns[[k]])) {
       return(refused(paste(
-        "{.val {column}} is a matrix of",
+        "{.val {column}} is a matrix with",
         ncol(columns[[k]]),
         "columns in",
         paste0(fits[[k]], ","),

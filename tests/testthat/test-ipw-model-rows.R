@@ -233,7 +233,8 @@ test_that("the row checks accept derived columns of the same rows after a CSV ro
       check_model_rows(
         ps_mod,
         outcome_mod,
-        error_class = "propensity_ipw_rows_mismatch_error"
+        error_class = "propensity_ipw_rows_mismatch_error",
+        exposure_type = "binary"
       ),
       message = paste("seed", seed)
     )
@@ -1339,7 +1340,8 @@ test_that("M-estimation never solves on placeholder counterfactual designs", {
   local_mocked_bindings(ipw_run_rows_check = function(...) invisible(TRUE))
   expect_error(
     ipw(fx$ps_mod, fx$outcome_mod, .data = fx$ps_dat),
-    "placeholder"
+    "placeholder",
+    class = "propensity_internal_error"
   )
 })
 
@@ -1433,4 +1435,68 @@ test_that("a pairing refusal names the fit and the condition", {
 
   # A one-column matrix is its vector.
   expect_true(rows_exposure_pairing(x, matrix(x, ncol = 1))$accepted)
+})
+
+test_that("a one-to-one pairing counts repeats among the present values", {
+  # Two distinct values over four present rows repeat, whatever the missing
+  # rows around them; three over four do not, though they are fewer than half
+  # of the eight rows counting the missing ones.
+  repeated <- c("a", "b", "a", "b", NA, NA, NA, NA)
+  expect_true(rows_one_to_one(repeated, repeated))
+  sparse <- c("a", "b", "c", "a", NA, NA, NA, NA)
+  expect_false(rows_one_to_one(sparse, sparse))
+})
+
+test_that("the exposure refusals read as they are written on each route", {
+  skip_on_cran()
+
+  # A dose centered in the outcome fit, on the continuous route.
+  withr::local_seed(5)
+  n <- 200
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  d$a <- round(0.5 * d$x + rnorm(n), 1)
+  d$y <- rnorm(n, 0.4 * d$a + 0.5 * d$x)
+  ps_mod <- lm(a ~ x + v, data = d)
+  d$w <- wt_ate(ps_mod, exposure_type = "continuous")
+  expect_snapshot(
+    ipw(ps_mod, lm(y ~ a, data = transform(d, a = a - 1), weights = w)),
+    error = TRUE
+  )
+
+  # A dose supplied in `.data` as a one-column matrix against a fit to the
+  # plain vector.
+  matrix_data <- d
+  matrix_data$a <- scale(d$a, center = FALSE, scale = FALSE)
+  expect_snapshot(
+    ipw(ps_mod, lm(y ~ a, data = d, weights = w), .data = matrix_data),
+    error = TRUE
+  )
+
+  # Each way the exposure's rows can fail to pair.
+  x <- c(0, 1, 0, 1)
+  gapped <- x
+  gapped[1] <- NA
+  pairings <- list(
+    list = rows_exposure_pairing(list(0, 1, 0, 1), x),
+    matrix = rows_exposure_pairing(x, cbind(x, x)),
+    rows = rows_exposure_pairing(x, c(x, 0)),
+    missing_outcome = rows_exposure_pairing(x, gapped),
+    missing_wt = rows_exposure_pairing(gapped, x),
+    missing_each = rows_exposure_pairing(gapped, rev(gapped)),
+    split = rows_exposure_pairing(x, c(1, 0, 0, 1)),
+    merged = rows_exposure_pairing(c(0, 1, 2, 0), c(5, 5, 6, 5))
+  )
+  for (pairing in pairings) {
+    expect_snapshot(
+      abort_model_rows_differ(
+        "z",
+        4,
+        pairing$n_differ,
+        is_exposure = TRUE,
+        error_class = "propensity_ipw_rows_mismatch_error",
+        problem = pairing$problem
+      ),
+      error = TRUE
+    )
+  }
 })

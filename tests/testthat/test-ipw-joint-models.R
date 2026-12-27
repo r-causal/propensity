@@ -1852,3 +1852,26 @@ test_that("the joint route reads each treatment's values from its rows and refus
     }
   }
 })
+
+test_that("the joint refusal reads as it is written", {
+  skip_on_cran()
+  withr::local_seed(5)
+  n <- 300
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  z <- rbinom(n, 1, plogis(0.4 * d$x))
+  z2 <- rbinom(n, 1, plogis(0.3 * z - 0.3 * d$x))
+  d$y <- rnorm(n, z + 0.5 * z2 + d$x)
+  d$z <- z
+  d$z2 <- z2
+  pa <- glm(z ~ x + v, data = d, family = binomial())
+  pz <- glm(z2 ~ z + x, data = d, family = binomial())
+  d$w <- wt_joint(wt_ate(pa), wt_ate(pz))
+  mods <- joint_wt_models(z = pa, z2 = pz)
+  # A treatment that holds two values on one arm's rows in the outcome fit.
+  do <- d
+  do$z[which(z == 1)[1:20]] <- 0
+  do$z[which(z == 0)[1:20]] <- 1
+  outcome_mod <- lm(y ~ z * z2, data = do, weights = w)
+  expect_snapshot(ipw(mods, outcome_mod), error = TRUE)
+  expect_snapshot(ipw(mods, outcome_mod, .data = d), error = TRUE)
+})

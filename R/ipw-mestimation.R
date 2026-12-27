@@ -1972,15 +1972,19 @@ abort_ipw_type_mismatch <- function(
 ) {
   fit_noun <- ipw_class_nouns[[fit_class]]
   fit_article <- ipw_class_articles[[fit_class]]
+  supplied_noun <- if (supplied_class %in% names(ipw_class_nouns)) {
+    ipw_class_nouns[[supplied_class]]
+  } else if (is.matrix(supplied) && identical(ncol(supplied), 1L)) {
+    "one-column matrix"
+  } else if (is.matrix(supplied)) {
+    paste("matrix with", ncol(supplied), "columns")
+  } else {
+    paste(class(supplied)[[1]], "vector")
+  }
   supplied_article <- if (supplied_class %in% names(ipw_class_articles)) {
     ipw_class_articles[[supplied_class]]
   } else {
-    paste("a", class(supplied)[[1]], "vector")
-  }
-  supplied_noun <- if (supplied_class %in% names(ipw_class_nouns)) {
-    ipw_class_nouns[[supplied_class]]
-  } else {
-    paste(class(supplied)[[1]], "vector")
+    paste("a", supplied_noun)
   }
 
   if (response) {
