@@ -2581,8 +2581,8 @@ check_ipw_ps_convergence <- function(wt_mod, call = rlang::caller_env()) {
       i = "{.arg wt_mod} was fit with case weights of mean \\
       {.val {signif(mean_weight, 3)}}, and weights that large can make the \\
       iterations of {.fun glm} diverge.",
-      i = "Divide the sampling weights by their mean, refit {.arg wt_mod} with \\
-      the rescaled weights, and pass the same rescaled vector to \\
+      i = "Divide the sampling weights by their mean, refit {.arg wt_mod} \\
+      with the rescaled weights, and pass the same rescaled vector to \\
       {.arg .sampling_weights}. No estimate or standard error changes."
     )
   } else {

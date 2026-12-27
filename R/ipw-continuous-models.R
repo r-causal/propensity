@@ -193,13 +193,14 @@ ipw_continuous_gam_entry <- function(
   #
   # The tolerance is on the score divided by the total prior weight, which is
   # the number of observations for an unweighted fit, so it reads the same at
-  # any sample size and at any scale of the sampling weights. The fits this route stacks sit five or
-  # more orders of magnitude below it, and a floor small enough to move the
-  # smoothing parameters in their fourth significant digit already sits above
-  # it at the sample size the fixtures use. That last margin is the one thing
-  # here that is not a property of the check: what passes is a floor whose
-  # effect on the stacked fit is proportionally below the tolerance, and at a
-  # larger sample size a floor of the same relative size can fall under it.
+  # any sample size and at any scale of the sampling weights. The fits this
+  # route stacks sit five or more orders of magnitude below it, and a floor
+  # small enough to move the smoothing parameters in their fourth significant
+  # digit already sits above it at the sample size the fixtures use. That last
+  # margin is the one thing here that is not a property of the check: what
+  # passes is a floor whose effect on the stacked fit is proportionally below
+  # the tolerance, and at a larger sample size a floor of the same relative
+  # size can fall under it.
   gap <- ipw_gam_score_gap(ps_mod, link, penalty, X = design)
 
   if (!isTRUE(gap < ipw_gam_score_tolerance)) {
@@ -313,10 +314,10 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
 }
 
 # How close to the root of its own penalized score a fitted additive model's
-# coefficients have to sit, per unit of prior weight, to be stacked. The fits this route
-# reads solve their score to rounding and the shapes it refuses miss it by
-# orders of magnitude, so the tolerance is placed between the two with room on
-# both sides rather than at either edge.
+# coefficients have to sit, per unit of prior weight, to be stacked. The fits
+# this route reads solve their score to rounding and the shapes it refuses miss
+# it by orders of magnitude, so the tolerance is placed between the two with
+# room on both sides rather than at either edge.
 #
 # Room on both sides is not the same as a bright line: what passes is a floor
 # whose effect on the stacked fit is proportionally below the tolerance, which
@@ -535,7 +536,8 @@ check_ipw_rlm_case_weights <- function(
   abort(
     c(
       "{.fun ipw} reads the case weights of a {.cls {class(fit)}} {role} as
-       sampling weights only from a fit made with {.code wt.method = \"case\"}.",
+       sampling weights only from a fit made with
+       {.code wt.method = \"case\"}.",
       x = found,
       i = "Refit {.arg {label}} with {.code wt.method = \"case\"} and rebuild
            the weights from that fit."
@@ -1091,9 +1093,10 @@ ipw_continuous_ratio_meta <- function(
 # stabilized components unable to tell which fit is refused.
 #
 # `ps_weights` are the propensity score model's prior weights, padded to the
-# frame it was given, which the single dose route reads as sampling weights; the numerator model has to be fit with
-# the same ones, and the spread its density is read at is then the weighted
-# one, as in `numerator_model_moments()`. The joint route reads none.
+# frame it was given, which the single dose route reads as sampling weights;
+# the numerator model has to be fit with the same ones, and the spread its
+# density is read at is then the weighted one, as in
+# `numerator_model_moments()`. The joint route reads none.
 ipw_numerator_model_block <- function(
   numerator_model,
   density,
