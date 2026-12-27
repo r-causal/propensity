@@ -60,45 +60,44 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' Calibrate propensity scores
 #'
 #' @description
-#' `ps_calibrate()` adjusts estimated propensity scores so they better reflect
-#' true treatment probabilities. This can improve the accuracy of inverse
-#' probability weights derived from a misspecified propensity score model.
+#' `ps_calibrate()` adjusts estimated propensity scores to improve agreement
+#' between predicted probabilities and observed exposure frequencies.
+#' Calibration can improve inverse probability weights when the propensity
+#' score model produces systematically miscalibrated predictions.
 #'
-#' For a binary exposure it calibrates one score per observation. For a
-#' categorical exposure it calibrates a matrix of scores, one column per
-#' exposure level, so that each row is still a probability vector afterwards.
+#' For a binary exposure, `ps_calibrate()` calibrates one score per
+#' observation. For a categorical exposure, it calibrates a score matrix with
+#' one column per exposure level. Each complete row of the calibrated score
+#' matrix sums to 1.
 #'
-#' @param .propensity A numeric vector of propensity scores in `[0, 1]`. Unlike
-#'   the rest of the package, calibration accepts scores of exactly 0 and
-#'   exactly 1, since repairing scores a model pushed to the ends of the
-#'   interval is part of what calibration is for. The logistic calibration curve
-#'   maps them back inside the interval; isotonic calibration can return a score
-#'   at an endpoint when its pooled block is pure, and such scores are rejected
-#'   by the weight functions. Must not already be calibrated.
+#' @param .propensity A numeric vector of uncalibrated propensity scores in
+#'   `[0, 1]`. Scores of exactly 0 or 1 are allowed. Logistic calibration
+#'   generally produces scores strictly between 0 and 1. Isotonic calibration
+#'   can return 0 or 1 when all observations in a pooled block have the same
+#'   exposure. The weight functions reject these endpoint scores.
 #'
-#'   A data frame of predicted probabilities, one column per exposure level, is
-#'   reduced to a single column the way [ps_trim()] and [ps_trunc()] reduce one:
-#'   the second column of a pair, or the only column of a frame that has one.
-#'   The column read is announced. A frame holding a `.pred_class` column, which
+#'   For a binary exposure, `ps_calibrate()` uses the second column of a
+#'   two-column data frame of predicted probabilities or the sole column of a
+#'   one-column data frame. A message identifies the selected column. A frame
+#'   holding a `.pred_class` column, which
 #'   a fitted tidymodels classification model returns when no prediction type is
 #'   named, carries predicted levels rather than probabilities and is refused
 #'   with an error of class `propensity_df_class_column_error`.
 #'
-#'   For a categorical exposure, `.propensity` is a matrix or data frame of
-#'   scores in `[0, 1]` with one column per exposure level and rows that sum to
-#'   1. Columns are matched to the levels of `.exposure` by name, with or
-#'   without a `.pred_` prefix, and the result holds them in level order. A
-#'   matrix of one or two columns for a binary exposure is read on the binary
-#'   path, the way a data frame of the same columns is.
+#'   For a categorical exposure, supply a score matrix or data frame with one
+#'   column per exposure level. Scores must lie in `[0, 1]`, and each complete
+#'   row must sum to 1. Column names must match the exposure levels, optionally
+#'   with a `.pred_` prefix. The calibrated score matrix follows the order of
+#'   the exposure levels. For a binary exposure, one- and two-column matrices
+#'   follow the same rules as data frames.
 #' @param .exposure A vector of observed treatment assignments, the same length
 #'   as `.propensity` (or its number of rows): binary for a vector of scores,
 #'   and binary or categorical for a matrix or data frame of them.
-#' @param method Calibration method. For a binary exposure, `"logistic"` (the
-#'   default) or `"isoreg"`. For a matrix of scores for a categorical
-#'   exposure, `"temperature"` (the default), `"multinomial"`, or
-#'   `"isoreg"`. `"logistic"` is refused for a matrix of scores, and
-#'   `"temperature"` and `"multinomial"` are refused for a binary exposure with
-#'   an error of class `propensity_method_error`.
+#' @param method Calibration method. For a binary exposure, use `"logistic"`
+#'   (the default) or `"isoreg"`. For a categorical exposure, use
+#'   `"temperature"` (the default), `"multinomial"`, or `"isoreg"`. A method
+#'   incompatible with the exposure type raises an error of class
+#'   `propensity_method_error`.
 #'   The binary methods:
 #'   \describe{
 #'     \item{`"logistic"`}{(Default) Logistic calibration. Fits a binomial
@@ -115,20 +114,21 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   }
 #'   The categorical methods:
 #'   \describe{
-#'     \item{`"temperature"`}{(Default for a matrix) Temperature scaling.
-#'       Divides the log scores of every row by one temperature `T` and maps
-#'       the row back onto the simplex with a softmax, so each calibrated row
-#'       is `softmax(log(p) / T)`. See **Categorical exposures** below.}
-#'     \item{`"multinomial"`}{Multinomial logistic recalibration on the log
-#'       score ratios (Van Hoorde et al. 2014). Fits a multinomial logit of
-#'       `.exposure` on the log ratios `log(p_k / p_1)` of every level's score
-#'       to the first level's with `nnet::multinom()`, and returns its fitted
-#'       probabilities. Requires the `nnet` package. See **Categorical
+#'     \item{`"temperature"`}{(Default for a categorical exposure)
+#'       Temperature scaling. Estimates a single temperature `T` for all
+#'       observations and exposure levels. For each row `p` of the score
+#'       matrix, the calibrated probabilities are `softmax(log(p) / T)`, after
+#'       flooring scores at `1e-12`. See **Categorical exposures** below.}
+#'     \item{`"multinomial"`}{Multinomial logistic calibration of the log
+#'       score ratios (Van Hoorde et al. 2014). Uses `nnet::multinom()` to
+#'       regress `.exposure` on the log score ratios `log(p_k / p_1)` for each
+#'       exposure level after the first. The fitted probabilities are the
+#'       calibrated scores. Requires the `nnet` package. See **Categorical
 #'       exposures** below.}
-#'     \item{`"isoreg"`}{Isotonic regression of each level's indicator on
-#'       that level's column of scores, with each column floored at a positive
-#'       value and the rows renormalized to sum to 1. See **Categorical
-#'       exposures** below.}
+#'     \item{`"isoreg"`}{Isotonic regression. Fits an isotonic regression of
+#'       each exposure level's indicator on its predicted probability. Applies
+#'       a positive lower bound to each column and renormalizes each row to sum
+#'       to 1. See **Categorical exposures** below.}
 #'   }
 #' @param smooth Logical. When `method = "logistic"`, controls the form of the
 #'   calibration model. If `TRUE` (default), fits a GAM with a spline on
@@ -164,11 +164,11 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   positional argument binds to `.propensity`.
 #'
 #' @details
-#' Calibration is useful when the propensity score model is correctly
-#' specified in terms of variable selection but produces probabilities that
-#' are systematically too high or too low. Unlike [ps_trim()] and
-#' [ps_trunc()], which handle extreme scores by removing or bounding them,
-#' calibration reshapes the entire distribution of scores.
+#' Calibration can be useful when the propensity score model includes the
+#' relevant covariates but systematically overestimates or underestimates
+#' exposure probabilities. [ps_trim()] excludes observations with extreme
+#' scores, and [ps_trunc()] bounds extreme scores. Calibration can change
+#' scores throughout the distribution.
 #'
 #' **Choosing a method:**
 #' For a binary exposure:
@@ -178,89 +178,104 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   between estimated and true probabilities and have a sufficiently large
 #'   sample.
 #'
-#' For a matrix of scores for a categorical exposure, the advice below comes
-#' from a simulation study of three- and five-level exposures, with scores
-#' from gradient boosting, random forests, and multinomial logits, and ATE and
-#' ATO estimates from inverse probability weights:
-#' - Use `"temperature"` (the default) as a first choice. It had the lowest or
-#'   close to the lowest root mean squared error for the ATE across the
-#'   settings studied.
-#' - Use `"isoreg"` for the in-sample predictions of a parametric model, such
-#'   as a multinomial logit, where `"temperature"` and `"multinomial"` change
-#'   almost nothing. There it lowered the root mean squared error for the ATE
-#'   by about a quarter. It is also worth trying in larger samples.
-#' - Use `"multinomial"` only when diagnostics show miscalibration specific to
-#'   some levels, such as the scores of one arm running high. It fit held-out
-#'   data most closely, but its weighted estimates had the most bias and the
-#'   worst interval coverage of the three methods.
-#' - Calibration is not recommended by default for [wt_ato()], [wt_atm()], or
-#'   [wt_entropy()], whose weights are bounded already. Overlap weights were
-#'   often most accurate without calibration.
+#' The following recommendations for categorical exposures draw on a
+#' simulation study with three or five exposure levels. The study compared
+#' propensity scores estimated by gradient boosting, random forests, and
+#' multinomial logistic regression. It evaluated weighted estimates of the ATE
+#' and ATO.
+#' - Start with `"temperature"` (the default). Across the settings studied,
+#'   its root mean squared error (RMSE) for the ATE was among the lowest of the
+#'   methods compared.
+#' - Consider `"isoreg"` when only in-sample predictions from a multinomial
+#'   logistic model are available. In that setting, isotonic calibration
+#'   reduced the RMSE of the ATE by about a quarter relative to the
+#'   uncalibrated scores, which `"temperature"` and `"multinomial"` left
+#'   unchanged. It may also be useful in larger samples.
+#' - Consider `"multinomial"` when diagnostics indicate miscalibration for
+#'   particular exposure levels, such as systematic overprediction of one
+#'   level. In the simulations, its calibrated scores had the lowest held-out
+#'   miscalibration, measured by the miscalibration component of the CORP
+#'   Brier score decomposition, in 14 of the 16 combinations of score source
+#'   and sample size. However, its weighted estimates of both the ATE and the
+#'   ATO had the largest bias and the lowest confidence interval coverage
+#'   among the three calibration methods. Average coverage of nominal 95%
+#'   intervals for the ATE ranged from 0.73 to 0.82 across the out-of-fold
+#'   score sources.
+#' - For [wt_ato()], [wt_atm()], and [wt_entropy()], start with uncalibrated
+#'   scores. These methods already produce bounded weights. In the
+#'   simulations, estimates based on overlap weights were often most accurate
+#'   without calibration. The study measured overlap weights only; the advice
+#'   for [wt_atm()] and [wt_entropy()] follows because their weights are also
+#'   bounded.
 #'
-#' Whatever the method, calibrate out-of-fold predicted probabilities, and
-#' check covariate balance after weighting.
+#' Whenever possible, calibrate out-of-fold predictions. Check covariate
+#' balance after weighting.
 #'
 #' **Fitted models:**
-#' `.propensity` can be the fitted propensity score model instead of the scores
-#' it reports, and the exposure is then read off the model as well unless
-#' `.exposure` is supplied. The variable read is announced;
-#' `options(propensity.quiet = TRUE)` silences the announcement. A binomial
-#' [stats::glm()] and a two-level `nnet::multinom()` report one score per unit
-#' and are calibrated on the binary path, under its methods and defaults. A
-#' `nnet::multinom()` of three or more levels reports a column of fitted
-#' probabilities for each level and is calibrated as a matrix of scores, under
-#' the matrix methods and default (see **Categorical exposures** below);
-#' `"logistic"`, `smooth`, and the arguments that name a focal level are
-#' refused as they are for a matrix.
+#' You can supply a fitted propensity score model as `.propensity`. Unless you
+#' supply `.exposure`, `ps_calibrate()` extracts the exposure from the model
+#' and displays a message identifying the variable. Set
+#' `options(propensity.quiet = TRUE)` to suppress this message.
 #'
-#' `"temperature"` and `"multinomial"` barely change the in-sample fit of a
-#' multinomial logit with an intercept when that fit is unweighted,
-#' unpenalized, and converged and is calibrated against its own response: its
-#' score equations put the fitted temperature at 1, and its log ratios lie
-#' inside the family multinomial calibration fits, where they are already the
-#' maximum likelihood fit. A fit with case weights, a penalty such as `decay`,
-#' no intercept, or an early stop need not satisfy those conditions, and its
-#' calibrated scores can differ from it. Either way, a call with one of these
-#' methods announces that recalibrating a model's own in-sample predictions
-#' changes little for an unweighted, unpenalized fit with an intercept and
-#' suggests calibrating out-of-fold predicted probabilities instead; `options(propensity.quiet = TRUE)` or
-#' [suppressMessages()] silences the message. Isotonic calibration of a fitted
-#' model is not announced.
+#' A binomial [stats::glm()] or a two-level `nnet::multinom()` fit uses the
+#' binary calibration methods and defaults. For a `nnet::multinom()` fit with
+#' three or more exposure levels, `ps_calibrate()` uses the fitted
+#' probabilities as a score matrix and applies the categorical calibration
+#' methods and defaults. In this case, `method = "logistic"`, `smooth`,
+#' `.focal_level`, and `.reference_level` raise an error.
 #'
-#' **Missing values:**
-#' A unit with a missing exposure tells the calibration model nothing, so it is
-#' dropped from the fit. What happens to that unit afterwards depends on the
-#' method. Logistic calibration, smoothed or not, fits a curve from propensity
-#' score to calibrated score and reads every unit off it, so a unit with a
-#' missing exposure but an observed score is still calibrated. Isotonic
-#' calibration fits separately within each exposure group and reads each unit
-#' from the fit for the group it belongs to; a unit with a missing exposure
-#' belongs to neither group and is returned as `NA`. Under both methods a
-#' missing propensity score yields a missing calibrated score.
+#' Temperature scaling and multinomial calibration generally leave in-sample
+#' predictions nearly unchanged when the original multinomial logistic model
+#' includes an intercept and has converged to an unweighted, unpenalized
+#' maximum likelihood fit. This result assumes that calibration uses the same
+#' observations and exposure values as the original fit.
 #'
-#' The calibrated scores are returned as a `ps_calib` object, which can be
-#' passed directly to weight functions such as [wt_ate()].
+#' Under these conditions, the original score equations have a solution at
+#' `T = 1`. The original fitted log odds also maximize the likelihood of the
+#' multinomial calibration model, up to numerical tolerance. Recalibration can
+#' change the predictions when the original model uses case weights or a
+#' penalty such as `decay`, omits the intercept, or stops before convergence.
+#'
+#' When you supply a fitted categorical model, `"temperature"` and
+#' `"multinomial"` display a message recommending out-of-fold predictions. To
+#' suppress this message, use `options(propensity.quiet = TRUE)` or
+#' [suppressMessages()]. The `"isoreg"` method does not display this message.
+#'
+#' **Missing values for binary exposures:**
+#' Observations with missing exposure values are excluded from the calibration
+#' fit. Logistic calibration, with or without smoothing, returns a calibrated
+#' score for every observation with an observed score. Binary isotonic
+#' calibration fits a separate function for each exposure group, so it returns
+#' `NA` when the exposure is missing. Both methods return `NA` for a missing
+#' score.
+#'
+#' The resulting `ps_calib` vector can be passed directly to weight functions
+#' such as [wt_ate()].
 #'
 #' **Categorical exposures:**
-#' A matrix (or data frame) of scores for an exposure of three or more levels
-#' is calibrated as a whole. With `method = "temperature"`, the temperature `T`
-#' is the maximum likelihood fit of the multinomial model that reads each
-#' unit's observed level off its rescaled row, found with [stats::optimize()]
-#' over `T` from 0.02 to 50. A fit at either end of that interval is reported
-#' with a warning of class `propensity_convergence_warning`. Scores are floored
-#' at `1e-12` before their logarithm is taken, so cells of exactly 0 and 1 are
-#' read rather than refused on the way in. A temperature above 1 softens
-#' overconfident scores, and one below 1 sharpens scores that are too timid.
-#' Every calibrated row sums to 1 and every cell lies strictly inside
-#' `(0, 1)`. A small fitted temperature can sharpen a row until a cell rounds
-#' back to 0 or 1, which is most likely when the input already holds such
-#' cells, and that result is refused with an error of class
-#' `propensity_range_error`.
+#' For an exposure with three or more levels, supply a score matrix or data
+#' frame with one column per exposure level.
 #'
-#' Temperature scaling rescales every log ratio of scores by the same factor,
-#' so it corrects scores that are uniformly too confident or too timid. It
-#' cannot correct miscalibration specific to one level, such as the scores of
-#' one arm running high.
+#' With `method = "temperature"`, [stats::optimize()] estimates a single
+#' temperature `T` by maximizing the multinomial likelihood of the observed
+#' exposures over the interval `[0.02, 50]`. An estimate near either boundary
+#' triggers a warning of class `propensity_convergence_warning`. Input
+#' probabilities of 0 and 1 are allowed. Scores are floored at `1e-12` before
+#' taking logarithms.
+#'
+#' A temperature above 1 moves probabilities toward a uniform distribution. A
+#' temperature below 1 concentrates probability on the most likely exposure
+#' levels.
+#'
+#' Each complete row of the calibrated score matrix sums to 1, and each
+#' calibrated score must lie strictly between 0 and 1. At low temperatures,
+#' numerical rounding can produce a score of exactly 0 or 1, especially when
+#' the input contains endpoint probabilities. In that case, `ps_calibrate()`
+#' raises an error of class `propensity_range_error`.
+#'
+#' Temperature scaling multiplies every log score ratio by the same factor,
+#' `1 / T`. It can address overall overconfidence or underconfidence but
+#' cannot adjust individual exposure levels independently.
 #'
 #' With `method = "multinomial"`, every level after the first has an intercept
 #' and a coefficient on each log ratio, so the calibration can shift and
@@ -270,60 +285,70 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' coefficients on the log scores sum to zero, which leaves `K - 1` fewer
 #' parameters for an exposure of `K` levels. The model is fit by
 #' `nnet::multinom()` with at most 1000 iterations and a relative tolerance of
-#' `1e-10`. Scores that separate the exposure levels almost perfectly have no
-#' finite fit. When the fit's negative log-likelihood, the criterion
-#' `nnet::multinom()` minimizes, falls below the absolute tolerance at which it
-#' stops, `1e-4`, the scores separate the levels, and the result is returned
-#' with a warning of class `propensity_convergence_warning`. A fit that is not
-#' separated can still return a calibrated score within `1e-8` of 0 or 1,
-#' which is reported with a warning of the same class. A fit that stops at the
-#' iteration limit is reported in whichever of these warnings is raised, or
-#' with a warning of the same class on its own, so a call raises at most one
-#' warning. When a calibrated score rounds to 0 or 1, the
-#' result is refused with an error of class `propensity_range_error`, and no
-#' warning comes ahead of it. Scores are floored at `1e-12` before their
-#' logarithm is taken, as for temperature scaling. The fitted probabilities do
-#' not depend on which level is first, among the columns or in the exposure,
-#' since the log ratios to any level span the same model. Each level must be
-#' taken by at least one unit in the fit, or the calibration is refused with an
-#' error of class `propensity_categorical_levels_error`.
+#' `1e-10`. Scores are floored at `1e-12` before their logarithm is taken, as
+#' for temperature scaling.
 #'
-#' With `method = "isoreg"`, each column is fit on its own: the isotonic
-#' regression of the indicator of the column's level on the column's scores,
-#' read as a step function. Tied scores are pooled into one block and read
-#' the same value. A column's lowest block is 0 when the lowest scores in the
-#' column belong to units of other levels, so each column is floored at the
-#' smallest value its step function takes among the units in the fit that
-#' received its level, which is always positive, and each row is then divided
-#' by its sum. A level taken by few units can have a large floor, since its
-#' step function may have few blocks and a high lowest value among those
-#' units, and the floor then lifts that column for every unit. Renormalizing
-#' drops the guarantee that each level's calibrated score is monotone in that
-#' level's input score, since a row's sum depends on its other columns.
-#' Unlike `"isoreg"` for a binary exposure, which reads each unit from the fit
-#' for its own exposure group, the matrix method returns a full row for every
-#' unit with a complete row of scores. As for `"multinomial"`, each level must
-#' be taken by at least one unit in the fit.
+#' Under complete separation, the multinomial calibration model has no finite
+#' maximum likelihood estimate. A negative log-likelihood below `1e-4`, the
+#' absolute convergence tolerance, indicates that the model assigns nearly all
+#' probability to the observed exposure level for every observation in the
+#' fit.
 #'
-#' Calibration conditions on the score, not on the covariates. The calibrated
-#' score estimates the probability of each level given the estimated score,
-#' which is smoother than the probability given the covariates, so calibration
-#' trades variance for bias in the weights, as truncation does, rather than
-#' repairing a misspecified model. Calibrate scores the calibration was not fit
-#' to, such as out-of-fold predictions: the unweighted, unpenalized in-sample
-#' fit of a multinomial logit with an intercept is already the one its own
-#' likelihood prefers, so temperature scaling returns it nearly unchanged, with
-#' `T` close to 1, and multinomial calibration returns it unchanged up to the
-#' tolerance of the fit (see **Fitted models** above). Check covariate balance
-#' on the weighted sample afterwards, for example with
+#' `ps_calibrate()` issues a `propensity_convergence_warning` when it detects
+#' separation, when a calibrated score is within `1e-8` of 0 or 1, or when the
+#' fit reaches the iteration limit. If the fit reaches the iteration limit and
+#' either of the other conditions holds, a single warning reports both
+#' conditions.
+#'
+#' If a calibrated score rounds to exactly 0 or 1, `ps_calibrate()` raises a
+#' `propensity_range_error` without first issuing a convergence warning.
+#'
+#' Changing the reference exposure level leaves the fitted probabilities
+#' unchanged up to numerical tolerance because the corresponding log score
+#' ratios span the same model. Each exposure level must occur at least once
+#' among the observations used to fit the calibration model. Otherwise,
+#' `ps_calibrate()` raises a `propensity_categorical_levels_error`.
+#'
+#' With `method = "isoreg"`, `ps_calibrate()` fits a separate isotonic
+#' regression for each exposure level. The response is an indicator for that
+#' level, and the predictor is its score. Tied scores receive the same fitted
+#' value.
+#'
+#' Isotonic regression can produce fitted probabilities of 0. To ensure
+#' positive scores, each column has a lower bound equal to the smallest fitted
+#' probability among the observations in the fit that received that exposure
+#' level, which is always positive. This bound can be relatively high for rare
+#' exposure levels. Each row is then rescaled to sum to 1.
+#'
+#' Because the rescaling factor depends on all columns in a row, the final
+#' calibrated scores need not be monotone in the corresponding input scores.
+#'
+#' Categorical isotonic calibration returns a complete row of calibrated
+#' scores whenever the input row is complete, even if the exposure is missing.
+#' As with `"multinomial"`, each exposure level must occur at least once in the
+#' calibration sample.
+#'
+#' Calibration estimates exposure probabilities conditional on the estimated
+#' propensity scores. It cannot recover information about the covariates that
+#' the propensity score model omitted. Calibration can affect both the bias and
+#' variance of weighted estimates and does not guarantee better covariate
+#' balance.
+#'
+#' Whenever possible, supply out-of-fold predictions: each observation's
+#' predicted probabilities come from a propensity score model fit to folds
+#' that exclude it, for example by cross-fitting. See **Fitted models** above
+#' for the limitations of recalibrating in-sample predictions.
+#'
+#' Check covariate balance after weighting, for example with
 #' `halfmoon::check_balance()`.
 #'
-#' A row with a missing score comes back missing and takes no part in the fit.
-#' A complete row whose exposure is missing is left out of the fit and is still
-#' calibrated by it: rescaled by the fitted temperature, read off the fitted
-#' multinomial model, or read off the isotonic step functions and floored and
-#' renormalized. Arguments that name a focal level, and
-#' `smooth`, are refused for a categorical exposure.
+#' If any score in a row is missing, the entire row is excluded from the
+#' calibration fit and returned as `NA`. An observation with a complete score
+#' row and a missing exposure is excluded from the fit but receives calibrated
+#' scores under all three methods.
+#'
+#' Categorical calibration does not support `smooth`, `.focal_level`, or
+#' `.reference_level`.
 #'
 #' **Arithmetic behavior:**
 #' Arithmetic operations on `ps_calib` objects return plain numeric vectors,
@@ -335,39 +360,51 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' base R does. Arithmetic, comparisons, and math on a `ps_calib_matrix`
 #' likewise return base R's result for the plain values, a plain matrix.
 #'
-#' @return For a binary exposure, a `ps_calib` vector the same length as
-#'   `.propensity`. The attribute `ps_calib_meta` stores calibration metadata
-#'   (method and whether smoothing was applied).
+#' @return For a binary exposure, a `ps_calib` vector with one calibrated score
+#'   per observation. Its `ps_calib_meta` attribute records the calibration
+#'   method and whether smoothing was applied.
 #'
-#'   For a categorical exposure, a `ps_calib_matrix`, a matrix of the same
-#'   dimensions as `.propensity` with columns in the order of the exposure
-#'   levels. Its `ps_calib_meta` attribute holds the method, the fitted
-#'   parameters (`temperature` for temperature scaling; `coefficients` for
-#'   multinomial calibration, a matrix with one row per level after the first
-#'   and columns for the intercept and the log ratio of each of those levels'
-#'   scores to the first level's; `floors` for isotonic calibration, the
-#'   floor of each column, named by level), `is_matrix = TRUE`,
-#'   and `n_obs`, the number of rows. A subset of its rows keeps the class;
-#'   [as.data.frame()] and `tibble::as_tibble()` return one `ps_calib` column
-#'   per level, carrying the same metadata, which the weight functions read as
-#'   they read the matrix. [ps_trunc()] and [ps_trim()] accept it and record
-#'   that the scores were calibrated.
+#'   For a categorical exposure, a `ps_calib_matrix` with one row per
+#'   observation and one column per exposure level, in exposure level order.
+#'   Its `ps_calib_meta` attribute records the calibration method,
+#'   `is_matrix = TRUE`, the number of rows (`n_obs`), and the fitted
+#'   parameters for the selected method:
+#'   - `temperature` is the fitted temperature.
+#'   - `coefficients` is the multinomial coefficient matrix. It has one row
+#'     per exposure level after the first and one column for the intercept
+#'     plus one for each log score ratio relative to the first level.
+#'   - `floors` is a named vector of lower bounds for isotonic calibration,
+#'     one per exposure level.
 #'
-#'   `ps_calib` vectors, including the columns of such a frame, keep their
-#'   metadata through [c()], `vctrs::vec_rbind()`, `dplyr::bind_rows()`, and
-#'   assignment only when the pieces share the method, the smoothing, and any
-#'   fitted parameters their metadata records (the temperature, the
-#'   coefficients, or the floors of a categorical calibration), compared up to
-#'   numerical tolerance. Otherwise [c()], `vctrs::vec_rbind()`, and
-#'   `dplyr::bind_rows()` warn and return plain numbers, while a cast, an
-#'   assignment, and [base::rbind()] of data frames, which assigns the rows of
-#'   later frames into the columns of the first, are refused. A binary
-#'   `ps_calib` records only the method and the smoothing, so two binary fits
-#'   that share both are not told apart. Assigning a `ps_calib` or
-#'   `ps_calib_matrix` value into a `ps_calib_matrix` with `[<-` or `[[<-` is
-#'   refused in the same way when the value's metadata records another
-#'   calibration. [c()], [base::rbind()], and [base::cbind()] of the matrices
-#'   themselves keep no metadata and return plain values, whatever the fits.
+#'   Row subsets retain the `ps_calib_matrix` class when the result remains a
+#'   matrix with all columns in their original order. [as.data.frame()] and
+#'   `tibble::as_tibble()` return one `ps_calib` column per exposure level,
+#'   each with the same calibration metadata. The weight functions accept
+#'   either representation. [ps_trunc()] and [ps_trim()] accept the calibrated
+#'   score matrix and record that the scores were calibrated.
+#'
+#'   **Combining calibrated scores:**
+#'   `ps_calib` vectors, including columns of a data frame, retain their
+#'   calibration metadata when the method, smoothing setting, and recorded
+#'   fitted parameters agree. Numeric parameters are compared within numerical
+#'   tolerance.
+#'
+#'   If the metadata are incompatible, [c()], `vctrs::vec_rbind()`, and
+#'   `dplyr::bind_rows()` issue a warning and return ordinary numeric values.
+#'   Casting, assignment, and [base::rbind()] of data frames containing
+#'   incompatible columns raise an error.
+#'
+#'   Binary calibration records only the method and smoothing setting. Two
+#'   binary calibrations with the same settings therefore have compatible
+#'   metadata.
+#'
+#'   Assigning a `ps_calib` or `ps_calib_matrix` value to a `ps_calib_matrix`
+#'   with `[<-` or `[[<-` raises an error if the calibration metadata are
+#'   incompatible.
+#'
+#'   Applying [c()], [base::rbind()], or [base::cbind()] directly to
+#'   calibrated score matrices always drops the calibration metadata, even
+#'   when the fitted parameters agree.
 #'
 #'   Use [is_ps_calibrated()] to test whether an object has been calibrated.
 #'

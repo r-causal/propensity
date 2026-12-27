@@ -127,11 +127,13 @@ matchable
 mgcv
 mis
 misassigned
+miscalibrated
 miscalibration
 misspecification
 misspecified
 multiclass
 noncollapsible
+overprediction
 pctl
 poisson
 positionally
@@ -166,6 +168,7 @@ tibble
 tidymodels
 uncalibrated
 unclassed
+underconfidence
 unexamined
 ungrouped
 unstabilized

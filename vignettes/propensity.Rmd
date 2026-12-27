@@ -449,11 +449,13 @@ wt_ate(multinom_model)
 
 ### Calibration
 
-`ps_calibrate()` recalibrates propensity scores so they agree better with the
-observed treatment frequencies. Where trimming and truncation deal with the
-tails, calibration reshapes the whole distribution, and it does not by itself
-make the scores less extreme or the covariates better balanced, so check both
-afterward. For a binary exposure it supports logistic calibration (the
+`ps_calibrate()` adjusts propensity scores to improve agreement between
+predicted probabilities and observed exposure frequencies. Calibration can
+change scores throughout the distribution. It does not guarantee less extreme
+scores or better covariate balance, so inspect the calibrated scores and check
+balance after weighting.
+
+For a binary exposure, `ps_calibrate()` supports logistic calibration (the
 default) and isotonic regression:
 
 ```{r calibrate, eval = FALSE}
@@ -463,12 +465,19 @@ is_ps_calibrated(ps_calibrated)
 wts_calibrated <- wt_ate(ps_calibrated, dat$z)
 ```
 
-For a matrix of scores for a categorical exposure, or a `nnet::multinom()` fit
-of three or more levels, it supports temperature scaling (the default),
-multinomial calibration, and isotonic regression of each column. Calibrate
-out-of-fold predicted probabilities: temperature scaling and multinomial
-calibration barely change the in-sample predictions of a multinomial logit fit
-by maximum likelihood. `?ps_calibrate` describes how to choose a method.
+For a categorical exposure with three or more levels, supply a score matrix or
+data frame with one column per exposure level, or a model fit with
+`nnet::multinom()`. The available methods are temperature scaling (the
+default), multinomial calibration, and isotonic regression of each column.
+
+Whenever possible, calibrate out-of-fold predictions: each observation's
+predicted probabilities come from a propensity score model fit to folds that
+exclude it, for example by cross-fitting. Temperature scaling and multinomial
+calibration generally leave in-sample predictions nearly unchanged for a
+converged, unweighted, unpenalized multinomial logistic model with an
+intercept.
+
+See `?ps_calibrate` for guidance on choosing a method.
 
 ### Censoring weights
 

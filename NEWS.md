@@ -153,34 +153,36 @@
 
 ### Categorical exposures
 
-* `ps_trim()`, `ps_trunc()`, `ps_tilt()`, and `ps_calibrate()` accept a fitted
-  propensity score model, including a `nnet::multinom()` fit.
+* `ps_trim()`, `ps_trunc()`, `ps_tilt()`, and `ps_calibrate()` now accept
+  fitted propensity score models, including models fit with
+  `nnet::multinom()`.
 
-* `ps_trunc()` accepts a categorical score matrix with cells of exactly 0 or 1,
-  as a separated `nnet::multinom()` fit produces.
+* `ps_trunc()` now accepts a categorical score matrix containing probabilities
+  of exactly 0 or 1, which can occur with separation in a multinomial logistic
+  model.
 
-* `ps_calibrate()` calibrates a matrix or data frame of scores for a
-  categorical exposure, and a `nnet::multinom()` fit of three or more levels
-  as the matrix of probabilities it fits. It offers three methods:
-  `"temperature"` (the default), temperature scaling fit by maximum
-  likelihood; `"multinomial"`, a multinomial logit on the log ratios of the
-  scores fit with `nnet::multinom()`; and `"isoreg"`, isotonic regression of
-  each column, floored and renormalized. The documentation says how to choose
-  among them. Recalibrating a fitted model's own in-sample predictions with
-  `"temperature"` or `"multinomial"` is announced, since it changes little for
-  an unweighted, unpenalized maximum likelihood fit with an intercept. A
-  matrix of scores for a binary exposure is read on the binary path.
+* `ps_calibrate()` now supports categorical exposures with three or more
+  levels. It accepts a score matrix, a data frame of predicted probabilities,
+  or a model fit with `nnet::multinom()`. The available methods are
+  temperature scaling (`"temperature"`, the default), multinomial logistic
+  calibration of log score ratios (`"multinomial"`), and isotonic regression
+  of each column (`"isoreg"`). See `?ps_calibrate` for guidance on choosing a
+  method. For a fitted multinomial logistic model, `"temperature"` and
+  `"multinomial"` display a message recommending out-of-fold predictions.
+  Both methods generally leave in-sample predictions nearly unchanged for a
+  converged, unweighted, unpenalized maximum likelihood fit with an intercept.
+  Score matrices for binary exposures use the binary calibration methods.
 
-* The result is a `ps_calib_matrix` whose rows still sum to 1. The weight
-  functions, `ps_trunc()`, and `ps_trim()` accept it, `as.data.frame()` and
-  `tibble::as_tibble()` return one `ps_calib` column per level, and `ipw()`
-  refuses weights built from it as it refuses other calibrated weights.
-  `ps_calib` columns of two differently fitted categorical calibrations do not
-  combine under the first one's record: `c()`, `vctrs::vec_rbind()`, and
-  `dplyr::bind_rows()` warn and return plain numbers, while a cast, an
-  assignment, and base `rbind()` of data frames holding such columns are
-  refused. Assigning another calibration's `ps_calib` or `ps_calib_matrix`
-  scores into a `ps_calib_matrix` with `[<-` or `[[<-` is refused as well.
+* For categorical exposures, `ps_calibrate()` returns a `ps_calib_matrix`.
+  Each complete row sums to 1. The weight functions, `ps_trunc()`, and
+  `ps_trim()` accept the calibrated score matrix. `as.data.frame()` and
+  `tibble::as_tibble()` return one `ps_calib` column per exposure level.
+  `ipw()` does not support weights computed from calibrated scores. When
+  `ps_calib` columns have incompatible calibration metadata, `c()`,
+  `vctrs::vec_rbind()`, and `dplyr::bind_rows()` issue a warning and drop the
+  metadata. Casting, assignment, and base `rbind()` of data frames containing
+  these columns raise an error. Assigning calibrated scores with incompatible
+  metadata to a `ps_calib_matrix` also raises an error.
 
 ### Joint treatments
 
