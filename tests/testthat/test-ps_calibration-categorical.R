@@ -2091,6 +2091,25 @@ test_that("the warning for differently fitted calibrations names the disagreemen
   )
 })
 
+# Base `rbind()` of data frames assigns the rows of each later frame into the
+# columns of the first, so differently fitted columns meet in an assignment
+# rather than a combine, and are refused as an assignment refuses them.
+test_that("base rbind() of frames of differently fitted calibrations is refused", {
+  fits <- calib_combine_fits()
+  first <- as.data.frame(fits$first)
+  second <- as.data.frame(fits$second)
+
+  expect_error(
+    rbind(first, second),
+    "different calibration parameters",
+    class = "vctrs_error_incompatible_type"
+  )
+  expect_propensity_error(rbind(first, second))
+
+  same <- rbind(first[1:100, ], first[101:300, ])
+  expect_s3_class(same$a, "ps_calib")
+})
+
 # Assigning into a calibrated score matrix replaces some of the scores of one
 # fit, so the scores assigned must come from that fit or carry no record at all.
 # Scores of another calibration would leave the matrix describing a fit some of
@@ -2135,13 +2154,56 @@ test_that("assigning scores of another fit into a ps_calib_matrix is refused", {
     )
     expect_identical(assigned, fits$first)
   }
+
+  fits <- calib_combine_fits()
+  assign_rows <- function(scores, value) {
+    scores[1:5, ] <- value
+    scores
+  }
+  expect_propensity_error(assign_rows(fits$first, fits$second[1:5, ]))
+})
+
+test_that("assigning one score of another fit into a ps_calib_matrix is refused", {
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    fits <- calib_combine_fits(method)
+    assigned <- fits$first
+
+    expect_error(
+      assigned[[1, 2]] <- as.data.frame(fits$second)$b[1],
+      "different calibration parameters",
+      class = "vctrs_error_incompatible_type"
+    )
+    expect_identical(assigned, fits$first)
+  }
+
+  fits <- calib_combine_fits()
+  assigned <- fits$first
+  assigned[[1, 2]] <- as.data.frame(fits$first)$b[2]
+  assigned[[2, 3]] <- 0.25
+  expect_s3_class(
+    assigned,
+    c("ps_calib_matrix", "ps_calib", "matrix"),
+    exact = TRUE
+  )
+  expect_identical(ps_calib_meta(assigned), ps_calib_meta(fits$first))
+  expect_identical(
+    calib_values(assigned)[[1, 2]],
+    calib_values(fits$first)[[2, 2]]
+  )
+  expect_identical(calib_values(assigned)[[2, 3]], 0.25)
 })
 
 # Base `rbind()` and `cbind()` build a new matrix from the values of their
 # inputs and keep none of their attributes, so no record survives to describe
 # the result wrongly.
-test_that("rbind() and cbind() of calibrated score matrices return a plain matrix", {
+test_that("rbind(), cbind(), and c() of calibrated score matrices return plain values", {
   fits <- calib_combine_fits()
+
+  expect_no_warning(values <- c(fits$first, fits$second))
+  expect_identical(
+    values,
+    c(calib_values(fits$first), calib_values(fits$second))
+  )
 
   rows <- rbind(fits$first, fits$second)
   expect_identical(

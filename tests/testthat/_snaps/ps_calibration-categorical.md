@@ -255,3 +255,21 @@
       i Metadata cannot be preserved when combining incompatible objects
       i Use identical objects or explicitly cast to numeric to avoid this warning
 
+# base rbind() of frames of differently fitted calibrations is refused
+
+    Code
+      expr
+    Condition <vctrs_error_cast>
+      Error in `vec_cast.ps_calib.ps_calib()`:
+      ! Can't convert <ps_calib temperature> to <ps_calib temperature>.
+      different calibration parameters
+
+# assigning scores of another fit into a ps_calib_matrix is refused
+
+    Code
+      expr
+    Condition <vctrs_error_cast>
+      Error in `[<-`:
+      ! Can't convert <ps_calib_matrix> to <ps_calib_matrix>.
+      different calibration parameters
+
