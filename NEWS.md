@@ -4,9 +4,10 @@
   augmented inverse probability weighted estimator that takes an unweighted
   outcome model. It estimates the `"ate"`, `"att"`, `"atu"`, `"ato"`, `"atm"`,
   and `"entropy"`, the last three as the augmented balancing-weight estimators
-  of Mao, Li, and Greene (2019). Its result answers to the `ipw()` tidiers and
-  to `pool_ipw()`, and a new `augment()` method reports each unit's propensity
-  score, tilt, arm weight, and counterfactual predictions.
+  of Mao, Li, and Greene (2019). Its result answers to `tidy()`, `glance()`, and
+  `pool_ipw()` as an `ipw()` result does, and a new `augment()` method reports
+  each unit's propensity score, tilt, arm weight, and counterfactual
+  predictions.
 
 # propensity 0.2.0
 
