@@ -210,21 +210,17 @@ test_that("augment() reports the columns of the other estimands", {
   expect_aipw_augment_columns(c("atu", "atm", "entropy"))
 })
 
-test_that("the augmented columns rebuild the augmented means", {
+# Each arm's mean is its prediction averaged over the tilt, plus its residuals
+# averaged with the weights over the units observed in it. The factual
+# prediction of such a unit is its prediction in its own arm.
+expect_aipw_augment_means <- function(estimands) {
   fx <- aipw_tidiers_fixture()
-  estimands <- c("ate", "att", "ato")
-  if (identical(Sys.getenv("NOT_CRAN"), "true")) {
-    estimands <- c(estimands, "atu", "atm", "entropy")
-  }
 
   for (estimand in estimands) {
     res <- aipw(fx$ps_mod, fx$out_lin, estimand = estimand)
     aug <- augment(res)
     z <- aug$z
 
-    # Each arm's mean is its prediction averaged over the tilt, plus its
-    # residuals averaged with the weights over the units observed in it. The
-    # factual prediction of such a unit is its prediction in its own arm.
     mu1 <- stats::weighted.mean(aug$.fitted_1, aug$.tilt) +
       stats::weighted.mean(aug$.resid[z == 1], aug$.weights[z == 1])
     mu0 <- stats::weighted.mean(aug$.fitted_0, aug$.tilt) +
@@ -233,6 +229,15 @@ test_that("the augmented columns rebuild the augmented means", {
     means <- res$estimates$estimate[res$estimates$effect == "mean"]
     expect_equal(c(mu0, mu1), means, tolerance = 1e-8, label = estimand)
   }
+}
+
+test_that("the augmented columns rebuild the augmented means", {
+  expect_aipw_augment_means(c("ate", "att", "ato"))
+})
+
+test_that("the augmented columns rebuild the other estimands' means", {
+  skip_on_cran()
+  expect_aipw_augment_means(c("atu", "atm", "entropy"))
 })
 
 test_that("augment() carries a supplied frame and its covariates", {
@@ -439,6 +444,7 @@ test_that("an undefined ratio pools to an undefined ratio", {
   ratio <- c(FALSE, FALSE, FALSE, TRUE, TRUE)
 
   pooled <- pool_ipw(fits)
+  expect_s3_class(pooled, "aipw_pooled")
   tidied <- tidy(pooled, conf.int = TRUE)
   expect_identical(is.na(tidied$estimate), ratio)
   expect_identical(is.na(tidied$std.error), ratio)

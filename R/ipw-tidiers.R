@@ -1316,12 +1316,12 @@ check_augment_response <- function(
 
   abort(
     c(
-      "{.arg {arg}} must hold the observations the fit used, in the order it \
+      "{.arg {arg}} must hold the observations the fit used, in the order it \\
       used them.",
-      x = "The outcome {.field {response}} in {.arg {arg}} differs from the \
-      one the outcome model was fit to in {n_differ} row{?s}, the first of \
+      x = "The outcome {.field {response}} in {.arg {arg}} differs from the \\
+      one the outcome model was fit to in {n_differ} row{?s}, the first of \\
       them row {first}.",
-      i = "{.arg {arg}} names the data the fit was produced from. Leave it as \
+      i = "{.arg {arg}} names the data the fit was produced from. Leave it as \\
       {.code NULL} to use the outcome model's own frame."
     ),
     error_class = "propensity_augment_data_error",
