@@ -766,6 +766,9 @@ ps_trunc.matrix <- function(
     meta$calibrated <- TRUE
   }
 
+  # Scores trimmed before they were truncated are truncated as the values they
+  # hold, and the trim record describes an operation this one replaces.
+  attr(bounded, "ps_trim_meta") <- NULL
   new_ps_trunc(bounded, meta)
 }
 

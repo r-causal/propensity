@@ -1016,6 +1016,9 @@ ps_trim.matrix <- function(
   # Replace trimmed entries with NA
   ps_na <- .propensity
   ps_na[trimmed_idx, ] <- NA_real_
+  # Scores truncated before they were trimmed are trimmed as the values they
+  # hold, and the truncation record describes an operation this one replaces.
+  attr(ps_na, "ps_trunc_meta") <- NULL
 
   new_trimmed_ps(
     x = ps_na,

@@ -588,7 +588,19 @@ ipw_spec_joint_models <- function(
     integer(1)
   )
 
-  list(
+  # A treatment model fit to rows the outcome model dropped would be solved
+  # again over the rows with an outcome, as on the single-model routes, and is
+  # refused where they refuse it: once everything `.data` supplies has been
+  # checked on its own terms.
+  rows_check <- NULL
+  if (!is.null(.data)) {
+    n_fits <- vapply(fits, function(fit) NROW(fit$fitted.values), integer(1))
+    if (any(n_fits != n)) {
+      rows_check <- list(fewer_outcome_rows = c(n_fits[n_fits != n][[1]], n))
+    }
+  }
+
+  spec <- list(
     exposure_type = "joint_models",
     estimand = estimand,
     n = n,
@@ -681,6 +693,8 @@ ipw_spec_joint_models <- function(
     focal_level = NULL,
     reference_level = if (!dose) cells[[1]]
   )
+  attr(spec, "rows_check") <- rows_check
+  spec
 }
 
 # The pairs of treatment types this route estimates: two discrete treatments,
@@ -1777,10 +1791,17 @@ ipw_joint_models_check_lengths <- function(
 # fastest, and `expand.grid()` varies its first argument fastest too, so the
 # designs come back in that order.
 #
-# The values written are the treatments' own, in level order, rather than the
-# cell label's character halves: a numeric treatment set to `"0"` would be
-# levelled by `model.frame()` into a factor of one level, and a factor treatment
-# has to keep every level it was fit with.
+# The values written are each treatment's levels, in level order, in the coding
+# the outcome model holds that treatment under: the value its frame holds on
+# the rows where the treatment takes the level. The cell label's character
+# halves would not do, since a numeric treatment set to `"0"` would be levelled
+# by `model.frame()` into a factor of one level, and neither would the
+# treatment's own values, which the contrasts in force at the call would code
+# where the outcome model read a number. A treatment is refused here, with or
+# without `.data`, when one of its levels holds more than one value in the
+# outcome model's frame, when two levels hold the same one, or when the two
+# fits give the same labels to different arms. Since this route reads the
+# treatments only through these designs, any other coding is written right.
 ipw_joint_models_designs <- function(
   outcome_mod,
   out_terms,
@@ -1791,7 +1812,18 @@ ipw_joint_models_designs <- function(
   rebuilt,
   call = rlang::caller_env()
 ) {
-  values <- lapply(treatments, ipw_joint_models_level_values)
+  values <- lapply(seq_along(treatments), function(i) {
+    ipw_counterfactual_exposure_values(
+      outcome_mod,
+      names[[i]],
+      treatments[[i]],
+      ipw_joint_models_level_values(treatments[[i]]),
+      data_supplied = rebuilt,
+      refuse = TRUE,
+      values_only = TRUE,
+      call = call
+    )
+  })
   grid <- expand.grid(
     seq_along(values[[1]]),
     seq_along(values[[2]]),
