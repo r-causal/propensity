@@ -90,8 +90,9 @@
   refuses outcome weights equal to the balancing weights times the case
   weights of the propensity score model, and any weights built with
   `.sampling_weights`, and points to `se_method = "mestimation"`
-  (`propensity_ipw_ps_weights_error`). Neither route has sampling-weighted
-  influence functions.
+  (`propensity_ipw_ps_weights_error`,
+  `propensity_ipw_se_method_unavailable_error`). Neither route has
+  sampling-weighted influence functions.
 
 * `ipw()` requires a numerator model fit with the same case weights as the
   propensity score model, and refuses a `MASS::rlm()` propensity score or

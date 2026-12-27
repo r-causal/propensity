@@ -1349,7 +1349,8 @@
 #' weights. The linearization and the robust diagnostic have no
 #' sampling-weighted influence functions, so they refuse outcome weights that
 #' carry the case weights, and any weights built with `.sampling_weights`, with
-#' an error of class `propensity_ipw_ps_weights_error` that points to
+#' an error of classes `propensity_ipw_ps_weights_error` and
+#' `propensity_ipw_se_method_unavailable_error` that points to
 #' `se_method = "mestimation"`.
 #'
 #' To use sampling weights with `ipw()`, follow these steps.
@@ -1733,10 +1734,12 @@
 #' Outcome weights equal to the balancing weights times the case weights read
 #' them as sampling weights, which only the stacked system carries. The
 #' linearization and the robust diagnostic refuse such outcome weights, and any
-#' weights built with `.sampling_weights`, with an error of class
-#' `propensity_ipw_ps_weights_error` that points to
+#' weights built with `.sampling_weights`, with an error of classes
+#' `propensity_ipw_ps_weights_error` and
+#' `propensity_ipw_se_method_unavailable_error` that points to
 #' `se_method = "mestimation"`. The treatment models of a joint exposure fit
-#' with case weights are refused with the same class for now.
+#' with case weights are refused with an error of class
+#' `propensity_ipw_ps_weights_error` for now.
 #'
 #' Outcome weights equal to the balancing weights alone describe the unweighted
 #' sample. M-estimation reads the case weights of the propensity score model as
