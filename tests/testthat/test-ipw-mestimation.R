@@ -2365,11 +2365,28 @@ test_that("a propensity score model that diverged is reported as such", {
   }
   expect_identical(condition_call_name(ipw(diverged, outcome_mod)), "ipw")
 
-  # Either record alone is not divergence.
-  for (field in c("converged", "deviance")) {
-    edited <- ps_mod
-    edited[[field]] <- diverged[[field]]
-    expect_s3_class(ipw(edited, outcome_mod), "ipw")
+  # The deviance alone is divergence. A fit at a maximum of the likelihood can
+  # never fit worse than its intercept alone, the null model being nested in
+  # it, and a fit that diverged until every fitted value saturated stops
+  # changing its deviance, so `glm` reports `converged = TRUE` for it.
+  reports_converged <- diverged
+  reports_converged$converged <- TRUE
+  expect_error(
+    ipw(reports_converged, outcome_mod),
+    class = "propensity_ipw_convergence_error"
+  )
+
+  # `converged = FALSE` alone is a fit cut short, not divergence.
+  cut_short <- ps_mod
+  cut_short$converged <- FALSE
+  expect_s3_class(ipw(cut_short, outcome_mod), "ipw")
+
+  # A deviance at or a rounding error above the null deviance is a fit whose
+  # covariates explain nothing, not divergence.
+  for (excess in c(0, 1e-10)) {
+    at_null <- ps_mod
+    at_null$deviance <- ps_mod$null.deviance * (1 + excess)
+    expect_s3_class(ipw(at_null, outcome_mod), "ipw")
   }
 })
 

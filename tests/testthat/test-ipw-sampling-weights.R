@@ -1367,6 +1367,57 @@ test_that("a propensity score model stalled by survey-scale weights is reported 
   expect_equal(fit$estimates$std.err, base$estimates$std.err, tolerance = 1e-6)
 })
 
+test_that("a diverged fit that reports convergence is reported as divergence", {
+  skip_on_cran()
+  # With weights of mean 1000 on this smaller design the iterations diverge
+  # until every fitted value saturates. The deviance then stops changing, so
+  # `glm` reports `converged = TRUE` at a deviance far above the null deviance,
+  # and the saturated scores used to be reported as separation.
+  dat <- local({
+    withr::local_seed(4)
+    n <- 100
+    x1 <- rnorm(n)
+    x2 <- rbinom(n, 1, 0.4)
+    x3 <- runif(n)
+    z <- rbinom(n, 1, plogis(-0.3 + 0.8 * x1 - 0.5 * x2 + 0.6 * x3))
+    y <- 1 + 2 * z + 1.5 * x1 + rnorm(n)
+    s <- exp(0.6 * x1 + 0.4 * x2 + rnorm(n, sd = 0.4))
+    data.frame(x1, x2, x3, z, y, s = s / mean(s) * 1000)
+  })
+  ps_mod <- suppressWarnings(stats::glm(
+    z ~ x1 + x2 + x3,
+    data = dat,
+    weights = s,
+    family = stats::quasibinomial()
+  ))
+  expect_true(ps_mod$converged)
+  expect_gt(ps_mod$deviance, ps_mod$null.deviance)
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- stats::lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_convergence_error"
+  )
+  expect_identical(condition_call_name(ipw(ps_mod, outcome_mod)), "ipw")
+
+  # The remedy the message gives converges and is analyzed.
+  dat$s1 <- dat$s / mean(dat$s)
+  rescaled <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = dat,
+    weights = s1,
+    family = stats::quasibinomial()
+  )
+  expect_true(rescaled$converged)
+  dat$wts1 <- wt_ate(rescaled, .sampling_weights = dat$s1)
+  expect_s3_class(
+    ipw(rescaled, stats::lm(y ~ z, data = dat, weights = wts1)),
+    "ipw"
+  )
+})
+
 # ---- standard error methods that refuse case weights ------------------------
 
 test_that("linearization and robust errors refuse a weighted propensity model", {
