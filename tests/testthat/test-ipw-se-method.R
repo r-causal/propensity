@@ -486,6 +486,11 @@ case_weighted_ps_reference <- function(
   information = c("observed", "expected")
 ) {
   information <- rlang::arg_match(information)
+  # A unit with no outcome enters the propensity score equations and not the
+  # mean equations, which is the stacked system over every row the propensity
+  # score model was fit to.
+  observed <- !is.na(dat$y)
+  y <- ifelse(observed, dat$y, 0)
   X <- cbind(1, dat$x, dat$x2)
   link_fns <- stats::make.link(link)
   arm_weights <- function(e) {
@@ -503,8 +508,8 @@ case_weighted_ps_reference <- function(
     arms <- arm_weights(e)
     rbind(
       t(case_weights * (dat$z - e) * d_eta / (e * (1 - e)) * X),
-      (1 - dat$z) * arms$w0 * stabilization * (dat$y - theta[[4]]),
-      dat$z * arms$w1 * stabilization * (dat$y - theta[[5]])
+      observed * (1 - dat$z) * arms$w0 * stabilization * (y - theta[[4]]),
+      observed * dat$z * arms$w1 * stabilization * (y - theta[[5]])
     )
   }
   fit <- deli::m_estimate(psi, init = c(0, 0, 0, 1, 1))
@@ -608,28 +613,58 @@ test_that("linearization reads case weights from .data in the order of its rows"
   }
 })
 
-test_that("linearization reads case weights over the rows the analysis keeps", {
+test_that("linearization stacks the propensity model over its own rows when outcomes are missing", {
+  skip_on_cran()
+  for (weights in c("varied", "unit")) {
+    dat <- case_weighted_ps_data()
+    if (identical(weights, "unit")) {
+      dat$s <- 1
+    }
+    missing <- withr::with_seed(77, sample(nrow(dat), 0.3 * nrow(dat)))
+    dat$y[missing] <- NA
+    fits <- case_weighted_ps_fits(dat)
+
+    # The outcome model drops the rows with no outcome, and the propensity
+    # score model, which does not read it, keeps them. The estimate is the one
+    # the weighted outcome model gives, and its variance is the stacked
+    # sandwich with the propensity score equations over every row that model
+    # was fit to and the mean equations over the rows with an outcome.
+    reference <- case_weighted_ps_reference(fits$dat, fits$dat$s)
+    res <- ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = fits$dat,
+      se_method = "linearization"
+    )
+
+    diff <- res$estimates$estimate[res$estimates$effect == "diff"]
+    expect_equal(diff, unname(coef(fits$outcome_mod)[["z"]]), tolerance = 1e-8)
+    expect_equal(
+      linearization_mean_ses(res),
+      reference,
+      tolerance = 1e-6,
+      label = weights
+    )
+  }
+})
+
+test_that("linearization refuses a .data without the rows only the propensity model read", {
   skip_on_cran()
   dat <- case_weighted_ps_data(n = 300)
   dat$y[1:3] <- NA
   fits <- case_weighted_ps_fits(dat)
 
-  # The outcome model drops the three rows with no outcome, and `.data` is
-  # restricted to the rows it kept, so the case weights are read over those
-  # rows, as they are from a frame that never held the other three.
-  res_full <- ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = fits$dat,
-    se_method = "linearization"
+  # The rows with an outcome alone leave out three units the propensity score
+  # equations were solved over, so the stacked system cannot be built.
+  expect_error(
+    ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = fits$dat[-(1:3), ],
+      se_method = "linearization"
+    ),
+    class = "propensity_ipw_data_error"
   )
-  res_kept <- ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = fits$dat[-(1:3), ],
-    se_method = "linearization"
-  )
-  expect_equal(res_full$estimates, res_kept$estimates)
 })
 
 test_that("linearization refuses case weights it cannot read from .data", {
@@ -670,6 +705,106 @@ test_that("linearization refuses case weights it cannot read from .data", {
   expect_error(
     ipw(ps_mod, fits$outcome_mod, .data = dat, se_method = "linearization"),
     class = "propensity_ipw_ps_weights_error"
+  )
+
+  # Weights read from another data frame by name name that frame, and the
+  # remedy is a bare column name rather than a column called after the frame.
+  ps_dollar <- glm(
+    z ~ x + x2,
+    data = dat,
+    family = quasibinomial(),
+    weights = dat$s
+  )
+  cnd <- rlang::catch_cnd(
+    ipw(ps_dollar, fits$outcome_mod, .data = dat, se_method = "linearization"),
+    classes = "propensity_ipw_ps_weights_error"
+  )
+  expect_s3_class(cnd, "propensity_ipw_ps_weights_error")
+  message <- cli::ansi_strip(conditionMessage(cnd))
+  expect_match(message, "bare column name", fixed = TRUE)
+  expect_no_match(message, "Add", fixed = TRUE)
+})
+
+test_that("linearization refuses .data weights that are not the ones the fit read", {
+  skip_on_cran()
+  base <- case_weighted_ps_data()
+
+  # A vector the fit read from its environment, whose name a column of the
+  # analysis frame later takes for the inverse probability weights.
+  wts <- base$s
+  dat <- base[c("x", "x2", "z", "y")]
+  ps_mod <- glm(
+    z ~ x + x2,
+    data = dat,
+    family = quasibinomial(),
+    weights = wts
+  )
+  dat$wts <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, se_method = "linearization"),
+    class = "propensity_ipw_ps_weights_error"
+  )
+
+  # The fit's own column, changed after the fit: rescaled unit by unit, and
+  # shuffled among the units, which keeps the same values in other places.
+  fits <- case_weighted_ps_fits(base)
+  squared <- fits$dat
+  squared$s <- squared$s^2
+  shuffled <- fits$dat
+  shuffled$s <- withr::with_seed(2, sample(shuffled$s))
+  for (changed in list(squared, shuffled)) {
+    expect_error(
+      ipw(
+        fits$ps_mod,
+        fits$outcome_mod,
+        .data = changed,
+        se_method = "linearization"
+      ),
+      class = "propensity_ipw_ps_weights_error"
+    )
+  }
+
+  # A constant multiple changes nothing the correction reads, so it is the same
+  # weights.
+  tripled <- fits$dat
+  tripled$s <- 3 * tripled$s
+  res <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = tripled,
+    se_method = "linearization"
+  )
+  expect_equal(
+    linearization_mean_ses(res),
+    case_weighted_ps_reference(fits$dat, fits$dat$s),
+    tolerance = 1e-6
+  )
+})
+
+test_that("linearization reads case weights from .data for a fit with an outside subset", {
+  skip_on_cran()
+  dat <- case_weighted_ps_data()
+  keep <- dat$x > -1
+  ps_mod <- glm(
+    z ~ x + x2,
+    data = dat,
+    family = quasibinomial(),
+    weights = s,
+    subset = keep,
+    control = glm.control(epsilon = 1e-12, maxit = 100)
+  )
+  kept <- dat[keep, ]
+  kept$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = kept, weights = w)
+
+  # `.data` is the subset the fit was made to, so the subset is not applied to
+  # it again.
+  res <- ipw(ps_mod, outcome_mod, .data = kept, se_method = "linearization")
+  expect_equal(
+    linearization_mean_ses(res),
+    case_weighted_ps_reference(kept, kept$s),
+    tolerance = 1e-6
   )
 })
 
