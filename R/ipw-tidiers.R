@@ -368,8 +368,17 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #' observations are the outcome model's and there is no count to subtract from
 #' them.
 #'
+#' A result estimated with `.cluster` solves the same system with each
+#' cluster's estimating functions summed into one, so the count it is solved on
+#' is the number of clusters rather than the number of observations, and its
+#' residual degrees of freedom are the clusters less the parameters. That count
+#' is negative when the parameters outnumber the clusters, as they do for a
+#' propensity score model with a fixed effect per cluster. Such a result also
+#' reports the number of clusters in a column of its own.
+#'
 #' The columns and their types are the same on every route [ipw()] takes, so the
-#' rows of several results stack into one table.
+#' rows of several results stack into one table. The one exception is
+#' `n_clusters`, which only a result estimated with `.cluster` carries.
 #'
 #' @param x An `ipw` object, as returned by [ipw()].
 #' @param ... These dots are for future extensions and must be empty.
@@ -384,6 +393,9 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'     estimating equations, `nobs` less the number of parameters the system
 #'     solves for. `NA` under linearization, which records no parameter count.
 #'     Reported by [stats::df.residual()].}
+#'   \item{`n_clusters`}{The number of clusters the standard errors were summed
+#'     over. Present only for a result estimated with `.cluster`; see
+#'     **Clustered data** in [ipw()].}
 #' }
 #'
 #' @examples
@@ -413,11 +425,20 @@ glance.ipw <- function(x, ...) {
   # number rather than two readings that agree by construction. The accessors
   # also settle what a result whose `fit` nothing can be read from reports: the
   # residual degrees of freedom are missing, and the rest of the summary stands.
-  tibble::tibble(
+  out <- tibble::tibble(
     estimand = x$estimand,
     nobs = stats::nobs(x),
     df.residual = stats::df.residual(x)
   )
+
+  # A result estimated with `.cluster` counts its clusters beside its
+  # observations, since the clusters are what its variance is a sum over. A
+  # result estimated without one keeps the three columns it always had.
+  if (!is.null(x$n_clusters)) {
+    out$n_clusters <- x$n_clusters
+  }
+
+  out
 }
 
 #' Tidy a pooled inverse probability weighted result

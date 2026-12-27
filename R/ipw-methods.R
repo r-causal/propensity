@@ -35,6 +35,7 @@ ipw.multinom <- function(
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -44,6 +45,7 @@ ipw.multinom <- function(
 ) {
   rlang::check_dots_empty()
   .by <- rlang::enquo(.by)
+  .cluster <- rlang::enquo(.cluster)
   se_method <- rlang::arg_match(se_method)
   effects <- rlang::arg_match(effects)
   assert_class(outcome_mod, c("glm", "lm"))
@@ -85,12 +87,13 @@ ipw.multinom <- function(
     .data = .data,
     estimand = estimand,
     .focal_level = .focal_level,
-    .by = .by
+    .by = .by,
+    .cluster = .cluster
   )
   fit <- ipw_mestimation(spec, conf_level = conf_level)
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
-  new_ipw(
+  result <- new_ipw(
     estimand = spec$estimand,
     wt_mod = components$wt_mod,
     outcome_mod = components$outcome_mod,
@@ -99,6 +102,8 @@ ipw.multinom <- function(
     fit = fit$fit,
     effects = effects
   )
+
+  ipw_record_clusters(result, spec$cluster)
 }
 
 #' @description
@@ -169,6 +174,7 @@ ipw.lm <- function(
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -177,6 +183,7 @@ ipw.lm <- function(
 ) {
   rlang::check_dots_empty()
   .by <- rlang::enquo(.by)
+  .cluster <- rlang::enquo(.cluster)
   se_method <- rlang::arg_match(se_method)
 
   # Read before `arg_match()` resolves the default, for the reason `ipw.glm()`
@@ -194,6 +201,7 @@ ipw.lm <- function(
     wt_mod,
     outcome_mod,
     .data = .data,
+    .cluster = .cluster,
     estimand = estimand,
     ps_link = ps_link,
     conf_level = conf_level,

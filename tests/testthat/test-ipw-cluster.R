@@ -163,11 +163,13 @@ test_that("the solved system is the unclustered one apart from its meat", {
   expect_equal(clustered$fit@theta, plain$fit@theta, tolerance = 1e-10)
   # deli divides the summed derivatives by the number of columns it is handed,
   # which is the number of clusters once the contributions are aggregated, so
-  # the summed bread is what the two fits share.
+  # the summed bread is what the two fits share. The derivatives are central
+  # differences of sums taken in a different order, which agree to the
+  # precision a finite difference carries rather than to the last bit.
   expect_equal(
     clustered$fit@bread * clustered$fit@n_obs,
     plain$fit@bread * plain$fit@n_obs,
-    tolerance = 1e-8
+    tolerance = 1e-6
   )
 })
 
@@ -518,7 +520,7 @@ test_that(".cluster works with a continuous exposure", {
   # A gaussian glm propensity model reaches the same route through ipw.glm().
   ps_glm <- glm(dose ~ x1, data = dat, family = gaussian())
   from_glm <- ipw(ps_glm, outcome_mod, .data = dat, .cluster = cl)
-  expect_equal(from_glm$estimates, clustered$estimates, tolerance = 1e-8)
+  expect_equal(from_glm$estimates, clustered$estimates, tolerance = 1e-6)
 })
 
 test_that(".cluster works with joint_wt_models", {

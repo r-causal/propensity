@@ -206,6 +206,7 @@ ipw_spec_binary <- function(
   estimand = NULL,
   ps_link = NULL,
   .by = NULL,
+  .cluster = NULL,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, "glm")
@@ -430,6 +431,13 @@ ipw_spec_binary <- function(
     ),
     contrasts = contrasts,
     by = by,
+    cluster = ipw_resolve_cluster(
+      .cluster,
+      mm_data,
+      outcome_mod,
+      from_data = !is.null(.data),
+      call = call
+    ),
     focal_level = NULL,
     reference_level = NULL
   )
@@ -1956,6 +1964,7 @@ ipw_spec_categorical <- function(
   estimand = NULL,
   .focal_level = NULL,
   .by = NULL,
+  .cluster = NULL,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, "multinom")
@@ -2231,6 +2240,13 @@ ipw_spec_categorical <- function(
     ),
     contrasts = contrasts,
     by = by,
+    cluster = ipw_resolve_cluster(
+      .cluster,
+      mm_data,
+      outcome_mod,
+      from_data = !is.null(.data),
+      call = call
+    ),
     joint = joint,
     focal_level = focal_level,
     reference_level = levs[[1]]
@@ -2251,6 +2267,7 @@ ipw_spec_continuous <- function(
   ps_mod,
   outcome_mod,
   .data = NULL,
+  .cluster = NULL,
   estimand = NULL,
   stacked = TRUE,
   ps_model = NULL,
@@ -2519,6 +2536,13 @@ ipw_spec_continuous <- function(
       exposure_cols,
       colnames(out_X),
       out_link,
+      call = call
+    ),
+    cluster = ipw_resolve_cluster(
+      .cluster,
+      mm_data,
+      outcome_mod,
+      from_data = !is.null(.data),
       call = call
     ),
     focal_level = NULL,
@@ -2973,7 +2997,11 @@ ipw_mestimation <- function(
   check_ipw_model_rank(spec$outcome$coefs, "outcome_mod", call = call)
 
   layout <- ipw_theta_layout(spec, call = call)
-  psi <- build_ipw_psi(spec, layout, call = call)
+
+  # Clustering sums each cluster's columns of the stacked equations into one,
+  # which leaves their root and their bread where they were and forms the meat
+  # from the cluster sums.
+  psi <- ipw_cluster_psi(build_ipw_psi(spec, layout, call = call), spec$cluster)
 
   if (!is.null(spec$outcome$weights)) {
     ipw_check_weight_consistency(
@@ -2993,6 +3021,7 @@ ipw_mestimation <- function(
   if (solved$no_variance) {
     abort_ipw_no_variance(spec, call = call)
   }
+  solved$fit <- ipw_cluster_scale_fit(solved$fit, spec$cluster, spec$n)
 
   estimates <- ipw_mestimation_estimates(
     spec,

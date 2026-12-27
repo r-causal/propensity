@@ -15,6 +15,7 @@
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -28,6 +29,7 @@
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -42,6 +44,7 @@
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -55,6 +58,7 @@
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -152,6 +156,19 @@ then reports the effects it reports without \code{.by}, keyed by the group
 set contrasting each level against the first, and the \code{estimates} frame
 gains a \code{group} column naming the subgroup each row belongs to. See
 \strong{Effect modification} for what those rows estimate and what they require.}
+
+\item{.cluster}{The cluster each observation belongs to, for cluster-robust
+standard errors, or \code{NULL} (the default) to treat the observations as
+independent. Supply either a column, unquoted or as a string, or a vector
+with one value per observation. A column is looked up where \code{.by} looks up
+its modifier: in \code{.data} when you supply one and in the outcome model's
+own model frame otherwise, so a cluster variable neither model reads needs
+\code{.data} or the vector form. A vector may have one value per observation the
+models were fit to, or one per row of the data the outcome model was given,
+in which case the rows the model dropped for missing values are dropped
+from it too. The cluster must have no missing values on the observations
+the models were fit to and must name at least two clusters. Every standard
+error method supports it; see \strong{Clustered data}.}
 
 \item{estimand}{A character string specifying the causal estimand: one of
 \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. The available
@@ -1522,6 +1539,33 @@ refuse it as they refuse linearization.
 The printed mark does not survive \code{\link[=pool_ipw]{pool_ipw()}}: a pooled object is a summary
 of results rather than a result, and what says its standard errors are the
 diagnostic ones is the method it records, \code{se_method = "robust"}.
+}
+
+\subsection{Clustered data}{
+
+Observations nested in clusters, such as patients in hospitals, are usually
+correlated within a cluster, and a variance that treats every observation as
+independent is then too small. Naming the clusters in \code{.cluster} sums each
+observation's contribution within its cluster before the contributions are
+squared, which is the cluster-robust sandwich with an independence working
+correlation. The estimating equations are the ones solved without
+\code{.cluster}, so the point estimates are unchanged and only the standard errors
+move. Under \code{se_method = "mestimation"} the stacked estimating functions are
+summed within clusters, which covers every exposure type, \code{.by}, and the
+joint treatment routes; under \code{"linearization"} and \code{"robust"} the influence
+functions are, and the robust diagnostic is then the delta-method reading of
+\code{sandwich::vcovCL(outcome_mod, type = "HC0", cadjust = FALSE)}. A result
+estimated with \code{.cluster} records the number of clusters as \code{n_clusters},
+which \code{\link[=glance.ipw]{glance()}} reports.
+
+No small-sample correction is applied. The sandwich is consistent as the
+number of clusters grows, and with few clusters, say fewer than 30 to 50, its
+standard errors are biased downward and the intervals built from them are too
+narrow. A propensity score model with a fixed effect per cluster is
+supported, including one with more coefficients than there are clusters.
+The clusters change how the variance is estimated and nothing else: the
+weights, the propensity score model, and the outcome model are the ones
+supplied.
 }
 }
 

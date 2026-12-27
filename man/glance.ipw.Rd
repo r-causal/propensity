@@ -22,6 +22,9 @@ M-estimation. Reported by \code{\link[stats:nobs]{stats::nobs()}}.}
 estimating equations, \code{nobs} less the number of parameters the system
 solves for. \code{NA} under linearization, which records no parameter count.
 Reported by \code{\link[stats:df.residual]{stats::df.residual()}}.}
+\item{\code{n_clusters}}{The number of clusters the standard errors were summed
+over. Present only for a result estimated with \code{.cluster}; see
+\strong{Clustered data} in \code{\link[=ipw]{ipw()}}.}
 }
 }
 \description{
@@ -40,8 +43,17 @@ and the robust diagnostic stack nothing and record no parameter count, so the
 observations are the outcome model's and there is no count to subtract from
 them.
 
+A result estimated with \code{.cluster} solves the same system with each
+cluster's estimating functions summed into one, so the count it is solved on
+is the number of clusters rather than the number of observations, and its
+residual degrees of freedom are the clusters less the parameters. That count
+is negative when the parameters outnumber the clusters, as they do for a
+propensity score model with a fixed effect per cluster. Such a result also
+reports the number of clusters in a column of its own.
+
 The columns and their types are the same on every route \code{\link[=ipw]{ipw()}} takes, so the
-rows of several results stack into one table.
+rows of several results stack into one table. The one exception is
+\code{n_clusters}, which only a result estimated with \code{.cluster} carries.
 }
 \examples{
 set.seed(123)

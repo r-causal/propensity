@@ -87,6 +87,18 @@
 #'   set contrasting each level against the first, and the `estimates` frame
 #'   gains a `group` column naming the subgroup each row belongs to. See
 #'   **Effect modification** for what those rows estimate and what they require.
+#' @param .cluster The cluster each observation belongs to, for cluster-robust
+#'   standard errors, or `NULL` (the default) to treat the observations as
+#'   independent. Supply either a column, unquoted or as a string, or a vector
+#'   with one value per observation. A column is looked up where `.by` looks up
+#'   its modifier: in `.data` when you supply one and in the outcome model's
+#'   own model frame otherwise, so a cluster variable neither model reads needs
+#'   `.data` or the vector form. A vector may have one value per observation the
+#'   models were fit to, or one per row of the data the outcome model was given,
+#'   in which case the rows the model dropped for missing values are dropped
+#'   from it too. The cluster must have no missing values on the observations
+#'   the models were fit to and must name at least two clusters. Every standard
+#'   error method supports it; see **Clustered data**.
 #' @param estimand A character string specifying the causal estimand: one of
 #'   `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. The available
 #'   estimands depend on the exposure type: a binary or categorical exposure
@@ -1239,6 +1251,32 @@
 #' of results rather than a result, and what says its standard errors are the
 #' diagnostic ones is the method it records, `se_method = "robust"`.
 #'
+#' ## Clustered data
+#'
+#' Observations nested in clusters, such as patients in hospitals, are usually
+#' correlated within a cluster, and a variance that treats every observation as
+#' independent is then too small. Naming the clusters in `.cluster` sums each
+#' observation's contribution within its cluster before the contributions are
+#' squared, which is the cluster-robust sandwich with an independence working
+#' correlation. The estimating equations are the ones solved without
+#' `.cluster`, so the point estimates are unchanged and only the standard errors
+#' move. Under `se_method = "mestimation"` the stacked estimating functions are
+#' summed within clusters, which covers every exposure type, `.by`, and the
+#' joint treatment routes; under `"linearization"` and `"robust"` the influence
+#' functions are, and the robust diagnostic is then the delta-method reading of
+#' `sandwich::vcovCL(outcome_mod, type = "HC0", cadjust = FALSE)`. A result
+#' estimated with `.cluster` records the number of clusters as `n_clusters`,
+#' which [`glance()`][glance.ipw()] reports.
+#'
+#' No small-sample correction is applied. The sandwich is consistent as the
+#' number of clusters grows, and with few clusters, say fewer than 30 to 50, its
+#' standard errors are biased downward and the intervals built from them are too
+#' narrow. A propensity score model with a fixed effect per cluster is
+#' supported, including one with more coefficients than there are clusters.
+#' The clusters change how the variance is estimated and nothing else: the
+#' weights, the propensity score model, and the outcome model are the ones
+#' supplied.
+#'
 #' # Multiple imputation
 #'
 #' With missing data, fit the whole analysis once per imputed dataset and pool
@@ -1686,6 +1724,7 @@ ipw.glm <- function(
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -1694,6 +1733,7 @@ ipw.glm <- function(
 ) {
   rlang::check_dots_empty()
   .by <- rlang::enquo(.by)
+  .cluster <- rlang::enquo(.cluster)
   se_method <- rlang::arg_match(se_method)
 
   # Whether the caller named a reading, read before `arg_match()` resolves the
@@ -1728,6 +1768,7 @@ ipw.glm <- function(
       wt_mod,
       outcome_mod,
       .data = .data,
+      .cluster = .cluster,
       estimand = estimand,
       ps_link = ps_link,
       conf_level = conf_level,
@@ -1787,11 +1828,12 @@ ipw.glm <- function(
       .data = .data,
       estimand = estimand,
       ps_link = ps_link,
-      .by = .by
+      .by = .by,
+      .cluster = .cluster
     )
     fit <- ipw_mestimation(spec, conf_level = conf_level)
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
-    return(new_ipw(
+    result <- new_ipw(
       estimand = spec$estimand,
       wt_mod = components$wt_mod,
       outcome_mod = components$outcome_mod,
@@ -1799,7 +1841,8 @@ ipw.glm <- function(
       se_method = "mestimation",
       fit = fit$fit,
       effects = effects
-    ))
+    )
+    return(ipw_record_clusters(result, spec$cluster))
   }
 
   exposure_name <- fmla_extract_left_chr(wt_mod)
@@ -1843,6 +1886,16 @@ ipw.glm <- function(
   # would give one value per row of it, read against vectors that are shorter.
   # Without `.data` every model is read off its own fit, over the rows it kept.
   model_data <- if (!is.null(.data)) extracted$mm_data
+
+  # The clusters are read off the same frame, which is the one `.by` would be
+  # read off on the M-estimation path, so a column is aligned to the units the
+  # influence values below describe.
+  cluster <- ipw_resolve_cluster(
+    .cluster,
+    extracted$mm_data,
+    outcome_mod,
+    from_data = !is.null(.data)
+  )
 
   # Convert a factor or logical response to its 0/1 coding so the influence
   # values compute Y - mu on numeric values rather than factor level codes.
@@ -2008,6 +2061,14 @@ ipw.glm <- function(
     )
   }
 
+  # The parameters a small-sample correction for the clusters would count: the
+  # outcome model's coefficients, and on the linearization route the propensity
+  # score model's as well, whose estimation that route accounts for.
+  n_params <- length(stats::coef(outcome_mod))
+  if (!identical(se_method, "robust")) {
+    n_params <- n_params + ncol(weight_matrix)
+  }
+
   estimates <- calculate_estimates(
     lin_vars = lin_vars,
     marginal_means = marginal_means,
@@ -2015,7 +2076,8 @@ ipw.glm <- function(
     linear_regression = is_linear_regression(outcome_mod),
     conf_level = conf_level,
     exposure_levels = marginal_means$levels,
-    se_method = se_method
+    se_method = se_method,
+    cluster = ipw_cluster_influence(cluster, length(outcome), n_params)
   )
 
   # The same collapse the M-estimation path reports, from the seam this path
@@ -2035,7 +2097,7 @@ ipw.glm <- function(
     effects = effects
   )
 
-  ipw_mark_diagnostic_se(result)
+  ipw_mark_diagnostic_se(ipw_record_clusters(result, cluster))
 }
 
 # Shared continuous-exposure route for ipw.lm and the gaussian-family branch of
@@ -2052,6 +2114,7 @@ ipw_continuous_estimate <- function(
   wt_mod,
   outcome_mod,
   .data = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -2105,6 +2168,7 @@ ipw_continuous_estimate <- function(
     wt_mod,
     outcome_mod,
     .data = .data,
+    .cluster = .cluster,
     estimand = estimand,
     ps_model = ps_model,
     call = call
@@ -2132,7 +2196,7 @@ ipw_continuous_estimate <- function(
   # A dose-basis fit declares the one reading it has, so the result class
   # refuses the other wherever it is asked for and this package adds no methods
   # of its own to carry that refusal.
-  new_ipw(
+  result <- new_ipw(
     estimand = spec$estimand,
     wt_mod = components$wt_mod,
     outcome_mod = components$outcome_mod,
@@ -2142,6 +2206,8 @@ ipw_continuous_estimate <- function(
     effects = effects,
     readings = readings
   )
+
+  ipw_record_clusters(result, spec$cluster)
 }
 
 # The exposure a fitted propensity score model implies is read off its family:
@@ -3507,14 +3573,22 @@ calculate_estimates <- function(
   linear_regression,
   conf_level,
   exposure_levels,
-  se_method = "linearization"
+  se_method = "linearization",
+  cluster = NULL
 ) {
   z_val <- qnorm(1 - ((1 - conf_level) / 2))
   exact <- identical(se_method, "robust")
 
   mu_est <- c(marginal_means$mu0, marginal_means$mu1)
   mu_inf <- cbind(lin_vars$l0, lin_vars$l1)
-  mu_se <- sqrt(apply(mu_inf, 2, influence_variance, n = n, exact = exact))
+  mu_se <- sqrt(apply(
+    mu_inf,
+    2,
+    influence_variance,
+    n = n,
+    exact = exact,
+    cluster = cluster
+  ))
   mu_z <- mu_est / mu_se
   mu_contrast <- as.character(exposure_levels)
   contrast_label <- paste(mu_contrast[[2]], "vs", mu_contrast[[1]])
@@ -3523,7 +3597,7 @@ calculate_estimates <- function(
   # --------------------------------
   # Influence = (l1 - l0)
   rd_inf <- lin_vars$l1 - lin_vars$l0
-  rd_var <- influence_variance(rd_inf, n, exact)
+  rd_var <- influence_variance(rd_inf, n, exact, cluster)
 
   rd_est <- marginal_means$mu1 - marginal_means$mu0
   rd_se <- sqrt(rd_var)
@@ -3550,7 +3624,8 @@ calculate_estimates <- function(
       estimates,
       cbind(mu_inf, rd_inf),
       n,
-      exact
+      exact,
+      cluster
     ))
   }
 
@@ -3568,7 +3643,7 @@ calculate_estimates <- function(
     marginal_means$mu1 -
     lin_vars$l0 / marginal_means$mu0
 
-  log_rr_var <- influence_variance(log_rr_inf, n, exact)
+  log_rr_var <- influence_variance(log_rr_inf, n, exact, cluster)
   log_rr_se <- sqrt(log_rr_var)
 
   log_rr_ci_lower <- log_rr_est - z_val * log_rr_se
@@ -3591,7 +3666,7 @@ calculate_estimates <- function(
     (marginal_means$mu1 * (1 - marginal_means$mu1))) -
     (lin_vars$l0 / (marginal_means$mu0 * (1 - marginal_means$mu0)))
 
-  log_or_var <- influence_variance(log_or_inf, n, exact)
+  log_or_var <- influence_variance(log_or_inf, n, exact, cluster)
   log_or_se <- sqrt(log_or_var)
 
   log_or_ci_lower <- log_or_est - z_val * log_or_se
@@ -3627,7 +3702,8 @@ calculate_estimates <- function(
     estimates,
     cbind(mu_inf, rd_inf, log_rr_inf, log_or_inf),
     n,
-    exact
+    exact,
+    cluster
   )
 }
 
@@ -3671,8 +3747,14 @@ ipw_linearization_estimates <- function(
 # The block is labeled the way every surface of the result labels its rows,
 # read off the frame it belongs to rather than off the influence matrix, whose
 # columns are the influence functions and not the rows they describe.
-ipw_attach_influence_vcov <- function(estimates, influence, n, exact = FALSE) {
-  covariance <- influence_covariance(influence, n, exact)
+ipw_attach_influence_vcov <- function(
+  estimates,
+  influence,
+  n,
+  exact = FALSE,
+  cluster = NULL
+) {
+  covariance <- influence_covariance(influence, n, exact, cluster)
   labels <- ipw_effect_labels(estimates)
   dimnames(covariance) <- list(labels, labels)
   attr(estimates, "ipw_vcov") <- covariance
@@ -3687,7 +3769,14 @@ ipw_attach_influence_vcov <- function(estimates, influence, n, exact = FALSE) {
 # already sum to zero over the sample, so the two readings differ by the factor
 # n / (n - 1) and nothing else, and dividing by n is what makes the diagnostic
 # the sandwich itself rather than a finite-sample rescaling of it.
-influence_variance <- function(x, n, exact) {
+#
+# `cluster`, where `.cluster` named one, sums the influence values within each
+# cluster before they are squared; see `influence_cluster_covariance()`.
+influence_variance <- function(x, n, exact, cluster = NULL) {
+  if (!is.null(cluster)) {
+    return(drop(influence_cluster_covariance(x, n, exact, cluster)))
+  }
+
   if (exact) {
     return(sum(x^2) / n^2)
   }
@@ -3697,7 +3786,11 @@ influence_variance <- function(x, n, exact) {
 
 # The same two readings for a set of influence functions at once, giving the
 # covariance the reported rows are read at.
-influence_covariance <- function(influence, n, exact) {
+influence_covariance <- function(influence, n, exact, cluster = NULL) {
+  if (!is.null(cluster)) {
+    return(influence_cluster_covariance(influence, n, exact, cluster))
+  }
+
   if (exact) {
     return(crossprod(influence) / n^2)
   }

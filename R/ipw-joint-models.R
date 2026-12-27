@@ -103,6 +103,7 @@ ipw.joint_wt_models <- function(
   ...,
   .data = NULL,
   .by = NULL,
+  .cluster = NULL,
   estimand = NULL,
   ps_link = NULL,
   conf_level = 0.95,
@@ -111,6 +112,7 @@ ipw.joint_wt_models <- function(
 ) {
   rlang::check_dots_empty()
   .by <- rlang::enquo(.by)
+  .cluster <- rlang::enquo(.cluster)
   se_method <- rlang::arg_match(se_method)
   effects <- rlang::arg_match(effects)
   assert_class(outcome_mod, c("glm", "lm"))
@@ -144,11 +146,12 @@ ipw.joint_wt_models <- function(
     wt_mod,
     outcome_mod,
     .data = .data,
+    .cluster = .cluster,
     estimand = estimand
   )
   fit <- ipw_mestimation(spec, conf_level = conf_level)
 
-  new_ipw(
+  result <- new_ipw(
     estimand = spec$estimand,
     wt_mod = wt_mod,
     # The container is not a model, so only the outcome model is wrapped with
@@ -161,6 +164,8 @@ ipw.joint_wt_models <- function(
     fit = fit$fit,
     effects = effects
   )
+
+  ipw_record_clusters(result, spec$cluster)
 }
 
 check_ipw_joint_models_method <- function(
@@ -213,6 +218,7 @@ ipw_spec_joint_models <- function(
   models,
   outcome_mod,
   .data = NULL,
+  .cluster = NULL,
   estimand = NULL,
   call = rlang::caller_env()
 ) {
@@ -676,6 +682,13 @@ ipw_spec_joint_models <- function(
     contrasts = if (!dose) contrasts,
     coefficients = coefficients,
     by = NULL,
+    cluster = ipw_resolve_cluster(
+      .cluster,
+      mm_data,
+      outcome_mod,
+      from_data = !is.null(.data),
+      call = call
+    ),
     joint = joint,
     names = names,
     focal_level = NULL,
