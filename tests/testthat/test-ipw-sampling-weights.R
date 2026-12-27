@@ -428,8 +428,9 @@ test_that("a categorical stabilizer is the sampling-weighted level share", {
 
 # ---- the hand-built sandwich ------------------------------------------------
 
-# A central-difference Jacobian of the summed estimating functions, the way the
-# WeightIt research reproduced its sandwich.
+# A central-difference Jacobian of the summed estimating functions. Its negative
+# is the bread of a sandwich written out here, independently of the derivatives
+# `ipw()` takes of its own stacked system.
 ipw_sampling_jacobian <- function(fun, x, h = 1e-6) {
   vapply(
     seq_along(x),
@@ -561,6 +562,300 @@ test_that("an ATT .by request standardizes strata over the sampling-weighted til
   }
 })
 
+# ---- categorical fits with covariates ---------------------------------------
+
+# The counterfactual prediction of every unit at each level of the three-level
+# exposure, from an outcome model's coefficients and the formula it was fit
+# with. The exposure is set as a factor over all three levels, so each design
+# keeps every column the fitted one has.
+ipw_sampling_level_preds <- function(outcome_mod, formula, data) {
+  gamma <- coef(outcome_mod)
+  levs <- levels(data$zm)
+  preds <- lapply(levs, function(l) {
+    d <- data
+    d$zm <- factor(l, levels = levs)
+    drop(model.matrix(formula, d) %*% gamma)
+  })
+  names(preds) <- levs
+  preds
+}
+
+ipw_sampling_level_row <- function(fit, effect, contrast, group = "overall") {
+  est <- fit$estimates
+  keep <- est$effect == effect & est$contrast == contrast
+  if ("group" %in% names(est)) {
+    keep <- keep & est$group == group
+  }
+  est[keep, , drop = FALSE]
+}
+
+test_that("categorical marginal means standardize over the sampling-weighted sample", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_multinom()
+  p_b <- fitted(ps_mod)[, "b"]
+
+  # The ate means weight each counterfactual prediction by the sampling weight
+  # alone, and the att means by the sampling weight times the probability of
+  # the focal level, which is the tilt the estimand standardizes to.
+  cases <- list(
+    ate = list(
+      wts = wt_ate(ps_mod, .sampling_weights = dat$s),
+      population = dat$s
+    ),
+    att = list(
+      wts = wt_att(ps_mod, .focal_level = "b", .sampling_weights = dat$s),
+      population = dat$s * p_b
+    )
+  )
+
+  for (case in cases) {
+    dat$wts <- case$wts
+    outcome_mod <- lm(y ~ zm + x1, data = dat, weights = wts)
+    fit <- ipw(ps_mod, outcome_mod)
+    preds <- ipw_sampling_level_preds(outcome_mod, ~ zm + x1, dat)
+
+    for (level in names(preds)) {
+      expect_equal(
+        ipw_sampling_level_row(fit, "mean", level)$estimate,
+        weighted.mean(preds[[level]], case$population),
+        tolerance = 1e-8
+      )
+    }
+  }
+})
+
+test_that("categorical .by strata standardize over the sampling-weighted strata", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_multinom()
+  p_b <- fitted(ps_mod)[, "b"]
+
+  cases <- list(
+    ate = list(
+      wts = wt_ate(ps_mod, .sampling_weights = dat$s),
+      population = dat$s
+    ),
+    att = list(
+      wts = wt_att(ps_mod, .focal_level = "b", .sampling_weights = dat$s),
+      population = dat$s * p_b
+    )
+  )
+
+  for (case in cases) {
+    dat$wts <- case$wts
+    outcome_mod <- lm(y ~ zm * g + x1, data = dat, weights = wts)
+    fit <- ipw(ps_mod, outcome_mod, .by = g)
+    preds <- ipw_sampling_level_preds(outcome_mod, ~ zm * g + x1, dat)
+
+    # Each stratum's mean is the population mean restricted to the stratum: the
+    # sampling weight, times the tilt where there is one, times the stratum's
+    # indicator, and the sampling weight enters once.
+    for (v in levels(dat$g)) {
+      group <- paste("g =", v)
+      in_stratum <- as.numeric(dat$g == v)
+      for (level in names(preds)) {
+        expect_equal(
+          ipw_sampling_level_row(fit, "mean", level, group)$estimate,
+          weighted.mean(preds[[level]], case$population * in_stratum),
+          tolerance = 1e-8
+        )
+      }
+    }
+  }
+})
+
+test_that("a categorical sampling-weighted fit matches a hand-built stacked sandwich", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_multinom()
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ zm + x1, data = dat, weights = wts)
+  ours <- ipw(ps_mod, outcome_mod)
+
+  X <- model.matrix(~ x1 + x2 + x3, dat)
+  Z <- vapply(levels(dat$zm), function(l) as.numeric(dat$zm == l), numeric(500))
+  out_formula <- ~ zm + x1
+  Xo <- model.matrix(out_formula, dat)
+  X_cf <- lapply(levels(dat$zm), function(l) {
+    model.matrix(out_formula, transform(dat, zm = factor(l, levels(dat$zm))))
+  })
+  s <- dat$s
+  y <- dat$y
+
+  # Every row of a unit times its sampling weight: the multinomial score of the
+  # propensity score model, the two free level shares the stabilizer estimates,
+  # the outcome model's weighted least-squares score, and the three
+  # counterfactual means. The weight is the share of the level a unit took over
+  # its probability of taking it.
+  psi <- function(theta) {
+    b <- theta[1:4]
+    c <- theta[5:8]
+    share <- theta[9:10]
+    gamma <- theta[11:14]
+    m <- theta[15:17]
+    odds <- cbind(1, exp(drop(X %*% b)), exp(drop(X %*% c)))
+    p <- odds / rowSums(odds)
+    w <- drop(Z %*% c(1 - sum(share), share)) / rowSums(Z * p)
+    preds <- lapply(X_cf, function(x) drop(x %*% gamma))
+    cbind(
+      s * (Z[, 2] - p[, 2]) * X,
+      s * (Z[, 3] - p[, 3]) * X,
+      s * (Z[, 2] - share[[1]]),
+      s * (Z[, 3] - share[[2]]),
+      s * w * (y - drop(Xo %*% gamma)) * Xo,
+      s * (preds[[1]] - m[[1]]),
+      s * (preds[[2]] - m[[2]]),
+      s * (preds[[3]] - m[[3]])
+    )
+  }
+
+  gamma <- coef(outcome_mod)
+  means <- vapply(
+    X_cf,
+    function(x) weighted.mean(drop(x %*% gamma), s),
+    numeric(1)
+  )
+  theta <- c(
+    as.vector(t(coef(ps_mod))),
+    colSums(Z[, 2:3] * s) / sum(s),
+    gamma,
+    means
+  )
+  # The multinomial fit stops at its optimizer's tolerance rather than at the
+  # exact root, which leaves its score a little away from zero.
+  expect_lt(max(abs(colSums(psi(theta)))), 1e-4)
+
+  bread <- -ipw_sampling_jacobian(function(t) colSums(psi(t)), theta)
+  meat <- crossprod(psi(theta))
+  vcov_hand <- solve(bread) %*% meat %*% t(solve(bread))
+
+  levs <- levels(dat$zm)
+  for (j in seq_along(levs)) {
+    row <- ipw_sampling_level_row(ours, "mean", levs[[j]])
+    expect_equal(row$estimate, means[[j]], tolerance = 1e-6)
+    expect_equal(
+      row$std.err,
+      sqrt(vcov_hand[14 + j, 14 + j]),
+      tolerance = 1e-5
+    )
+  }
+  for (j in 2:3) {
+    contrast <- numeric(length(theta))
+    contrast[c(15, 14 + j)] <- c(-1, 1)
+    row <- ipw_sampling_level_row(ours, "diff", paste(levs[[j]], "vs a"))
+    expect_equal(row$estimate, means[[j]] - means[[1]], tolerance = 1e-6)
+    expect_equal(
+      row$std.err,
+      sqrt(drop(t(contrast) %*% vcov_hand %*% contrast)),
+      tolerance = 1e-5
+    )
+  }
+})
+
+test_that("a categorical numerator model fit with the same case weights is accepted", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_multinom()
+  dat$w_fit <- dat$s
+  num_mod <- nnet::multinom(
+    zm ~ x2,
+    data = dat,
+    weights = w_fit,
+    trace = FALSE,
+    reltol = 1e-14,
+    abstol = 1e-14,
+    maxit = 1000
+  )
+  dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ zm * x2, data = dat, weights = wts)
+
+  fit <- ipw(ps_mod, outcome_mod)
+
+  # The numerator's coefficients are the root of its own sampling-weighted
+  # score, so the system leaves them where the weighted fit put them, to the
+  # precision the multinomial optimizer stops at.
+  stab <- coef(fit$fit)[startsWith(names(coef(fit$fit)), "stab_")]
+  expect_length(stab, 4)
+  expect_equal(
+    unname(stab),
+    as.vector(t(coef(num_mod))),
+    tolerance = 1e-5
+  )
+
+  # The outcome model's coefficients move with the numerator's, by as little,
+  # so the effects agree with the weighted standardization to that precision.
+  preds <- ipw_sampling_level_preds(outcome_mod, ~ zm * x2, dat)
+  for (level in c("b", "c")) {
+    expect_equal(
+      ipw_sampling_level_row(fit, "diff", paste(level, "vs a"))$estimate,
+      weighted.mean(preds[[level]], dat$s) - weighted.mean(preds$a, dat$s),
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("a categorical stratum whose units at a level all have sampling weight zero is refused", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  s <- dat$s
+  s[dat$g == "high" & dat$zm == "b"] <- 0
+
+  ps_mod <- ipw_sampling_multinom(weights = s)
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = s)
+  outcome_mod <- lm(y ~ zm * g + x1, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod, .by = g))
+  expect_error(
+    ipw(ps_mod, outcome_mod, .by = g),
+    class = "propensity_ipw_by_levels_error"
+  )
+})
+
+# ---- a declared joint exposure ----------------------------------------------
+
+test_that("a declared joint exposure through one weighted multinom matches the plain factor", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  dat$joint <- causalgenerics::joint_exposure(z = dat$z, g = dat$g)
+  dat$plain <- factor(as.character(dat$joint), levels = levels(dat$joint))
+  dat$w_fit <- dat$s
+
+  # One multinomial model over the four cells is a categorical fit, whether or
+  # not the exposure declares the crossing; the declaration changes which
+  # contrasts are reported, not the cell means or their errors.
+  fit_cells <- function(exposure) {
+    dat$cells <- dat[[exposure]]
+    ps_mod <- nnet::multinom(
+      cells ~ x1 + x3,
+      data = dat,
+      weights = w_fit,
+      trace = FALSE,
+      reltol = 1e-14,
+      abstol = 1e-14,
+      maxit = 1000
+    )
+    dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+    outcome_mod <- lm(y ~ cells + x1, data = dat, weights = wts)
+    est <- ipw(ps_mod, outcome_mod)$estimates
+    est <- est[est$effect == "mean", , drop = FALSE]
+    est[match(levels(dat$joint), est$contrast), , drop = FALSE]
+  }
+
+  declared <- fit_cells("joint")
+  plain <- fit_cells("plain")
+
+  expect_identical(declared$contrast, levels(dat$joint))
+  expect_equal(declared$estimate, plain$estimate, tolerance = 1e-10)
+  expect_equal(declared$std.err, plain$std.err, tolerance = 1e-10)
+})
+
 # ---- units of sampling weight zero ------------------------------------------
 
 test_that("units of sampling weight zero drop out of the fit", {
@@ -595,6 +890,86 @@ test_that("units of sampling weight zero drop out of the fit", {
       tolerance = 1e-6
     )
   }
+})
+
+test_that("the seeds sit at the root of the sampling-weighted system", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+
+  # The system is seeded at the fits' own parameters and at the weighted means
+  # they imply, so every row whose seed is computed rather than fit sits at its
+  # root there. A mean seeded without the sampling weights would leave its row,
+  # and the stratum rows seeded beside it, away from zero.
+  expect_rows_at_root <- function(spec) {
+    layout <- ipw_theta_layout(spec)
+    sums <- rowSums(build_ipw_psi(spec, layout)(layout$init))
+    computed <- c(
+      layout$idx$stab,
+      layout$idx$out,
+      layout$idx$mu,
+      layout$idx$by_mu
+    )
+    expect_false(anyNA(sums))
+    expect_lt(max(abs(sums[computed])) / spec$n, 1e-10)
+  }
+
+  binary_fits <- list(
+    ipw_sampling_fit("ate", formula = y ~ z * g + x1, stabilize = TRUE),
+    ipw_sampling_fit("att", formula = y ~ z * g + x1)
+  )
+  for (fits in binary_fits) {
+    expect_rows_at_root(ipw_spec_binary(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .by = rlang::quo(g)
+    ))
+  }
+
+  ps_mod <- ipw_sampling_multinom()
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ zm * g + x1, data = dat, weights = wts)
+  expect_rows_at_root(ipw_spec_categorical(
+    ps_mod,
+    outcome_mod,
+    .by = rlang::quo(g)
+  ))
+
+  dat$wts <- wt_att(ps_mod, .focal_level = "b", .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ zm * g + x1, data = dat, weights = wts)
+  expect_rows_at_root(ipw_spec_categorical(
+    ps_mod,
+    outcome_mod,
+    .by = rlang::quo(g)
+  ))
+})
+
+test_that("a unit of sampling weight zero contributes zero where its factors are not finite", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  # An unexposed unit far out on the first covariate, with sampling weight zero.
+  # The fitted score leaves it inside (0, 1), but a value of theta the solver
+  # can pass through drives its score to exactly 1, where its balancing weight
+  # is infinite and its binomial score divides zero by zero.
+  i <- which(dat$z == 0)[[1]]
+  dat$x1[[i]] <- 8
+  s <- dat$s
+  s[[i]] <- 0
+
+  fits <- ipw_sampling_fit("ate", data = dat, weights = s, formula = y ~ z + x1)
+  spec <- ipw_spec_binary(fits$ps_mod, fits$outcome_mod)
+  layout <- ipw_theta_layout(spec)
+  theta <- layout$init
+  theta[layout$idx$ps][[2]] <- 6
+
+  e <- plogis(drop(spec$ps$X %*% theta[layout$idx$ps]))
+  expect_identical(unname(which(e == 1)), i)
+  expect_true(all(e > 0))
+
+  mat <- build_ipw_psi(spec, layout)(theta)
+  expect_false(anyNA(mat))
+  expect_true(all(is.finite(mat)))
+  expect_identical(unname(mat[, i]), rep(0, nrow(mat)))
 })
 
 test_that("a stratum whose units all have sampling weight zero is refused", {
@@ -696,6 +1071,34 @@ test_that("a .data whose rows the sampling weights do not cover is refused", {
   )
 })
 
+test_that("an na.omit fit whose case weights cannot follow `.data` is refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$x3[c(4, 41)] <- NA
+  dat$y[c(10, 60, 90)] <- NA
+
+  # The propensity score model drops the rows its covariate is missing from and
+  # keeps no padding for its case weights, so once the outcome model has dropped
+  # other rows there is no way to tell which of the case weights belong to the
+  # rows of `.data` both models kept.
+  ps_mod <- ipw_sampling_ps(data = dat, na.action = stats::na.omit)
+  kept <- !is.na(dat$x3)
+  dat$wts <- NA_real_
+  dat$wts[kept] <- wt_ate(ps_mod, .sampling_weights = dat$s[kept])
+  outcome_mod <- lm(y ~ z + x1, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod, .data = dat))
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat),
+    class = "propensity_ipw_data_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "na.action = na.exclude",
+    fixed = TRUE
+  )
+})
+
 # ---- outcome weights that disagree with the propensity score model ----------
 
 test_that("outcome weights built without the sampling weights are diagnosed", {
@@ -711,6 +1114,47 @@ test_that("outcome weights built without the sampling weights are diagnosed", {
   expect_error(
     ipw(ps_mod, outcome_mod),
     class = "propensity_ipw_weights_mismatch_error"
+  )
+})
+
+test_that("stabilized outcome weights built without the sampling weights are diagnosed", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  # Without `.sampling_weights` the stabilizer is the unweighted share of the
+  # exposed units, while the weights rebuilt from the weighted model carry the
+  # sampling-weighted share, so the two differ by more than the sampling weights.
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "through `.sampling_weights`",
+    fixed = TRUE
+  )
+})
+
+test_that("stabilized categorical outcome weights built without the sampling weights are diagnosed", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_multinom()
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE)
+  outcome_mod <- lm(y ~ zm, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "through `.sampling_weights`",
+    fixed = TRUE
   )
 })
 
@@ -844,6 +1288,7 @@ test_that("a categorical numerator model fit with other case weights is refused"
   dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
   outcome_mod <- lm(y ~ zm * x2, data = dat, weights = wts)
 
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
   expect_error(
     ipw(ps_mod, outcome_mod),
     class = "propensity_ipw_ps_weights_error"

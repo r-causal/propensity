@@ -1,3 +1,14 @@
+# a categorical stratum whose units at a level all have sampling weight zero is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_by_levels_error>
+      Error in `ipw()`:
+      ! `.by` must name a modifier whose subgroups each hold every exposure level.
+      x "g = high" holds no unit of positive sampling weight with "zm" set to "b".
+      i An effect within a subgroup contrasts the exposure levels inside it, so a subgroup missing one of them has no contrast to report there.
+      i Use a coarser modifier, one whose subgroups each hold every exposure level. Refitting either model does not help: the data hold no comparison there.
+
 # a stratum whose units all have sampling weight zero is refused
 
     Code
@@ -80,6 +91,17 @@
       Error in `ipw()`:
       ! A numerator model must be fit with the case weights of the propensity score model.
       x `stabilize` was fit without case weights.
+      i `ipw()` reads the case weights of `wt_mod` as sampling weights and multiplies every estimating function by them, the numerator model's score among them.
+      i Refit `stabilize` with `weights` set to the sampling weights `wt_mod` was fit with, and rebuild the weights from it.
+
+# a categorical numerator model fit with other case weights is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! A numerator model must be fit with the case weights of the propensity score model.
+      x `stabilize` was fit with case weights that differ from those of `wt_mod`.
       i `ipw()` reads the case weights of `wt_mod` as sampling weights and multiplies every estimating function by them, the numerator model's score among them.
       i Refit `stabilize` with `weights` set to the sampling weights `wt_mod` was fit with, and rebuild the weights from it.
 
