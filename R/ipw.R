@@ -1819,16 +1819,30 @@ ipw.glm <- function(
   # because everything below is sized to `.data` while the weights come from the
   # outcome model, and an unreconciled mismatch recycles the two against each
   # other and shrinks the standard errors with nothing signaled.
+  #
+  # A numerator model the weights were stabilized on is read below as well, so
+  # the columns it reads join the ones `.data` has to supply and the rows it
+  # dropped join the ones the restriction removes.
+  num_mod <- numerator_model(wts)
   extracted <- ipw_extract_ps_design(
     wt_mod,
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
-    check_exposure_levels = TRUE
+    check_exposure_levels = TRUE,
+    numerator_mod = num_mod
   )
   exposure <- extracted$exposure
   outcome <- extracted$outcome
   weight_matrix <- extracted$ps_X
+
+  # Every model is read from here on over the rows the exposure, the outcome,
+  # and the weights above describe. A supplied `.data` is the frame the
+  # extraction restricted to the rows the fits used: a fit under
+  # `na.action = na.exclude` is given the full frame, and predicting from that
+  # would give one value per row of it, read against vectors that are shorter.
+  # Without `.data` every model is read off its own fit, over the rows it kept.
+  model_data <- if (!is.null(.data)) extracted$mm_data
 
   # Convert a factor or logical response to its 0/1 coding so the influence
   # values compute Y - mu on numeric values rather than factor level codes.
@@ -1848,7 +1862,7 @@ ipw.glm <- function(
   # agree to the bit.
   eta <- predict(
     wt_mod,
-    newdata = drop_contrasts_attrs(.data, names(wt_mod$contrasts))
+    newdata = drop_contrasts_attrs(model_data, names(wt_mod$contrasts))
   )
   ps <- wt_mod$family$linkinv(eta)
 
@@ -1939,7 +1953,6 @@ ipw.glm <- function(
   # was dropped in a length-changing operation be caught here rather than
   # silently rebuilt from the wrong stabilizer.
   stab_score <- stabilization_score(wts)
-  num_mod <- numerator_model(wts)
   recomputed_wts <- ipw_weight_fn("binary", estimand)(
     ps,
     exposure_binary,
@@ -1950,7 +1963,7 @@ ipw.glm <- function(
       # here with them, and rebuilding them from the marginal seed would report
       # a disagreement about weights that agree.
       stab_prob = if (!is.null(num_mod)) {
-        as.numeric(stats::fitted(num_mod))
+        ipw_numerator_fitted(num_mod, model_data)
       } else if (is_stabilized(wts) && is.null(stab_score)) {
         ipw_default_stab_seed(exposure_binary)
       },
@@ -1964,7 +1977,7 @@ ipw.glm <- function(
     wts = wts,
     exposure = exposure,
     exposure_name = exposure_name,
-    .data = .data
+    .data = model_data
   )
 
   uncorrected_lin_vars <- linearize_variables_for_wts(
@@ -2322,6 +2335,24 @@ ipw_outcome_model_variables <- function(outcome_mod) {
 # `se_method = "robust"` treats the weights as fixed throughout, that being what
 # the diagnostic is, so it is not refused: it reports the outcome model's own
 # sandwich, which is what it reports for every other stabilizer too.
+# The probability a fitted numerator model reports for each unit, over the rows
+# the propensity scores are read over. With `.data` that is the restricted frame
+# the model is predicted on. Without it, the fit's own fitted values over the
+# rows it kept: `fitted()` pads those to the length of the data the fit was given
+# under `na.action = na.exclude`, which is the length the weights were built at
+# but not the length of the rows any model here is read over.
+ipw_numerator_fitted <- function(num_mod, .data = NULL) {
+  if (is.null(.data)) {
+    return(as.numeric(num_mod$fitted.values))
+  }
+
+  as.numeric(stats::predict(
+    num_mod,
+    newdata = drop_contrasts_attrs(.data, names(num_mod$contrasts)),
+    type = "response"
+  ))
+}
+
 check_ipw_linearization_numerator <- function(
   wts,
   se_method,

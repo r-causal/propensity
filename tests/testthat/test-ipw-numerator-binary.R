@@ -575,3 +575,55 @@ test_that("a binary numerator model whose data is gone is rebuilt from .data", {
     tolerance = 1e-6
   )
 })
+
+test_that("the robust diagnostic reads a na.exclude numerator at the kept rows", {
+  withr::local_seed(8102)
+  n <- 300
+  dat <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  dat$z <- rbinom(n, 1, plogis(0.4 * dat$x - 0.7 * dat$v))
+  dat$y <- rnorm(n, 0.8 * dat$z + 0.5 * dat$x + 0.6 * dat$v)
+  dat$v[c(3, 10)] <- NA
+
+  # The numerator model reports one fitted value per row of the data it was
+  # given, padded with NA where it dropped one, while the rebuild reads the
+  # propensity scores over the rows the outcome model kept. Read against each
+  # other the two recycle and the weights look mismatched when they agree.
+  robust_fit <- function(dat, na_action) {
+    ps_mod <- glm(
+      z ~ x + v,
+      data = dat,
+      family = binomial(),
+      na.action = na_action
+    )
+    num_mod <- glm(
+      z ~ v,
+      data = dat,
+      family = binomial(),
+      na.action = na_action
+    )
+    dat$w <- wt_ate(ps_mod, stabilize = num_mod)
+    outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+    # The robust diagnostic reads an outcome model of the exposure alone, so it
+    # cannot read what the numerator conditions on, and both fits are told so.
+    expect_warning(
+      fit <- ipw(ps_mod, outcome_mod, se_method = "robust"),
+      class = "propensity_ipw_stabilizer_coverage_warning"
+    )
+    fit
+  }
+
+  padded <- robust_fit(dat, na.exclude)
+  complete <- robust_fit(dat[-c(3, 10), ], na.omit)
+
+  expect_equal(
+    padded$estimates$estimate,
+    complete$estimates$estimate,
+    tolerance = 1e-10
+  )
+  expect_equal(
+    padded$estimates$std.err,
+    complete$estimates$std.err,
+    tolerance = 1e-10
+  )
+})
