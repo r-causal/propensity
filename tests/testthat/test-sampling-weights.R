@@ -808,6 +808,37 @@ test_that("sampling weights held only by units with no exposure are refused", {
   )
 })
 
+test_that("sampling weights do not change the case of no observed exposure", {
+  e <- c(0.3, 0.6, 0.4, 0.7)
+  z <- c(NA_real_, NA, NA, NA)
+  s <- c(1, 2, 1, 1)
+
+  # With no exposure observed there is no unit for the zero check to read, so
+  # the weights behave as they do without sampling weights.
+  expect_error(
+    wt_ate(e, z, exposure_type = "binary"),
+    class = "propensity_binary_transform_error"
+  )
+  expect_error(
+    wt_ate(e, z, exposure_type = "binary", .sampling_weights = s),
+    class = "propensity_binary_transform_error"
+  )
+
+  lv <- factor(rep(NA, 4), levels = c("a", "b", "c"))
+  ps <- matrix(
+    c(0.2, 0.5, 0.3, 0.3, 0.3, 0.4, 0.4, 0.4, 0.2, 0.5, 0.2, 0.3),
+    ncol = 3,
+    byrow = TRUE,
+    dimnames = list(NULL, c("a", "b", "c"))
+  )
+  w <- wt_ate(ps, lv, exposure_type = "categorical", .sampling_weights = s)
+  expect_identical(
+    as.numeric(w),
+    as.numeric(wt_ate(ps, lv, exposure_type = "categorical"))
+  )
+  expect_true(all(is.na(as.numeric(w))))
+})
+
 test_that("a sampling weight refusal names the function the user called", {
   e <- c(0.3, 0.6, 0.4, 0.7)
   z <- c(1, 0, 0, 1)
@@ -920,6 +951,42 @@ test_that("a model that dropped rows is checked over the rows it kept", {
   expect_error(
     wt_ate(fit_other, .sampling_weights = s),
     class = "propensity_sampling_weights_model_error"
+  )
+})
+
+test_that("a weighted model fit to other rows is reported as the wrong length", {
+  s <- sampling_data$s
+  z <- sampling_data$z
+  data <- sampling_data[1:200, ]
+  data$w_fit <- data$s
+
+  # Its case weights cover other units than the sampling weights do, so the
+  # scores are held against the exposure, by length, before they are compared.
+  fit_sub <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    family = stats::quasibinomial()
+  )
+  expect_error(
+    wt_ate(fit_sub, .exposure = z, .sampling_weights = s),
+    class = "propensity_length_error"
+  )
+
+  skip_if_not_installed("nnet")
+  multinom_sub <- nnet::multinom(
+    zm ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    trace = FALSE
+  )
+  expect_error(
+    wt_ate(
+      multinom_sub,
+      .exposure = sampling_data$zm,
+      .sampling_weights = s
+    ),
+    class = "propensity_matrix_dims_error"
   )
 })
 
