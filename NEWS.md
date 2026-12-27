@@ -8,12 +8,12 @@
   fits, and an uncensored unit's weight is `1 / (1 - p)`. 0.1.0 used the
   `wt_ate()` formula, which gives an uncensored unit the same weight,
   `1 / P(uncensored)`, under either coding, and gave censored units a nonzero
-  weight. Code that coded 1 as uncensored, as the 0.1.0 example and vignette
-  did, must recode, or it silently gets inverted weights. Code that already
-  passed 1 for censored with the probability of being censored keeps its
-  uncensored units' weights, and its censored units now get 0. `wt_trunc()`
-  reads these zeros as censored units: no lower bound raises them, and
-  `method = "pctl"` and `"count"` read their bounds from the other units.
+  weight. Code that coded 1 as uncensored, as the 0.1.0 vignette did, must
+  recode, or it silently gets inverted weights. Code that already passed 1 for
+  censored with the probability of being censored keeps its uncensored units'
+  weights, and its censored units now get 0. `wt_trunc()` reads these zeros as
+  censored units: no lower bound raises them, and `method = "pctl"` and
+  `"count"` read their bounds from the other units.
 
 * `ipw()` is now an S3 generic owned by causalgenerics and re-exported here,
   with methods for `glm`, `lm`, `multinom`, `joint_wt_models`, and a default;

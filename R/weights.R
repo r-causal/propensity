@@ -31,10 +31,10 @@
 #'   score set aside, keeps a missing weight. 0.1.0 used the `wt_ate()`
 #'   formula, which gives an uncensored unit the same weight under either
 #'   coding and gave censored units a nonzero weight. Code that coded the
-#'   indicator as 1 for remaining uncensored, as the 0.1.0 example and
-#'   vignette did, must recode it, or it silently gets inverted weights; code
-#'   that already passed 1 for censored with the probability of being censored
-#'   keeps its uncensored units' weights, and its censored units now get 0.
+#'   indicator as 1 for remaining uncensored, as the 0.1.0 vignette did, must
+#'   recode it, or it silently gets inverted weights; code that already passed
+#'   1 for censored with the probability of being censored keeps its
+#'   uncensored units' weights, and its censored units now get 0.
 #'   `wt_cens()` does not build risk sets or accumulate probabilities over
 #'   follow-up, so for a longitudinal analysis supply one minus the cumulative
 #'   probability of remaining uncensored over the risk set the analysis uses.
