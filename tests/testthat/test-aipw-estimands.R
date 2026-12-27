@@ -16,9 +16,8 @@ aipw_estimands_fixture <- function() {
 }
 
 # A confounded sample whose covariates are all numeric, so the designs hold no
-# factor or `I()` columns. PSweight's closed-form standard error is written for
-# such designs; with a factor or a polynomial term it does not reproduce the
-# sandwich variance of the stacked equations.
+# factor or `I()` columns and PSweight, which builds its own designs from the
+# formulas it is given, reads the same columns the fitted models do.
 aipw_numeric_data <- function(n = 600, seed = 11) {
   withr::with_seed(seed, {
     x1 <- stats::rnorm(n)
