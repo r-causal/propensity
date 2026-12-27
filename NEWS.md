@@ -1,3 +1,26 @@
+# propensity (development version)
+
+## New features
+
+* `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atc()`, `wt_atm()`, `wt_ato()`,
+  `wt_entropy()`, and `wt_cens()` gain `.sampling_weights` for binary and
+  categorical exposures. Fit the propensity score model with the sampling
+  weights as case weights and pass the same vector here: the weights returned
+  are the balancing weights times the sampling weights, and the default
+  stabilizer of an ATE weight is the sampling-weighted share of each level.
+  Unlike WeightIt, whose `$weights` exclude its `s.weights`, the product is
+  returned, so it agrees with `W$weights * W$s.weights`. Invalid sampling
+  weights are refused (`propensity_sampling_weights_error`), as is a model or a
+  numerator model fit with case weights not proportional to them
+  (`propensity_sampling_weights_model_error`). A continuous exposure,
+  `wt_trunc()`, `wt_trunc_sensitivity()`, and `wt_joint()` refuse sampling
+  weights for now (`propensity_sampling_weights_unsupported_error`).
+
+* `psw()` and `new_psw()` gain `sampling_weighted`, read back with the new
+  `is_sampling_weighted()`. Weights with and without sampling weights combine
+  only as numbers, with a warning (`propensity_coercion_warning`), and the
+  printed type says `sampling-weighted`.
+
 # propensity 0.2.0
 
 ## Breaking changes

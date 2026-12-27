@@ -11,8 +11,10 @@
 #' @param .weights A [psw] vector, such as one returned by [wt_ate()], or a
 #'   numeric vector of weights. Propensity scores, including those returned by
 #'   [ps_trim()], [ps_trunc()], and [ps_calibrate()], are refused with an error
-#'   of class `propensity_type_error`, and weights that have already been
-#'   truncated with an error of class `propensity_already_modified_error`.
+#'   of class `propensity_type_error`, weights that have already been
+#'   truncated with an error of class `propensity_already_modified_error`, and
+#'   weights built with `.sampling_weights`, as [wt_trunc()] refuses them, with
+#'   an error of class `propensity_sampling_weights_unsupported_error`.
 #' @param method The rule that reads each bound, one of `"pctl"` (the
 #'   default), `"wt"`, or `"count"`, as in [wt_trunc()]. The `"adaptive"`
 #'   method sets a single bound from the number of weights, so it has no grid
@@ -179,6 +181,8 @@ check_wt_trunc_sensitivity_weights <- function(.weights, call) {
   if (!is.null(dim(.weights))) {
     abort_wt_trunc_dims(.weights, call = call)
   }
+
+  check_wt_trunc_sampling_weights(.weights, call = call)
 
   if (inherits(.weights, "psw") && is_wt_truncated(.weights)) {
     abort(

@@ -146,7 +146,10 @@ joint_wt_response <- function(model) {
 #'   must target the `ate`, both must be the same length, and a component
 #'   weighting a continuous exposure must be stabilized. The order is the
 #'   factorization's order: `w_a` weights the first treatment and `w_e` weights
-#'   the second, whose model conditions on the first.
+#'   the second, whose model conditions on the first. A component built with
+#'   `.sampling_weights` carries the sampling weights, so a product of such
+#'   components would carry them once for each, and is refused with an error of
+#'   class `propensity_sampling_weights_unsupported_error`.
 #' @param exposure_type A character vector of length two naming each component's
 #'   exposure type, one of `"binary"`, `"categorical"`, or `"continuous"`, in
 #'   the order the components were given. Defaults to the types the components
@@ -246,6 +249,7 @@ wt_joint <- function(w_a, w_e, exposure_type = NULL) {
   # The class check comes first because everything after it reads a record off
   # the components, and a bare numeric carries none of them.
   check_wt_joint_class(w_a, w_e)
+  check_wt_joint_sampling_weights(w_a, w_e)
   exposure_type <- wt_joint_exposure_type(w_a, w_e, exposure_type)
   check_wt_joint_exposure_type(exposure_type)
   check_wt_joint_length(w_a, w_e)
@@ -511,6 +515,40 @@ check_wt_joint_class <- function(w_a, w_e, call = rlang::caller_env()) {
       i = "Build each component with a weight function such as {.fun wt_ate}."
     ),
     error_class = "propensity_wt_joint_class_error",
+    call = call
+  )
+}
+
+# A component built with sampling weights is its balancing weights times the
+# sampling weights, so the product of two such components carries the sampling
+# weights twice, and a product with one of them carries them for one treatment
+# and not the other. Neither is the joint weight in the sampling-weighted
+# population.
+check_wt_joint_sampling_weights <- function(
+  w_a,
+  w_e,
+  call = rlang::caller_env()
+) {
+  bad <- c("w_a", "w_e")[c(
+    is_sampling_weighted(w_a),
+    is_sampling_weighted(w_e)
+  )]
+
+  if (length(bad) == 0) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.fun wt_joint} does not support components built with sampling
+       weights.",
+      x = "{.arg {bad}} {?carries/carry} sampling weights.",
+      i = "Each component would be the balancing weights times the sampling
+           weights, so the product would carry the sampling weights once for
+           each component that did.",
+      i = "Build both components without {.arg .sampling_weights}."
+    ),
+    error_class = "propensity_sampling_weights_unsupported_error",
     call = call
   )
 }

@@ -506,6 +506,7 @@ check_numerator_model <- function(
   exposure_type,
   n,
   stabilization_score,
+  sampling_weights = NULL,
   call = rlang::caller_env()
 ) {
   if (is.null(numerator_model)) {
@@ -537,8 +538,41 @@ check_numerator_model <- function(
   # weighted fit is not at the root of. `ipw()` refuses such a fit again where
   # it stacks it, for weights built by hand or by an older version, but a caller
   # who builds the weights here is told in the call that supplied the model.
+  #
+  # Sampling weights change which sample that is. With them, the weights
+  # describe the population the sample stands for, and a numerator fit with the
+  # sampling weights as its case weights, or with weights proportional to them,
+  # estimates the numerator there. An unweighted fit is accepted as well, the
+  # same way an unweighted propensity score model is. Any other case weights
+  # describe some third population and are refused.
+  if (!is.null(sampling_weights)) {
+    if (!model_prior_weights_match(numerator_model, sampling_weights)) {
+      abort(
+        c(
+          "A model supplied to {.arg stabilize} must be fit with
+           {.arg .sampling_weights} as its case weights, or without case
+           weights.",
+          x = "It was fit with {.arg weights} that are not proportional to
+               {.arg .sampling_weights}, so what it estimates is the numerator
+               in another population.",
+          i = "Refit the model with {.code weights} set to the sampling
+               weights, and stabilize on that fit."
+        ),
+        error_class = c(
+          "propensity_sampling_weights_model_error",
+          "propensity_numerator_error"
+        ),
+        call = call
+      )
+    }
+  }
+
   numerator_weights <- ipw_model_prior_weights(numerator_model)
-  if (!is.null(numerator_weights) && !all(numerator_weights == 1)) {
+  if (
+    is.null(sampling_weights) &&
+      !is.null(numerator_weights) &&
+      !all(numerator_weights == 1)
+  ) {
     abort(
       c(
         "A model supplied to {.arg stabilize} cannot be fit with case weights.",

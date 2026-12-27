@@ -35,13 +35,18 @@ sampling_data <- local({
   data.frame(x1, x2, x3, z, zm, a, s)
 })
 
-sampling_glm <- function(weights = sampling_data$s, data = sampling_data) {
+sampling_glm <- function(
+  weights = sampling_data$s,
+  data = sampling_data,
+  na.action = stats::na.omit
+) {
   data$w_fit <- weights
   stats::glm(
     z ~ x1 + x2 + x3,
     data = data,
     weights = w_fit,
-    family = stats::quasibinomial()
+    family = stats::quasibinomial(),
+    na.action = na.action
   )
 }
 
@@ -190,7 +195,12 @@ test_that("the binary ATE stabilizer is the sampling-weighted share", {
   expected <- s * (z * p1 / e + (1 - z) * (1 - p1) / (1 - e))
 
   w <- wt_ate(e, z, stabilize = TRUE, .sampling_weights = s)
-  expect_equal(as.numeric(w), expected, tolerance = 1e-12)
+  expect_equal(
+    as.numeric(w),
+    expected,
+    tolerance = 1e-12,
+    ignore_attr = "names"
+  )
   expect_true(is_stabilized(w))
   expect_true(is_sampling_weighted(w))
 
@@ -304,7 +314,11 @@ test_that("a level held only by units of sampling weight zero has share zero", {
   )
   e_actual <- ps[cbind(1:4, as.integer(lv))]
   share <- c(a = 2 / 4, b = 2 / 4, c = 0)
-  expect_equal(as.numeric(w), s * share[as.character(lv)] / e_actual)
+  expect_equal(
+    as.numeric(w),
+    s * share[as.character(lv)] / e_actual,
+    ignore_attr = "names"
+  )
 })
 
 test_that("the tilted estimands are the balancing weights times s", {
@@ -481,7 +495,14 @@ test_that("every route to the weights accepts sampling weights", {
   )
 
   # Scores modified before weighting keep their treatment, times s.
-  fit <- sampling_glm()
+  # `ps_refit()` refits from the model's own call, so the fit names its weights
+  # by a column of the data it was fit to.
+  fit <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = sampling_data,
+    weights = s,
+    family = stats::quasibinomial()
+  )
   trimmed <- ps_refit(ps_trim(fit, lower = 0.1, upper = 0.9), fit)
   expect_equal(
     as.numeric(wt_ate(trimmed, z, .sampling_weights = s)),
@@ -515,7 +536,8 @@ test_that("zero sampling weights are allowed and give zero weights", {
   p1 <- sum(s[z == 1]) / sum(s)
   expect_equal(
     as.numeric(w),
-    s * (z * p1 / e + (1 - z) * (1 - p1) / (1 - e))
+    s * (z * p1 / e + (1 - z) * (1 - p1) / (1 - e)),
+    ignore_attr = "names"
   )
 })
 
@@ -558,6 +580,7 @@ test_that("sampling weights are validated", {
     c(1, 1, 1),
     c(0, 0, 0, 0),
     matrix(1, nrow = 4, ncol = 2),
+    array(1, dim = c(4, 1, 1)),
     list(1, 1, 1, 1)
   )
   for (s in bad) {
@@ -577,6 +600,10 @@ test_that("sampling weights are validated", {
   expect_equal(
     as.numeric(wt_ate(e, z, .sampling_weights = 1:4)),
     as.numeric(wt_ate(e, z)) * 1:4
+  )
+  expect_equal(
+    as.numeric(wt_ate(e, z, .sampling_weights = array(c(1, 2, 3, 4)))),
+    as.numeric(wt_ate(e, z)) * c(1, 2, 3, 4)
   )
 })
 
@@ -661,8 +688,11 @@ test_that("a model that dropped rows is checked over the rows it kept", {
   data$x1[c(3, 10)] <- NA
   s <- data$s
 
-  fit <- sampling_glm(weights = s, data = data)
-  fit_exclude <- stats::update(fit, na.action = stats::na.exclude)
+  fit_exclude <- sampling_glm(
+    weights = s,
+    data = data,
+    na.action = stats::na.exclude
+  )
 
   w <- wt_ate(fit_exclude, .sampling_weights = s)
   expect_length(w, nrow(data))
@@ -672,13 +702,9 @@ test_that("a model that dropped rows is checked over the rows it kept", {
     as.numeric(wt_ate(fitted(fit_exclude), data$z)) * s
   )
 
-  other <- rev(s)
-  data$w_other <- other
-  fit_other <- stats::glm(
-    z ~ x1 + x2 + x3,
+  fit_other <- sampling_glm(
+    weights = rev(s),
     data = data,
-    weights = w_other,
-    family = stats::quasibinomial(),
     na.action = stats::na.exclude
   )
   expect_error(

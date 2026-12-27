@@ -1751,6 +1751,7 @@ test_that("the record of what an operation dropped stays off its result", {
       "truncated",
       "calibrated",
       "wt_truncated",
+      "sampling_weighted",
       "class",
       "n_categories",
       "category_names",

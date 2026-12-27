@@ -229,6 +229,62 @@
 #'
 #' [numerator_model()] reads the model back off the weights.
 #'
+#' ## Sampling weights
+#'
+#' When the units are a sample drawn with unequal probabilities, such as a
+#' survey sample, the population the weights should describe is the one the
+#' sample stands for rather than the sample itself. Supply the sampling weights
+#' in two places: fit the propensity score model with them as case weights,
+#' for example `glm(A ~ X, weights = s, family = quasibinomial())` (the
+#' quasibinomial family gives the binomial fit without a warning about
+#' non-integer counts), `nnet::multinom(Z ~ X, weights = s)`, and pass the
+#' same vector to `.sampling_weights`.
+#'
+#' The weights returned are then the balancing weights times the sampling
+#' weights, \eqn{w_i s_i}, and that product is what the outcome model is fit
+#' with. This differs from WeightIt, whose `$weights` exclude its `s.weights`:
+#' the same quantity there is `W$weights * W$s.weights`.
+#'
+#' Stabilization reads the population the weights describe. The default
+#' stabilizer of a binary ATE weight is the sampling-weighted share of the focal
+#' level, \eqn{\sum_{A_i = 1} s_i / \sum_i s_i}, and that of a categorical one
+#' is each level's sampling-weighted share, each sum taken over the units with
+#' an observed exposure. A `stabilization_score` is used as given. A numerator
+#' model supplied to `stabilize` may be fit without case weights or with the
+#' sampling weights as its case weights. The other estimands have no population
+#' quantity beyond the propensity scores themselves, so their weights are the
+#' balancing weights times the sampling weights.
+#'
+#' propensity never normalizes the sampling weights or the weights built from
+#' them. The balancing part of the weights is unchanged when the sampling
+#' weights are multiplied by a constant, since a propensity score model fit with
+#' proportional case weights is the same fit and each share is a ratio, so the
+#' weights themselves scale with the sampling weights. Sampling weights all
+#' equal to one give the weights built without them.
+#'
+#' A propensity score model fit with prior weights that are not proportional to
+#' `.sampling_weights` is refused with an error of class
+#' `propensity_sampling_weights_model_error`, and so is such a numerator model,
+#' whose error also carries the class `propensity_numerator_error`. A model fit
+#' without case weights is accepted. A model's prior weights are never read as
+#' sampling weights on their own: a binomial model's weights can count trials,
+#' and weights built without `.sampling_weights` are built for the sample as
+#' before.
+#'
+#' The modifiers of the propensity scores take no sampling weights. The bounds
+#' [ps_trim()] and [ps_trunc()] compute from quantiles or from an adaptive rule,
+#' and the calibration [ps_calibrate()] fits, are read in the sample, and
+#' [ps_refit()] refits the model from its own call, keeping whatever case
+#' weights it was fit with. Weights built from any of these with
+#' `.sampling_weights` treat the units the modification set aside as they would
+#' without sampling weights, times the sampling weights. [wt_trunc()],
+#' [wt_trunc_sensitivity()], and [wt_joint()] refuse weights built with sampling
+#' weights, with an error of class
+#' `propensity_sampling_weights_unsupported_error`: truncating the product
+#' differs from truncating the balancing weights, and a product of two such
+#' components would carry the sampling weights twice. [is_sampling_weighted()]
+#' says whether a set of weights was built with them.
+#'
 #' ## Handling extreme weights
 #'
 #' Extreme weights signal positivity violations, poor model fit, or limited
@@ -625,6 +681,22 @@
 #'   `numerator` comes after `...` and so can only be supplied by name. The
 #'   numerator the weights were built from is recorded on the result and read
 #'   back with [density_meta()].
+#' @param .sampling_weights Optional sampling (survey) weights: a numeric
+#'   vector holding one value per unit, in the order of `.exposure`, saying how
+#'   many units of the target population each sampled unit stands for. For a
+#'   fitted model that is one value for each unit the model reports a score for,
+#'   which under `na.action = na.exclude` includes the rows it dropped. `NULL`,
+#'   the default, builds weights for the sample itself. See **Sampling weights**
+#'   in Details.
+#'
+#'   Every value must be finite and not negative, none may be missing, and they
+#'   may not all be zero; anything else, including a vector of another length
+#'   or a matrix of more than one column, is refused with an error of class
+#'   `propensity_sampling_weights_error`. A zero is allowed and gives that unit
+#'   a weight of zero. Sampling weights for a continuous exposure are refused
+#'   with an error of class `propensity_sampling_weights_unsupported_error`.
+#'
+#'   `.sampling_weights` comes after `...` and so can only be supplied by name.
 #' @param .treated `r lifecycle::badge("deprecated")` Use `.focal_level` instead.
 #' @param .untreated `r lifecycle::badge("deprecated")` Use `.reference_level` instead.
 #' @param .focal_level The value of `.exposure` representing the focal
@@ -691,7 +763,8 @@
 #'     or `numerator = "integrated"` is `propensity_numerator_error`. So is a
 #'     model fit with case `weights`, which estimates the numerator in a
 #'     reweighted sample rather than in the one the weights are being built
-#'     for. A model with a fitted value for some other set of observations is
+#'     for, unless those weights are proportional to `.sampling_weights`; see
+#'     **Sampling weights** in Details. A model with a fitted value for some other set of observations is
 #'     `propensity_length_error`. That check counts the fitted values rather
 #'     than reading which rows they came from, so a model fit to another dataset
 #'     of the same length passes it: fit the numerator model on the data the
@@ -749,6 +822,9 @@
 #'   these attributes:
 #'   - `estimand`: character, e.g. `"ate"`, `"att"`, `"uncensored"`.
 #'   - `stabilized`: logical, whether stabilization was applied.
+#'   - `sampling_weighted`: logical, whether the weights were built with
+#'     `.sampling_weights` and so include them, read back with
+#'     [is_sampling_weighted()].
 #'   - `stabilization_score`: double, the user-supplied stabilization score
 #'     (one value, or one per observation), or `NULL` if none was supplied.
 #'   - `trimmed`: logical, whether the propensity scores were trimmed.
@@ -960,6 +1036,7 @@ wt_ate <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -979,6 +1056,7 @@ wt_ate.default <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -998,6 +1076,7 @@ wt_ate.numeric <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -1026,6 +1105,16 @@ wt_ate.numeric <- function(
     exposure_type,
     .exposure,
     announce = !be_quiet(),
+    call = call
+  )
+
+  # Checked as soon as the exposure type is known, since a continuous exposure
+  # refuses sampling weights outright and every other type reads them against
+  # the number of units.
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    exposure_type,
+    n = length(.exposure),
     call = call
   )
 
@@ -1071,6 +1160,7 @@ wt_ate.numeric <- function(
     exposure_type,
     n = length(.exposure),
     stabilization_score = stabilization_score,
+    sampling_weights = .sampling_weights,
     call = call
   )
 
@@ -1124,6 +1214,7 @@ wt_ate.numeric <- function(
       stabilize = stabilize,
       stabilization_score = stabilization_score,
       numerator_model = numerator_model,
+      sampling_weights = .sampling_weights,
       call = call
     )
   } else if (exposure_type == "continuous") {
@@ -1150,9 +1241,12 @@ wt_ate.numeric <- function(
       stabilize = stabilize,
       stabilization_score = stabilization_score,
       numerator_model = numerator_model,
+      sampling_weights = .sampling_weights,
       call = call
     )
   }
+
+  wts <- apply_sampling_weights(wts, .sampling_weights)
 
   # Create psw object with appropriate attributes. The stabilization score is
   # only recorded when the user supplied one and stabilization is on; the
@@ -1162,7 +1256,8 @@ wt_ate.numeric <- function(
     wts,
     "ate",
     stabilized = isTRUE(stabilize),
-    stabilization_score = if (isTRUE(stabilize)) stabilization_score else NULL
+    stabilization_score = if (isTRUE(stabilize)) stabilization_score else NULL,
+    sampling_weighted = !is.null(.sampling_weights)
   )
 
   # Preserve categorical attributes if they exist
@@ -1183,6 +1278,7 @@ wt_ate.data.frame <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .propensity_col = NULL,
@@ -1208,6 +1304,7 @@ wt_ate.data.frame <- function(
     numerator = numerator,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -1223,6 +1320,7 @@ wt_ate.glm <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -1240,6 +1338,7 @@ wt_ate.glm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_ate",
     call = call
   )
@@ -1257,6 +1356,7 @@ wt_ate.glm <- function(
     .density = .density,
     numerator = numerator,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -1275,6 +1375,7 @@ wt_ate.lm <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -1292,6 +1393,7 @@ wt_ate.lm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_ate",
     call = call
   )
@@ -1309,6 +1411,7 @@ wt_ate.lm <- function(
     .density = .density,
     numerator = numerator,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -1334,6 +1437,7 @@ wt_ate.multinom <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -1352,6 +1456,7 @@ wt_ate.multinom <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_ate",
     call = call
   )
@@ -1369,6 +1474,7 @@ wt_ate.multinom <- function(
     .density = .density,
     numerator = numerator,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -1382,6 +1488,7 @@ ate_binary <- function(
   stabilize = FALSE,
   stabilization_score = NULL,
   numerator_model = NULL,
+  sampling_weights = NULL,
   call = rlang::caller_env()
 ) {
   .exposure <- transform_exposure_binary(
@@ -1405,7 +1512,9 @@ ate_binary <- function(
     # record takes.
     attr(wt, "numerator_model") <- numerator_model
   } else if (isTRUE(stabilize) && is.null(stabilization_score)) {
-    p1 <- ipw_default_stab_seed(.exposure)
+    # The marginal share of the focal level in the population the weights
+    # describe, which with sampling weights is the sampling-weighted one.
+    p1 <- ipw_default_stab_seed(.exposure, sampling_weights)
     p0 <- 1 - p1
 
     wt <- (.exposure * p1 / .propensity) +
@@ -1568,6 +1677,7 @@ wt_att <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -1582,6 +1692,7 @@ wt_att.default <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -1596,6 +1707,7 @@ wt_att.numeric <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env(),
@@ -1622,6 +1734,13 @@ wt_att.numeric <- function(
     .exposure,
     c("auto", "binary", "categorical"),
     announce = !be_quiet(),
+    call = call
+  )
+
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    exposure_type,
+    n = length(.exposure),
     call = call
   )
 
@@ -1656,8 +1775,14 @@ wt_att.numeric <- function(
     )
   }
 
+  wts <- apply_sampling_weights(wts, .sampling_weights)
+
   # Create psw object with appropriate attributes
-  psw_obj <- psw(wts, "att")
+  psw_obj <- psw(
+    wts,
+    "att",
+    sampling_weighted = !is.null(.sampling_weights)
+  )
 
   # Preserve categorical attributes if they exist
   psw_obj <- preserve_categorical_attrs(psw_obj, wts, exposure_type)
@@ -1682,6 +1807,7 @@ wt_att.data.frame <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -1699,6 +1825,7 @@ wt_att.data.frame <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -1711,6 +1838,7 @@ wt_att.glm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -1726,6 +1854,7 @@ wt_att.glm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_att",
     call = call
   )
@@ -1738,6 +1867,7 @@ wt_att.glm <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -1754,6 +1884,7 @@ wt_att.multinom <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -1770,6 +1901,7 @@ wt_att.multinom <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_att",
     call = call
   )
@@ -1782,6 +1914,7 @@ wt_att.multinom <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -1812,6 +1945,7 @@ wt_atu <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -1826,6 +1960,7 @@ wt_atu.default <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -1840,6 +1975,7 @@ wt_atu.numeric <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env(),
@@ -1866,6 +2002,13 @@ wt_atu.numeric <- function(
     .exposure,
     c("auto", "binary", "categorical"),
     announce = !be_quiet(),
+    call = call
+  )
+
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    exposure_type,
+    n = length(.exposure),
     call = call
   )
 
@@ -1900,8 +2043,14 @@ wt_atu.numeric <- function(
     )
   }
 
+  wts <- apply_sampling_weights(wts, .sampling_weights)
+
   # Create psw object with appropriate attributes
-  psw_obj <- psw(wts, "atu")
+  psw_obj <- psw(
+    wts,
+    "atu",
+    sampling_weighted = !is.null(.sampling_weights)
+  )
 
   # Preserve categorical attributes if they exist
   psw_obj <- preserve_categorical_attrs(psw_obj, wts, exposure_type)
@@ -1926,6 +2075,7 @@ wt_atu.data.frame <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -1943,6 +2093,7 @@ wt_atu.data.frame <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -1955,6 +2106,7 @@ wt_atu.glm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -1970,6 +2122,7 @@ wt_atu.glm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_atu",
     call = call
   )
@@ -1982,6 +2135,7 @@ wt_atu.glm <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -1994,6 +2148,7 @@ wt_atu.multinom <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -2010,6 +2165,7 @@ wt_atu.multinom <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_atu",
     call = call
   )
@@ -2022,6 +2178,7 @@ wt_atu.multinom <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2052,6 +2209,7 @@ wt_atm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -2066,6 +2224,7 @@ wt_atm.default <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -2080,6 +2239,7 @@ wt_atm.numeric <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env(),
@@ -2106,6 +2266,13 @@ wt_atm.numeric <- function(
     .exposure,
     c("auto", "binary", "categorical"),
     announce = !be_quiet(),
+    call = call
+  )
+
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    exposure_type,
+    n = length(.exposure),
     call = call
   )
 
@@ -2140,8 +2307,14 @@ wt_atm.numeric <- function(
     )
   }
 
+  wts <- apply_sampling_weights(wts, .sampling_weights)
+
   # Create psw object with appropriate attributes
-  psw_obj <- psw(wts, "atm")
+  psw_obj <- psw(
+    wts,
+    "atm",
+    sampling_weighted = !is.null(.sampling_weights)
+  )
 
   # Preserve categorical attributes if they exist
   psw_obj <- preserve_categorical_attrs(psw_obj, wts, exposure_type)
@@ -2158,6 +2331,7 @@ wt_atm.data.frame <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -2175,6 +2349,7 @@ wt_atm.data.frame <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -2187,6 +2362,7 @@ wt_atm.glm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -2202,6 +2378,7 @@ wt_atm.glm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_atm",
     call = call
   )
@@ -2214,6 +2391,7 @@ wt_atm.glm <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2226,6 +2404,7 @@ wt_atm.multinom <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -2242,6 +2421,7 @@ wt_atm.multinom <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_atm",
     call = call
   )
@@ -2254,6 +2434,7 @@ wt_atm.multinom <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2285,6 +2466,7 @@ wt_ato <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -2299,6 +2481,7 @@ wt_ato.default <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -2313,6 +2496,7 @@ wt_ato.numeric <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env(),
@@ -2339,6 +2523,13 @@ wt_ato.numeric <- function(
     .exposure,
     c("auto", "binary", "categorical"),
     announce = !be_quiet(),
+    call = call
+  )
+
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    exposure_type,
+    n = length(.exposure),
     call = call
   )
 
@@ -2373,8 +2564,14 @@ wt_ato.numeric <- function(
     )
   }
 
+  wts <- apply_sampling_weights(wts, .sampling_weights)
+
   # Create psw object with appropriate attributes
-  psw_obj <- psw(wts, "ato")
+  psw_obj <- psw(
+    wts,
+    "ato",
+    sampling_weighted = !is.null(.sampling_weights)
+  )
 
   # Preserve categorical attributes if they exist
   psw_obj <- preserve_categorical_attrs(psw_obj, wts, exposure_type)
@@ -2391,6 +2588,7 @@ wt_ato.data.frame <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -2408,6 +2606,7 @@ wt_ato.data.frame <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -2420,6 +2619,7 @@ wt_ato.glm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -2435,6 +2635,7 @@ wt_ato.glm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_ato",
     call = call
   )
@@ -2447,6 +2648,7 @@ wt_ato.glm <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2459,6 +2661,7 @@ wt_ato.multinom <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -2475,6 +2678,7 @@ wt_ato.multinom <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_ato",
     call = call
   )
@@ -2487,6 +2691,7 @@ wt_ato.multinom <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2517,6 +2722,7 @@ wt_entropy <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -2531,6 +2737,7 @@ wt_entropy.default <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -2545,6 +2752,7 @@ wt_entropy.numeric <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env(),
@@ -2571,6 +2779,13 @@ wt_entropy.numeric <- function(
     .exposure,
     c("auto", "binary", "categorical"),
     announce = !be_quiet(),
+    call = call
+  )
+
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    exposure_type,
+    n = length(.exposure),
     call = call
   )
 
@@ -2605,8 +2820,14 @@ wt_entropy.numeric <- function(
     )
   }
 
+  wts <- apply_sampling_weights(wts, .sampling_weights)
+
   # Create psw object with appropriate attributes
-  psw_obj <- psw(wts, "entropy")
+  psw_obj <- psw(
+    wts,
+    "entropy",
+    sampling_weighted = !is.null(.sampling_weights)
+  )
 
   # Preserve categorical attributes if they exist
   psw_obj <- preserve_categorical_attrs(psw_obj, wts, exposure_type)
@@ -2623,6 +2844,7 @@ wt_entropy.data.frame <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -2640,6 +2862,7 @@ wt_entropy.data.frame <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -2652,6 +2875,7 @@ wt_entropy.glm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -2667,6 +2891,7 @@ wt_entropy.glm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_entropy",
     call = call
   )
@@ -2679,6 +2904,7 @@ wt_entropy.glm <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2691,6 +2917,7 @@ wt_entropy.multinom <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -2707,6 +2934,7 @@ wt_entropy.multinom <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_entropy",
     call = call
   )
@@ -2719,6 +2947,7 @@ wt_entropy.multinom <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2773,6 +3002,7 @@ wt_cens <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -2792,6 +3022,7 @@ wt_cens.default <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -2811,6 +3042,7 @@ wt_cens.numeric <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -2865,6 +3097,7 @@ wt_cens.numeric <- function(
     numerator = numerator,
     call = call,
     sigma_source = sigma_source,
+    .sampling_weights = .sampling_weights,
     ...
   )
 
@@ -2885,6 +3118,7 @@ wt_cens.data.frame <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .propensity_col = NULL,
@@ -2910,6 +3144,7 @@ wt_cens.data.frame <- function(
     .density = .density,
     density_supplied = !missing(.density),
     numerator = numerator,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -2925,6 +3160,7 @@ wt_cens.glm <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -2942,6 +3178,7 @@ wt_cens.glm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_cens",
     call = call
   )
@@ -2959,6 +3196,7 @@ wt_cens.glm <- function(
     .density = .density,
     numerator = numerator,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -2977,6 +3215,7 @@ wt_cens.lm <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -2994,6 +3233,7 @@ wt_cens.lm <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     fn_name = "wt_cens",
     call = call
   )
@@ -3011,6 +3251,7 @@ wt_cens.lm <- function(
     .density = .density,
     numerator = numerator,
     call = call,
+    .sampling_weights = args$sampling_weights,
     ...
   )
 }
@@ -3030,6 +3271,7 @@ wt_ate.ps_trim <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -3051,6 +3293,7 @@ wt_ate.ps_trim <- function(
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3063,6 +3306,7 @@ wt_att.ps_trim <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3076,6 +3320,7 @@ wt_att.ps_trim <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3088,6 +3333,7 @@ wt_atu.ps_trim <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3101,6 +3347,7 @@ wt_atu.ps_trim <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3113,6 +3360,7 @@ wt_atm.ps_trim <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3126,6 +3374,7 @@ wt_atm.ps_trim <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3138,6 +3387,7 @@ wt_ato.ps_trim <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3151,6 +3401,7 @@ wt_ato.ps_trim <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3166,6 +3417,7 @@ wt_ate.ps_trunc <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -3186,6 +3438,7 @@ wt_ate.ps_trunc <- function(
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3198,6 +3451,7 @@ wt_att.ps_trunc <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3211,6 +3465,7 @@ wt_att.ps_trunc <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3223,6 +3478,7 @@ wt_atu.ps_trunc <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3236,6 +3492,7 @@ wt_atu.ps_trunc <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3248,6 +3505,7 @@ wt_atm.ps_trunc <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3261,6 +3519,7 @@ wt_atm.ps_trunc <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3273,6 +3532,7 @@ wt_ato.ps_trunc <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3286,6 +3546,7 @@ wt_ato.ps_trunc <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3298,6 +3559,7 @@ wt_entropy.ps_trim <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3311,6 +3573,7 @@ wt_entropy.ps_trim <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3323,6 +3586,7 @@ wt_entropy.ps_trunc <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3336,6 +3600,7 @@ wt_entropy.ps_trunc <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3351,6 +3616,7 @@ wt_cens.ps_trim <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -3372,6 +3638,7 @@ wt_cens.ps_trim <- function(
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3387,6 +3654,7 @@ wt_cens.ps_trunc <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -3407,6 +3675,7 @@ wt_cens.ps_trunc <- function(
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3423,6 +3692,7 @@ calculate_categorical_weights <- function(
   stabilize = FALSE,
   stabilization_score = NULL,
   numerator_model = NULL,
+  sampling_weights = NULL,
   call = rlang::caller_env()
 ) {
   # Ensure exposure is a factor
@@ -3543,8 +3813,23 @@ calculate_categorical_weights <- function(
 
       # For categorical, use marginal probabilities. `table()` counts only the
       # units with an observed level, so the denominator has to match or the
-      # marginals sum to less than 1 whenever the exposure is missing.
-      p_marginal <- table(.exposure) / sum(!missing_exposure)
+      # marginals sum to less than 1 whenever the exposure is missing. With
+      # sampling weights each level's share is the sampling weight it holds over
+      # the sampling weight every observed level holds, which is the share in
+      # the population the sample stands for; a level held only by units of
+      # sampling weight zero has a share of zero rather than a missing one.
+      p_marginal <- if (is.null(sampling_weights)) {
+        table(.exposure) / sum(!missing_exposure)
+      } else {
+        observed <- !missing_exposure
+        tapply(
+          sampling_weights[observed],
+          .exposure[observed],
+          sum,
+          default = 0
+        ) /
+          sum(sampling_weights[observed])
+      }
 
       # Each unit's stabilizer is the marginal for the level it took, gathered
       # by name in one pass the way the fitted numerator above is. A unit with
@@ -3583,6 +3868,7 @@ wt_ate.ps_calib <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -3603,6 +3889,7 @@ wt_ate.ps_calib <- function(
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3615,6 +3902,7 @@ wt_att.ps_calib <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3628,6 +3916,7 @@ wt_att.ps_calib <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3640,6 +3929,7 @@ wt_atu.ps_calib <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3653,6 +3943,7 @@ wt_atu.ps_calib <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3665,6 +3956,7 @@ wt_atm.ps_calib <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3678,6 +3970,7 @@ wt_atm.ps_calib <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3690,6 +3983,7 @@ wt_ato.ps_calib <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3703,6 +3997,7 @@ wt_ato.ps_calib <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3715,6 +4010,7 @@ wt_entropy.ps_calib <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 ) {
@@ -3728,6 +4024,7 @@ wt_entropy.ps_calib <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }
@@ -3743,6 +4040,7 @@ wt_cens.ps_calib <- function(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -3763,6 +4061,7 @@ wt_cens.ps_calib <- function(
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
+    .sampling_weights = .sampling_weights,
     ...
   )
 }

@@ -6,6 +6,7 @@
 \alias{is_psw}
 \alias{is_stabilized}
 \alias{stabilization_score}
+\alias{is_sampling_weighted}
 \alias{as_psw}
 \title{Propensity Score Weight Vectors}
 \usage{
@@ -18,6 +19,7 @@ new_psw(
   calibrated = FALSE,
   stabilization_score = NULL,
   wt_truncated = FALSE,
+  sampling_weighted = FALSE,
   ...
 )
 
@@ -29,7 +31,8 @@ psw(
   truncated = FALSE,
   calibrated = FALSE,
   stabilization_score = NULL,
-  wt_truncated = FALSE
+  wt_truncated = FALSE,
+  sampling_weighted = FALSE
 )
 
 is_psw(x)
@@ -37,6 +40,8 @@ is_psw(x)
 is_stabilized(wt)
 
 stabilization_score(wt)
+
+is_sampling_weighted(wt)
 
 as_psw(x, estimand = NULL)
 }
@@ -68,6 +73,10 @@ supplied.}
 separate from \code{truncated}, which describes the propensity scores the
 weights were built from. Defaults to \code{FALSE}.}
 
+\item{sampling_weighted}{Logical. Were the weights built with sampling
+weights, so that they are the balancing weights times the sampling weights?
+Defaults to \code{FALSE}. The sampling weights themselves are not recorded.}
+
 \item{...}{Additional attributes stored on the object (developer use only).}
 
 \item{wt}{A \code{psw} or \code{causal_wts} object.}
@@ -75,7 +84,8 @@ weights were built from. Defaults to \code{FALSE}.}
 \value{
 \itemize{
 \item \code{new_psw()}, \code{psw()}, \code{as_psw()}: A \code{psw} vector.
-\item \code{is_psw()}, \code{is_stabilized()}: A single logical value.
+\item \code{is_psw()}, \code{is_stabilized()}, \code{is_sampling_weighted()}: A single logical
+value.
 \item \code{stabilization_score()}: A numeric value or vector, or \code{NULL} if none was
 recorded or a per-observation score was dropped.
 }
@@ -107,6 +117,9 @@ assumes \code{x} is already a double vector and performs minimal validation.
 \item \code{\link[=is_wt_truncated]{is_wt_truncated()}} returns \code{TRUE} if the weights themselves were
 truncated, which is recorded apart from whether the propensity scores they
 were built from were.
+\item \code{is_sampling_weighted()} returns \code{TRUE} if the weights were built with
+sampling weights, and so are the balancing weights times those sampling
+weights; see \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}.
 \item \code{stabilization_score()} returns the user-supplied stabilization score, or
 \code{NULL} when none was recorded or when a per-observation score was dropped
 because an operation changed the length of the weights.
@@ -159,11 +172,11 @@ so operations like normalization (\code{weights / sum(weights)}) retain metadata
 An operation between two \code{psw} objects merges what each of them records. Two
 different estimands are pasted together, and an estimand only one operand
 names stands for the result; the result is stabilized only when both operands
-are, and it is marked as trimmed, truncated, calibrated, or weight-truncated
-when either operand is. The remaining attributes, the
-\code{stabilization_score}, the records left by a modified propensity score, the
-attributes describing a categorical exposure, and the exposure records, are
-carried by agreement: one only a single operand records carries, and one
+are, and sampling-weighted only when both operands are, and it is marked as
+trimmed, truncated, calibrated, or weight-truncated when either operand is.
+The remaining attributes, the \code{stabilization_score}, the records left by a
+modified propensity score, the attributes describing a categorical exposure,
+and the exposure records, are carried by agreement: one only a single operand records carries, and one
 both record with the same value carries. One they record differently is
 dropped, since neither value describes the result, and a warning of class
 \code{propensity_metadata_conflict_warning} names it, once for each attribute
@@ -188,8 +201,9 @@ takes both operands. A result that is not stabilized drops the score without
 comment.
 
 Combining \code{psw} objects with \code{\link[=c]{c()}} preserves the class only when all
-metadata matches; mismatched metadata produces a warning and falls back to a
-plain numeric vector. The trimming, truncation, and weight truncation
+metadata matches, including whether the weights are sampling-weighted;
+mismatched metadata produces a warning and falls back to a plain numeric
+vector. The trimming, truncation, and weight truncation
 records are compared by what they say about the modification: weights built
 from scores trimmed or truncated differently, from a trim that was refit
 and one that was not, or truncated at different bounds describe different
@@ -267,9 +281,9 @@ position, so it answers from any record present and refuses only when the
 record is absent entirely.
 
 The result of any of these operations stays a \code{psw} and keeps every other
-attribute, including its stabilized, trimmed, truncated, and calibrated
-status, the calibration record, which names a calibration curve rather than
-any unit, the attributes describing a categorical exposure, which name the
+attribute, including its stabilized, sampling-weighted, trimmed, truncated,
+and calibrated status, the calibration record, which names a calibration
+curve rather than any unit, the attributes describing a categorical exposure, which name the
 exposure levels rather than the units, and the exposure records, which
 describe the exposure rather than any unit, so all of them mean the same
 thing at any length.
@@ -289,6 +303,7 @@ w
 is_psw(w)
 estimand(w)
 is_stabilized(w)
+is_sampling_weighted(w)
 
 # Coerce a plain numeric vector
 as_psw(c(1.0, 2.0), estimand = "att")

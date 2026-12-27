@@ -28,6 +28,7 @@ wt_ate(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -44,6 +45,7 @@ wt_ate(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .propensity_col = NULL,
@@ -58,6 +60,7 @@ wt_att(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 )
@@ -69,6 +72,7 @@ wt_att(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -81,6 +85,7 @@ wt_atu(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 )
@@ -92,6 +97,7 @@ wt_atu(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -104,6 +110,7 @@ wt_atm(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 )
@@ -115,6 +122,7 @@ wt_atm(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -127,6 +135,7 @@ wt_ato(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 )
@@ -138,6 +147,7 @@ wt_ato(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -150,6 +160,7 @@ wt_entropy(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 )
@@ -161,6 +172,7 @@ wt_entropy(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -173,6 +185,7 @@ wt_atc(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .treated = NULL,
   .untreated = NULL
 )
@@ -187,6 +200,7 @@ wt_cens(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .treated = NULL,
@@ -203,6 +217,7 @@ wt_cens(
   stabilize = NULL,
   stabilization_score = NULL,
   ...,
+  .sampling_weights = NULL,
   .density = "normal",
   numerator = c("marginal", "integrated"),
   .propensity_col = NULL,
@@ -383,7 +398,8 @@ are refused with. A model supplied together with \code{stabilization_score}
 or \code{numerator = "integrated"} is \code{propensity_numerator_error}. So is a
 model fit with case \code{weights}, which estimates the numerator in a
 reweighted sample rather than in the one the weights are being built
-for. A model with a fitted value for some other set of observations is
+for, unless those weights are proportional to \code{.sampling_weights}; see
+\strong{Sampling weights} in Details. A model with a fitted value for some other set of observations is
 \code{propensity_length_error}. That check counts the fitted values rather
 than reading which rows they came from, so a model fit to another dataset
 of the same length passes it: fit the numerator model on the data the
@@ -415,6 +431,23 @@ stabilization is off, whether because \code{stabilize} is \code{FALSE} or becaus
 the exposure type resolves the default that way.}
 
 \item{...}{These dots are for future extensions and must be empty.}
+
+\item{.sampling_weights}{Optional sampling (survey) weights: a numeric
+vector holding one value per unit, in the order of \code{.exposure}, saying how
+many units of the target population each sampled unit stands for. For a
+fitted model that is one value for each unit the model reports a score for,
+which under \code{na.action = na.exclude} includes the rows it dropped. \code{NULL},
+the default, builds weights for the sample itself. See \strong{Sampling weights}
+in Details.
+
+Every value must be finite and not negative, none may be missing, and they
+may not all be zero; anything else, including a vector of another length
+or a matrix of more than one column, is refused with an error of class
+\code{propensity_sampling_weights_error}. A zero is allowed and gives that unit
+a weight of zero. Sampling weights for a continuous exposure are refused
+with an error of class \code{propensity_sampling_weights_unsupported_error}.
+
+\code{.sampling_weights} comes after \code{...} and so can only be supplied by name.}
 
 \item{.density}{The family of the conditional density for continuous
 exposures, described under \strong{Continuous exposures} in Details. One of the
@@ -505,6 +538,9 @@ these attributes:
 \itemize{
 \item \code{estimand}: character, e.g. \code{"ate"}, \code{"att"}, \code{"uncensored"}.
 \item \code{stabilized}: logical, whether stabilization was applied.
+\item \code{sampling_weighted}: logical, whether the weights were built with
+\code{.sampling_weights} and so include them, read back with
+\code{\link[=is_sampling_weighted]{is_sampling_weighted()}}.
 \item \code{stabilization_score}: double, the user-supplied stabilization score
 (one value, or one per observation), or \code{NULL} if none was supplied.
 \item \code{trimmed}: logical, whether the propensity scores were trimmed.
@@ -753,6 +789,63 @@ there would move the population the weights target rather than how variable
 they are. Asking for it is an error.
 
 \code{\link[=numerator_model]{numerator_model()}} reads the model back off the weights.
+}
+
+\subsection{Sampling weights}{
+
+When the units are a sample drawn with unequal probabilities, such as a
+survey sample, the population the weights should describe is the one the
+sample stands for rather than the sample itself. Supply the sampling weights
+in two places: fit the propensity score model with them as case weights,
+for example \code{glm(A ~ X, weights = s, family = quasibinomial())} (the
+quasibinomial family gives the binomial fit without a warning about
+non-integer counts), \code{nnet::multinom(Z ~ X, weights = s)}, and pass the
+same vector to \code{.sampling_weights}.
+
+The weights returned are then the balancing weights times the sampling
+weights, \eqn{w_i s_i}, and that product is what the outcome model is fit
+with. This differs from WeightIt, whose \verb{$weights} exclude its \code{s.weights}:
+the same quantity there is \code{W$weights * W$s.weights}.
+
+Stabilization reads the population the weights describe. The default
+stabilizer of a binary ATE weight is the sampling-weighted share of the focal
+level, \eqn{\sum_{A_i = 1} s_i / \sum_i s_i}, and that of a categorical one
+is each level's sampling-weighted share, each sum taken over the units with
+an observed exposure. A \code{stabilization_score} is used as given. A numerator
+model supplied to \code{stabilize} may be fit without case weights or with the
+sampling weights as its case weights. The other estimands have no population
+quantity beyond the propensity scores themselves, so their weights are the
+balancing weights times the sampling weights.
+
+propensity never normalizes the sampling weights or the weights built from
+them. The balancing part of the weights is unchanged when the sampling
+weights are multiplied by a constant, since a propensity score model fit with
+proportional case weights is the same fit and each share is a ratio, so the
+weights themselves scale with the sampling weights. Sampling weights all
+equal to one give the weights built without them.
+
+A propensity score model fit with prior weights that are not proportional to
+\code{.sampling_weights} is refused with an error of class
+\code{propensity_sampling_weights_model_error}, and so is such a numerator model,
+whose error also carries the class \code{propensity_numerator_error}. A model fit
+without case weights is accepted. A model's prior weights are never read as
+sampling weights on their own: a binomial model's weights can count trials,
+and weights built without \code{.sampling_weights} are built for the sample as
+before.
+
+The modifiers of the propensity scores take no sampling weights. The bounds
+\code{\link[=ps_trim]{ps_trim()}} and \code{\link[=ps_trunc]{ps_trunc()}} compute from quantiles or from an adaptive rule,
+and the calibration \code{\link[=ps_calibrate]{ps_calibrate()}} fits, are read in the sample, and
+\code{\link[=ps_refit]{ps_refit()}} refits the model from its own call, keeping whatever case
+weights it was fit with. Weights built from any of these with
+\code{.sampling_weights} treat the units the modification set aside as they would
+without sampling weights, times the sampling weights. \code{\link[=wt_trunc]{wt_trunc()}},
+\code{\link[=wt_trunc_sensitivity]{wt_trunc_sensitivity()}}, and \code{\link[=wt_joint]{wt_joint()}} refuse weights built with sampling
+weights, with an error of class
+\code{propensity_sampling_weights_unsupported_error}: truncating the product
+differs from truncating the balancing weights, and a product of two such
+components would carry the sampling weights twice. \code{\link[=is_sampling_weighted]{is_sampling_weighted()}}
+says whether a set of weights was built with them.
 }
 
 \subsection{Handling extreme weights}{

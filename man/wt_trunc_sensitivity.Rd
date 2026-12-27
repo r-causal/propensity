@@ -15,8 +15,10 @@ wt_trunc_sensitivity(
 \item{.weights}{A \link{psw} vector, such as one returned by \code{\link[=wt_ate]{wt_ate()}}, or a
 numeric vector of weights. Propensity scores, including those returned by
 \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}}, and \code{\link[=ps_calibrate]{ps_calibrate()}}, are refused with an error
-of class \code{propensity_type_error}, and weights that have already been
-truncated with an error of class \code{propensity_already_modified_error}.}
+of class \code{propensity_type_error}, weights that have already been
+truncated with an error of class \code{propensity_already_modified_error}, and
+weights built with \code{.sampling_weights}, as \code{\link[=wt_trunc]{wt_trunc()}} refuses them, with
+an error of class \code{propensity_sampling_weights_unsupported_error}.}
 
 \item{method}{The rule that reads each bound, one of \code{"pctl"} (the
 default), \code{"wt"}, or \code{"count"}, as in \code{\link[=wt_trunc]{wt_trunc()}}. The \code{"adaptive"}

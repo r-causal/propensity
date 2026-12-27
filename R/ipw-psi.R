@@ -450,8 +450,18 @@ ipw_init_contrasts <- function(contrasts, mu_hi, mu_lo, suffix = NULL) {
 # `ate_binary()` scales the weights over the rows the propensity score model was
 # fit to, so a route that seeds this over the rows a `.data` leaves would seed a
 # probability the weights were never built at.
-ipw_default_stab_seed <- function(exposure) {
-  mean(exposure, na.rm = TRUE)
+#
+# `weights` are sampling weights, one per unit, and `NULL` for none. With them
+# the probability is the share of the sampling weight held by the focal level,
+# which is the marginal probability in the population the sample stands for. A
+# unit whose exposure is missing takes no part in either sum, as it takes no
+# part in the unweighted mean.
+ipw_default_stab_seed <- function(exposure, weights = NULL) {
+  if (is.null(weights)) {
+    return(mean(exposure, na.rm = TRUE))
+  }
+
+  stats::weighted.mean(exposure, weights, na.rm = TRUE)
 }
 
 # The probability the stabilization block reports at one value of theta: the

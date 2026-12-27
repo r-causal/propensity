@@ -1661,6 +1661,221 @@ record_exposure_attrs <- function(psw_obj, wts, exposure_type) {
   psw_obj
 }
 
+# Sampling weights ----
+
+# The sampling weights a weight function was handed, checked and returned as a
+# bare double vector, or `NULL` when none were. A sampling weight says how many
+# units of the target population a sampled unit stands for, so it is a
+# non-negative, finite number for every unit, and they cannot all be zero. A
+# zero is allowed: such a unit stands for no one, carries a weight of zero, and
+# takes no part in any share the weights are built from.
+#
+# A continuous exposure is refused before anything is checked, since its
+# weights are a ratio of densities whose spreads and numerator are not yet read
+# in the sampling-weighted population, and checking a vector that cannot be used
+# would only send the caller to fix it for nothing.
+check_sampling_weights <- function(
+  .sampling_weights,
+  exposure_type,
+  n,
+  call = rlang::caller_env()
+) {
+  if (is.null(.sampling_weights)) {
+    return(NULL)
+  }
+
+  if (identical(exposure_type, "continuous")) {
+    abort(
+      c(
+        "{.arg .sampling_weights} cannot be used with a continuous exposure.",
+        x = "The conditional and marginal densities a continuous exposure's
+             weights are a ratio of are not yet estimated in the
+             sampling-weighted population.",
+        i = "Supply sampling weights for a binary or categorical exposure, or
+             leave {.arg .sampling_weights} unset."
+      ),
+      error_class = "propensity_sampling_weights_unsupported_error",
+      call = call
+    )
+  }
+
+  if (!is.numeric(.sampling_weights)) {
+    abort(
+      c(
+        "{.arg .sampling_weights} must be a numeric vector.",
+        x = "It is {.cls {class(.sampling_weights)[[1]]}}."
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  dims <- dim(.sampling_weights)
+  one_column <- length(dims) == 2L && dims[[2]] == 1L
+  if (length(dims) > 1L && !one_column) {
+    abort(
+      c(
+        "{.arg .sampling_weights} must hold one value per unit.",
+        x = "It is an array of dimensions {paste(dims, collapse = ' x ')},
+             which holds more than one column."
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  if (length(.sampling_weights) != n) {
+    abort(
+      c(
+        "{.arg .sampling_weights} must hold one value per unit.",
+        x = "It has {length(.sampling_weights)} value{?s}, and the exposure
+             has {n} unit{?s}."
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  s <- as.double(.sampling_weights)
+
+  abort_sampling_weights_values <- function(
+    problem,
+    bad,
+    found,
+    remedy = NULL
+  ) {
+    n_bad <- sum(bad)
+    positions <- utils::head(which(bad), 5)
+    abort(
+      c(
+        problem,
+        x = "{n_bad} value{?s} {?is/are} {found}, at position{?s}
+             {.val {positions}}{if (n_bad > 5) ' and more' else ''}.",
+        i = remedy
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  if (anyNA(s)) {
+    abort_sampling_weights_values(
+      "{.arg .sampling_weights} must not be missing.",
+      is.na(s),
+      found = "missing",
+      remedy = "Give a unit that should carry no weight a sampling weight of 0."
+    )
+  }
+
+  if (any(is.infinite(s))) {
+    abort_sampling_weights_values(
+      "{.arg .sampling_weights} must be finite.",
+      is.infinite(s),
+      found = "infinite"
+    )
+  }
+
+  if (any(s < 0)) {
+    abort_sampling_weights_values(
+      "{.arg .sampling_weights} must not be negative.",
+      s < 0,
+      found = "negative"
+    )
+  }
+
+  if (all(s == 0)) {
+    abort(
+      c(
+        "{.arg .sampling_weights} must not all be zero.",
+        x = "Every unit would carry a weight of zero, so the weights would
+             describe no population."
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  s
+}
+
+# Weights described by sampling weights are the balancing weights times the
+# sampling weights. The product keeps the attributes the formula wrote on the
+# balancing weights, since the sampling weights arrive as a bare vector.
+apply_sampling_weights <- function(wts, sampling_weights) {
+  if (is.null(sampling_weights)) {
+    return(wts)
+  }
+
+  wts * sampling_weights
+}
+
+# Whether a fitted model was fit with the sampling weights as its case weights.
+# A model fit without case weights is accepted, since it estimates the same
+# scores the weights are built from whatever sampling weights they are then
+# multiplied by. A model fit with prior weights proportional to the sampling
+# weights estimates the same coefficients as one fit with the sampling weights
+# themselves, every likelihood these classes maximize being unchanged by a
+# constant multiple of the weights. Anything else is a fit in some other
+# population, or a binomial fit whose weights count trials, and is not what the
+# sampling weights describe.
+#
+# The prior weights cover the rows the model analyzed, and the sampling weights
+# the rows it reports scores for, so under `na.exclude` the prior weights are
+# padded the way the scores are and compared where the model kept a row.
+model_prior_weights_match <- function(model, sampling_weights) {
+  prior <- ipw_model_prior_weights(model)
+  if (is.null(prior)) {
+    return(TRUE)
+  }
+
+  prior <- as.double(prior)
+  if (all(prior == 1)) {
+    return(TRUE)
+  }
+
+  prior <- pad_dropped_rows(model, prior)
+  if (length(prior) != length(sampling_weights)) {
+    return(FALSE)
+  }
+
+  kept <- !is.na(prior)
+  prior <- prior[kept]
+  s <- sampling_weights[kept]
+  if (sum(s) <= 0) {
+    return(FALSE)
+  }
+
+  ratio <- sum(prior) / sum(s)
+  all(abs(prior - ratio * s) <= sqrt(.Machine$double.eps) * max(abs(prior)))
+}
+
+check_model_sampling_weights <- function(
+  model,
+  sampling_weights,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights)) {
+    return(invisible(NULL))
+  }
+
+  if (model_prior_weights_match(model, sampling_weights)) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "The propensity score model must be fit with {.arg .sampling_weights}
+       as its case weights, or without case weights.",
+      x = "It was fit with {.arg weights} that are not proportional to
+           {.arg .sampling_weights}, so its scores describe another
+           population.",
+      i = "Refit the model with {.code weights} set to the sampling weights."
+    ),
+    error_class = "propensity_sampling_weights_model_error",
+    call = call
+  )
+}
+
 # Helper to preserve categorical attributes on psw objects
 preserve_categorical_attrs <- function(psw_obj, wts, exposure_type) {
   if (exposure_type == "categorical") {
@@ -2231,6 +2446,7 @@ prepare_model_weight_args <- function(
   .reference_level,
   .treated,
   .untreated,
+  .sampling_weights = NULL,
   fn_name,
   call = rlang::caller_env(),
   user_env = rlang::caller_env(2)
@@ -2241,6 +2457,15 @@ prepare_model_weight_args <- function(
     .exposure,
     valid_exposure_types,
     announce = !be_quiet(),
+    call = call
+  )
+
+  # Sampling weights are read against the units the model reports scores for,
+  # which under `na.exclude` include the rows it dropped.
+  sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    exposure_type,
+    n = length(.exposure),
     call = call
   )
 
@@ -2272,6 +2497,11 @@ prepare_model_weight_args <- function(
     call = call
   )
 
+  # Read once the model is known to fit the scores the weights need, so that a
+  # model of the wrong family is reported as that rather than as a model
+  # weighted by something else.
+  check_model_sampling_weights(model, sampling_weights, call = call)
+
   invert <- identical(exposure_type, "binary") &&
     !resolved_focal_is_default(
       .exposure,
@@ -2288,7 +2518,8 @@ prepare_model_weight_args <- function(
     exposure = .exposure,
     exposure_type = exposure_type,
     focal_level = focal_params$.focal_level,
-    reference_level = focal_params$.reference_level
+    reference_level = focal_params$.reference_level,
+    sampling_weights = sampling_weights
   )
 }
 

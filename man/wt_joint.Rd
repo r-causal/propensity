@@ -17,7 +17,10 @@ joint_wt_meta(x)
 must target the \code{ate}, both must be the same length, and a component
 weighting a continuous exposure must be stabilized. The order is the
 factorization's order: \code{w_a} weights the first treatment and \code{w_e} weights
-the second, whose model conditions on the first.}
+the second, whose model conditions on the first. A component built with
+\code{.sampling_weights} carries the sampling weights, so a product of such
+components would carry them once for each, and is refused with an error of
+class \code{propensity_sampling_weights_unsupported_error}.}
 
 \item{exposure_type}{A character vector of length two naming each component's
 exposure type, one of \code{"binary"}, \code{"categorical"}, or \code{"continuous"}, in
