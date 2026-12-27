@@ -156,7 +156,11 @@
 #'
 #' **Arithmetic behavior**: Arithmetic operations on `ps_trunc` objects return
 #' plain numeric vectors. Once propensity scores are transformed (e.g., into
-#' weights), the result is no longer a propensity score.
+#' weights), the result is no longer a propensity score. The exception is
+#' arithmetic with a matrix or array, including one of type logical, in either
+#' order: the result is exactly what base R gives for the same operation on
+#' `as.numeric()` of the scores, a plain matrix or array that keeps the matrix's
+#' dimensions and attributes and recycles and warns as base R does.
 #'
 #' **Combining behavior**: Combining `ps_trunc` objects with `c()` requires
 #' matching truncation parameters. Mismatched parameters produce a warning and
@@ -1655,7 +1659,8 @@ vec_ptype_full.ps_trunc <- function(x, ...) {
   )
 }
 
-# Arithmetic disallowed
+# Arithmetic returns the plain values, or base R's result against a matrix or
+# array; see `vec_arith_values()`.
 #' @export
 #' @method vec_arith ps_trunc
 vec_arith.ps_trunc <- function(op, x, y, ...) {

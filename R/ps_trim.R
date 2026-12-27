@@ -264,7 +264,11 @@
 #' Arithmetic operations on `ps_trim` objects return plain numeric vectors,
 #' since transformed propensity scores (e.g., `1/ps`) are no longer propensity
 #' scores. Trimmed values propagate as `NA` in calculations; use `na.rm = TRUE`
-#' where appropriate.
+#' where appropriate. The exception is arithmetic with a matrix or array,
+#' including one of type logical, in either order: the result is exactly what
+#' base R gives for the same operation on `as.numeric()` of the scores, a plain
+#' matrix or array that keeps the matrix's dimensions and attributes and
+#' recycles and warns as base R does.
 #'
 #' When combining `ps_trim` objects with [c()], trimming parameters must match.
 #' Mismatched parameters trigger a warning and return a numeric vector.

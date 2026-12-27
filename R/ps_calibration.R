@@ -181,6 +181,15 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' The calibrated scores are returned as a `ps_calib` object, which can be
 #' passed directly to weight functions such as [wt_ate()].
 #'
+#' **Arithmetic behavior:**
+#' Arithmetic operations on `ps_calib` objects return plain numeric vectors,
+#' since transformed propensity scores (e.g., `1/ps`) are no longer propensity
+#' scores. The exception is arithmetic with a matrix or array, including one of
+#' type logical, in either order: the result is exactly what base R gives for
+#' the same operation on `as.numeric()` of the scores, a plain matrix or array
+#' that keeps the matrix's dimensions and attributes and recycles and warns as
+#' base R does.
+#'
 #' @return A `ps_calib` vector the same length as `.propensity`. The attribute
 #'   `ps_calib_meta` stores calibration metadata (method and whether
 #'   smoothing was applied). Use [is_ps_calibrated()] to test whether an

@@ -139,6 +139,15 @@ missing propensity score yields a missing calibrated score.
 
 The calibrated scores are returned as a \code{ps_calib} object, which can be
 passed directly to weight functions such as \code{\link[=wt_ate]{wt_ate()}}.
+
+\strong{Arithmetic behavior:}
+Arithmetic operations on \code{ps_calib} objects return plain numeric vectors,
+since transformed propensity scores (e.g., \code{1/ps}) are no longer propensity
+scores. The exception is arithmetic with a matrix or array, including one of
+type logical, in either order: the result is exactly what base R gives for
+the same operation on \code{as.numeric()} of the scores, a plain matrix or array
+that keeps the matrix's dimensions and attributes and recycles and warns as
+base R does.
 }
 \examples{
 # Simulate data
