@@ -1794,7 +1794,7 @@ test_that("a more-than-two-level exposure on the linearization path aborts infor
   # crashes with rlang's "message must be a character vector, not a list" rather
   # than the intended informative binary-only error. A .data column with three
   # exposure values used to reach the abort; it is now refused earlier, as a
-  # .data whose exposure the outcome model was not fit to, so the abort is also
+  # .data whose exposure moves the weights rebuilt from it, so the abort is also
   # reached directly.
   dat <- se_method_data()
   ps_mod <- se_method_ps_mod(dat)
@@ -1804,7 +1804,7 @@ test_that("a more-than-two-level exposure on the linearization path aborts infor
 
   expect_error(
     ipw(ps_mod, outcome_mod, .data = dat3, se_method = "linearization"),
-    class = "propensity_ipw_data_mismatch_error"
+    class = "propensity_ipw_weights_mismatch_error"
   )
   expect_error(
     estimate_marginal_means(
