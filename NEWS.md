@@ -1,3 +1,19 @@
+# propensity (development version)
+
+* `ipw()` now stacks a binomial `mgcv::gam()` propensity score model of a binary
+  exposure at its penalized logistic score, with the smoothing parameters held
+  at the values the fit chose, for every estimand and standard error method the
+  binary route supports. 0.2.0 refused such a fit
+  (`propensity_ipw_se_method_unavailable_error`). The standard errors do not
+  carry the uncertainty of choosing the smoothing parameters, and a fit holding
+  a `paraPen` penalty or a `min.sp` floor is refused, as it is for a gaussian
+  `mgcv::gam()`.
+
+* `ipw()` now reads an `mgcv::gam()` propensity score model fit under
+  `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as
+  though it held a smoothing floor
+  (`propensity_ipw_se_method_unavailable_error`).
+
 # propensity 0.2.0
 
 ## Breaking changes

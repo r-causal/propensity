@@ -16,7 +16,9 @@
 #' log, and `ipw()` reports the single exposure coefficient of that model. A
 #' [MASS::rlm()] fit with one of the psi functions MASS supplies and an
 #' [mgcv::gam()] fit of a gaussian family are read as the equations their own
-#' coefficients solve; every other subclass errors.
+#' coefficients solve; every other subclass errors. A binary exposure's
+#' propensity score model may likewise be an [mgcv::gam()] fit of a binomial
+#' family, read at its own penalized score.
 #'
 #' @param wt_mod The weighting object: a fitted propensity score model that
 #'   produced the weights, typically a logistic regression of class
@@ -131,12 +133,14 @@
 #'
 #'   Which exposure types support which: `"mestimation"` supports every one of
 #'   them; `"linearization"` and `"robust"` support a binary exposure alone. A
-#'   binary or a categorical exposure has a sandwich for every fit it accepts.
-#'   A few
-#'   continuous fits have no sandwich, and the package computes no standard
-#'   error for them: weights built with a `"kernel"` density are refused, and so
-#'   are a [MASS::rlm()] and an [mgcv::gam()] fit whose score the stacked system
-#'   cannot write. See **Continuous propensity score models** below.
+#'   categorical exposure has a sandwich for every fit it accepts, and so does
+#'   a binary one, except for a binomial [mgcv::gam()] fit whose penalty the
+#'   stacked system cannot rebuild; see **Additive propensity score models for
+#'   a binary exposure** below. A few continuous fits have no sandwich, and the
+#'   package computes no standard error for them: weights built with a
+#'   `"kernel"` density are refused, and so are a [MASS::rlm()] and an
+#'   [mgcv::gam()] fit whose score the stacked system cannot write. See
+#'   **Continuous propensity score models** below.
 #'
 #'   `"linearization"` and `"robust"` support only an outcome model of the
 #'   exposure alone, fit with an intercept; a covariate-adjusted outcome model
@@ -882,7 +886,9 @@
 #' Stefanski and Boos (2002) for the M-estimation framework.
 #'
 #' M-estimation standard errors are available for all exposure types: binary
-#' (from a [stats::glm()] propensity score model), categorical (from a
+#' (from a binomial [stats::glm()] or [mgcv::gam()] propensity score model; see
+#' **Additive propensity score models for a binary exposure** below),
+#' categorical (from a
 #' [nnet::multinom()] model), and continuous (from an [stats::lm()], a gaussian
 #' [stats::glm()], a [MASS::rlm()], or an [mgcv::gam()] model; see **Continuous
 #' propensity score models** below). The `atm` weight
@@ -891,19 +897,6 @@
 #' slopes. Its effect on the variance is negligible unless many observations sit
 #' at exactly `0.5`.
 #'
-#' A binary exposure's propensity score model is read as an unpenalized logistic
-#' fit, whatever the standard error method: the stacked system solves that
-#' score, and both the linearization and the robust diagnostic differentiate it.
-#' An [mgcv::gam()] fit of a binomial family is not at the root of that score
-#' but of a penalized one, so it is refused with class
-#' `propensity_ipw_se_method_unavailable_error` rather than described by a
-#' standard error for a model that was not fit. What is refused is the standard
-#' error and not the weights: [wt_ate()] reads the same fit and builds them from
-#' its fitted probabilities. Write the shape each smooth term carries out as
-#' columns of a [stats::glm()] formula, or bootstrap the whole fit by hand. An
-#' additive dose model is stacked at its penalized score instead, as described
-#' under **Continuous propensity score models**.
-#'
 #' M-estimation standard errors for a categorical exposure allocate memory
 #' roughly linearly in the number of observations, on the order of 70 to 90
 #' kilobytes per observation for a single fit, so a sample of 10,000
@@ -911,6 +904,60 @@
 #' from the stacked estimating-equation machinery rather than any single term,
 #' and for very large samples you can expect long, garbage-collection-heavy
 #' fits. This is expected behavior.
+#'
+#' ## Additive propensity score models for a binary exposure
+#'
+#' A binary exposure's propensity score model may be an [mgcv::gam()] fit of a
+#' binomial family, and [wt_ate()] and the other weight functions read it
+#' directly. Such a fit is a logistic regression on a smooth basis, fit by
+#' penalized likelihood, so `ipw()` stacks it as that: its design is the basis
+#' the fit was built on rather than the columns its formula names, and its
+#' coefficients are the root of the logistic score of that basis less the
+#' penalty the fit's smoothing parameters define. This is the additive route a
+#' gaussian [mgcv::gam()] takes for a continuous exposure, described under
+#' **Continuous propensity score models**, with the binomial score in place of
+#' least squares. An [mgcv::bam()] is read the same way. Every estimand, every
+#' outcome model, and every stabilizer the binary route accepts for a
+#' [stats::glm()] it accepts for an additive fit, and so do the links: a logit,
+#' a probit, or a complementary log-log fit is stacked at its own penalized
+#' score, and a fit through any other link errors with class
+#' `propensity_ipw_link_error`, as a [stats::glm()] through it does.
+#'
+#' The smoothing parameters are treated as fixed at the values the fit chose.
+#' The standard errors therefore carry the uncertainty of the coefficients given
+#' those smoothing parameters, and none of the uncertainty of having chosen
+#' them; a bootstrap that refits the [mgcv::gam()] on each resample re-chooses
+#' them and does carry it. In one simulated example of 800 observations, the
+#' stacked standard error of the `ate` was about two percent below that of a
+#' bootstrap refitting the [mgcv::gam()]. What the propensity score block reports is the frequentist
+#' covariance of the penalized fit, read like `vcov(fit, freq = TRUE)`, rather
+#' than the Bayesian covariance mgcv reports by default.
+#'
+#' The fits the gaussian route refuses are refused here on the same terms. A
+#' penalty attached to a parametric term, such as one from `paraPen`, and a
+#' smoothing floor from `min.sp`, which mgcv leaves out of the smoothing
+#' parameters it records, both leave the penalty the fit was made under
+#' unrecoverable, and either errors with class
+#' `propensity_ipw_se_method_unavailable_error`. A fit made with prior case
+#' weights errors with class `propensity_ipw_ps_weights_error` under
+#' `se_method = "mestimation"`, as a weighted [stats::glm()] does. The additive
+#' part of an [mgcv::gamm()] fit carries the `gam` class alone and errors with
+#' class `propensity_method_error`; refit it with [mgcv::gam()] or
+#' [mgcv::bam()]. A binomial [mgcv::gam()] passed as the numerator model of
+#' stabilized weights is still refused with class
+#' `propensity_ipw_se_method_unavailable_error`, since the numerator block is
+#' stacked at the unpenalized logistic score; fit the numerator with
+#' [stats::glm()].
+#'
+#' `se_method = "linearization"` reads an additive fit at its penalized
+#' information as well, so its propensity score correction is the influence
+#' function of the penalized fit, and the same refusals apply.
+#' `se_method = "robust"` reads the weights as known constants and never the
+#' propensity score model's score, so it reads any additive fit whose weights
+#' it can rebuild. A propensity score trimmed or truncated with [ps_trim()] or
+#' [ps_trunc()], or refit with [ps_refit()], is refused under every method
+#' whatever model it came from; for an additive fit a refit would also
+#' re-choose the smoothing parameters on the retained rows.
 #'
 #' ## Stabilizing numerators for a discrete exposure
 #'
@@ -1061,7 +1108,10 @@
 #' smoothing floor from `min.sp` errors with the same class, because mgcv adds
 #' that floor to the penalty and leaves it out of the smoothing parameters the
 #' fitted object reports, so nothing in the fit records the penalty it was made
-#' under; refit without `min.sp`, which [mgcv::bam()] ignores in any case.
+#' under; refit without `min.sp`, which [mgcv::bam()] ignores in any case. A
+#' binomial [mgcv::gam()] of a binary exposure is stacked the same way at its
+#' penalized logistic score; see **Additive propensity score models for a
+#' binary exposure** above.
 #'
 #' Four limitations come with the additive route, and each is a property of the
 #' method rather than of a particular fit.
@@ -1161,11 +1211,12 @@
 #' ## Standard errors by linearization
 #'
 #' Setting `se_method = "linearization"` instead uses the influence-function
-#' linearization of Kostouraki et al. (2024). It is available only for a binary
-#' exposure and only for the `ate`, `att`, `ato`, and `atm` estimands; a
-#' categorical or continuous exposure, or the `atu` or `entropy` estimand,
-#' requires `se_method = "mestimation"`. The linearization also supports only an
-#' outcome model whose formula contains the exposure alone. Its point estimates
+#' linearization of Kostouraki et al. (2024), read for a binomial
+#' [mgcv::gam()] at the penalized information of the fit. It is available only
+#' for a binary exposure and only for the `ate`, `att`, `ato`, and `atm`
+#' estimands; a categorical or continuous exposure, or the `atu` or `entropy`
+#' estimand, requires `se_method = "mestimation"`. The linearization also
+#' supports only an outcome model whose formula contains the exposure alone. Its point estimates
 #' come from g-computation on the fitted outcome model, while its influence
 #' functions are those of the Hajek weighted-mean estimator; the two agree only
 #' for an exposure-only outcome model. A covariate-adjusted outcome model (any
@@ -1744,13 +1795,13 @@ ipw.glm <- function(
   # did not fit. So the family is read here, ahead of the link.
   check_ipw_model_family(wt_mod)
 
-  # A binary propensity score model is stacked, differentiated, and linearized
-  # at the unpenalized score of a logistic fit. An additive fit's coefficients
-  # are the root of the penalized score instead, so every method here would
-  # describe a model that was not fit, which makes the refusal the model's
-  # rather than any one method's. The continuous route writes the penalized
-  # score; this one does not.
-  check_ipw_binary_gam(wt_mod)
+  # An additive fit's coefficients are the root of the penalized logistic
+  # score, so the two methods that read the propensity score model's score, the
+  # stacked system and the linearization, read it with the penalty its
+  # smoothing parameters define. A fit whose penalty cannot be rebuilt is
+  # refused here for both. The robust diagnostic reads the weights as known
+  # constants and never the score, so it reads any additive fit.
+  ps_gam <- if (!identical(se_method, "robust")) ipw_binary_gam_model(wt_mod)
 
   # Both standard error methods accept only the link `wt_mod` was fit with, so
   # the one value `ps_link` can carry without changing the result is the value
@@ -1787,7 +1838,8 @@ ipw.glm <- function(
       .data = .data,
       estimand = estimand,
       ps_link = ps_link,
-      .by = .by
+      .by = .by,
+      ps_gam = ps_gam
     )
     fit <- ipw_mestimation(spec, conf_level = conf_level)
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
@@ -1830,6 +1882,7 @@ ipw.glm <- function(
     .data = .data,
     exposure_name = exposure_name,
     check_exposure_levels = TRUE,
+    ps_X = ps_gam$design,
     numerator_mod = num_mod
   )
   exposure <- extracted$exposure
@@ -1860,10 +1913,27 @@ ipw.glm <- function(
   # different data. This is what `predict(type = "response")` does: it puts the
   # linear predictors through the family's own inverse link, and the two forms
   # agree to the bit.
-  eta <- predict(
-    wt_mod,
-    newdata = drop_contrasts_attrs(model_data, names(wt_mod$contrasts))
-  )
+  #
+  # An additive fit is read on its own terms. `predict.gam()` reads a `NULL`
+  # `newdata` as a frame missing every variable, and with no `newdata` it pads
+  # the rows an `na.exclude` fit dropped, so a fit read off itself gives the
+  # linear predictors it keeps, which are the ones over the rows it used. Given
+  # `.data`, it returns a one-dimensional array, which is flattened to the
+  # vector every reader below expects.
+  eta <- if (inherits(wt_mod, "gam")) {
+    as.vector(
+      if (is.null(model_data)) {
+        wt_mod$linear.predictors
+      } else {
+        predict(wt_mod, newdata = model_data)
+      }
+    )
+  } else {
+    predict(
+      wt_mod,
+      newdata = drop_contrasts_attrs(model_data, names(wt_mod$contrasts))
+    )
+  }
   ps <- wt_mod$family$linkinv(eta)
 
   # The score factor, the weight derivatives, and the correction matrix are all
@@ -2004,7 +2074,9 @@ ipw.glm <- function(
       weight_matrix = weight_matrix,
       marginal_means = marginal_means,
       uncorrected_lin_vars = uncorrected_lin_vars,
-      ps_link = ps_link
+      ps_link = ps_link,
+      penalty = ps_gam$penalty,
+      ps_coefs = stats::coef(wt_mod)
     )
   }
 
@@ -2177,17 +2249,20 @@ check_ipw_model_family <- function(wt_mod, call = rlang::caller_env()) {
   )
 }
 
-# The binary route reads a propensity score model as an unpenalized logistic
-# fit: the stacked system solves that score, and the linearization and the
-# robust diagnostic both differentiate it. An additive fit's coefficients are
-# the root of the penalized score instead, so none of the three describes the
-# fit and the refusal belongs to the model rather than to a method. What is
-# refused is the standard error and not the weights: `wt_ate()` reads the same
-# fit and builds them from its fitted probabilities.
+# The binary numerator block reads a numerator model as an unpenalized
+# logistic fit, on the single-treatment route and on the joint route that
+# shares it. An additive fit's coefficients are the root of the penalized score
+# instead, so a block written without the penalty would describe a numerator
+# that was not fit, and the refusal belongs to the model rather than to a
+# method. What is refused is the standard error and not the weights:
+# `wt_ate()` reads the same fit and builds them from its fitted probabilities.
+#
+# The binary propensity score model itself is stacked at its penalized score
+# by `ipw_binary_gam_model()`, so this guard is for the numerator alone.
 check_ipw_binary_gam <- function(
   wt_mod,
-  arg = "wt_mod",
-  what = "a binary propensity score model",
+  arg = "stabilize",
+  what = "a binary numerator model",
   component = NULL,
   call = rlang::caller_env()
 ) {
@@ -3845,7 +3920,9 @@ linearize_variables_for_ps <- function(
   weight_matrix,
   marginal_means,
   uncorrected_lin_vars,
-  ps_link
+  ps_link,
+  penalty = NULL,
+  ps_coefs = NULL
 ) {
   n <- length(exposure)
   score_factor_f <- derive_score_factor(ps_link)
@@ -3867,8 +3944,17 @@ linearize_variables_for_ps <- function(
     weight_matrix = weight_matrix,
     ps = ps,
     ps_link = ps_link,
-    n = n
+    n = n,
+    penalty = penalty
   )
+
+  # An additive fit's score is the logistic one less its penalty, which is a
+  # constant per observation once spread across them. It centers the
+  # propensity score influence values, which then sum to zero as the
+  # penalized score does.
+  penalty_shift <- if (!is.null(penalty)) {
+    as.vector(penalty %*% ps_coefs) / n
+  }
 
   l1 <- uncorrected_lin_vars$l1 +
     correct_for_ps(
@@ -3881,7 +3967,8 @@ linearize_variables_for_ps <- function(
       weight_derivatives = weight_derivatives,
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
-      n = n
+      n = n,
+      penalty_shift = penalty_shift
     )
 
   l0 <- uncorrected_lin_vars$l0 +
@@ -3896,13 +3983,20 @@ linearize_variables_for_ps <- function(
       weight_derivatives = weight_derivatives,
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
-      n = n
+      n = n,
+      penalty_shift = penalty_shift
     )
 
   list(l1 = l1, l0 = l0)
 }
 
-compute_ps_correction_matrix_inv <- function(weight_matrix, ps, ps_link, n) {
+compute_ps_correction_matrix_inv <- function(
+  weight_matrix,
+  ps,
+  ps_link,
+  n,
+  penalty = NULL
+) {
   deriv_link_f <- derive_link(ps_link)
 
   # row-by-row x_i x_i^T
@@ -3914,6 +4008,13 @@ compute_ps_correction_matrix_inv <- function(weight_matrix, ps, ps_link, n) {
     ncol(weight_matrix),
     ncol(weight_matrix)
   )
+
+  # An additive fit's information is penalized: its score is the logistic one
+  # less `S_lambda alpha`, so the derivative of that score picks up the penalty,
+  # divided by n as the rest of the matrix is.
+  if (!is.null(penalty)) {
+    correction_mat <- correction_mat + penalty / n
+  }
 
   solve(correction_mat)
 }
@@ -3941,7 +4042,8 @@ correct_for_ps <- function(
   weight_derivatives,
   correction_mat,
   score_factor_f,
-  n
+  n,
+  penalty_shift = NULL
 ) {
   # first, compute partial-derivative sums over subjects (averaged by n)
   partial_derivative_sums <- colSums(
@@ -3953,8 +4055,14 @@ correct_for_ps <- function(
   # GLM with link g is x_i (Z_i - p_i) / (p_i (1 - p_i) g'(p_i)); the score factor
   # 1 / (p (1 - p) g'(p)) generalizes the correction to any link. It is exactly 1
   # for the canonical logit, leaving the logit influence values unchanged.
-  transformation_mat <- correction_mat %*%
-    t((exposure - ps) * score_factor_f(ps) * weight_matrix)
+  #
+  # An additive fit's score subtracts its penalty from each observation's
+  # column, a vector recycled down the columns of the transposed score.
+  score <- t((exposure - ps) * score_factor_f(ps) * weight_matrix)
+  if (!is.null(penalty_shift)) {
+    score <- score - penalty_shift
+  }
+  transformation_mat <- correction_mat %*% score
 
   # and then apply the partial-derivative sums to that transformation
   correction_contrib <- rbind(partial_derivative_sums) %*% transformation_mat

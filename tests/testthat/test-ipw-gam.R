@@ -1364,7 +1364,7 @@ test_that("a binomial gam numerator model is still refused", {
   mods <- fit_gam_binary(dat, ps_mod = ps_mod, stabilize = num_mod)
 
   expect_error(
-    ipw(mods$ps_mod, mods$outcome_mod),
+    muffle_coverage_warning(ipw(mods$ps_mod, mods$outcome_mod)),
     class = "propensity_ipw_se_method_unavailable_error"
   )
 })

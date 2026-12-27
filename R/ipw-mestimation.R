@@ -206,6 +206,7 @@ ipw_spec_binary <- function(
   estimand = NULL,
   ps_link = NULL,
   .by = NULL,
+  ps_gam = NULL,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, "glm")
@@ -234,6 +235,13 @@ ipw_spec_binary <- function(
     )
   }
 
+  # An additive fit is stacked at its penalized score, and the design that
+  # score is checked at is the one the system multiplies, so it is read once.
+  # `ipw()` reads the fit before choosing a method and hands it on.
+  if (is.null(ps_gam)) {
+    ps_gam <- ipw_binary_gam_model(ps_mod, call = call)
+  }
+
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
   check_ipw_outcome_exposure(outcome_mod, exposure_name, call = call)
@@ -251,6 +259,7 @@ ipw_spec_binary <- function(
     .data = .data,
     exposure_name = exposure_name,
     check_exposure_levels = TRUE,
+    ps_X = ps_gam$design,
     numerator_mod = numerator_mod,
     call = call
   )
@@ -408,7 +417,8 @@ ipw_spec_binary <- function(
       X = ps_X,
       link = ps_link,
       coefs = stats::coef(ps_mod),
-      k = 2L
+      k = 2L,
+      penalty = ps_gam$penalty
     ),
     stab = list(
       stabilized = is_stabilized(wts),

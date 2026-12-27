@@ -144,12 +144,16 @@ ipw_continuous_gam_entry <- function(
     call = call
   )
 
-  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+  fit <- ipw_gam_penalized_fit(
+    ps_mod,
+    score = ipw_continuous_link_fns(link)$score,
+    classes = classes,
+    hint = hint,
+    label = label,
+    role = role
+  )
 
-  # A fit holding a penalty this path cannot place is refused rather than
-  # stacked without it: a penalty left out of the score moves its root, and the
-  # solve would walk the coefficients off the fit the user has.
-  if (is.null(smoothing)) {
+  if (!fit$stackable) {
     return(ipw_continuous_entry(
       kind = "gam",
       classes = classes,
@@ -157,21 +161,72 @@ ipw_continuous_gam_entry <- function(
       stackable = FALSE,
       label = label,
       role = role,
+      error_class = fit$error_class,
+      reason = fit$reason
+    ))
+  }
+
+  ipw_continuous_entry(
+    kind = "gam",
+    link = link,
+    stackable = TRUE,
+    penalty = fit$penalty,
+    design = fit$design
+  )
+}
+
+# The penalty an additive fit was made under and the design it is read at, or
+# the refusal for a fit whose penalty cannot be rebuilt from its record. Every
+# route that stacks an `mgcv::gam()` at its penalized score reads the fit
+# through here, so the gaussian dose model and the binomial propensity score
+# model of a binary exposure are refused on the same terms. `score` is the
+# unpenalized score of the fit's family and link, which is all that differs
+# between them.
+#
+# What comes back has the shape of a registry entry: `stackable`, and either
+# the `penalty` and `design` a stacked fit carries or the `error_class` and
+# `reason` its refusal raises. The reasons are glued where they are raised, so
+# they read the model's classes, its label, and its role out of the entry, and
+# the entry carries all three.
+ipw_gam_penalized_fit <- function(
+  ps_mod,
+  score,
+  classes = class(ps_mod),
+  hint = ipw_continuous_resample_hint(),
+  label = "wt_mod",
+  role = "propensity score model"
+) {
+  refusal <- function(reason) {
+    list(
+      kind = "gam",
+      classes = classes,
+      label = label,
+      role = role,
+      stackable = FALSE,
       error_class = c(
         "propensity_ipw_se_method_unavailable_error",
         "propensity_method_error"
       ),
-      reason = c(
-        "{.fun ipw} reads the penalty of a {.cls {entry$classes}} \\
-        {entry$role} off the smooth terms it was fit with.",
-        x = "{.arg {entry$label}} records more smoothing parameters than its \\
-        smooth terms account for, which is what a penalty on a parametric \\
-        term, such as one from {.arg paraPen}, adds.",
-        i = "Refit {.arg {entry$label}} so that every penalty in it belongs \\
-        to a smooth term.",
-        i = hint
-      )
-    ))
+      reason = reason
+    )
+  }
+
+  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+
+  # A fit holding a penalty this path cannot place is refused rather than
+  # stacked without it: a penalty left out of the score moves its root, and the
+  # solve would walk the coefficients off the fit the user has.
+  if (is.null(smoothing)) {
+    return(refusal(c(
+      "{.fun ipw} reads the penalty of a {.cls {entry$classes}} \\
+      {entry$role} off the smooth terms it was fit with.",
+      x = "{.arg {entry$label}} records more smoothing parameters than its \\
+      smooth terms account for, which is what a penalty on a parametric \\
+      term, such as one from {.arg paraPen}, adds.",
+      i = "Refit {.arg {entry$label}} so that every penalty in it belongs \\
+      to a smooth term.",
+      i = hint
+    )))
   }
 
   penalty <- ipw_gam_penalty(ps_mod, smoothing)
@@ -199,38 +254,28 @@ ipw_continuous_gam_entry <- function(
   # here that is not a property of the check: what passes is a floor whose
   # effect on the stacked fit is proportionally below the tolerance, and at a
   # larger sample size a floor of the same relative size can fall under it.
-  gap <- ipw_gam_score_gap(ps_mod, link, penalty, X = design)
+  gap <- ipw_gam_score_gap(ps_mod, score, penalty, X = design)
 
   if (!isTRUE(gap < ipw_gam_score_tolerance)) {
-    return(ipw_continuous_entry(
-      kind = "gam",
-      classes = classes,
-      link = link,
-      stackable = FALSE,
-      label = label,
-      role = role,
-      error_class = c(
-        "propensity_ipw_se_method_unavailable_error",
-        "propensity_method_error"
-      ),
-      reason = c(
-        "{.fun ipw} stacks a {.cls {entry$classes}} {entry$role} at the \\
-        penalized score its coefficients solve, which it rebuilds from the \\
-        penalty the fit records.",
-        x = "The penalty {.arg {entry$label}} records does not reproduce the \\
-        score {.arg {entry$label}} is at, so a system seeded at its \\
-        coefficients would settle away from them.",
-        i = "A smoothing floor from {.arg min.sp} is one cause: it is added to \\
-        the penalty and left out of the smoothing parameters the fit reports. \\
-        Refit {.arg {entry$label}} without {.arg min.sp}.",
-        i = hint
-      )
-    ))
+    return(refusal(c(
+      "{.fun ipw} stacks a {.cls {entry$classes}} {entry$role} at the \\
+      penalized score its coefficients solve, which it rebuilds from the \\
+      penalty the fit records.",
+      x = "The penalty {.arg {entry$label}} records does not reproduce the \\
+      score {.arg {entry$label}} is at, so a system seeded at its \\
+      coefficients would settle away from them.",
+      i = "A smoothing floor from {.arg min.sp} is one cause: it is added to \\
+      the penalty and left out of the smoothing parameters the fit reports. \\
+      Refit {.arg {entry$label}} without {.arg min.sp}.",
+      i = hint
+    )))
   }
 
-  ipw_continuous_entry(
+  list(
     kind = "gam",
-    link = link,
+    classes = classes,
+    label = label,
+    role = role,
     stackable = TRUE,
     penalty = penalty,
     design = design
@@ -242,11 +287,21 @@ ipw_continuous_gam_entry <- function(
 # `model.matrix()` as for `predict(type = "lpmatrix")`, since they are the same
 # call.
 #
+# That call pads the design back to the full data under `na.exclude`, with a
+# row of missing values for each row the fit dropped, while the response and
+# the weights are the fit's own rows. Those rows are dropped again here, so the
+# design is the one the fit's coefficients were estimated over.
+#
 # A fit that cannot be read at all, which is one keeping neither its design nor
 # the frame to rebuild it from, has no design here and is refused further along
 # by the score it leaves unreadable.
 ipw_gam_design <- function(fit) {
-  tryCatch(stats::model.matrix(fit), error = function(e) NULL)
+  X <- tryCatch(stats::model.matrix(fit), error = function(e) NULL)
+  omitted <- stats::na.action(fit)
+  if (!is.null(X) && inherits(omitted, "exclude")) {
+    X <- X[-as.integer(omitted), , drop = FALSE]
+  }
+  X
 }
 
 # How far a fitted additive model's coefficients sit from the root of the
@@ -254,9 +309,9 @@ ipw_gam_design <- function(fit) {
 #
 #   max |X'W(a - mu(X alpha)) - S_lambda alpha| / n.
 #
-# The data half is the score this route stacks, read at the fit's own design and
-# response, and the penalty half is the one built from the fit's smoothing
-# parameters. A fit whose record describes the penalty it was made under leaves
+# The data half is the score the route asking stacks, passed in as `score` and
+# read at the fit's own design and response, and the penalty half is the one
+# built from the fit's smoothing parameters. A fit whose record describes the penalty it was made under leaves
 # the two at the same place, and the difference is the arithmetic of the solve
 # rather than a quantity.
 #
@@ -274,7 +329,7 @@ ipw_gam_design <- function(fit) {
 # reachable from any fitting call known here: mgcv keeps the model frame even
 # under `model = FALSE`, so `model.matrix()` and the response are there for
 # every fit this route sees.
-ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
+ipw_gam_score_gap <- function(fit, score, penalty, X = ipw_gam_design(fit)) {
   if (is.null(X)) {
     return(NA_real_)
   }
@@ -289,7 +344,6 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
         weights <- rep(1, length(y))
       }
 
-      score <- ipw_continuous_link_fns(link)$score
       total <- as.vector(score(alpha, X = X, y = y) %*% weights)
       max(abs(total - as.vector(penalty %*% alpha))) / length(y)
     },
