@@ -320,6 +320,9 @@ test_that("rescaling the sampling weights leaves estimates and errors alone", {
     base <- ipw_sampling_fit(estimand)
     scaled <- ipw_sampling_fit(estimand, weights = 10 * dat$s)
 
+    # The standard errors are read off a numerical derivative whose step is
+    # fixed in absolute terms, so they agree to the precision of that step
+    # rather than to the precision of the estimates.
     expect_equal(
       scaled$fit$estimates$estimate,
       base$fit$estimates$estimate,
@@ -328,7 +331,7 @@ test_that("rescaling the sampling weights leaves estimates and errors alone", {
     expect_equal(
       scaled$fit$estimates$std.err,
       base$fit$estimates$std.err,
-      tolerance = 1e-6
+      tolerance = 1e-5
     )
   }
 })
@@ -1890,6 +1893,8 @@ test_that("rescaling the sampling weights leaves a dose fit unchanged", {
       !!!setting
     )
 
+    # As for a binary fit, the standard errors agree to the precision of the
+    # numerical derivative they are read off.
     expect_equal(
       scaled$fit$estimates$estimate,
       base$fit$estimates$estimate,
@@ -1898,7 +1903,7 @@ test_that("rescaling the sampling weights leaves a dose fit unchanged", {
     expect_equal(
       scaled$fit$estimates$std.err,
       base$fit$estimates$std.err,
-      tolerance = 1e-6
+      tolerance = 1e-5
     )
   }
 })
@@ -2164,7 +2169,14 @@ test_that("a robust dose fit with inverse-variance weights is refused", {
   dat <- ipw_sampling_data
   dat$w_fit <- dat$s
   ps_mod <- MASS::rlm(a ~ x1 + x2 + x3, data = dat, weights = w_fit)
-  dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$s)
+  # The weight functions refuse this fit as well, so the weights are built from
+  # its fitted values, the way a caller who bypasses that refusal would.
+  dat$wts <- wt_ate(
+    as.numeric(fitted(ps_mod)),
+    dat$a,
+    stabilize = TRUE,
+    .sampling_weights = dat$s
+  )
   outcome_mod <- stats::lm(y ~ a, data = dat, weights = wts)
 
   expect_propensity_error(ipw(ps_mod, outcome_mod))
@@ -2224,6 +2236,72 @@ test_that("a sampling-weighted additive dose matches the hand sandwich", {
   )
   expect_equal(fits$fit$estimates$estimate, hand$coefs[[2]], tolerance = 1e-6)
   expect_equal(fits$fit$estimates$std.err, hand$se[[2]], tolerance = 1e-5)
+})
+
+test_that("an additive dose is stacked at sampling weights of survey scale", {
+  skip_on_cran()
+  skip_if_not_installed("mgcv")
+
+  # Survey weights often have a mean in the tens of thousands, and a dose can
+  # be recorded in units that make it large too. The penalized score of a fit
+  # made under such weights is a sum over the weights, so its rounding grows
+  # with them, and the check that the fit sits at its root has to read it per
+  # unit of weight to accept the same fit at every scale of the weights.
+  dat <- ipw_sampling_data
+  dat$a <- 1000 * dat$a
+  big <- 1e4 * dat$s
+
+  base <- ipw_sampling_dose_fit(
+    ipw_sampling_dose("gam", data = dat),
+    data = dat
+  )
+  scaled <- ipw_sampling_dose_fit(
+    ipw_sampling_dose("gam", data = dat, weights = big),
+    data = dat,
+    s = big
+  )
+  expect_equal(
+    scaled$fit$estimates$estimate,
+    base$fit$estimates$estimate,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    scaled$fit$estimates$std.err,
+    base$fit$estimates$std.err,
+    tolerance = 1e-5
+  )
+
+  # A numerator model reaches the same check, so an additive numerator fit under
+  # the same weights is stacked too.
+  fit_numerator <- function(s) {
+    dat$w_fit <- s
+    ps_mod <- ipw_sampling_dose("lm", data = dat, weights = s)
+    num_mod <- mgcv::gam(
+      a ~ s(x1),
+      data = dat,
+      weights = w_fit,
+      method = "REML"
+    )
+    ipw_sampling_dose_fit(
+      ps_mod,
+      data = dat,
+      s = s,
+      stabilize = num_mod,
+      outcome = y ~ a + x1
+    )
+  }
+  base <- fit_numerator(dat$s)
+  scaled <- fit_numerator(big)
+  expect_equal(
+    scaled$fit$estimates$estimate,
+    base$fit$estimates$estimate,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    scaled$fit$estimates$std.err,
+    base$fit$estimates$std.err,
+    tolerance = 1e-5
+  )
 })
 
 test_that("a sampling-weighted dose basis matches the hand sandwich", {
@@ -2286,6 +2364,88 @@ test_that("a dose numerator model fit with other case weights is refused", {
     )
   }
   expect_propensity_error(ipw(ps_mod, outcome_mod))
+})
+
+test_that("a numerator model under na.exclude is held to the case weights of the rows it kept", {
+  skip_on_cran()
+
+  # The numerator reads a covariate the propensity score model does not, with
+  # values missing from it, so the numerator model keeps fewer rows than the
+  # propensity score model and its case weights are the sampling weights of
+  # those rows alone. Padded to the frame both were fit to, they are the
+  # propensity score model's case weights wherever both have one, and the
+  # chain matches the one fit to the complete rows from the start.
+  dat <- ipw_sampling_data
+  dat$v <- dat$x1 + stats::rnorm(nrow(dat), sd = 0.5)
+  dat$v[c(5, 60, 222)] <- NA
+  dat$w_fit <- dat$s
+  complete <- dat[!is.na(dat$v), , drop = FALSE]
+
+  chains <- list(
+    dose = list(
+      ps = function(d) ipw_sampling_dose("lm", data = d, weights = d$s),
+      num = function(d, na.action) {
+        stats::lm(a ~ v, data = d, weights = w_fit, na.action = na.action)
+      },
+      outcome = y ~ a + v
+    ),
+    binary = list(
+      ps = function(d) ipw_sampling_ps(data = d, weights = d$s),
+      num = function(d, na.action) {
+        stats::glm(
+          z ~ v,
+          data = d,
+          weights = w_fit,
+          family = stats::quasibinomial(),
+          na.action = na.action,
+          control = stats::glm.control(epsilon = 1e-14, maxit = 100)
+        )
+      },
+      outcome = y ~ z + v
+    )
+  )
+
+  for (chain in chains) {
+    fit_chain <- function(d, na.action, .data = NULL) {
+      ps_mod <- chain$ps(d)
+      d$wts <- wt_ate(
+        ps_mod,
+        stabilize = chain$num(d, na.action),
+        .sampling_weights = d$s
+      )
+      outcome_mod <- stats::lm(chain$outcome, data = d, weights = wts)
+      ipw(ps_mod, outcome_mod, .data = .data)
+    }
+    padded <- fit_chain(dat, stats::na.exclude, .data = dat)
+    reference <- fit_chain(complete, stats::na.omit)
+
+    expect_equal(
+      padded$estimates$estimate,
+      reference$estimates$estimate,
+      tolerance = 1e-6
+    )
+    expect_equal(
+      padded$estimates$std.err,
+      reference$estimates$std.err,
+      tolerance = 1e-5
+    )
+  }
+})
+
+test_that("a numerator model fit to other rows is reported as that", {
+  dat <- ipw_sampling_data
+  dat$w_fit <- dat$s
+  num_mod <- stats::lm(a ~ x2, data = dat[-(1:5), ], weights = w_fit)
+
+  # Case weights over another set of rows are not case weights that disagree
+  # with the propensity score model's, so the report is about the rows.
+  expect_propensity_error(
+    check_ipw_numerator_model_weights(num_mod, ps_weights = dat$s)
+  )
+  expect_error(
+    check_ipw_numerator_model_weights(num_mod, ps_weights = dat$s),
+    class = "propensity_ipw_numerator_error"
+  )
 })
 
 # ---- dose rows the fits dropped ---------------------------------------------

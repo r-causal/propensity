@@ -2216,7 +2216,12 @@ test_that("a robust dose model is read with the sampling weights", {
   a <- sampling_data$a
   data <- sampling_data
   data$w_fit <- s
-  fit <- MASS::rlm(a ~ x1 + x2 + x3, data = data, weights = w_fit)
+  fit <- MASS::rlm(
+    a ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    wt.method = "case"
+  )
   mu <- as.numeric(fitted(fit))
 
   expect_equal(
@@ -2236,11 +2241,99 @@ test_that("a robust dose model is read with the sampling weights", {
     ignore_attr = TRUE
   )
   data$w_other <- rev(s)
-  other <- MASS::rlm(a ~ x1 + x2 + x3, data = data, weights = w_other)
+  other <- MASS::rlm(
+    a ~ x1 + x2 + x3,
+    data = data,
+    weights = w_other,
+    wt.method = "case"
+  )
   expect_error(
     wt_ate(other, .sampling_weights = s),
     class = "propensity_sampling_weights_model_error"
   )
+})
+
+test_that("a robust dose model reading its weights as inverse variances is refused", {
+  skip_if_not_installed("MASS")
+  s <- sampling_data$s
+  data <- sampling_data
+  data$w_fit <- s
+
+  # Under its default `wt.method = "inv.var"`, `rlm` reads its weights as
+  # inverse variances rather than as case weights, so its fit is not the one
+  # the sampling weights describe even though the weights are theirs.
+  fit <- MASS::rlm(a ~ x1 + x2 + x3, data = data, weights = w_fit)
+  expect_propensity_error(wt_ate(fit, .sampling_weights = s))
+  for (fn in list(wt_ate, wt_cens)) {
+    expect_error(
+      fn(fit, .sampling_weights = s),
+      class = "propensity_sampling_weights_model_error"
+    )
+  }
+  expect_identical(
+    condition_call_name(wt_ate(fit, .sampling_weights = s)),
+    "wt_ate"
+  )
+  named <- MASS::rlm(
+    a ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    wt.method = "inv.var"
+  )
+  expect_error(
+    wt_ate(named, .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+
+  # Weights of one are no weights at all, so the default reading of them is
+  # the case reading, and without sampling weights the fit is read as before.
+  data$w_one <- 1
+  ones <- MASS::rlm(a ~ x1 + x2 + x3, data = data, weights = w_one)
+  expect_equal(
+    as.numeric(wt_ate(ones, .sampling_weights = s)),
+    sw_marginal_normal(data$a, as.numeric(fitted(ones)), s),
+    tolerance = 1e-10,
+    ignore_attr = TRUE
+  )
+  expect_no_error(wt_ate(fit))
+})
+
+test_that("a zero-weight unit whose squared residual overflows leaves the spread finite", {
+  withr::local_seed(3)
+  n <- 50
+  mu <- 0.5 * rnorm(n)
+  a <- mu + rnorm(n)
+  s <- rexp(n) + 0.1
+  s[1] <- 0
+  a[1] <- 1e200
+
+  # The square of that unit's residual is infinite, and a weight of zero times
+  # an infinite value is undefined, so the unit is set aside before the
+  # weighted mean rather than multiplied by its weight.
+  expect_identical(sampling_weighted_mean(c(1, 4, Inf), c(1, 1, 0)), 2.5)
+  expect_identical(
+    sampling_weighted_mean(c(1, 4, NA), c(1, 1, 2)),
+    stats::weighted.mean(c(1, 4), c(1, 1))
+  )
+  expect_identical(sampling_weighted_mean(c(1, 4, NA)), 2.5)
+
+  for (setting in list(
+    list(),
+    list(stabilize = FALSE),
+    list(.density = "laplace"),
+    list(.density = dens_t(df = 4))
+  )) {
+    w <- rlang::exec(wt_ate, mu, a, !!!setting, .sampling_weights = s)
+    rest <- rlang::exec(
+      wt_ate,
+      mu[-1],
+      a[-1],
+      !!!setting,
+      .sampling_weights = s[-1]
+    )
+    expect_identical(as.numeric(w[[1]]), 0)
+    expect_equal(as.numeric(w[-1]), as.numeric(rest), tolerance = 1e-12)
+  }
 })
 
 test_that("a numerator model under na.exclude reads its own rows with s", {
