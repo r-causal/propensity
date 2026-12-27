@@ -252,6 +252,13 @@
 
 ## Minor improvements and fixes
 
+* Combining calibrated scores, or weights built from them, compares the fitted
+  calibration (the temperature, the multinomial coefficients, or the isotonic
+  floors) as well as the method and smoothing. Scores of two different fits no
+  longer combine silently under the first one's record: `c()` and row binds
+  warn and return plain numbers, and a cast or an assignment, including one
+  into a `ps_calib_matrix`, is refused.
+
 * `ps_trim()` trims truncated scores, and `ps_trunc()` truncates trimmed
   scores, where both previously failed. The result carries only the last
   modification's record.

@@ -245,3 +245,13 @@
       x `.propensity` holds one column of scores for each level of a categorical exposure.
       i Use "temperature", "multinomial", or "isoreg" for a matrix of scores.
 
+# the warning for differently fitted calibrations names the disagreement
+
+    Code
+      out <- vctrs::vec_c(as.data.frame(fits$first)$a, as.data.frame(fits$second)$a)
+    Condition <propensity_coercion_warning>
+      Warning in `vec_ptype2.ps_calib.ps_calib()`:
+      Converting ps_calib to numeric: different calibration parameters
+      i Metadata cannot be preserved when combining incompatible objects
+      i Use identical objects or explicitly cast to numeric to avoid this warning
+

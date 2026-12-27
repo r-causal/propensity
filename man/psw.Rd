@@ -211,7 +211,8 @@ curve the scores were calibrated with rather than any position, the
 categorical attributes name exposure levels, and the exposure records
 describe the exposure rather than any unit, so all of them carry by the
 agreement rule above: two calibration records agree when they name the same
-method and smoothing.
+method and smoothing and, for a matrix of scores, the same fitted
+temperature, coefficients, or floors, up to numerical tolerance.
 
 \code{c()} of a single \code{psw} returns it unchanged, with every record. A combine
 through vctrs drops the positional records even when it is handed a single

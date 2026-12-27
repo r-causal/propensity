@@ -140,8 +140,13 @@ floor of each column, named by level), \code{is_matrix = TRUE},
 and \code{n_obs}, the number of rows. A subset of its rows keeps the class;
 \code{\link[=as.data.frame]{as.data.frame()}} and \code{tibble::as_tibble()} return one \code{ps_calib} column
 per level, carrying the same metadata, which the weight functions read as
-they read the matrix. \code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_trim]{ps_trim()}} accept it and record
-that the scores were calibrated.
+they read the matrix. Calibrated scores keep their metadata through \code{\link[=c]{c()}},
+row binds, and assignment only when the pieces share the method and the
+fitted parameters, compared up to numerical tolerance; otherwise \code{\link[=c]{c()}} and
+row binds warn and return plain numbers, assignment is refused, and
+\code{\link[base:rbind]{base::rbind()}} or \code{\link[base:cbind]{base::cbind()}} of the matrices returns a plain matrix.
+\code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_trim]{ps_trim()}} accept it and record that the scores were
+calibrated.
 
 Use \code{\link[=is_ps_calibrated]{is_ps_calibrated()}} to test whether an object has been calibrated.
 }

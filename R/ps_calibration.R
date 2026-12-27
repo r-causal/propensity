@@ -344,8 +344,13 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   and `n_obs`, the number of rows. A subset of its rows keeps the class;
 #'   [as.data.frame()] and `tibble::as_tibble()` return one `ps_calib` column
 #'   per level, carrying the same metadata, which the weight functions read as
-#'   they read the matrix. [ps_trunc()] and [ps_trim()] accept it and record
-#'   that the scores were calibrated.
+#'   they read the matrix. Calibrated scores keep their metadata through [c()],
+#'   row binds, and assignment only when the pieces share the method and the
+#'   fitted parameters, compared up to numerical tolerance; otherwise [c()] and
+#'   row binds warn and return plain numbers, assignment is refused, and
+#'   [base::rbind()] or [base::cbind()] of the matrices returns a plain matrix.
+#'   [ps_trunc()] and [ps_trim()] accept it and record that the scores were
+#'   calibrated.
 #'
 #'   Use [is_ps_calibrated()] to test whether an object has been calibrated.
 #'
@@ -1946,14 +1951,36 @@ ps_calib_compare <- function(e1, e2, call = rlang::caller_env()) {
   args[[1]] != args[[2]]
 }
 
-# How a calibration is described: the curve it was fit with and whether that
-# curve was smoothed. A `ps_calib` carries no positional record, so this is the
-# whole of its metadata, and it is read through one helper so that the combine
-# and the cast compare the same thing.
+# How a calibration is described: the curve it was fit with, whether that curve
+# was smoothed, and, for a matrix of scores, what the fit found: the
+# temperature, the coefficients of the multinomial model, or the floor of each
+# column. Two calibrations that share a method can still have fitted different
+# curves, and the scores of one are not described by the record of the other.
+# The count of rows is left out, since row subsets of one fit hold different
+# numbers of rows and are still calibrated by the same curve. A `ps_calib`
+# carries no positional record, so these fields are the whole of what it
+# describes, and they are read through one helper so that the combine, the
+# cast, the assignment into a matrix, and the combine of weights compare the
+# same thing.
 calib_parameters <- function(meta) {
-  fields <- c("method", "smooth")
+  fields <- c("method", "smooth", "temperature", "coefficients", "floors")
 
   rlang::set_names(lapply(fields, function(field) meta[[field]]), fields)
+}
+
+# The fitted parameters are numbers an optimizer returned, so two records of one
+# fit can disagree in the last bits after a round trip through storage or
+# arithmetic. Each field is compared up to the tolerance of `all.equal()`, which
+# still tells a different method, smoothing, or fit apart.
+calib_parameters_agree <- function(x, y) {
+  x <- calib_parameters(x)
+  y <- calib_parameters(y)
+
+  all(vapply(
+    names(x),
+    function(field) isTRUE(all.equal(x[[field]], y[[field]])),
+    logical(1)
+  ))
 }
 
 #' @export
@@ -1962,7 +1989,7 @@ vec_ptype2.ps_calib.ps_calib <- function(x, y, ...) {
   y_meta <- ps_calib_meta(y)
 
   # Check if calibration parameters match
-  if (!identical(calib_parameters(x_meta), calib_parameters(y_meta))) {
+  if (!calib_parameters_agree(x_meta, y_meta)) {
     warn_incompatible_metadata(
       x,
       y,
@@ -2002,7 +2029,7 @@ vec_cast.ps_calib.ps_calib <- function(x, to, ...) {
   x_meta <- ps_calib_meta(x)
   to_meta <- ps_calib_meta(to)
 
-  if (!identical(calib_parameters(x_meta), calib_parameters(to_meta))) {
+  if (!calib_parameters_agree(x_meta, to_meta)) {
     vctrs::stop_incompatible_cast(
       x,
       to,
@@ -2245,6 +2272,29 @@ as_tibble.ps_calib_matrix <- function(x, ...) {
   meta <- ps_calib_meta(x)
   meta$n_obs <- nrow(result)
   new_ps_calib(result, ps_calib_meta = meta)
+}
+
+# Assigning into a calibrated score matrix replaces some scores of one fit, so
+# what is assigned must be scores of that fit or plain values. Scores carrying
+# the record of another calibration would leave the matrix describing a fit some
+# of its rows were never calibrated by, so they are refused as a vctrs cast
+# between the two would refuse them, naming what disagrees.
+#' @export
+`[<-.ps_calib_matrix` <- function(x, i, j, ..., value) {
+  if (
+    inherits(value, "ps_calib") &&
+      !calib_parameters_agree(ps_calib_meta(value), ps_calib_meta(x))
+  ) {
+    vctrs::stop_incompatible_cast(
+      value,
+      x,
+      x_arg = "",
+      to_arg = "",
+      details = "different calibration parameters"
+    )
+  }
+
+  NextMethod()
 }
 
 # Transformed scores are no longer propensity scores, so arithmetic,
