@@ -1729,3 +1729,164 @@ test_that("a separated multinomial fit stopped at the iteration limit says so in
     1
   )
 })
+
+# Fitted multinomial models of three or more levels ---------------------------
+
+# A `nnet::multinom()` fit of three or more levels reports one column of fitted
+# probabilities per level, and is calibrated on the matrix path with the
+# exposure read off the fit. The tests pin that the result is the calibration
+# of the fitted matrix against that exposure, under the matrix defaults and
+# refusals, and that recalibrating the fit's own in-sample probabilities with
+# temperature scaling or the multinomial model, which return them essentially
+# unchanged, is announced as such.
+calib_multinom_data <- function(n = 300, k = 3, seed = 20251226) {
+  withr::local_seed(seed)
+  x1 <- stats::rnorm(n)
+  x2 <- stats::rnorm(n)
+  slopes <- rbind(
+    c(0.9, -0.7, 0.4)[seq_len(k - 1)],
+    c(-0.5, 0.8, -0.6)[seq_len(k - 1)]
+  )
+  truth <- calib_softmax(cbind(0, cbind(x1, x2) %*% slopes))
+  level_names <- letters[seq_len(k)]
+  cumulative <- t(apply(truth, 1, cumsum))
+  data.frame(
+    x1 = x1,
+    x2 = x2,
+    trt = factor(
+      level_names[
+        1 + rowSums(stats::runif(n) > cumulative[, -k, drop = FALSE])
+      ],
+      levels = level_names
+    )
+  )
+}
+
+calib_multinom_fit <- function(dat) {
+  nnet::multinom(trt ~ x1 + x2, data = dat, trace = FALSE)
+}
+
+test_that("a multinomial fit of three or more levels is calibrated as the matrix it fits", {
+  skip_if_not_installed("nnet")
+  for (k in c(3, 4)) {
+    dat <- calib_multinom_data(k = k)
+    fit <- calib_multinom_fit(dat)
+    scores <- stats::fitted(fit)
+
+    for (method in c("temperature", "multinomial", "isoreg")) {
+      from_model <- ps_calibrate(fit, method = method)
+      expect_s3_class(
+        from_model,
+        c("ps_calib_matrix", "ps_calib", "matrix"),
+        exact = TRUE
+      )
+      expect_identical(
+        from_model,
+        ps_calibrate(scores, dat$trt, method = method)
+      )
+    }
+    expect_identical(
+      ps_calibrate(fit),
+      ps_calibrate(fit, method = "temperature")
+    )
+    expect_identical(
+      ps_calibrate(fit, .exposure = dat$trt, method = "isoreg"),
+      ps_calibrate(scores, dat$trt, method = "isoreg")
+    )
+  }
+})
+
+test_that("weights from a calibrated multinomial fit are calibrated weights", {
+  skip_if_not_installed("nnet")
+  dat <- calib_multinom_data()
+  calibrated <- ps_calibrate(calib_multinom_fit(dat), method = "isoreg")
+
+  weights <- wt_ate(calibrated, .exposure = dat$trt)
+
+  expect_true(is_ps_calibrated(weights))
+  expect_identical(estimand(weights), "ate; calibrated")
+})
+
+# The in-sample fit of a multinomial logit with an intercept satisfies the score
+# equations that put the fitted temperature at 1, and its log ratios lie inside
+# the family the multinomial calibration fits, so both return it up to the
+# tolerance at which the two fits stop.
+test_that("recalibrating a multinomial fit's own probabilities returns them nearly unchanged", {
+  skip_if_not_installed("nnet")
+  for (k in c(3, 4)) {
+    dat <- calib_multinom_data(k = k)
+    fit <- calib_multinom_fit(dat)
+    scores <- stats::fitted(fit)
+
+    temperature <- ps_calibrate(fit, method = "temperature")
+    expect_lt(abs(ps_calib_meta(temperature)$temperature - 1), 1e-3)
+    expect_lt(max(abs(calib_values(temperature) - scores)), 1e-3)
+
+    multinomial <- ps_calibrate(fit, method = "multinomial")
+    expect_lt(max(abs(calib_values(multinomial) - scores)), 1e-3)
+  }
+})
+
+test_that("recalibrating a multinomial fit's own probabilities is announced", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = FALSE)
+  dat <- calib_multinom_data()
+  fit <- calib_multinom_fit(dat)
+  notices <- function(method) {
+    messages <- testthat::capture_messages(
+      ps_calibrate(fit, .exposure = dat$trt, method = method)
+    )
+    grep("in-sample", messages, value = TRUE)
+  }
+
+  expect_length(notices("temperature"), 1)
+  expect_length(notices("multinomial"), 1)
+  expect_length(notices("isoreg"), 0)
+  expect_silent(
+    suppressMessages(ps_calibrate(fit, .exposure = dat$trt))
+  )
+  expect_snapshot(out <- ps_calibrate(fit, .exposure = dat$trt))
+  expect_snapshot(
+    out <- ps_calibrate(fit, .exposure = dat$trt, method = "multinomial")
+  )
+})
+
+test_that("a multinomial fit of three or more levels refuses what the matrix path refuses", {
+  skip_if_not_installed("nnet")
+  fit <- calib_multinom_fit(calib_multinom_data())
+
+  expect_identical(
+    calib_refusal(ps_calibrate(fit, method = "logistic")),
+    list(class = "propensity_method_error", call = "ps_calibrate")
+  )
+  expect_identical(
+    calib_refusal(ps_calibrate(fit, smooth = FALSE)),
+    list(class = "propensity_unsupported_arg_error", call = "ps_calibrate")
+  )
+  expect_identical(
+    calib_refusal(ps_calibrate(fit, .focal_level = "a")),
+    list(class = "propensity_unsupported_arg_error", call = "ps_calibrate")
+  )
+  expect_propensity_error(ps_calibrate(fit, method = "logistic"))
+})
+
+# A refused call has nothing to announce, so the exposure the fit would have
+# been read for is not announced before the refusal.
+test_that("a refused multinomial fit of three or more levels announces nothing first", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = FALSE)
+  fit <- calib_multinom_fit(calib_multinom_data())
+
+  expect_no_message(
+    expect_error(
+      ps_calibrate(fit, method = "logistic"),
+      class = "propensity_method_error"
+    )
+  )
+  expect_no_message(
+    expect_error(
+      ps_calibrate(fit, smooth = TRUE),
+      class = "propensity_unsupported_arg_error"
+    )
+  )
+})

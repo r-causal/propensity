@@ -1687,10 +1687,10 @@ test_that("ps_calibrate() names the propensity scores it was not given", {
 # `ps_calibrate()` reads a fitted propensity score model the way the weight
 # functions read one: the scores come off the fit, and so does the exposure,
 # which calibration always needs, unless the caller names an exposure of their
-# own. Calibration reads one score per observation, so a binomial fit and a
-# two-level multinomial fit are what it accepts; a multinomial fit of three or
-# more levels reports one column per level and is refused as a model of
-# something calibration has no reading for.
+# own. A binomial fit and a two-level multinomial fit report one score per
+# observation and are read on the binary path. A multinomial fit of three or
+# more levels reports one column per level and is calibrated on the matrix
+# path, which the categorical calibration tests pin.
 
 calib_model_data <- local({
   set.seed(20250930)
@@ -1721,10 +1721,6 @@ calib_model_data <- local({
 
 calib_binary_fit <- function() {
   glm(z ~ x1 + x2, data = calib_model_data, family = binomial())
-}
-
-calib_categorical_fit <- function() {
-  nnet::multinom(trt ~ x1 + x2, data = calib_model_data, trace = FALSE)
 }
 
 calib_two_level_fit <- function() {
@@ -1782,16 +1778,6 @@ test_that("ps_calibrate() reads a two-level multinomial fit on the binary path",
   )
 })
 
-test_that("ps_calibrate() refuses a multinomial fit of three or more levels", {
-  skip_on_cran()
-  skip_if_not_installed("nnet")
-
-  expect_error(
-    ps_calibrate(calib_categorical_fit(), smooth = FALSE),
-    class = "propensity_model_family_error"
-  )
-})
-
 test_that("ps_calibrate() refuses a fit it cannot read propensity scores from", {
   skip_on_cran()
   linear <- lm(z ~ x1 + x2, data = calib_model_data)
@@ -1819,13 +1805,6 @@ test_that("ps_calibrate() names the class of a fit it has no reading for", {
       smooth = FALSE
     )
   )
-})
-
-test_that("ps_calibrate() reports a multinomial fit of too many levels", {
-  skip_on_cran()
-  skip_if_not_installed("nnet")
-
-  expect_propensity_error(ps_calibrate(calib_categorical_fit(), smooth = FALSE))
 })
 
 # A missing exposure used to be reported by R against the argument it could not

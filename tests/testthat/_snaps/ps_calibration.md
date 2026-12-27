@@ -102,16 +102,6 @@
       Error in `ps_calibrate()`:
       ! No method for objects of class lm
 
-# ps_calibrate() reports a multinomial fit of too many levels
-
-    Code
-      expr
-    Condition <propensity_model_family_error>
-      Error in `ps_calibrate()`:
-      ! Calibration reads one propensity score for each unit.
-      x `.propensity` was fit to 3 levels ("a", "b", and "c"), so it fits one probability for each level rather than one for each unit.
-      i Calibrate a matrix of out-of-fold predicted probabilities, one column per level, against the exposure instead.
-
 # ps_calibrate() names the exposure it was not given
 
     Code
