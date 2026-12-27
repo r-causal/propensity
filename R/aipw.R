@@ -9,25 +9,60 @@
 #' errors that account for both models having been estimated.
 #'
 #' The method here takes a binomial [stats::glm()] propensity score model of a
-#' binary exposure and estimates the average treatment effect, `"ate"`. A
-#' binary outcome returns the risk difference, log risk ratio, and log odds
-#' ratio, and a continuous outcome returns the difference in means, in the same
-#' table [ipw()] returns.
+#' binary exposure and estimates any of the estimands [ipw()] estimates for one:
+#' the average treatment effect (`"ate"`), the average treatment effect among
+#' the treated (`"att"`) or the untreated (`"atu"`), and the effects in the
+#' overlap (`"ato"`), matching (`"atm"`), and entropy (`"entropy"`)
+#' populations. A binary outcome returns the risk difference, log risk ratio,
+#' and log odds ratio, and a continuous outcome returns the difference in
+#' means, in the same table [ipw()] returns.
 #'
 #' @details
-#' For each exposure level `a`, the estimator adds to the outcome model's mean
-#' prediction under `a` the weighted mean of its residuals among the units
-#' observed at `a`:
+#' For each exposure level `a`, the estimator averages the outcome model's
+#' prediction under `a` over the estimand's target population, and adds the
+#' weighted mean of its residuals among the units observed at `a`:
 #'
-#' \deqn{\hat\mu_a = \frac{1}{n}\sum_i \hat m_a(x_i) +
+#' \deqn{\hat\mu_a = \frac{\sum_i h_i \hat m_a(x_i)}{\sum_i h_i} +
 #'   \frac{\sum_i w_{a,i} (y_i - \hat m_a(x_i))}{\sum_i w_{a,i}},}
 #'
-#' with \eqn{w_{1,i} = z_i / e_i} and \eqn{w_{0,i} = (1 - z_i) / (1 - e_i)},
-#' where \eqn{e_i} is the fitted propensity score and \eqn{\hat m_a} the outcome
-#' model's prediction with the exposure set to `a`. The residual mean is
-#' normalized by the sum of the weights rather than by the sample size, so each
-#' arm's correction is a weighted mean (the Hajek form). The estimate is
-#' consistent when either model is correctly specified.
+#' where \eqn{e_i} is the fitted propensity score, \eqn{z_i} the exposure,
+#' \eqn{\hat m_a} the outcome model's prediction with the exposure set to `a`,
+#' \eqn{h_i} the weight that defines the target population, and
+#' \eqn{w_{a,i}} the weight of a unit's residual in arm `a`:
+#'
+#' - `"ate"`: \eqn{h_i = 1}, \eqn{w_{1,i} = z_i / e_i}, and
+#'   \eqn{w_{0,i} = (1 - z_i) / (1 - e_i)}.
+#' - `"att"`: \eqn{h_i = z_i}, \eqn{w_{1,i} = z_i}, and
+#'   \eqn{w_{0,i} = (1 - z_i) e_i / (1 - e_i)}.
+#' - `"atu"`: \eqn{h_i = 1 - z_i}, \eqn{w_{1,i} = z_i (1 - e_i) / e_i}, and
+#'   \eqn{w_{0,i} = 1 - z_i}.
+#' - `"ato"`, `"atm"`, and `"entropy"`: \eqn{h_i = h(e_i)}, with
+#'   \eqn{h(e) = e(1 - e)}, \eqn{\min(e, 1 - e)}, and
+#'   \eqn{-e \log e - (1 - e) \log(1 - e)} respectively,
+#'   \eqn{w_{1,i} = z_i h(e_i) / e_i}, and
+#'   \eqn{w_{0,i} = (1 - z_i) h(e_i) / (1 - e_i)}. These are the augmented
+#'   balancing-weight estimators of Mao, Li, and Greene (2019).
+#'
+#' The arm weights are the weights [wt_ate()], [wt_att()], [wt_atu()],
+#' [wt_ato()], [wt_atm()], and [wt_entropy()] build, split by arm. The residual
+#' mean is normalized by the sum of the weights rather than by the sample size,
+#' so each arm's correction is a weighted mean (the Hajek form).
+#'
+#' The `"att"` and `"atu"` take their sample form: the predictions are averaged
+#' over the focal units observed, and the focal arm's mean is its observed mean.
+#' The focal group of the `"att"` is the second level of the exposure, as in
+#' [ipw()], and that of the `"atu"` the first; relevel the exposure and refit
+#' both models to target the other group. Some software uses the tilt
+#' \eqn{h_i = e_i} for the `"att"` instead, which standardizes to the same
+#' population in expectation but gives a different estimate in a given sample.
+#'
+#' The `"ate"`, `"att"`, and `"atu"` estimates are consistent when either model
+#' is correctly specified. The target population of the `"ato"`, `"atm"`, and
+#' `"entropy"` is itself defined by the propensity score, so the estimate is
+#' consistent for that estimand when the propensity score model is correct;
+#' when only the outcome model is, it estimates the effect averaged over the
+#' tilt of the fitted propensity scores, the population the fitted model
+#' defines.
 #'
 #' The outcome model must contain the exposure. A model with an exposure
 #' interaction on every covariate, such as `y ~ z * (x1 + x2)`, is equivalent to
@@ -39,7 +74,13 @@
 #' estimating equations: the propensity score model's score, the outcome
 #' model's score, the augmented means, and the contrasts, solved together with
 #' deli. The propensity score model is stacked with the link it was fit with:
-#' logit, probit, or cloglog.
+#' logit, probit, or cloglog. The tilt and the arm weights are recomputed from
+#' the propensity score model's coefficients in every evaluation, so the
+#' variance accounts for the estimated target population as well as the
+#' estimated weights. The `"atm"` tilt \eqn{\min(e, 1 - e)} is not
+#' differentiable at a propensity score of 0.5; as in [ipw()], deli's central
+#' finite difference straddles the kink there and averages the one-sided
+#' slopes, which matters only when many observations sit at exactly 0.5.
 #'
 #' To estimate on a trimmed sample, trim the propensity scores with [ps_trim()]
 #' and fit both models to the rows the trimming keeps, which is the refit
@@ -62,7 +103,8 @@
 #'   cannot stand in for the outcome model's own model frame, which `aipw()`
 #'   reads to check that model's response and offset: an outcome model fit with
 #'   `model = FALSE` needs the data it was fit to still in reach.
-#' @param estimand The causal estimand. Only `"ate"` is supported.
+#' @param estimand The causal estimand: `"ate"` (the default), `"att"`,
+#'   `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. See Details.
 #' @param conf_level Confidence level for intervals. Default is `0.95`.
 #' @param effects The presentation mode of the result, as in [ipw()]:
 #'   `"marginal"` (the default) reports the augmented effect estimates, and
@@ -91,7 +133,7 @@
 #' reached errors with
 #' class `propensity_ipw_data_error`. A `.data` whose rows are not the ones the models
 #' were fit to errors with class `propensity_aipw_data_mismatch_error`. An
-#' estimand other than `"ate"` errors with class
+#' `estimand` that names none of the supported estimands errors with class
 #' `propensity_aipw_estimand_error`, and a `conf_level` that is not a single
 #' number strictly between 0 and 1 with class
 #' `propensity_aipw_conf_level_error`.
@@ -119,6 +161,16 @@
 #' outcome_mod <- lm(y ~ z * x1, data = dat)
 #'
 #' aipw(ps_mod, outcome_mod)
+#'
+#' # The average treatment effect among the treated, and in the overlap
+#' # population.
+#' aipw(ps_mod, outcome_mod, estimand = "att")
+#' aipw(ps_mod, outcome_mod, estimand = "ato")
+#'
+#' @references
+#' Mao H, Li L, Greene T. Propensity score weighting analysis and treatment
+#' effect discovery. *Statistical Methods in Medical Research*.
+#' 2019;28(8):2439--2454. \doi{10.1177/0962280218781171}
 #'
 #' @seealso [ipw()] for the weighted-regression estimator, and [ps_trim()] and
 #'   [ps_refit()] for trimming the sample first.
@@ -215,33 +267,17 @@ aipw.default <- function(
 
 # ---- checks -------------------------------------------------------------------
 
-# The estimands the augmented estimator is written for. The arm weights and the
-# tilt each one needs are in `aipw_binary_arms()`, which an estimand has to be
-# added to before it can be added here.
-aipw_estimands <- "ate"
+# The estimands the augmented estimator is written for, the ones `ipw()`
+# estimates for a binary exposure. The arm weights and the tilt each one needs
+# are in `aipw_binary_arms()`.
+aipw_estimands <- c("ate", "att", "atu", "atm", "ato", "entropy")
 
-# Read `estimand` as one of the supported estimands. An estimand `ipw()` knows
-# but this estimator does not yet support is a different report from a value
-# that names no estimand at all, since the first has a remedy in `ipw()`.
+# Read `estimand` as one of the supported estimands.
 check_aipw_estimand <- function(estimand, call = rlang::caller_env()) {
   spelled <- rlang::is_string(estimand)
 
   if (spelled && estimand %in% aipw_estimands) {
     return(estimand)
-  }
-
-  if (spelled && estimand %in% ipw_estimands) {
-    weight_fn <- paste0("wt_", estimand)
-    abort(
-      c(
-        "{.fun aipw} does not yet support the {.val {estimand}} estimand.",
-        i = "Supported estimands: {.val {aipw_estimands}}.",
-        i = "{.fun ipw} estimates the {.val {estimand}} from an outcome model \\
-        weighted with {.fun {weight_fn}}."
-      ),
-      error_class = "propensity_aipw_estimand_error",
-      call = call
-    )
   }
 
   found <- if (spelled) {
@@ -837,22 +873,41 @@ aipw_spec_binary <- function(
 # ---- estimating equations -----------------------------------------------------
 
 # The quantities an estimand standardizes and augments with, as functions of
-# the propensity scores `e` and the 0/1 exposure `z`. `tilt` is the h(e) the
+# the propensity scores `e` and the 0/1 exposure `z`. `tilt` is the h the
 # outcome model's predictions are averaged over, with `NULL` standing for the
 # constant one, and `w1` and `w0` are the weights each arm's residuals are
 # averaged with. Each arm's mean is then
 #
 #   mu_a = sum(h m_a) / sum(h) + sum(w_a (y - m_a)) / sum(w_a).
 #
-# For the ate the tilt is one and the arm weights are the inverse probability
-# weights of the arm a unit was observed in.
+# The arm weights are the estimand's balancing weights, h(e) / e for an exposed
+# unit and h(e) / (1 - e) for an unexposed one, read from the registry `ipw()`
+# weights with, and the tilt of the ato, atm, and entropy is the h(e) from
+# `ps_tilt_binary()`, so neither can drift from the definitions the weights use.
+# The atm tilt `pmin(e, 1 - e)` has a kink at 0.5, which the stack carries as
+# `ipw()` does: deli's central difference straddles it and averages the two
+# one-sided slopes.
+#
+# The att and atu take their sample form. Their tilt is the focal arm's
+# indicator rather than e or 1 - e, so the predictions are averaged over the
+# focal units actually observed, and the focal arm's mean reduces to its
+# observed mean: its weights are its own indicator, the same predictions are
+# added and subtracted, and only the outcomes remain. The tilt h = e that the
+# att's weights carry standardizes to the same population in expectation, and
+# is what some other software stacks instead.
 aipw_binary_arms <- function(estimand) {
-  switch(
-    estimand,
-    ate = function(e, z) {
-      list(tilt = NULL, w1 = z / e, w0 = (1 - z) / (1 - e))
+  weight_fn <- ipw_binary_weight_fn(estimand)
+
+  function(e, z) {
+    tilt_e <- if (identical(estimand, "ate")) {
+      NULL
+    } else {
+      ps_tilt_binary(e, estimand)
     }
-  )
+    tilt <- switch(estimand, ate = NULL, att = z, atu = 1 - z, tilt_e)
+    w <- weight_fn(e, z, list(tilt = tilt_e))
+    list(tilt = tilt, w1 = z * w, w0 = (1 - z) * w)
+  }
 }
 
 # The plug-in solution of the augmented stack, from the fitted models alone: the

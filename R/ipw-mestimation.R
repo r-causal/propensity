@@ -3510,7 +3510,6 @@ ipw_mestimation_estimates <- function(
 ) {
   co <- stats::coef(fit)
   vc <- stats::vcov(fit)
-  se <- sqrt(diag(vc))
 
   # A coefficient-shaped surface reports coefficients of the marginal structural
   # model, addressed by their outcome-block theta positions; the cell-shaped
@@ -3550,7 +3549,11 @@ ipw_mestimation_estimates <- function(
     contrast = contrast,
     group = group,
     estimate = unname(co[idx]),
-    std.err = unname(se[idx]),
+    # Only the reported rows' variances are read. A parameter the table does
+    # not report can be fixed by the others, such as the residual mean of an
+    # arm whose outcome model fits it exactly, and its variance is then zero up
+    # to a rounding error of either sign.
+    std.err = unname(sqrt(diag(vc)[idx])),
     conf_level = conf_level
   )
 

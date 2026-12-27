@@ -48,7 +48,8 @@ cannot stand in for the outcome model's own model frame, which \code{aipw()}
 reads to check that model's response and offset: an outcome model fit with
 \code{model = FALSE} needs the data it was fit to still in reach.}
 
-\item{estimand}{The causal estimand. Only \code{"ate"} is supported.}
+\item{estimand}{The causal estimand: \code{"ate"} (the default), \code{"att"},
+\code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. See Details.}
 
 \item{conf_level}{Confidence level for intervals. Default is \code{0.95}.}
 
@@ -75,28 +76,64 @@ model's residuals with them, and reports the causal effect with standard
 errors that account for both models having been estimated.
 
 The method here takes a binomial \code{\link[stats:glm]{stats::glm()}} propensity score model of a
-binary exposure and estimates the average treatment effect, \code{"ate"}. A
-binary outcome returns the risk difference, log risk ratio, and log odds
-ratio, and a continuous outcome returns the difference in means, in the same
-table \code{\link[=ipw]{ipw()}} returns.
+binary exposure and estimates any of the estimands \code{\link[=ipw]{ipw()}} estimates for one:
+the average treatment effect (\code{"ate"}), the average treatment effect among
+the treated (\code{"att"}) or the untreated (\code{"atu"}), and the effects in the
+overlap (\code{"ato"}), matching (\code{"atm"}), and entropy (\code{"entropy"})
+populations. A binary outcome returns the risk difference, log risk ratio,
+and log odds ratio, and a continuous outcome returns the difference in
+means, in the same table \code{\link[=ipw]{ipw()}} returns.
 
 The \code{default} method refuses a \code{wt_mod} of any other class with an error of
 class \code{propensity_method_error}.
 }
 \details{
-For each exposure level \code{a}, the estimator adds to the outcome model's mean
-prediction under \code{a} the weighted mean of its residuals among the units
-observed at \code{a}:
+For each exposure level \code{a}, the estimator averages the outcome model's
+prediction under \code{a} over the estimand's target population, and adds the
+weighted mean of its residuals among the units observed at \code{a}:
 
-\deqn{\hat\mu_a = \frac{1}{n}\sum_i \hat m_a(x_i) +
+\deqn{\hat\mu_a = \frac{\sum_i h_i \hat m_a(x_i)}{\sum_i h_i} +
   \frac{\sum_i w_{a,i} (y_i - \hat m_a(x_i))}{\sum_i w_{a,i}},}
 
-with \eqn{w_{1,i} = z_i / e_i} and \eqn{w_{0,i} = (1 - z_i) / (1 - e_i)},
-where \eqn{e_i} is the fitted propensity score and \eqn{\hat m_a} the outcome
-model's prediction with the exposure set to \code{a}. The residual mean is
-normalized by the sum of the weights rather than by the sample size, so each
-arm's correction is a weighted mean (the Hajek form). The estimate is
-consistent when either model is correctly specified.
+where \eqn{e_i} is the fitted propensity score, \eqn{z_i} the exposure,
+\eqn{\hat m_a} the outcome model's prediction with the exposure set to \code{a},
+\eqn{h_i} the weight that defines the target population, and
+\eqn{w_{a,i}} the weight of a unit's residual in arm \code{a}:
+\itemize{
+\item \code{"ate"}: \eqn{h_i = 1}, \eqn{w_{1,i} = z_i / e_i}, and
+\eqn{w_{0,i} = (1 - z_i) / (1 - e_i)}.
+\item \code{"att"}: \eqn{h_i = z_i}, \eqn{w_{1,i} = z_i}, and
+\eqn{w_{0,i} = (1 - z_i) e_i / (1 - e_i)}.
+\item \code{"atu"}: \eqn{h_i = 1 - z_i}, \eqn{w_{1,i} = z_i (1 - e_i) / e_i}, and
+\eqn{w_{0,i} = 1 - z_i}.
+\item \code{"ato"}, \code{"atm"}, and \code{"entropy"}: \eqn{h_i = h(e_i)}, with
+\eqn{h(e) = e(1 - e)}, \eqn{\min(e, 1 - e)}, and
+\eqn{-e \log e - (1 - e) \log(1 - e)} respectively,
+\eqn{w_{1,i} = z_i h(e_i) / e_i}, and
+\eqn{w_{0,i} = (1 - z_i) h(e_i) / (1 - e_i)}. These are the augmented
+balancing-weight estimators of Mao, Li, and Greene (2019).
+}
+
+The arm weights are the weights \code{\link[=wt_ate]{wt_ate()}}, \code{\link[=wt_att]{wt_att()}}, \code{\link[=wt_atu]{wt_atu()}},
+\code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_atm]{wt_atm()}}, and \code{\link[=wt_entropy]{wt_entropy()}} build, split by arm. The residual
+mean is normalized by the sum of the weights rather than by the sample size,
+so each arm's correction is a weighted mean (the Hajek form).
+
+The \code{"att"} and \code{"atu"} take their sample form: the predictions are averaged
+over the focal units observed, and the focal arm's mean is its observed mean.
+The focal group of the \code{"att"} is the second level of the exposure, as in
+\code{\link[=ipw]{ipw()}}, and that of the \code{"atu"} the first; relevel the exposure and refit
+both models to target the other group. Some software uses the tilt
+\eqn{h_i = e_i} for the \code{"att"} instead, which standardizes to the same
+population in expectation but gives a different estimate in a given sample.
+
+The \code{"ate"}, \code{"att"}, and \code{"atu"} estimates are consistent when either model
+is correctly specified. The target population of the \code{"ato"}, \code{"atm"}, and
+\code{"entropy"} is itself defined by the propensity score, so the estimate is
+consistent for that estimand when the propensity score model is correct;
+when only the outcome model is, it estimates the effect averaged over the
+tilt of the fitted propensity scores, the population the fitted model
+defines.
 
 The outcome model must contain the exposure. A model with an exposure
 interaction on every covariate, such as \code{y ~ z * (x1 + x2)}, is equivalent to
@@ -108,7 +145,13 @@ The standard errors come from the empirical sandwich variance of the stacked
 estimating equations: the propensity score model's score, the outcome
 model's score, the augmented means, and the contrasts, solved together with
 deli. The propensity score model is stacked with the link it was fit with:
-logit, probit, or cloglog.
+logit, probit, or cloglog. The tilt and the arm weights are recomputed from
+the propensity score model's coefficients in every evaluation, so the
+variance accounts for the estimated target population as well as the
+estimated weights. The \code{"atm"} tilt \eqn{\min(e, 1 - e)} is not
+differentiable at a propensity score of 0.5; as in \code{\link[=ipw]{ipw()}}, deli's central
+finite difference straddles the kink there and averages the one-sided
+slopes, which matters only when many observations sit at exactly 0.5.
 
 To estimate on a trimmed sample, trim the propensity scores with \code{\link[=ps_trim]{ps_trim()}}
 and fit both models to the rows the trimming keeps, which is the refit
@@ -129,7 +172,7 @@ same class. A propensity score model fit with an offset errors with class
 reached errors with
 class \code{propensity_ipw_data_error}. A \code{.data} whose rows are not the ones the models
 were fit to errors with class \code{propensity_aipw_data_mismatch_error}. An
-estimand other than \code{"ate"} errors with class
+\code{estimand} that names none of the supported estimands errors with class
 \code{propensity_aipw_estimand_error}, and a \code{conf_level} that is not a single
 number strictly between 0 and 1 with class
 \code{propensity_aipw_conf_level_error}.
@@ -161,6 +204,16 @@ outcome_mod <- lm(y ~ z * x1, data = dat)
 
 aipw(ps_mod, outcome_mod)
 
+# The average treatment effect among the treated, and in the overlap
+# population.
+aipw(ps_mod, outcome_mod, estimand = "att")
+aipw(ps_mod, outcome_mod, estimand = "ato")
+
+}
+\references{
+Mao H, Li L, Greene T. Propensity score weighting analysis and treatment
+effect discovery. \emph{Statistical Methods in Medical Research}.
+2019;28(8):2439--2454. \doi{10.1177/0962280218781171}
 }
 \seealso{
 \code{\link[=ipw]{ipw()}} for the weighted-regression estimator, and \code{\link[=ps_trim]{ps_trim()}} and

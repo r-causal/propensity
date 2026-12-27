@@ -1,8 +1,10 @@
 # propensity (development version)
 
 * New `aipw()` method for a fitted binary propensity score model, an
-  augmented inverse probability weighted estimator of the `"ate"` that takes an
-  unweighted outcome model.
+  augmented inverse probability weighted estimator that takes an unweighted
+  outcome model. It estimates the `"ate"`, `"att"`, `"atu"`, `"ato"`, `"atm"`,
+  and `"entropy"`, the last three as the augmented balancing-weight estimators
+  of Mao, Li, and Greene (2019).
 
 # propensity 0.2.0
 

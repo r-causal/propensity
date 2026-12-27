@@ -83,16 +83,6 @@
       * ..1 = fx$dat
       i Did you forget to name an argument?
 
-# aipw() refuses the estimands it does not yet estimate
-
-    Code
-      expr
-    Condition <propensity_aipw_estimand_error>
-      Error in `aipw()`:
-      ! `aipw()` does not yet support the "att" estimand.
-      i Supported estimands: "ate".
-      i `ipw()` estimates the "att" from an outcome model weighted with `wt_att()`.
-
 # aipw() refuses an estimand that names none
 
     Code
@@ -101,7 +91,7 @@
       Error in `aipw()`:
       ! `estimand` must name an estimand `aipw()` supports.
       x "ace" is not one of them.
-      i Supported estimands: "ate".
+      i Supported estimands: "ate", "att", "atu", "atm", "ato", and "entropy".
 
 # aipw() refuses a weighting object that is not a model
 
