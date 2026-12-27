@@ -900,7 +900,9 @@ test_that("the seeds sit at the root of the sampling-weighted system", {
   # The system is seeded at the fits' own parameters and at the weighted means
   # they imply, so every row whose seed is computed rather than fit sits at its
   # root there. A mean seeded without the sampling weights would leave its row,
-  # and the stratum rows seeded beside it, away from zero.
+  # and the stratum rows seeded beside it, away from zero. The stabilized fits
+  # are read without strata, since a marginal stabilizer under `.by` is warned
+  # about on its own account; the att fits are read with them.
   expect_rows_at_root <- function(spec) {
     layout <- ipw_theta_layout(spec)
     sums <- rowSums(build_ipw_psi(spec, layout)(layout$init))
@@ -914,26 +916,22 @@ test_that("the seeds sit at the root of the sampling-weighted system", {
     expect_lt(max(abs(sums[computed])) / spec$n, 1e-10)
   }
 
-  binary_fits <- list(
-    ipw_sampling_fit("ate", formula = y ~ z * g + x1, stabilize = TRUE),
-    ipw_sampling_fit("att", formula = y ~ z * g + x1)
-  )
-  for (fits in binary_fits) {
-    expect_rows_at_root(ipw_spec_binary(
-      fits$ps_mod,
-      fits$outcome_mod,
-      .by = rlang::quo(g)
-    ))
-  }
+  stabilized <- ipw_sampling_fit("ate", formula = y ~ z + x1, stabilize = TRUE)
+  expect_rows_at_root(ipw_spec_binary(
+    stabilized$ps_mod,
+    stabilized$outcome_mod
+  ))
+  tilted <- ipw_sampling_fit("att", formula = y ~ z * g + x1)
+  expect_rows_at_root(ipw_spec_binary(
+    tilted$ps_mod,
+    tilted$outcome_mod,
+    .by = rlang::quo(g)
+  ))
 
   ps_mod <- ipw_sampling_multinom()
   dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$s)
-  outcome_mod <- lm(y ~ zm * g + x1, data = dat, weights = wts)
-  expect_rows_at_root(ipw_spec_categorical(
-    ps_mod,
-    outcome_mod,
-    .by = rlang::quo(g)
-  ))
+  outcome_mod <- lm(y ~ zm + x1, data = dat, weights = wts)
+  expect_rows_at_root(ipw_spec_categorical(ps_mod, outcome_mod))
 
   dat$wts <- wt_att(ps_mod, .focal_level = "b", .sampling_weights = dat$s)
   outcome_mod <- lm(y ~ zm * g + x1, data = dat, weights = wts)
@@ -970,6 +968,27 @@ test_that("a unit of sampling weight zero contributes zero where its factors are
   expect_false(anyNA(mat))
   expect_true(all(is.finite(mat)))
   expect_identical(unname(mat[, i]), rep(0, nrow(mat)))
+})
+
+test_that("the sampling-weight products are exactly zero at units of weight zero", {
+  # Within the stacked system the outcome rows built from the product weights
+  # are zeroed again by column, so a non-finite product there is caught twice.
+  # Each helper still owes its own zeros, and the weights the preflight rebuilds
+  # pass through the product alone.
+  expect_identical(
+    ipw_sampling_product(c(Inf, NaN, 2), c(0, 0, 3)),
+    c(0, 0, 6)
+  )
+
+  rows <- rbind(c(NaN, 1, Inf), c(-Inf, 2, 3))
+  expect_identical(
+    ipw_sampled_rows(rows, c(0, 1, 0)),
+    rbind(c(0, 1, 0), c(0, 2, 0))
+  )
+  expect_identical(
+    ipw_sampling_rows(rows, c(0, 2, 0)),
+    rbind(c(0, 2, 0), c(0, 4, 0))
+  )
 })
 
 test_that("a stratum whose units all have sampling weight zero is refused", {
