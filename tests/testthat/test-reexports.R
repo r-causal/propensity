@@ -69,3 +69,17 @@ test_that("propensity exports the pooling verb", {
 test_that("the exported pooling verb is the one causalgenerics owns", {
   expect_identical(propensity::pool_ipw, causalgenerics::pool_ipw)
 })
+
+# `aipw()` is the generic for the augmented estimator, and it belongs to
+# causalgenerics on the same terms `ipw()` does: a package supplying a method
+# for one weighting class writes the method for both generics against it.
+# Re-exporting it is what lets a user who has loaded only propensity call
+# `aipw()` on their models.
+
+test_that("propensity exports the augmented estimator's generic", {
+  expect_contains(getNamespaceExports("propensity"), "aipw")
+})
+
+test_that("the exported augmented generic is the one causalgenerics owns", {
+  expect_identical(propensity::aipw, causalgenerics::aipw)
+})
