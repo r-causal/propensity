@@ -223,15 +223,16 @@ unconstrained coefficient on every level's log score; here each level's
 coefficients on the log scores sum to zero, which leaves \code{K - 1} fewer
 parameters for an exposure of \code{K} levels. The model is fit by
 \code{nnet::multinom()} with at most 1000 iterations and a relative tolerance of
-\code{1e-10}, and a fit that stops at the iteration limit is reported with a
-warning of class \code{propensity_convergence_warning}. Scores that separate the
-exposure levels almost perfectly have no finite fit. When the fit's
-negative log-likelihood, the criterion \code{nnet::multinom()} minimizes, falls
-below the absolute tolerance at which it stops, \code{1e-4}, the scores separate
-the levels, and the result is returned with a warning of class
-\code{propensity_convergence_warning}. A fit that is not separated can still
-return a calibrated score within \code{1e-8} of 0 or 1, which is reported with a
-warning of the same class. When a calibrated score rounds to 0 or 1, the
+\code{1e-10}. Scores that separate the exposure levels almost perfectly have no
+finite fit. When the fit's negative log-likelihood, the criterion
+\code{nnet::multinom()} minimizes, falls below the absolute tolerance at which it
+stops, \code{1e-4}, the scores separate the levels, and the result is returned
+with a warning of class \code{propensity_convergence_warning}. A fit that is not
+separated can still return a calibrated score within \code{1e-8} of 0 or 1,
+which is reported with a warning of the same class. A fit that stops at the
+iteration limit is reported in whichever of these warnings is raised, or
+with a warning of the same class on its own, so a call raises at most one
+warning. When a calibrated score rounds to 0 or 1, the
 result is refused with an error of class \code{propensity_range_error}, and no
 warning comes ahead of it. Scores are floored at \code{1e-12} before their
 logarithm is taken, as for temperature scaling. The fitted probabilities do

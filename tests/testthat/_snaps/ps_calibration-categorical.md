@@ -194,7 +194,7 @@
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
       A calibrated score lies within 1e-8 of 0 or 1.
-      x 37 calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
+      x 10 calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
       i Check the scores for levels some units are nearly certain not to receive, and check covariate balance on the weighted sample.
 
 # a ps_calib_matrix of six levels prints the range of its isotonic floors
@@ -207,4 +207,15 @@
       [1,] 0.1034619 0.1938605 0.03692581 0.1138833 0.4738812 0.0779873
       [2,] 0.1538194 0.1511461 0.18447785 0.1943306 0.1064723 0.2097537
       # ... with 598 more rows
+
+# a multinomial fit stopped at the iteration limit says so in the warning it raises
+
+    Code
+      out <- ps_calibrate(scores, exposure, method = "multinomial")
+    Condition <propensity_convergence_warning>
+      Warning in `ps_calibrate()`:
+      A calibrated score lies within 1e-8 of 0 or 1.
+      x <n> calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
+      x `nnet::multinom()` stopped after 1000 iterations, before its tolerance was met.
+      i Check the scores for levels some units are nearly certain not to receive, and check covariate balance on the weighted sample.
 

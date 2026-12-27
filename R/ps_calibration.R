@@ -247,15 +247,16 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' coefficients on the log scores sum to zero, which leaves `K - 1` fewer
 #' parameters for an exposure of `K` levels. The model is fit by
 #' `nnet::multinom()` with at most 1000 iterations and a relative tolerance of
-#' `1e-10`, and a fit that stops at the iteration limit is reported with a
-#' warning of class `propensity_convergence_warning`. Scores that separate the
-#' exposure levels almost perfectly have no finite fit. When the fit's
-#' negative log-likelihood, the criterion `nnet::multinom()` minimizes, falls
-#' below the absolute tolerance at which it stops, `1e-4`, the scores separate
-#' the levels, and the result is returned with a warning of class
-#' `propensity_convergence_warning`. A fit that is not separated can still
-#' return a calibrated score within `1e-8` of 0 or 1, which is reported with a
-#' warning of the same class. When a calibrated score rounds to 0 or 1, the
+#' `1e-10`. Scores that separate the exposure levels almost perfectly have no
+#' finite fit. When the fit's negative log-likelihood, the criterion
+#' `nnet::multinom()` minimizes, falls below the absolute tolerance at which it
+#' stops, `1e-4`, the scores separate the levels, and the result is returned
+#' with a warning of class `propensity_convergence_warning`. A fit that is not
+#' separated can still return a calibrated score within `1e-8` of 0 or 1,
+#' which is reported with a warning of the same class. A fit that stops at the
+#' iteration limit is reported in whichever of these warnings is raised, or
+#' with a warning of the same class on its own, so a call raises at most one
+#' warning. When a calibrated score rounds to 0 or 1, the
 #' result is refused with an error of class `propensity_range_error`, and no
 #' warning comes ahead of it. Scores are floored at `1e-12` before their
 #' logarithm is taken, as for temperature scaling. The fitted probabilities do
@@ -1259,7 +1260,8 @@ calibrate_matrix_multinomial <- function(
 # still return a calibrated score within 1e-8 of 0 or 1, which is reported as
 # that and nothing more. Scores that round all the way to 0 or 1 are left to the
 # refusal that follows, which stops the call, so no warning comes ahead of it.
-# A fit that reaches the iteration limit is reported when neither applies.
+# A fit that reaches the iteration limit adds that to either warning, and is
+# reported on its own when neither applies.
 check_multinomial_calibration_fit <- function(
   fit,
   calibrated,
@@ -1273,6 +1275,17 @@ check_multinomial_calibration_fit <- function(
 
   near_endpoint <- calibrated < calibration_separation_margin |
     calibrated > 1 - calibration_separation_margin
+  # A fit that reached the iteration limit says so in whichever warning it
+  # raises, so a call raises one warning that reports everything wrong with
+  # the fit.
+  stopped_early <- !identical(as.integer(fit$convergence), 0L)
+  iteration_note <- if (stopped_early) {
+    c(
+      x = "{.fun nnet::multinom} stopped after {maxit} iteration{?s}, before
+           its tolerance was met."
+    )
+  }
+
   if (fit$value < calibration_multinom_abstol) {
     warn(
       c(
@@ -1281,6 +1294,7 @@ check_multinomial_calibration_fit <- function(
              below nnet's absolute tolerance, 1e-4, which only a fit that
              classifies every unit to its own level reaches, so its
              coefficients are not identified.",
+        iteration_note,
         i = "Calibrated scores from such a fit carry no usable information
              about how the levels overlap. Check the scores for levels the
              model separates, and calibrate out-of-fold predictions."
@@ -1296,13 +1310,14 @@ check_multinomial_calibration_fit <- function(
         x = "{n_rows} calibrated row{?s} hold{?s/} a score this close to an end
              of the interval, and weights that divide by such a score are
              extreme.",
+        iteration_note,
         i = "Check the scores for levels some units are nearly certain not to
              receive, and check covariate balance on the weighted sample."
       ),
       warning_class = "propensity_convergence_warning",
       call = call
     )
-  } else if (!identical(as.integer(fit$convergence), 0L)) {
+  } else if (stopped_early) {
     warn(
       c(
         "The multinomial calibration model did not converge.",
@@ -1560,7 +1575,7 @@ calibrate_from_model <- function(
   # family, so that a fit the binary route cannot read at all is reported as
   # such first. The family is read here only when the method is refused.
   if (is_categorical_calibration_method(method)) {
-    extract_model_propensity(model, "binary", call = call)
+    check_binary_model_family(model, call = call)
     check_binary_calibration_method(method, call = call)
   }
 
