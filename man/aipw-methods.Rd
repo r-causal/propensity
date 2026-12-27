@@ -43,10 +43,10 @@ a logit, probit, cloglog, log, or identity link.}
 \item{.data}{A data frame containing the exposure, outcome, and covariates,
 as in \code{\link[=ipw]{ipw()}}. If \code{NULL} (the default), the data are read from the model
 objects. Supply \code{.data} when the outcome model transforms the exposure, or
-when the propensity score model can no longer reconstruct its design. It
-cannot stand in for the outcome model's own model frame, which \code{aipw()}
-reads to check that model's response and offset: an outcome model fit with
-\code{model = FALSE} needs the data it was fit to still in reach.}
+when the propensity score model can no longer reconstruct its design.
+\code{.data} cannot replace the outcome model's own model frame, which \code{aipw()}
+reads to check that model's response and offset, so an outcome model fit
+with \code{model = FALSE} needs its original data to remain available.}
 
 \item{estimand}{The causal estimand: \code{"ate"} (the default), \code{"att"},
 \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. See Details.}
@@ -56,35 +56,39 @@ reads to check that model's response and offset: an outcome model fit with
 \item{effects}{The presentation mode of the result, as in \code{\link[=ipw]{ipw()}}:
 \code{"marginal"} (the default) reports the augmented effect estimates, and
 \code{"conditional"} the outcome model's coefficients with their covariance from
-the stacked equations.}
+the stacked equations, which is the outcome model's own robust sandwich
+covariance and carries no propensity score uncertainty (see \strong{Standard
+errors}).}
 }
 \value{
 An object of class \code{c("aipw", "ipw")} built by
 \code{\link[causalgenerics:new_aipw]{causalgenerics::new_aipw()}}. It carries the fields of an \code{\link[=ipw]{ipw()}} result,
 with \code{estimates} holding the counterfactual mean at each exposure level
-followed by the contrasts. It answers to the accessors an \code{\link[=ipw]{ipw()}} result
-answers to, such as \code{coef()}, \code{vcov()}, \code{confint()}, \code{tidy()}, and
-\code{glance()}, and \code{\link[=pool_ipw]{pool_ipw()}} pools a list of them into an \code{aipw_pooled}
-result. \code{\link[=augment.aipw]{augment()}} reports the propensity score, the
+followed by the contrasts. The accessors that work on an \code{\link[=ipw]{ipw()}} result,
+such as \code{coef()}, \code{vcov()}, \code{confint()}, \code{tidy()}, and \code{glance()}, work on
+it too, and \code{\link[=pool_ipw]{pool_ipw()}} pools a list of \code{aipw()} results into an
+\code{aipw_pooled} result. \code{\link[=augment.aipw]{augment()}} reports the propensity score, the
 tilt, the arm weight, and the outcome model's predictions under each
 exposure level for every unit.
 }
 \description{
 \code{aipw()} is a bring-your-own-model augmented inverse probability weighted
-(doubly robust) estimator. You supply a fitted propensity score model and a
-fitted outcome model \emph{without weights}; \code{aipw()} builds the inverse
-probability weights from the propensity score model, averages the outcome
-model's residuals with them, and reports the causal effect with standard
-errors that account for both models having been estimated.
+estimator. You supply a fitted propensity score model and a fitted outcome
+model \emph{without weights}; \code{aipw()} builds the inverse probability weights
+from the propensity score model, averages the outcome model's residuals with
+them, and reports the causal effect with standard errors that account for
+both models having been estimated. It is doubly robust for the \code{"ate"},
+\code{"att"}, and \code{"atu"}; see \strong{Double robustness} for what holds for the other
+estimands.
 
 The method here takes a binomial \code{\link[stats:glm]{stats::glm()}} propensity score model of a
-binary exposure and estimates any of the estimands \code{\link[=ipw]{ipw()}} estimates for one:
-the average treatment effect (\code{"ate"}), the average treatment effect among
-the treated (\code{"att"}) or the untreated (\code{"atu"}), and the effects in the
-overlap (\code{"ato"}), matching (\code{"atm"}), and entropy (\code{"entropy"})
-populations. A binary outcome returns the risk difference, log risk ratio,
-and log odds ratio, and a continuous outcome returns the difference in
-means, in the same table \code{\link[=ipw]{ipw()}} returns.
+binary exposure and supports the six estimands \code{\link[=ipw]{ipw()}} supports for one: the
+average treatment effect (\code{"ate"}), the average treatment effect among the
+treated (\code{"att"}) or the untreated (\code{"atu"}), and the effects in the overlap
+(\code{"ato"}), matching (\code{"atm"}), and entropy (\code{"entropy"}) populations. For a
+binary outcome it reports the risk difference, log risk ratio, and log odds
+ratio, and for a continuous outcome the difference in means, in the same
+table \code{\link[=ipw]{ipw()}} returns.
 
 The \code{default} method refuses a \code{wt_mod} of any other class with an error of
 class \code{propensity_method_error}.
@@ -118,32 +122,35 @@ balancing-weight estimators of Mao, Li, and Greene (2019).
 }
 
 The arm weights are the weights \code{\link[=wt_ate]{wt_ate()}}, \code{\link[=wt_att]{wt_att()}}, \code{\link[=wt_atu]{wt_atu()}},
-\code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_atm]{wt_atm()}}, and \code{\link[=wt_entropy]{wt_entropy()}} build, split by arm. Both terms
-are normalized by the sum of their weights rather than by the sample size,
-so each is a weighted mean (the Hajek form). For the \code{"ate"}, the augmented
-estimator Lunceford and Davidian (2004) study divides by the sample size
-instead; the two can differ in a given sample but agree asymptotically. The
-means are reported with their contrasts: the risk difference and both log
+\code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_atm]{wt_atm()}}, and \code{\link[=wt_entropy]{wt_entropy()}} build, split by exposure level.
+Each of the two terms is divided by the sum of its own weights rather than
+by the sample size, so each is a weighted mean (the Hajek form). For the
+\code{"ate"}, the augmented estimator Lunceford and Davidian (2004) study divides
+by the sample size instead; the two can differ in a given sample but agree
+asymptotically when either model is correctly specified. The means are reported with their contrasts: the risk difference and both log
 ratios for a binary outcome, and the difference in means for a continuous
 one.
 \code{\link[=augment.aipw]{augment()}} reports \eqn{e_i}, \eqn{h_i}, the arm weight,
 and both predictions for every unit, from which the means can be rebuilt.
 
 The \code{"att"} and \code{"atu"} take their sample form: the tilt is the focal arm's
-indicator, so the predictions are averaged over the focal units observed,
-and the focal arm's own mean reduces to its observed mean, which is then its
-own target. The focal group of the \code{"att"} is the second level of the
-exposure, as in \code{\link[=ipw]{ipw()}}, and that of the \code{"atu"} the first; relevel the
-exposure and refit both models to target the other group. \code{\link[=ipw]{ipw()}} and some
-other software use the tilt \eqn{h_i = e_i} for the \code{"att"} instead, which
-standardizes to the same population in expectation but can give a different
-estimate in a given sample, and which depends on the propensity score model
-where the indicator does not.
+indicator, so the predictions are averaged over the observed units of the
+focal arm, and the focal arm's augmented mean reduces to its observed mean.
+The focal group of the \code{"att"} is the second level of the exposure, as in
+\code{\link[=ipw]{ipw()}}, and that of the \code{"atu"} the first; relevel the exposure and refit
+both models to target the other group. For the \code{"att"}, \code{\link[=ipw]{ipw()}} and some
+other software use the tilt \eqn{h_i = e_i} instead. When the propensity
+score model is correctly specified, that tilt standardizes to the same
+population, but it can give a different estimate in a given sample, and it
+depends on the propensity score model, which the indicator does not.
 }
 
 \section{Double robustness}{
-An augmented estimate is consistent when either of its two models is
-correctly specified (Bang and Robins, 2005):\tabular{lll}{
+For the \code{"ate"}, \code{"att"}, and \code{"atu"}, an augmented estimate is consistent
+when either of its two models is correctly specified (Bang and Robins,
+2005). For the \code{"ato"}, \code{"atm"}, and \code{"entropy"}, what it is consistent for
+when only the outcome model is right depends on the fitted propensity score
+model:\tabular{lll}{
    Estimand \tab Consistent if the propensity score model is right \tab Consistent if the outcome model is right \cr
    \code{"ate"}, \code{"att"}, \code{"atu"} \tab Yes \tab Yes \cr
    \code{"ato"}, \code{"atm"}, \code{"entropy"} \tab Yes \tab Yes, for the population the fitted propensity score model defines \cr
@@ -153,18 +160,19 @@ correctly specified (Bang and Robins, 2005):\tabular{lll}{
 The target population of the \code{"ato"}, \code{"atm"}, and \code{"entropy"} is itself
 defined by the propensity score, so their robustness is weaker. With a
 correct propensity score model the estimate is consistent for the estimand.
-With only the outcome model correct, the residual term vanishes and what is
-left is the effect averaged over the tilt of the fitted propensity scores: a
-well-defined population, but the one the misspecified model defines rather
-than the overlap, matching, or entropy population itself (Mao, Li, and
-Greene, 2019). The \code{"att"} and \code{"atu"} escape this because their sample form
+With only the outcome model correct, the residual term converges to zero,
+and the estimate converges to the effect averaged over the tilt of the
+fitted propensity scores: a well-defined population, but the one the
+misspecified model defines rather than the overlap, matching, or entropy
+population itself (Mao, Li, and Greene, 2019). The \code{"att"} and \code{"atu"} escape this because their sample form
 tilts by the observed exposure, which does not depend on the propensity
 score model.
 
-Kang and Schafer (2007) show that double robustness is no protection when
-both models are wrong, and that extreme weights can make an augmented
-estimate worse than either model used alone. Check the overlap of the
-propensity scores before relying on either property.
+Kang and Schafer (2007) show that double robustness offers no protection
+when both models are misspecified, and that an augmented estimate with some
+extreme weights can then have a larger bias and variance than the outcome
+model's predictions used alone. Check the overlap of the propensity scores
+before relying on the augmented estimate.
 }
 
 \section{The outcome model}{
@@ -172,10 +180,10 @@ The outcome model must contain the exposure, must be fit without weights,
 and must be fit to the same rows as the propensity score model. Fit the
 exposure interacted with every confounder, such as \code{y ~ z * (x1 + x2)}. That
 model is equivalent to fitting the outcome separately within each exposure
-group, which is the usual recommendation for augmented estimators: it lets
-the outcome model be right when the effect varies with the confounders, and a
-model that forces a common effect across them can only be right when it
-does not.
+group, the usual recommendation for augmented estimators. It lets the
+effect, on the scale of the outcome model's linear predictor, vary with the
+confounders; a model without the interactions can be correctly specified
+only when the effect on that scale is the same at every value of them.
 }
 
 \section{Comparison with ipw()}{
@@ -195,26 +203,33 @@ outcome model enters:\tabular{lll}{
 
 \section{Standard errors}{
 The standard errors come from the empirical sandwich variance of the stacked
-estimating equations: the propensity score model's score, the outcome
-model's score, the augmented means, and the contrasts, solved together with
-deli. There is no \code{se_method} argument; M-estimation is the only method.
-The propensity score model is stacked with the link it was fit with: logit,
-probit, or cloglog. The tilt and the arm weights are recomputed from the
+estimating equations, which deli solves together: the score equations of
+both models and the estimating equations of the augmented means and the
+contrasts. There is no \code{se_method} argument; M-estimation is the only
+method. The propensity score model's score equation uses the link the model
+was fit with: logit, probit, or cloglog. The tilt and the arm weights are recomputed from the
 propensity score model's coefficients in every evaluation, so the variance
 accounts for the estimated target population as well as the estimated
 weights. The \code{"atm"} tilt \eqn{\min(e, 1 - e)} is not differentiable at a
 propensity score of 0.5; as in \code{\link[=ipw]{ipw()}}, deli's central finite difference
 straddles the kink there and averages the one-sided slopes, which matters
 only when many observations sit at exactly 0.5.
+
+The conditional reading reports the outcome model's coefficients with the
+block of the same variance that belongs to them. The outcome model is fit
+without weights, so its score equations do not involve the propensity score
+model's coefficients, and that block is the outcome model's own robust
+(HC0) sandwich variance. It carries no uncertainty from the propensity score
+model; the augmented effects of the marginal reading do.
 }
 
 \section{Trimming}{
-\code{\link[=ps_refit]{ps_refit()}} returns refitted propensity scores, not a model, and \code{aipw()}
-needs the model to stack its score. To estimate on a trimmed sample, trim the
-scores with \code{\link[=ps_trim]{ps_trim()}}, keep the rows the trimming retains, and fit both the
-propensity score model and the outcome model to those rows, as the examples
-show. The propensity score model fit to the retained rows is the model whose
-scores \code{\link[=ps_refit]{ps_refit()}} returns. The variance then treats the retained sample as
+\code{aipw()} needs the fitted propensity score model, whose score equation it
+stacks, and \code{\link[=ps_refit]{ps_refit()}} returns refitted propensity scores, not a model. To
+estimate on a trimmed sample, trim the propensity scores with \code{\link[=ps_trim]{ps_trim()}},
+keep the rows it retains, and fit both models to those rows, as the examples
+show. The propensity score model fit to the retained rows gives the scores
+\code{\link[=ps_refit]{ps_refit()}} returns. The variance then treats the retained sample as
 given and does not account for the trimming rule itself.
 }
 
@@ -238,13 +253,12 @@ pool_ipw(fits)
 
 An outcome model fit with weights other than 1 errors with class
 \code{propensity_aipw_weighted_outcome_error}; use \code{\link[=ipw]{ipw()}} for an outcome model
-weighted by the propensity score weights. Models fit to different rows error
-with class \code{propensity_aipw_rows_mismatch_error}, which most often means the
-outcome model dropped a row with a missing outcome that the propensity score
-model kept, or that the two were fit to different samples or to the same
-rows in a different order; models that read a variable they share as two
-types, such as a number in one and a factor in the other, error with the
-same class. A propensity score model fit with an offset errors with class
+weighted by the propensity score weights. Models fit to different rows, such
+as different samples or the same rows in a different order, error with class
+\code{propensity_aipw_rows_mismatch_error}. The usual cause is a missing outcome:
+the outcome model drops that row, and the propensity score model keeps it.
+Models that read a variable they share as two types, such as a number in one
+and a factor in the other, error with the same class. A propensity score model fit with an offset errors with class
 \code{propensity_ipw_offset_error}. An outcome model whose data can no longer be
 reached errors with class \code{propensity_ipw_data_error}. A \code{.data} whose rows
 are not the ones the models were fit to errors with class
@@ -258,10 +272,11 @@ number strictly between 0 and 1 with class
 \section{Undefined ratios}{
 
 An augmented risk adds a weighted mean of the outcome model's residuals to
-its mean prediction, and the sum is not bounded to (0, 1). When the estimate
-of a risk falls outside that interval, the log risk ratio or the log odds
-ratio built from it does not exist. Those rows are then reported with a
-missing estimate and standard error, the means and the risk difference are
+its mean prediction, and the sum is not bounded to (0, 1). A risk at or
+below 0 leaves both the log risk ratio and the log odds ratio built from it
+undefined, and a risk at or above 1 leaves the log odds ratio undefined.
+The undefined rows are then reported with a missing estimate and standard
+error, the means and the risk difference are
 reported as usual, and a warning of class
 \code{propensity_aipw_contrast_warning} says which ratios are missing and why.
 }

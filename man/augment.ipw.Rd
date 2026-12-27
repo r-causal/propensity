@@ -89,11 +89,11 @@ gone.
 Which names are in the way depends on the fit and the frame, \code{.resid} being
 among them only for a frame it would be added to and the propensity columns
 being the ones the propensity score model produced. A supplied frame that
-holds the outcome is refused when that column differs from the outcome the
-model was fit to, allowing for rounding, since a frame with the right number
-of rows in another order would otherwise give each observation the residual
-of a different one; a frame without the outcome has nothing to compare and no
-residual to give. Last, a result whose
+holds the outcome must hold the outcome the model was fit to, allowing for
+rounding, and is refused otherwise: a frame holding the model's rows in
+another order would pair one observation's outcome with another
+observation's fitted value. A frame without the outcome is not checked this
+way and gets no \code{.resid} column. Last, a result whose
 outcome model was fit without weights is refused under the class \code{\link[=ipw]{ipw()}}
 refuses the same fact with: \code{.weights} has nothing to report for such a fit.
 }

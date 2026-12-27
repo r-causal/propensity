@@ -85,6 +85,6 @@
       ! `.data` must have no missing values in the columns the models read.
       x "x1" and "num" have missing values in `.data`.
       x 4 rows of `.data` are incomplete, and the rebuilds drop them.
-      i Every design `ipw()` rebuilds from `.data` drops a row that is missing a value, while the weights, the exposure, and the outcome values keep every row, so the two are then recycled against each other.
+      i Each design `ipw()` rebuilds from `.data` drops a row that is missing a value, while the weights, the exposure, and the outcome values keep every row, so the rebuilt inputs no longer pair the same observations.
       i Supply the data the models were fit to, or drop the incomplete rows and refit both models on what is left.
 

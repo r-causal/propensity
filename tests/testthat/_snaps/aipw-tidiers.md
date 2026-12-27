@@ -4,7 +4,7 @@
       augment(res, data = shuffled)
     Condition
       Error in `augment()`:
-      ! `data` must hold the observations the fit used, in the order it used them.
+      ! `data` must hold the observations the model was fit to, in the same order.
       x The outcome y in `data` differs from the one the outcome model was fit to in 400 rows, the first of them row 1.
       i `data` names the data the fit was produced from. Leave it as `NULL` to use the outcome model's own frame.
 

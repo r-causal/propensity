@@ -41,7 +41,9 @@
 #' conditional reading is the outcome model's coefficient surface: one row per
 #' coefficient, with the standard errors of the block of the joint estimation
 #' that carries the uncertainty of having estimated the weights from the same
-#' data. The two readings return the same columns in the same order, with three
+#' data. An [aipw()] result's outcome model is fit without weights, so its
+#' block is the outcome model's own robust sandwich covariance and carries no
+#' propensity score uncertainty. The two readings return the same columns in the same order, with three
 #' exceptions, all of which belong to the marginal reading: `contrast`, and the
 #' `group` and `component` columns of a result whose rows are named by subgroup.
 #' A binary and a categorical result both carry `contrast` there, naming the
@@ -450,7 +452,8 @@ glance.ipw <- function(x, ...) {
 #' The conditional reading is the outcome models' coefficient surface, pooled
 #' the same way: one row per coefficient, from the block of the joint estimation
 #' that carries the uncertainty of having estimated the weights from the same
-#' data. The two readings return the same columns in the same order, with one
+#' data, or, for pooled [aipw()] results, from the outcome model's own robust
+#' sandwich covariance. The two readings return the same columns in the same order, with one
 #' exception: the `contrast` column belongs to the marginal reading. A binary
 #' and a categorical pool both carry it there, naming the exposure level each
 #' mean row belongs to and the pair of levels each effect measure compares, and
@@ -705,11 +708,11 @@ glance.ipw_pooled <- function(x, ...) {
 #' Which names are in the way depends on the fit and the frame, `.resid` being
 #' among them only for a frame it would be added to and the propensity columns
 #' being the ones the propensity score model produced. A supplied frame that
-#' holds the outcome is refused when that column differs from the outcome the
-#' model was fit to, allowing for rounding, since a frame with the right number
-#' of rows in another order would otherwise give each observation the residual
-#' of a different one; a frame without the outcome has nothing to compare and no
-#' residual to give. Last, a result whose
+#' holds the outcome must hold the outcome the model was fit to, allowing for
+#' rounding, and is refused otherwise: a frame holding the model's rows in
+#' another order would pair one observation's outcome with another
+#' observation's fitted value. A frame without the outcome is not checked this
+#' way and gets no `.resid` column. Last, a result whose
 #' outcome model was fit without weights is refused under the class [ipw()]
 #' refuses the same fact with: `.weights` has nothing to report for such a fit.
 #'
@@ -841,10 +844,10 @@ augment.ipw <- function(x, data = NULL, ...) {
 #'
 #' @description
 #' `augment()` on an [aipw()] result works per observation, as it does on an
-#' [ipw()] result: the data the result was produced from, carried through in
-#' full, with the quantities the augmented estimator averages attached as
-#' dot-prefixed columns. Nothing is dropped and no column of the source frame
-#' is changed.
+#' [ipw()] result. It returns the data the result was produced from, with the
+#' quantities the augmented estimator averages attached as dot-prefixed
+#' columns. No row is dropped, and the source frame's columns are kept
+#' unchanged, apart from the `(weights)` column described under `data`.
 #'
 #' The columns are the terms of the estimator itself. For each exposure level
 #' `a`, the counterfactual mean is the outcome model's prediction under `a`
@@ -857,22 +860,21 @@ augment.ipw <- function(x, data = NULL, ...) {
 #' }
 #'
 #' so the means [aipw()] reports can be rebuilt from the returned frame. The
-#' tilt and the arm weights are those the estimand defines, described in
-#' [aipw()]: the tilt is 1 for every unit under the `"ate"`, the focal arm's
-#' indicator under the `"att"` and `"atu"`, and the tilting function of the
-#' propensity score under the `"ato"`, `"atm"`, and `"entropy"`, and each
-#' unit's arm weight is the weight [wt_ate()] or its counterpart for the
-#' estimand gives it.
+#' estimand defines the tilt and the arm weights, as described in [aipw()].
+#' The tilt is 1 for every unit under the `"ate"`, the focal arm's indicator
+#' under the `"att"` and `"atu"`, and the tilting function of the propensity
+#' score under the `"ato"`, `"atm"`, and `"entropy"`. Each unit's arm weight is
+#' the weight [wt_ate()] or its counterpart for the estimand gives it.
 #'
-#' Every column is read from the two models the result holds, so they describe
-#' the fit rather than the frame they are attached to, and `data` says which
-#' frame to carry them on, as it does for an [ipw()] result. The checks are that
-#' method's, less the one that refuses an outcome model fit without weights,
-#' which an augmented estimator's outcome model always is: the two models must
-#' describe the same observations, a supplied frame must have a row for each of
-#' them and, where it holds the outcome, an outcome matching the one the model
-#' was fit to, and a frame that already holds a column this call adds is
-#' refused.
+#' Every added column is read from the two models the result holds, so the
+#' columns describe the fit rather than the frame they are attached to, and
+#' `data` says which frame to attach them to, as it does for an [ipw()] result.
+#' The checks are those of that method, except the one that refuses an outcome
+#' model fit without weights, since an augmented estimator's outcome model
+#' always is. The two models must describe the same observations. A supplied
+#' frame must have a row for each of them and, where it holds the outcome, an
+#' outcome matching the one the model was fit to. A frame that already holds a
+#' column this call adds is refused.
 #'
 #' @param x An `aipw` object, as returned by [aipw()].
 #' @param data A data frame with one row for each observation the fit used, or
@@ -1316,8 +1318,8 @@ check_augment_response <- function(
 
   abort(
     c(
-      "{.arg {arg}} must hold the observations the fit used, in the order it \\
-      used them.",
+      "{.arg {arg}} must hold the observations the model was fit to, in the \\
+      same order.",
       x = "The outcome {.field {response}} in {.arg {arg}} differs from the \\
       one the outcome model was fit to in {n_differ} row{?s}, the first of \\
       them row {first}.",

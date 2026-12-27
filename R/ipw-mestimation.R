@@ -1228,9 +1228,9 @@ check_ipw_data_complete <- function(
       x = "{.val {cols}} {?has/have} missing values in {.arg .data}.",
       x = "{n_rows} row{?s} of {.arg .data} {?is/are} incomplete, and the \\
       rebuilds drop {?it/them}.",
-      i = "Every design {.fun {fn}} rebuilds from {.arg .data} drops a row that \\
-      is missing a value, while {kept} every row, so the two are then recycled \\
-      against each other.",
+      i = "Each design {.fun {fn}} rebuilds from {.arg .data} drops a row that \\
+      is missing a value, while {kept} every row, so the rebuilt inputs no \\
+      longer pair the same observations.",
       i = "Supply the data the models were fit to, or drop the incomplete rows \\
       and refit both models on what is left."
     ),

@@ -39,10 +39,10 @@ frame always does.}
 }
 \description{
 \code{augment()} on an \code{\link[=aipw]{aipw()}} result works per observation, as it does on an
-\code{\link[=ipw]{ipw()}} result: the data the result was produced from, carried through in
-full, with the quantities the augmented estimator averages attached as
-dot-prefixed columns. Nothing is dropped and no column of the source frame
-is changed.
+\code{\link[=ipw]{ipw()}} result. It returns the data the result was produced from, with the
+quantities the augmented estimator averages attached as dot-prefixed
+columns. No row is dropped, and the source frame's columns are kept
+unchanged, apart from the \code{(weights)} column described under \code{data}.
 
 The columns are the terms of the estimator itself. For each exposure level
 \code{a}, the counterfactual mean is the outcome model's prediction under \code{a}
@@ -55,22 +55,21 @@ mu_a = weighted.mean(.fitted_a, .tilt) +
 }
 
 so the means \code{\link[=aipw]{aipw()}} reports can be rebuilt from the returned frame. The
-tilt and the arm weights are those the estimand defines, described in
-\code{\link[=aipw]{aipw()}}: the tilt is 1 for every unit under the \code{"ate"}, the focal arm's
-indicator under the \code{"att"} and \code{"atu"}, and the tilting function of the
-propensity score under the \code{"ato"}, \code{"atm"}, and \code{"entropy"}, and each
-unit's arm weight is the weight \code{\link[=wt_ate]{wt_ate()}} or its counterpart for the
-estimand gives it.
+estimand defines the tilt and the arm weights, as described in \code{\link[=aipw]{aipw()}}.
+The tilt is 1 for every unit under the \code{"ate"}, the focal arm's indicator
+under the \code{"att"} and \code{"atu"}, and the tilting function of the propensity
+score under the \code{"ato"}, \code{"atm"}, and \code{"entropy"}. Each unit's arm weight is
+the weight \code{\link[=wt_ate]{wt_ate()}} or its counterpart for the estimand gives it.
 
-Every column is read from the two models the result holds, so they describe
-the fit rather than the frame they are attached to, and \code{data} says which
-frame to carry them on, as it does for an \code{\link[=ipw]{ipw()}} result. The checks are that
-method's, less the one that refuses an outcome model fit without weights,
-which an augmented estimator's outcome model always is: the two models must
-describe the same observations, a supplied frame must have a row for each of
-them and, where it holds the outcome, an outcome matching the one the model
-was fit to, and a frame that already holds a column this call adds is
-refused.
+Every added column is read from the two models the result holds, so the
+columns describe the fit rather than the frame they are attached to, and
+\code{data} says which frame to attach them to, as it does for an \code{\link[=ipw]{ipw()}} result.
+The checks are those of that method, except the one that refuses an outcome
+model fit without weights, since an augmented estimator's outcome model
+always is. The two models must describe the same observations. A supplied
+frame must have a row for each of them and, where it holds the outcome, an
+outcome matching the one the model was fit to. A frame that already holds a
+column this call adds is refused.
 }
 \examples{
 set.seed(1)

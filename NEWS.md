@@ -14,15 +14,16 @@
     outcome models `ipw()` accepts for a binary exposure.
   * Its standard errors come from the stacked estimating equations of both
     models, solved by M-estimation with deli.
-  * A ratio whose augmented risk falls outside (0, 1) is reported as missing,
-    with a warning of class `propensity_aipw_contrast_warning`, and the other
-    effects are reported as usual.
+  * A log risk ratio or log odds ratio that an augmented risk outside (0, 1)
+    leaves undefined is reported as missing, with a warning of class
+    `propensity_aipw_contrast_warning`, and the other effects are reported as
+    usual.
 
 * `aipw()` returns an object of class `c("aipw", "ipw")`, built by
-  `causalgenerics::new_aipw()`, so it answers to the accessors and the
-  `tidy()`, `glance()`, `print()`, `as_marginal()`, and `as_conditional()`
-  methods an `ipw()` result answers to. `pool_ipw()` pools a set of them by
-  Rubin's rules into an `aipw_pooled` result.
+  `causalgenerics::new_aipw()`, so the accessors and the `tidy()`, `glance()`,
+  `print()`, `as_marginal()`, and `as_conditional()` methods that work on an
+  `ipw()` result work on it too. `pool_ipw()` pools a list of `aipw()` results
+  by Rubin's rules into an `aipw_pooled` result.
 
 * New `augment()` method for `aipw()` results, which reports each unit's
   propensity score, tilt, arm weight, and predictions under each exposure
@@ -31,20 +32,19 @@
 ## Minor improvements and fixes
 
 * `augment()` on an `ipw()` or `aipw()` result now refuses a `data` frame
-  whose outcome column differs from the outcome the model was fit to, which is
-  what a frame holding the right rows in another order shows. It previously
-  returned residuals that paired the outcome of one observation with the
-  fitted value of a different one. The error has class
-  `propensity_augment_data_error`.
+  whose outcome column differs from the outcome the model was fit to. Such a
+  frame, most often the model's rows in another order, previously gave
+  residuals that paired one observation's outcome with another observation's
+  fitted value. The error has class `propensity_augment_data_error`.
 
 ## Documentation
 
-* `?ipw` has a new "Double robustness" section. A covariate-adjusted outcome
-  model makes `ipw()` doubly robust for the `"ate"` only, and only with an
-  intercept, the exposure, and a canonical link; the section explains why the
-  `"att"` is not, what the `"ato"`, `"atm"`, and `"entropy"` have instead, and
-  points to `aipw()`, which is doubly robust for the `"ate"`, `"att"`, and
-  `"atu"`.
+* `?ipw` has a new "Double robustness" section. It explains when a
+  covariate-adjusted outcome model makes `ipw()` doubly robust for the `"ate"`
+  (an intercept, the exposure, and a canonical link), why the `"att"` is not
+  doubly robust in general, and the weaker property the `"ato"`, `"atm"`, and
+  `"entropy"` have. It points to `aipw()`, which is doubly robust for the
+  `"ate"`, `"att"`, and `"atu"`.
 
 # propensity 0.2.0
 

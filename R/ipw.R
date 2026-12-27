@@ -234,11 +234,12 @@
 #'
 #' ## Double robustness
 #'
-#' An outcome model adjusted for the confounders makes `ipw()` doubly robust,
-#' consistent when either model is correctly specified, only for the `"ate"`,
-#' and only when the outcome model has an intercept, contains the exposure, and
-#' uses its family's canonical link: the identity link for a gaussian model and
-#' the logit link for a binomial or quasibinomial one. The weighted score
+#' An estimate is doubly robust when it is consistent if either model is
+#' correctly specified. With an outcome model adjusted for the confounders,
+#' `ipw()` is doubly robust in general only for the `"ate"`, and only when the
+#' outcome model has an intercept, contains the exposure, and uses its family's
+#' canonical link: the identity link for a gaussian model and the logit link
+#' for a binomial or quasibinomial one. The weighted score
 #' equations of such a model set the weighted mean of its residuals to zero
 #' within each exposure level, so the standardized predictions are the
 #' augmented estimate (Kang and Schafer, 2007). Under a log, identity, probit,
@@ -252,16 +253,18 @@
 #' of the `"att"`, so a misspecified propensity score model moves the
 #' population they are averaged over even when the outcome model is right. The
 #' exception is a logistic propensity score model with an intercept when each
-#' arm's outcome prediction is linear in that model's covariates: the score
-#' equations of such a model make the fitted scores sum each covariate as the
-#' observed exposure does, so the standardization reaches the treated
-#' population anyway.
+#' arm's outcome prediction is linear in that model's covariates. The score
+#' equations of such a model make the sum of each covariate weighted by the
+#' fitted propensity scores equal its sum over the exposed units, so
+#' standardizing over the fitted scores averages each arm's predictions over
+#' the treated units.
 #'
-#' The `"ato"`, `"atm"`, and `"entropy"` define their target populations by
-#' the propensity score. With a canonical link the estimate is consistent for
-#' the estimand when the propensity score model is right, and when only the
-#' outcome model is, for the population the fitted propensity score model
-#' defines. That is the property [aipw()] has for them too.
+#' For the `"ato"`, `"atm"`, and `"entropy"`, the propensity score defines the
+#' target population. With a canonical link in the outcome model, the estimate
+#' is consistent for the estimand when the propensity score model is correctly
+#' specified. When only the outcome model is correctly specified, the estimate
+#' is consistent for the effect in the population the fitted propensity score
+#' model defines. [aipw()] has the same property for these estimands.
 #'
 #' [aipw()] is doubly robust for the `"ate"`, `"att"`, and `"atu"` under any
 #' link it supports, and takes an outcome model fit without weights; the

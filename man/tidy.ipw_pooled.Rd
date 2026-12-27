@@ -116,7 +116,8 @@ The marginal reading is the table of pooled causal contrasts described above.
 The conditional reading is the outcome models' coefficient surface, pooled
 the same way: one row per coefficient, from the block of the joint estimation
 that carries the uncertainty of having estimated the weights from the same
-data. The two readings return the same columns in the same order, with one
+data, or, for pooled \code{\link[=aipw]{aipw()}} results, from the outcome model's own robust
+sandwich covariance. The two readings return the same columns in the same order, with one
 exception: the \code{contrast} column belongs to the marginal reading. A binary
 and a categorical pool both carry it there, naming the exposure level each
 mean row belongs to and the pair of levels each effect measure compares, and

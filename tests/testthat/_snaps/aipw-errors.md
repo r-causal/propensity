@@ -6,7 +6,7 @@
       Error in `aipw()`:
       ! `aipw()` takes an outcome model fit without weights.
       x `outcome_mod` was fit with `weights` other than 1.
-      i `aipw()` builds the weights the outcome model's residuals are averaged with from `wt_mod`, so the outcome model carries none. Refit `outcome_mod` without `weights`.
+      i `aipw()` builds the weights from `wt_mod` and averages the outcome model's residuals with them. Refit `outcome_mod` without `weights`.
       i To estimate the effect from an outcome model weighted with the propensity score weights, use `ipw()`.
 
 # aipw() refuses models fit to different rows
@@ -19,7 +19,7 @@
       x `wt_mod` was fit to 200 observations.
       x `outcome_mod` was fit to 198 observations.
       i A missing outcome is the usual cause: the outcome model drops that row, and the propensity score model, which does not read the outcome, keeps it.
-      i Fit both models to the same data frame, with the rows missing a value either model reads removed.
+      i Remove the rows with a missing value in any variable either model reads, and fit both models to what remains.
 
 # aipw() refuses models fit to as many but different rows
 
@@ -120,7 +120,7 @@
     Condition <propensity_ipw_offset_error>
       Error in `aipw()`:
       ! `wt_mod` was fit with an offset term.
-      x `aipw()` does not support offset terms in the propensity score model; the stacked estimating equations do not thread an offset.
+      x `aipw()` does not support offset terms in the propensity score model, because the stacked estimating equations do not include an offset.
       i Refit `wt_mod` without the offset.
 
 # aipw() refuses a matrix outcome response in its own terms
@@ -150,9 +150,9 @@
       expr
     Condition <propensity_aipw_data_mismatch_error>
       Error in `aipw()`:
-      ! `.data` must hold the rows the models were fit to, in the order they were fit to them.
+      ! `.data` must hold the observations both models were fit to, in the same order.
       x In 200 of its 200 rows, the propensity scores rebuilt from it differ from the fitted values of `wt_mod`.
-      i `.data` rebuilds every design, the exposure, and the outcome, so rows sorted differently, or a different sample of the same size, are estimated as though the fits had been made to them.
+      i `aipw()` rebuilds every design, the exposure, and the outcome from `.data`, so rows sorted differently, or a different sample of the same size, would be treated as the observations the models were fit to.
       i Supply the data frame both models were fit to, or omit `.data`.
 
 # aipw() refuses models that read a shared variable as two types
@@ -183,9 +183,9 @@
       expr
     Condition <propensity_aipw_data_mismatch_error>
       Error in `aipw()`:
-      ! `.data` must hold the rows the models were fit to, in the order they were fit to them.
+      ! `.data` must hold the observations both models were fit to, in the same order.
       x In 200 of its 200 rows, its outcome values differ from the ones `outcome_mod` was fit to.
-      i `.data` rebuilds every design, the exposure, and the outcome, so rows sorted differently, or a different sample of the same size, are estimated as though the fits had been made to them.
+      i `aipw()` rebuilds every design, the exposure, and the outcome from `.data`, so rows sorted differently, or a different sample of the same size, would be treated as the observations the models were fit to.
       i Supply the data frame both models were fit to, or omit `.data`.
 
 # aipw() refuses a .data whose outcome design is not the fitted one
@@ -194,9 +194,9 @@
       expr
     Condition <propensity_aipw_data_mismatch_error>
       Error in `aipw()`:
-      ! `.data` must hold the rows the models were fit to, in the order they were fit to them.
+      ! `.data` must hold the observations both models were fit to, in the same order.
       x In 200 of its 200 rows, the outcome predictions rebuilt from it differ from the fitted values of `outcome_mod`.
-      i `.data` rebuilds every design, the exposure, and the outcome, so rows sorted differently, or a different sample of the same size, are estimated as though the fits had been made to them.
+      i `aipw()` rebuilds every design, the exposure, and the outcome from `.data`, so rows sorted differently, or a different sample of the same size, would be treated as the observations the models were fit to.
       i Supply the data frame both models were fit to, or omit `.data`.
 
 # aipw() refuses a conf_level that is not a probability
@@ -226,7 +226,7 @@
       ! `.data` must have no missing values in the columns the models read.
       x "x2" has missing values in `.data`.
       x 1 row of `.data` is incomplete, and the rebuilds drop it.
-      i Every design `aipw()` rebuilds from `.data` drops a row that is missing a value, while the exposure and the outcome values keep every row, so the two are then recycled against each other.
+      i Each design `aipw()` rebuilds from `.data` drops a row that is missing a value, while the exposure and the outcome values keep every row, so the rebuilt inputs no longer pair the same observations.
       i Supply the data the models were fit to, or drop the incomplete rows and refit both models on what is left.
 
 ---

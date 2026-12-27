@@ -2,20 +2,22 @@
 #'
 #' @description
 #' `aipw()` is a bring-your-own-model augmented inverse probability weighted
-#' (doubly robust) estimator. You supply a fitted propensity score model and a
-#' fitted outcome model *without weights*; `aipw()` builds the inverse
-#' probability weights from the propensity score model, averages the outcome
-#' model's residuals with them, and reports the causal effect with standard
-#' errors that account for both models having been estimated.
+#' estimator. You supply a fitted propensity score model and a fitted outcome
+#' model *without weights*; `aipw()` builds the inverse probability weights
+#' from the propensity score model, averages the outcome model's residuals with
+#' them, and reports the causal effect with standard errors that account for
+#' both models having been estimated. It is doubly robust for the `"ate"`,
+#' `"att"`, and `"atu"`; see **Double robustness** for what holds for the other
+#' estimands.
 #'
 #' The method here takes a binomial [stats::glm()] propensity score model of a
-#' binary exposure and estimates any of the estimands [ipw()] estimates for one:
-#' the average treatment effect (`"ate"`), the average treatment effect among
-#' the treated (`"att"`) or the untreated (`"atu"`), and the effects in the
-#' overlap (`"ato"`), matching (`"atm"`), and entropy (`"entropy"`)
-#' populations. A binary outcome returns the risk difference, log risk ratio,
-#' and log odds ratio, and a continuous outcome returns the difference in
-#' means, in the same table [ipw()] returns.
+#' binary exposure and supports the six estimands [ipw()] supports for one: the
+#' average treatment effect (`"ate"`), the average treatment effect among the
+#' treated (`"att"`) or the untreated (`"atu"`), and the effects in the overlap
+#' (`"ato"`), matching (`"atm"`), and entropy (`"entropy"`) populations. For a
+#' binary outcome it reports the risk difference, log risk ratio, and log odds
+#' ratio, and for a continuous outcome the difference in means, in the same
+#' table [ipw()] returns.
 #'
 #' @details
 #' # The estimator
@@ -47,32 +49,35 @@
 #'   balancing-weight estimators of Mao, Li, and Greene (2019).
 #'
 #' The arm weights are the weights [wt_ate()], [wt_att()], [wt_atu()],
-#' [wt_ato()], [wt_atm()], and [wt_entropy()] build, split by arm. Both terms
-#' are normalized by the sum of their weights rather than by the sample size,
-#' so each is a weighted mean (the Hajek form). For the `"ate"`, the augmented
-#' estimator Lunceford and Davidian (2004) study divides by the sample size
-#' instead; the two can differ in a given sample but agree asymptotically. The
-#' means are reported with their contrasts: the risk difference and both log
+#' [wt_ato()], [wt_atm()], and [wt_entropy()] build, split by exposure level.
+#' Each of the two terms is divided by the sum of its own weights rather than
+#' by the sample size, so each is a weighted mean (the Hajek form). For the
+#' `"ate"`, the augmented estimator Lunceford and Davidian (2004) study divides
+#' by the sample size instead; the two can differ in a given sample but agree
+#' asymptotically when either model is correctly specified. The means are reported with their contrasts: the risk difference and both log
 #' ratios for a binary outcome, and the difference in means for a continuous
 #' one.
 #' [`augment()`][augment.aipw()] reports \eqn{e_i}, \eqn{h_i}, the arm weight,
 #' and both predictions for every unit, from which the means can be rebuilt.
 #'
 #' The `"att"` and `"atu"` take their sample form: the tilt is the focal arm's
-#' indicator, so the predictions are averaged over the focal units observed,
-#' and the focal arm's own mean reduces to its observed mean, which is then its
-#' own target. The focal group of the `"att"` is the second level of the
-#' exposure, as in [ipw()], and that of the `"atu"` the first; relevel the
-#' exposure and refit both models to target the other group. [ipw()] and some
-#' other software use the tilt \eqn{h_i = e_i} for the `"att"` instead, which
-#' standardizes to the same population in expectation but can give a different
-#' estimate in a given sample, and which depends on the propensity score model
-#' where the indicator does not.
+#' indicator, so the predictions are averaged over the observed units of the
+#' focal arm, and the focal arm's augmented mean reduces to its observed mean.
+#' The focal group of the `"att"` is the second level of the exposure, as in
+#' [ipw()], and that of the `"atu"` the first; relevel the exposure and refit
+#' both models to target the other group. For the `"att"`, [ipw()] and some
+#' other software use the tilt \eqn{h_i = e_i} instead. When the propensity
+#' score model is correctly specified, that tilt standardizes to the same
+#' population, but it can give a different estimate in a given sample, and it
+#' depends on the propensity score model, which the indicator does not.
 #'
 #' # Double robustness
 #'
-#' An augmented estimate is consistent when either of its two models is
-#' correctly specified (Bang and Robins, 2005):
+#' For the `"ate"`, `"att"`, and `"atu"`, an augmented estimate is consistent
+#' when either of its two models is correctly specified (Bang and Robins,
+#' 2005). For the `"ato"`, `"atm"`, and `"entropy"`, what it is consistent for
+#' when only the outcome model is right depends on the fitted propensity score
+#' model:
 #'
 #' | Estimand | Consistent if the propensity score model is right | Consistent if the outcome model is right |
 #' |---|---|---|
@@ -82,18 +87,19 @@
 #' The target population of the `"ato"`, `"atm"`, and `"entropy"` is itself
 #' defined by the propensity score, so their robustness is weaker. With a
 #' correct propensity score model the estimate is consistent for the estimand.
-#' With only the outcome model correct, the residual term vanishes and what is
-#' left is the effect averaged over the tilt of the fitted propensity scores: a
-#' well-defined population, but the one the misspecified model defines rather
-#' than the overlap, matching, or entropy population itself (Mao, Li, and
-#' Greene, 2019). The `"att"` and `"atu"` escape this because their sample form
+#' With only the outcome model correct, the residual term converges to zero,
+#' and the estimate converges to the effect averaged over the tilt of the
+#' fitted propensity scores: a well-defined population, but the one the
+#' misspecified model defines rather than the overlap, matching, or entropy
+#' population itself (Mao, Li, and Greene, 2019). The `"att"` and `"atu"` escape this because their sample form
 #' tilts by the observed exposure, which does not depend on the propensity
 #' score model.
 #'
-#' Kang and Schafer (2007) show that double robustness is no protection when
-#' both models are wrong, and that extreme weights can make an augmented
-#' estimate worse than either model used alone. Check the overlap of the
-#' propensity scores before relying on either property.
+#' Kang and Schafer (2007) show that double robustness offers no protection
+#' when both models are misspecified, and that an augmented estimate with some
+#' extreme weights can then have a larger bias and variance than the outcome
+#' model's predictions used alone. Check the overlap of the propensity scores
+#' before relying on the augmented estimate.
 #'
 #' # The outcome model
 #'
@@ -101,10 +107,10 @@
 #' and must be fit to the same rows as the propensity score model. Fit the
 #' exposure interacted with every confounder, such as `y ~ z * (x1 + x2)`. That
 #' model is equivalent to fitting the outcome separately within each exposure
-#' group, which is the usual recommendation for augmented estimators: it lets
-#' the outcome model be right when the effect varies with the confounders, and a
-#' model that forces a common effect across them can only be right when it
-#' does not.
+#' group, the usual recommendation for augmented estimators. It lets the
+#' effect, on the scale of the outcome model's linear predictor, vary with the
+#' confounders; a model without the interactions can be correctly specified
+#' only when the effect on that scale is the same at every value of them.
 #'
 #' # Comparison with ipw()
 #'
@@ -125,11 +131,11 @@
 #' # Standard errors
 #'
 #' The standard errors come from the empirical sandwich variance of the stacked
-#' estimating equations: the propensity score model's score, the outcome
-#' model's score, the augmented means, and the contrasts, solved together with
-#' deli. There is no `se_method` argument; M-estimation is the only method.
-#' The propensity score model is stacked with the link it was fit with: logit,
-#' probit, or cloglog. The tilt and the arm weights are recomputed from the
+#' estimating equations, which deli solves together: the score equations of
+#' both models and the estimating equations of the augmented means and the
+#' contrasts. There is no `se_method` argument; M-estimation is the only
+#' method. The propensity score model's score equation uses the link the model
+#' was fit with: logit, probit, or cloglog. The tilt and the arm weights are recomputed from the
 #' propensity score model's coefficients in every evaluation, so the variance
 #' accounts for the estimated target population as well as the estimated
 #' weights. The `"atm"` tilt \eqn{\min(e, 1 - e)} is not differentiable at a
@@ -137,14 +143,21 @@
 #' straddles the kink there and averages the one-sided slopes, which matters
 #' only when many observations sit at exactly 0.5.
 #'
+#' The conditional reading reports the outcome model's coefficients with the
+#' block of the same variance that belongs to them. The outcome model is fit
+#' without weights, so its score equations do not involve the propensity score
+#' model's coefficients, and that block is the outcome model's own robust
+#' (HC0) sandwich variance. It carries no uncertainty from the propensity score
+#' model; the augmented effects of the marginal reading do.
+#'
 #' # Trimming
 #'
-#' [ps_refit()] returns refitted propensity scores, not a model, and `aipw()`
-#' needs the model to stack its score. To estimate on a trimmed sample, trim the
-#' scores with [ps_trim()], keep the rows the trimming retains, and fit both the
-#' propensity score model and the outcome model to those rows, as the examples
-#' show. The propensity score model fit to the retained rows is the model whose
-#' scores [ps_refit()] returns. The variance then treats the retained sample as
+#' `aipw()` needs the fitted propensity score model, whose score equation it
+#' stacks, and [ps_refit()] returns refitted propensity scores, not a model. To
+#' estimate on a trimmed sample, trim the propensity scores with [ps_trim()],
+#' keep the rows it retains, and fit both models to those rows, as the examples
+#' show. The propensity score model fit to the retained rows gives the scores
+#' [ps_refit()] returns. The variance then treats the retained sample as
 #' given and does not account for the trimming rule itself.
 #'
 #' # Multiple imputation
@@ -177,38 +190,39 @@
 #' @param .data A data frame containing the exposure, outcome, and covariates,
 #'   as in [ipw()]. If `NULL` (the default), the data are read from the model
 #'   objects. Supply `.data` when the outcome model transforms the exposure, or
-#'   when the propensity score model can no longer reconstruct its design. It
-#'   cannot stand in for the outcome model's own model frame, which `aipw()`
-#'   reads to check that model's response and offset: an outcome model fit with
-#'   `model = FALSE` needs the data it was fit to still in reach.
+#'   when the propensity score model can no longer reconstruct its design.
+#'   `.data` cannot replace the outcome model's own model frame, which `aipw()`
+#'   reads to check that model's response and offset, so an outcome model fit
+#'   with `model = FALSE` needs its original data to remain available.
 #' @param estimand The causal estimand: `"ate"` (the default), `"att"`,
 #'   `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. See Details.
 #' @param conf_level Confidence level for intervals. Default is `0.95`.
 #' @param effects The presentation mode of the result, as in [ipw()]:
 #'   `"marginal"` (the default) reports the augmented effect estimates, and
 #'   `"conditional"` the outcome model's coefficients with their covariance from
-#'   the stacked equations.
+#'   the stacked equations, which is the outcome model's own robust sandwich
+#'   covariance and carries no propensity score uncertainty (see **Standard
+#'   errors**).
 #'
 #' @return An object of class `c("aipw", "ipw")` built by
 #'   [causalgenerics::new_aipw()]. It carries the fields of an [ipw()] result,
 #'   with `estimates` holding the counterfactual mean at each exposure level
-#'   followed by the contrasts. It answers to the accessors an [ipw()] result
-#'   answers to, such as `coef()`, `vcov()`, `confint()`, `tidy()`, and
-#'   `glance()`, and [pool_ipw()] pools a list of them into an `aipw_pooled`
-#'   result. [`augment()`][augment.aipw()] reports the propensity score, the
+#'   followed by the contrasts. The accessors that work on an [ipw()] result,
+#'   such as `coef()`, `vcov()`, `confint()`, `tidy()`, and `glance()`, work on
+#'   it too, and [pool_ipw()] pools a list of `aipw()` results into an
+#'   `aipw_pooled` result. [`augment()`][augment.aipw()] reports the propensity score, the
 #'   tilt, the arm weight, and the outcome model's predictions under each
 #'   exposure level for every unit.
 #'
 #' @section Errors:
 #' An outcome model fit with weights other than 1 errors with class
 #' `propensity_aipw_weighted_outcome_error`; use [ipw()] for an outcome model
-#' weighted by the propensity score weights. Models fit to different rows error
-#' with class `propensity_aipw_rows_mismatch_error`, which most often means the
-#' outcome model dropped a row with a missing outcome that the propensity score
-#' model kept, or that the two were fit to different samples or to the same
-#' rows in a different order; models that read a variable they share as two
-#' types, such as a number in one and a factor in the other, error with the
-#' same class. A propensity score model fit with an offset errors with class
+#' weighted by the propensity score weights. Models fit to different rows, such
+#' as different samples or the same rows in a different order, error with class
+#' `propensity_aipw_rows_mismatch_error`. The usual cause is a missing outcome:
+#' the outcome model drops that row, and the propensity score model keeps it.
+#' Models that read a variable they share as two types, such as a number in one
+#' and a factor in the other, error with the same class. A propensity score model fit with an offset errors with class
 #' `propensity_ipw_offset_error`. An outcome model whose data can no longer be
 #' reached errors with class `propensity_ipw_data_error`. A `.data` whose rows
 #' are not the ones the models were fit to errors with class
@@ -220,10 +234,11 @@
 #'
 #' @section Undefined ratios:
 #' An augmented risk adds a weighted mean of the outcome model's residuals to
-#' its mean prediction, and the sum is not bounded to (0, 1). When the estimate
-#' of a risk falls outside that interval, the log risk ratio or the log odds
-#' ratio built from it does not exist. Those rows are then reported with a
-#' missing estimate and standard error, the means and the risk difference are
+#' its mean prediction, and the sum is not bounded to (0, 1). A risk at or
+#' below 0 leaves both the log risk ratio and the log odds ratio built from it
+#' undefined, and a risk at or above 1 leaves the log odds ratio undefined.
+#' The undefined rows are then reported with a missing estimate and standard
+#' error, the means and the risk difference are
 #' reported as usual, and a warning of class
 #' `propensity_aipw_contrast_warning` says which ratios are missing and why.
 #'
@@ -489,7 +504,8 @@ check_aipw_ps_offset <- function(wt_mod, call = rlang::caller_env()) {
     c(
       "{.arg wt_mod} was fit with an offset term.",
       x = "{.fun aipw} does not support offset terms in the propensity score \\
-      model; the stacked estimating equations do not thread an offset.",
+      model, because the stacked estimating equations do not include an \\
+      offset.",
       i = "Refit {.arg wt_mod} without the offset."
     ),
     error_class = "propensity_ipw_offset_error",
@@ -511,8 +527,8 @@ check_aipw_additive <- function(mod, arg, call = rlang::caller_env()) {
       {.fun stats::glm}.",
       x = "{.arg {arg}} has class {.cls {class(mod)}}, whose coefficients are \\
       the root of a penalized score instead.",
-      i = "Refit {.arg {arg}} as a {.fun stats::glm}, writing the shape each \\
-      smooth term carries out as columns of the formula."
+      i = "Refit {.arg {arg}} with {.fun stats::glm}, writing each smooth \\
+      term as explicit basis functions in the formula."
     ),
     error_class = "propensity_method_error",
     call = call
@@ -537,9 +553,9 @@ check_aipw_unweighted_outcome <- function(
     c(
       "{.fun aipw} takes an outcome model fit without weights.",
       x = "{.arg outcome_mod} was fit with {.arg weights} other than 1.",
-      i = "{.fun aipw} builds the weights the outcome model's residuals are \\
-      averaged with from {.arg wt_mod}, so the outcome model carries none. \\
-      Refit {.arg outcome_mod} without {.arg weights}.",
+      i = "{.fun aipw} builds the weights from {.arg wt_mod} and averages the \\
+      outcome model's residuals with them. Refit {.arg outcome_mod} without \\
+      {.arg weights}.",
       i = "To estimate the effect from an outcome model weighted with the \\
       propensity score weights, use {.fun ipw}."
     ),
@@ -613,8 +629,8 @@ check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
         i = "A missing outcome is the usual cause: the outcome model drops that \\
         row, and the propensity score model, which does not read the outcome, \\
         keeps it.",
-        i = "Fit both models to the same data frame, with the rows missing a \\
-        value either model reads removed."
+        i = "Remove the rows with a missing value in any variable either \\
+        model reads, and fit both models to what remains."
       ),
       error_class = "propensity_aipw_rows_mismatch_error",
       call = call
@@ -807,16 +823,17 @@ check_aipw_data_rows <- function(
     n <- length(check$differs)
     abort(
       c(
-        "{.arg .data} must hold the rows the models were fit to, in the order \\
-        they were fit to them.",
+        "{.arg .data} must hold the observations both models were fit to, in \\
+        the same order.",
         x = paste0(
           "In {n_differ} of its {n} rows, ",
           check$what,
           "."
         ),
-        i = "{.arg .data} rebuilds every design, the exposure, and the outcome, \\
-        so rows sorted differently, or a different sample of the same size, \\
-        are estimated as though the fits had been made to them.",
+        i = "{.fun aipw} rebuilds every design, the exposure, and the outcome \\
+        from {.arg .data}, so rows sorted differently, or a different sample \\
+        of the same size, would be treated as the observations the models were \\
+        fit to.",
         i = "Supply the data frame both models were fit to, or omit \\
         {.arg .data}."
       ),
@@ -1300,8 +1317,9 @@ warn_aipw_undefined_contrasts <- function(
   causes <- c(
     if (any(on_bound)) {
       c(
-        i = "A risk of 0 or 1 is that of an exposure level at which every \\
-        unit the mean is taken over had the event, or none did."
+        i = "A risk of 0 is that of an exposure level at which none of the \\
+        units the mean is taken over had the event, and a risk of 1 that of \\
+        one at which all of them did."
       )
     },
     if (any(outside & is.na(bound))) {

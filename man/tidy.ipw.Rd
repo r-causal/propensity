@@ -159,7 +159,9 @@ marginal reading is the table of causal contrasts described above. The
 conditional reading is the outcome model's coefficient surface: one row per
 coefficient, with the standard errors of the block of the joint estimation
 that carries the uncertainty of having estimated the weights from the same
-data. The two readings return the same columns in the same order, with three
+data. An \code{\link[=aipw]{aipw()}} result's outcome model is fit without weights, so its
+block is the outcome model's own robust sandwich covariance and carries no
+propensity score uncertainty. The two readings return the same columns in the same order, with three
 exceptions, all of which belong to the marginal reading: \code{contrast}, and the
 \code{group} and \code{component} columns of a result whose rows are named by subgroup.
 A binary and a categorical result both carry \code{contrast} there, naming the

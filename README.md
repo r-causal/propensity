@@ -177,10 +177,10 @@ aipw(ps_mod, outcome_unweighted)
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 ```
 
-`aipw()` estimates the same six estimands as `ipw()` for a binary
-exposure, with standard errors from the same stacked M-estimation, and
-its results answer to the same `tidy()`, `glance()`, `augment()`, and
-`pool_ipw()`.
+For a binary exposure, `aipw()` supports the same six estimands as
+`ipw()`, computes its standard errors by stacked M-estimation, and
+returns a result that works with the same `tidy()`, `glance()`,
+`augment()`, and `pool_ipw()`.
 
 ## Estimands
 
