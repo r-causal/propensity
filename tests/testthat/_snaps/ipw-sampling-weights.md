@@ -24,23 +24,23 @@
 
     Code
       expr
-    Condition <propensity_ipw_data_error>
+    Condition <propensity_ipw_rows_mismatch_error>
       Error in `ipw()`:
-      ! The case weights of `wt_mod` must cover the rows of `.data`.
-      x `wt_mod` was fit with 500 case weights, read as sampling weights, and `.data` has 495 rows.
-      i Supply the data the models were fit to, or omit `.data`.
+      ! `outcome_mod` must be fit to every row `wt_mod` was fit to for "mestimation" standard errors.
+      x `wt_mod` was fit to 500 observations and `outcome_mod` to 495.
+      i A missing outcome is the usual cause: the outcome model drops the row, and the propensity score model, which does not read the outcome, keeps it. Solving the propensity score equations again over the rows with an outcome would estimate another model than the one the weights came from.
+      i Refit `wt_mod` on the rows `outcome_mod` uses.
 
 # an na.omit fit whose case weights cannot follow `.data` is refused
 
     Code
       expr
-    Condition <propensity_ipw_data_error>
+    Condition <propensity_ipw_rows_mismatch_error>
       Error in `ipw()`:
-      ! The case weights of `wt_mod` must cover the rows of `.data`.
-      x `wt_mod` was fit with 498 case weights, read as sampling weights, and `.data` has 500 rows, 495 of them complete in every column the models read.
-      i `wt_mod` was fit with `na.action = na.omit`, which keeps its case weights over the rows it used alone, so they cannot be matched to the rows of `.data`.
-      i Refit `wt_mod` with `na.action = na.exclude`, which pads them to the frame it was given, and rebuild the weights from that fit.
-      i Supply the data the models were fit to, or omit `.data`.
+      ! `outcome_mod` must be fit to every row `wt_mod` was fit to for "mestimation" standard errors.
+      x `wt_mod` was fit to 498 observations and `outcome_mod` to 495.
+      i A missing outcome is the usual cause: the outcome model drops the row, and the propensity score model, which does not read the outcome, keeps it. Solving the propensity score equations again over the rows with an outcome would estimate another model than the one the weights came from.
+      i Refit `wt_mod` on the rows `outcome_mod` uses.
 
 # outcome weights built without the sampling weights are diagnosed
 
@@ -152,28 +152,6 @@
       x The deviance of `wt_mod` exceeds its null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone. A fit at a maximum of the likelihood never does, even one that reports `converged = TRUE`.
       i `wt_mod` was fit with case weights of mean 1000, and weights that large can make the iterations of `glm()` diverge.
       i Divide the sampling weights by their mean, refit `wt_mod` with the rescaled weights, and pass the same rescaled vector to `.sampling_weights`. No estimate or standard error changes.
-
-# linearization and robust errors refuse a weighted propensity model
-
-    Code
-      expr
-    Condition <propensity_ipw_ps_weights_error>
-      Error in `ipw()`:
-      ! `ipw()` does not support "linearization" standard errors for a propensity score model fit with case weights.
-      x `wt_mod` was fit with non-unit `weights`.
-      i `ipw()` reads the case weights of a propensity score model as sampling weights, and only `se_method = "mestimation"` carries them into the variance.
-      i Use `se_method = "mestimation"`.
-
-# linearization refuses a weighted propensity model without sampling weights
-
-    Code
-      expr
-    Condition <propensity_ipw_ps_weights_error>
-      Error in `ipw()`:
-      ! `ipw()` does not support "robust" standard errors for a propensity score model fit with case weights.
-      x `wt_mod` was fit with non-unit `weights`.
-      i `ipw()` reads the case weights of a propensity score model as sampling weights, and only `se_method = "mestimation"` carries them into the variance.
-      i Use `se_method = "mestimation"`.
 
 # a robust dose fit with inverse-variance weights is refused
 

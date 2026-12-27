@@ -1476,25 +1476,47 @@ check_ipw_numerator_model <- function(
     )
   }
 
-  if (!identical(nrow(block$X), as.integer(n))) {
-    abort(
-      c(
-        paste0(
-          "The model supplied to ",
-          labels$numerator,
-          " must be fit to the observations the other models were fit to."
-        ),
-        x = "It was fit to {nrow(block$X)} observation{?s} and
-             {.arg outcome_mod} to {n}.",
-        i = "Refit the numerator model on the data the other models were fit
-             to, and rebuild the weights from it."
-      ),
-      error_class = "propensity_ipw_numerator_error",
-      call = call
-    )
-  }
+  check_ipw_numerator_rows(
+    nrow(block$X),
+    n,
+    component = component,
+    call = call
+  )
 
   invisible(TRUE)
+}
+
+# The observation count half of the check above, on its own for a route that
+# reads the numerator model's fitted values rather than building a block from
+# it: `n_numerator` is how many observations the numerator was read over and
+# `n` how many every other model here was.
+check_ipw_numerator_rows <- function(
+  n_numerator,
+  n,
+  component = NULL,
+  call = rlang::caller_env()
+) {
+  if (identical(as.integer(n_numerator), as.integer(n))) {
+    return(invisible(TRUE))
+  }
+
+  labels <- ipw_numerator_labels(component)
+
+  abort(
+    c(
+      paste0(
+        "The model supplied to ",
+        labels$numerator,
+        " must be fit to the observations the other models were fit to."
+      ),
+      x = "It was fit to {n_numerator} observation{?s} and
+           {.arg outcome_mod} to {n}.",
+      i = "Refit the numerator model on the data the other models were fit
+           to, and rebuild the weights from it."
+    ),
+    error_class = "propensity_ipw_numerator_error",
+    call = call
+  )
 }
 
 # The spread the stacked system reads the conditional density at. A pooled

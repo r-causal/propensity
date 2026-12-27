@@ -40,6 +40,9 @@
 #'   converted to `0`/`1` following glm's coding (the first factor level is the
 #'   failure, every other level is the success).
 #' @param .data A data frame containing the exposure, outcome, and covariates.
+#'   When the weights were stabilized on a fitted numerator model, it must also
+#'   contain the columns that model reads, since its design is rebuilt from
+#'   `.data` alongside the others.
 #'   If `NULL` (the default), `ipw()` extracts data from the model objects.
 #'   Supply `.data` explicitly if the outcome model formula contains
 #'   transformations that prevent extraction of the exposure variable from
@@ -77,6 +80,67 @@
 #'   on. A term that has to derive the exposure's levels from the values it sees,
 #'   such as `factor(a)`, is therefore rejected on that route, with `.data` named
 #'   as the remedy.
+#'
+#'   The models and `.data` are read together unit by unit, so they have to
+#'   describe the same units in the same order. Without `.data`, the variables
+#'   the propensity score model and the outcome model both hold, the exposure
+#'   among them, are compared row by row, and two fits that disagree, such as an
+#'   outcome model fit to the rows sorted or shuffled, error with class
+#'   `propensity_ipw_rows_mismatch_error`. With `.data`, its outcome and the
+#'   outcome model's predictions rebuilt from it are compared with the fit row
+#'   by row, and a `.data` in another order errors with class
+#'   `propensity_ipw_data_mismatch_error`. Numbers are compared to a relative
+#'   tolerance of `1e-10`, read against no less than a hundredth of the
+#'   column's largest magnitude, and predictions against the size of the terms
+#'   they sum, so a round trip through text does not count as a difference,
+#'   nor do columns such as `poly()` or `splines::ns()` computed again from the
+#'   round-tripped values. A covariate coded one way in one fit and another way
+#'   in the other is the same covariate when the two codings are a strictly
+#'   monotone function of each other, such as a centered or rescaled number,
+#'   or, where its values repeat, pair one to one, such as a relabeled factor.
+#'   The exposure is held to more, since each counterfactual design sets it to
+#'   one of its levels and every route has to read that level as the same arm:
+#'   the outcome model's exposure has to hold the same values, the same levels
+#'   under other labels in the same order, or, for a factor, character, or
+#'   logical exposure, the 0 and 1 that indicate its second level. For a
+#'   binary exposure, one coded 1 and 2, or -1 and 1, against 0 and 1 is
+#'   refused, with or without `.data`, and so is a factor whose levels are in
+#'   another order in each fit, unless `.data` supplies the exposure as the
+#'   propensity score model codes it, when the levels are read by their
+#'   labels. These codings are the ones M-estimation reads; the joint route's
+#'   rule is given under **Joint exposures**. An outcome model that holds the
+#'   propensity score model's labels on other arms, such as factors on `"a"`
+#'   and `"b"` with the arms swapped, is refused on every route. For each
+#'   exposure level, the counterfactual designs write the value the outcome
+#'   model holds on that level's rows, so the contrasts in force when `ipw()`
+#'   is called do not change the result.
+#'   The linearization and the robust diagnostic predict from the outcome model
+#'   at the propensity score model's exposure values, so they require the same
+#'   exposure type and the same levels in both fits, and refuse any other
+#'   coding with class `propensity_ipw_exposure_error`.
+#'
+#'   When the outcome model dropped rows the propensity score model kept, as a
+#'   missing outcome does, the propensity score model's equations were solved
+#'   over rows the analysis has no outcome for. `se_method = "linearization"`
+#'   then reads those equations over every row the model was fit to and the
+#'   mean equations over the rows with an outcome, which is the stacked
+#'   sandwich of the two fits as they were made; `.data` has to hold every row
+#'   the propensity score model was fit to, or the call errors with class
+#'   `propensity_ipw_data_error`. `se_method = "mestimation"` refuses such a
+#'   pair with class `propensity_ipw_rows_mismatch_error`, since solving the
+#'   propensity score equations again over the rows with an outcome would
+#'   estimate another model than the one the weights came from; use
+#'   linearization for a binary exposure under unstabilized `ate`, `att`,
+#'   `ato`, or `atm` weights, or refit the propensity score model on the rows
+#'   the outcome model uses. It refuses a propensity score model fit to fewer
+#'   rows than the outcome model the same way, as weights predicted for rows
+#'   that model never read leave, and both refusals are made with or without
+#'   `.data`. Linearization refuses that second pair as well, with the same
+#'   class, since it would read the propensity score equations over rows the
+#'   model never read and report standard errors that are too small.
+#'   Linearization and the robust diagnostic need `.data` to say which rows the
+#'   outcome model kept; the robust diagnostic then reads the outcome model's
+#'   rows alone.
 #' @param .by A single unquoted variable naming a modifier to report effects
 #'   within, or `NULL` (the default) to report the effect for the sample as a
 #'   whole and nothing else. The variable is looked up in `.data` when you
@@ -516,7 +580,11 @@
 #' factorization it really has, \eqn{f(A | L) f(E | A, L)}: one treatment model
 #' per treatment, recorded with [joint_wt_models()], and the product of their
 #' weights, built with [wt_joint()]. Pass the container as `wt_mod` and an
-#' outcome model that reads both treatments as separate columns.
+#' outcome model that reads both treatments as separate columns. The outcome
+#' model may code each treatment in any way that gives each of its levels one
+#' value of its own on that level's rows, such as `1 - a` or a factor on other
+#' labels, and is refused with class `propensity_ipw_rows_mismatch_error`
+#' otherwise, or when it holds a treatment model's labels on other levels.
 #'
 #' The reported surface is the one above, row for row and label for label: the
 #' same cell means, simple effects, and interaction, under the same
@@ -729,7 +797,12 @@
 #' supplied as another type errors with class `propensity_ipw_data_error`,
 #' naming the fits that recorded it, a treatment model by the treatment it fits.
 #' A set of fits made under `na.action = na.exclude` is reconciled with the
-#' frame they were given by restricting `.data` to the rows they analyzed.
+#' frame they were given by restricting `.data` to the rows they analyzed. A
+#' treatment model fit to rows the outcome model dropped, as a missing outcome
+#' leaves, errors with class `propensity_ipw_rows_mismatch_error`: solving its
+#' equations again over the rows with an outcome would estimate another model
+#' than the one the weights came from, so refit it on the rows the outcome
+#' model uses.
 #'
 #' The dose model contributes its coefficients and the conditional scale its
 #' conditional density is read at, all as parameters of the same stacked system.
@@ -903,6 +976,16 @@
 #' columns of a [stats::glm()] formula, or bootstrap the whole fit by hand. An
 #' additive dose model is stacked at its penalized score instead, as described
 #' under **Continuous propensity score models**.
+#'
+#' Data far from zero beside its spread, such as an outcome measured in large
+#' units or a covariate near a million that varies by a few units, puts the
+#' stacked equations on very different scales, and M-estimation solves them on
+#' a balanced scale so that its standard errors follow the data's units. Where
+#' double precision still cannot resolve the derivatives the sandwich is built
+#' from, it refuses with class `propensity_ipw_precision_error` rather than
+#' report standard errors wrong in their leading digits. Centering or rescaling
+#' such a covariate, and centering such an outcome or offset, before fitting
+#' both models leaves the weights unchanged and resolves the equations.
 #'
 #' M-estimation standard errors for a categorical exposure allocate memory
 #' roughly linearly in the number of observations, on the order of 70 to 90
@@ -1243,7 +1326,32 @@
 #'
 #' # Sampling weights
 #'
-#' `ipw()` obtains sampling (survey) weights from the propensity score model.
+#' A propensity score model fit with case weights can describe two analyses,
+#' and the weights you fit the outcome model with tell `ipw()` which one you
+#' mean:
+#'
+#' * Outcome weights equal to the balancing weights times the case weights
+#'   read the case weights as sampling (survey) weights. The estimates then
+#'   describe the population the sample stands for. M-estimation, the default
+#'   `se_method = "mestimation"`, supports this analysis, as the rest of this
+#'   section describes.
+#' * Outcome weights equal to the balancing weights alone read the case
+#'   weights as part of the propensity score model only. The estimates then
+#'   describe the unweighted sample. `se_method = "linearization"` supports
+#'   this analysis for a binary exposure, carrying each unit's case weight into
+#'   its correction for the estimated propensity scores, as **Model
+#'   requirements** below describes, and the robust diagnostic accepts these
+#'   weights too.
+#'
+#' Each route refuses the other analysis. M-estimation refuses outcome weights
+#' that leave out the case weights with an error of class
+#' `propensity_ipw_weights_mismatch_error`, whose message names the sampling
+#' weights. The linearization and the robust diagnostic have no
+#' sampling-weighted influence functions, so they refuse outcome weights that
+#' carry the case weights, and any weights built with `.sampling_weights`, with
+#' an error of class `propensity_ipw_ps_weights_error` that points to
+#' `se_method = "mestimation"`.
+#'
 #' To use sampling weights with `ipw()`, follow these steps.
 #'
 #' 1. Fit the propensity score model with the sampling weights as case
@@ -1271,10 +1379,11 @@
 #' sampling weights of the rows it kept; one fit to other data errors with
 #' class `propensity_ipw_numerator_error`.
 #'
-#' `ipw()` uses the propensity score model's prior weights as sampling weights.
-#' It reconstructs the balancing weights and checks that their product with the
-#' sampling weights matches the outcome model's weights. If all prior weights
-#' equal one, `ipw()` treats the propensity score model as unweighted.
+#' With `se_method = "mestimation"`, `ipw()` uses the propensity score model's
+#' prior weights as sampling weights. It reconstructs the balancing weights and
+#' checks that their product with the sampling weights matches the outcome
+#' model's weights. If all prior weights equal one, `ipw()` treats the
+#' propensity score model as unweighted.
 #'
 #' If the weights do not match, `ipw()` raises an error of class
 #' `propensity_ipw_weights_mismatch_error`. The message helps identify three
@@ -1350,18 +1459,14 @@
 #' errors with class `propensity_ipw_by_levels_error`. With `.data`, the
 #' sampling weights are read over the rows the propensity score model analyzed,
 #' padded under `na.action = na.exclude` the way its scores are, and restricted
-#' to the rows of `.data` the models were fit to; case weights that cover other
-#' rows error with class `propensity_ipw_data_error`. A propensity score model
-#' fit under `na.action = na.omit` keeps its case weights over the rows it used
-#' alone, so once the outcome model drops other rows they cannot be matched to
-#' the rows of `.data`; fit it under `na.action = na.exclude` instead.
+#' to the rows of `.data` the models were fit to. A propensity score model fit
+#' to rows the outcome model was not fit to, as a missing outcome leaves, is
+#' refused with an error of class `propensity_ipw_rows_mismatch_error`, as it
+#' is without sampling weights.
 #'
-#' `se_method = "linearization"` and `se_method = "robust"` refuse a propensity
-#' score model fit with case weights, with an error of class
-#' `propensity_ipw_ps_weights_error`: the linearization's influence functions
-#' are the unweighted ones, and the diagnostic reads the weights as known
-#' constants. The treatment models of a joint exposure fit with case weights
-#' are refused with the same class for now, and a kernel density, which
+#' The treatment models of a joint exposure fit with case weights are refused
+#' with an error of class `propensity_ipw_ps_weights_error` for now, and a
+#' kernel density, which
 #' [wt_ate()] refuses with sampling weights, has no sandwich here with or
 #' without them. A [causalgenerics::joint_exposure()] modeled by
 #' one [nnet::multinom()] over its cells is a categorical exposure here and is
@@ -1623,12 +1728,50 @@
 #' weight functions rather than for this one. See **Propensity scores at 0 and
 #' 1** in [wt_ate()] for the remedy.
 #'
-#' The case weights of the propensity score model are read as sampling weights,
-#' as **Sampling weights** above describes, and only the stacked system carries
-#' them. A propensity score model fit with case weights is refused on the
-#' linearization and robust paths, whose influence functions are unweighted,
-#' and, for now, on the joint treatment route, each with an error of class
-#' `propensity_ipw_ps_weights_error`.
+#' A propensity score model fit with case weights is read through the weights
+#' the outcome model was fit with, as **Sampling weights** above describes.
+#' Outcome weights equal to the balancing weights times the case weights read
+#' them as sampling weights, which only the stacked system carries. The
+#' linearization and the robust diagnostic refuse such outcome weights, and any
+#' weights built with `.sampling_weights`, with an error of class
+#' `propensity_ipw_ps_weights_error` that points to
+#' `se_method = "mestimation"`. The treatment models of a joint exposure fit
+#' with case weights are refused with the same class for now.
+#'
+#' Outcome weights equal to the balancing weights alone describe the unweighted
+#' sample. M-estimation reads the case weights of the propensity score model as
+#' sampling weights, so it refuses these outcome weights for a case-weighted fit
+#' with an error of class `propensity_ipw_weights_mismatch_error`. The
+#' linearization route accepts them: it corrects for the uncertainty of
+#' estimating the propensity scores through the influence functions rather than
+#' a stacked score, and that correction carries each unit's case weight into the
+#' propensity score model's score and information. The correction reads the
+#' information at its expected value, which for the logit link is the
+#' derivative of the score, so for a logit model the standard errors are those
+#' of the stacked sandwich of the weighted fit, up to the factor
+#' \eqn{\sqrt{n / (n - 1)}} by which the linearization route rescales every
+#' variance. For any other link they use the expected information in place of
+#' the observed. With `.data`, the case weights are read from its rows the way
+#' the fit read them from its own data, so a frame whose rows are sorted or
+#' shuffled is read correctly, and every column the fit's `weights` reads must
+#' be in `.data`; a `subset` the fit was made under is not applied again, since
+#' `.data` already holds the rows it kept. The weights read are then checked
+#' against the fit's: they must be its values up to a constant multiple, which
+#' cancels from the correction, and at the fitted coefficients the weighted
+#' score over the rows of `.data` must vanish as the fit's did, which it does
+#' only when each weight sits with the unit it was given to. Weights that cannot
+#' be read that way, because a column is missing or because the fit read them
+#' from outside its data, and weights that fail either check, such as a column
+#' that shares a name with the weights the fit read or one changed after the
+#' fit, are refused with an error of class `propensity_ipw_ps_weights_error`.
+#' Without `.data` the
+#' fit's own weights are read in the order of its own rows, and an outcome model
+#' fit to other rows is refused before they are read, with an error of class
+#' `propensity_length_error` when the row counts differ and
+#' `propensity_ipw_weights_mismatch_error` when the same number of rows is in
+#' another order. Constant case weights change nothing and are not read.
+#' The robust diagnostic drops the correction, and with it any use of the case
+#' weights, which is what makes it a diagnostic.
 #'
 #' @references
 #' Stefanski LA, Boos DD. The calculus of M-estimation. *The American
@@ -1890,10 +2033,6 @@ ipw.glm <- function(
   # score; this one does not.
   check_ipw_binary_gam(wt_mod)
 
-  # Case weights on the propensity score model are read as sampling weights,
-  # which only the stacked system carries into the variance.
-  check_ipw_ps_weights_method(wt_mod, se_method)
-
   # Before anything rebuilds the scores, whose saturation the separation guards
   # on every route would otherwise report as separation.
   check_ipw_ps_convergence(wt_mod)
@@ -1965,16 +2104,48 @@ ipw.glm <- function(
   # because everything below is sized to `.data` while the weights come from the
   # outcome model, and an unreconciled mismatch recycles the two against each
   # other and shrinks the standard errors with nothing signaled.
+  #
+  # A numerator model the weights were stabilized on is read below as well, so
+  # the columns it reads join the ones `.data` has to supply and the rows it
+  # dropped join the ones the restriction removes.
+  num_mod <- numerator_model(wts)
+  #
+  # When the outcome model dropped rows the propensity score model kept, the
+  # linearization reads the propensity score equations over every row that
+  # model was fit to, which `.data` has to hold. The robust diagnostic reads
+  # none of them.
   extracted <- ipw_extract_ps_design(
     wt_mod,
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
-    check_exposure_levels = TRUE
+    exposure_type = "binary",
+    check_exposure_levels = TRUE,
+    numerator_mod = num_mod,
+    outcome_rows = if (identical(se_method, "linearization")) {
+      "stack"
+    } else {
+      "ignore"
+    }
   )
   exposure <- extracted$exposure
   outcome <- extracted$outcome
   weight_matrix <- extracted$ps_X
+  check_ipw_exposure_coding(
+    outcome_mod,
+    exposure,
+    exposure_name,
+    se_method,
+    data_supplied = !is.null(.data)
+  )
+
+  # Every model is read from here on over the rows the exposure, the outcome,
+  # and the weights above describe. A supplied `.data` is the frame the
+  # extraction restricted to the rows the fits used: a fit under
+  # `na.action = na.exclude` is given the full frame, and predicting from that
+  # would give one value per row of it, read against vectors that are shorter.
+  # Without `.data` every model is read off its own fit, over the rows it kept.
+  model_data <- if (!is.null(.data)) extracted$mm_data
 
   # Convert a factor or logical response to its 0/1 coding so the influence
   # values compute Y - mu on numeric values rather than factor level codes.
@@ -1994,7 +2165,7 @@ ipw.glm <- function(
   # agree to the bit.
   eta <- predict(
     wt_mod,
-    newdata = drop_contrasts_attrs(.data, names(wt_mod$contrasts))
+    newdata = drop_contrasts_attrs(model_data, names(wt_mod$contrasts))
   )
   ps <- wt_mod$family$linkinv(eta)
 
@@ -2085,7 +2256,18 @@ ipw.glm <- function(
   # was dropped in a length-changing operation be caught here rather than
   # silently rebuilt from the wrong stabilizer.
   stab_score <- stabilization_score(wts)
-  num_mod <- numerator_model(wts)
+
+  # A numerator model is read over the rows it kept, and without `.data` those
+  # are its own rather than the ones the other models kept. A fit that kept
+  # other rows is refused the way the M-estimation route refuses it, rather
+  # than read against scores of another length.
+  num_prob <- if (!is.null(num_mod)) {
+    ipw_numerator_fitted(num_mod, model_data)
+  }
+  if (!is.null(num_prob)) {
+    check_ipw_numerator_rows(length(num_prob), length(exposure))
+  }
+
   recomputed_wts <- ipw_weight_fn("binary", estimand)(
     ps,
     exposure_binary,
@@ -2095,8 +2277,8 @@ ipw.glm <- function(
       # linearization refuses such weights above; the robust diagnostic reaches
       # here with them, and rebuilding them from the marginal seed would report
       # a disagreement about weights that agree.
-      stab_prob = if (!is.null(num_mod)) {
-        as.numeric(stats::fitted(num_mod))
+      stab_prob = if (!is.null(num_prob)) {
+        num_prob
       } else if (is_stabilized(wts) && is.null(stab_score)) {
         ipw_default_stab_seed(exposure_binary)
       },
@@ -2104,13 +2286,14 @@ ipw.glm <- function(
     )
   )
   ipw_compare_weights(recomputed_wts, wts, "binary", estimand)
+  ipw_run_rows_check(extracted$rows_check)
 
   marginal_means <- estimate_marginal_means(
     outcome_mod = outcome_mod,
     wts = wts,
     exposure = exposure,
     exposure_name = exposure_name,
-    .data = .data
+    .data = model_data
   )
 
   uncorrected_lin_vars <- linearize_variables_for_wts(
@@ -2125,26 +2308,82 @@ ipw.glm <- function(
   # `linearize_variables_for_wts()` returns; the correction below is the whole
   # of what accounts for having estimated the propensity score, and dropping it
   # is what makes the reported variance the outcome model's own sandwich.
+  n_lin <- length(outcome)
   lin_vars <- if (identical(se_method, "robust")) {
     uncorrected_lin_vars
   } else {
+    # The rows the propensity score equations are read over. They are the rows
+    # of the analysis unless the outcome model dropped some the propensity score
+    # model kept, in which case they are every row that model was fit to and
+    # the analysis rows are the ones among them with an outcome. A unit with no
+    # outcome contributes to the propensity score equations and to nothing
+    # else, which is the stacked system the fits describe: its weight and its
+    # outcome enter as zero, so the mean equations and the derivatives of the
+    # weights pass over it.
+    ps_rows <- extracted$ps_rows
+    stabilizer <- effective_stabilizer(wts, exposure_binary, estimand)
+    if (is.null(ps_rows)) {
+      ps_side <- list(
+        data = model_data,
+        exposure = exposure_binary,
+        ps = ps,
+        X = weight_matrix
+      )
+      observed <- rep(TRUE, length(outcome))
+    } else {
+      ps_full <- wt_mod$family$linkinv(predict(
+        wt_mod,
+        newdata = drop_contrasts_attrs(ps_rows$data, names(wt_mod$contrasts))
+      ))
+      ps_side <- list(
+        data = ps_rows$data,
+        exposure = as.double(
+          ps_rows$exposure == sort(unique(exposure))[[2]]
+        ),
+        ps = ps_full,
+        X = ps_rows$X
+      )
+      observed <- ps_rows$observed
+    }
+    n_lin <- length(observed)
+    on_ps_rows <- function(x) {
+      if (length(x) == 1L) {
+        return(rep(x, n_lin) * observed)
+      }
+      out <- double(n_lin)
+      out[observed] <- x
+      out
+    }
+
     linearize_variables_for_ps(
-      exposure = exposure_binary,
-      outcome = outcome,
-      wts = wts,
-      ps = ps,
+      exposure = ps_side$exposure,
+      outcome = on_ps_rows(outcome),
+      wts = on_ps_rows(as.double(wts)),
+      ps = ps_side$ps,
       estimand = estimand,
-      weight_matrix = weight_matrix,
+      weight_matrix = ps_side$X,
       marginal_means = marginal_means,
-      uncorrected_lin_vars = uncorrected_lin_vars,
-      ps_link = ps_link
+      uncorrected_lin_vars = linearize_variables_for_wts(
+        ps_side$exposure,
+        on_ps_rows(outcome),
+        on_ps_rows(as.double(wts)),
+        marginal_means
+      ),
+      ps_link = ps_link,
+      prior_weights = ipw_linearization_prior_weights(
+        wt_mod,
+        ps_side,
+        ps_link,
+        call = rlang::current_env()
+      ),
+      stabilizer = on_ps_rows(stabilizer)
     )
   }
 
   estimates <- calculate_estimates(
     lin_vars = lin_vars,
     marginal_means = marginal_means,
-    n = length(outcome),
+    n = n_lin,
     linear_regression = is_linear_regression(outcome_mod),
     conf_level = conf_level,
     exposure_levels = marginal_means$levels,
@@ -2451,6 +2690,24 @@ ipw_outcome_model_variables <- function(outcome_mod) {
   all.vars(model_terms)
 }
 
+# The probability a fitted numerator model reports for each unit, over the rows
+# the propensity scores are read over. With `.data` that is the restricted frame
+# the model is predicted on. Without it, the fit's own fitted values over the
+# rows it kept: `fitted()` pads those to the length of the data the fit was given
+# under `na.action = na.exclude`, which is the length the weights were built at
+# but not the length of the rows any model here is read over.
+ipw_numerator_fitted <- function(num_mod, .data = NULL) {
+  if (is.null(.data)) {
+    return(as.numeric(num_mod$fitted.values))
+  }
+
+  as.numeric(stats::predict(
+    num_mod,
+    newdata = drop_contrasts_attrs(.data, names(num_mod$contrasts)),
+    type = "response"
+  ))
+}
+
 # Weights stabilized on a fitted numerator model, refused for the linearization.
 #
 # The influence functions this path composes treat the stabilizer as a factor
@@ -2526,46 +2783,6 @@ ipw_padded_prior_weights <- function(fit) {
   }
 
   pad_dropped_rows(fit, as.double(weights))
-}
-
-# Refuse a propensity score model fit with case weights on a standard error
-# method other than M-estimation. The stacked system reads the case weights as
-# sampling weights and multiplies every estimating function by them. The
-# linearization has no such reading: its influence function is the unweighted
-# one, with unweighted information, means, and group sizes, so a case-weighted
-# fit would be linearized as though its weights were absent. Before this guard
-# those routes did exactly that, without a word. The robust method treats the
-# weights as fixed and reports the outcome model's own sandwich, which is the
-# one variance here that ignores the propensity score model altogether, and
-# it is refused too, so that a sampling-weighted analysis reaches a single
-# variance whichever method is named.
-check_ipw_ps_weights_method <- function(
-  wt_mod,
-  se_method,
-  call = rlang::caller_env()
-) {
-  if (identical(se_method, "mestimation")) {
-    return(invisible(TRUE))
-  }
-
-  weights <- ipw_model_prior_weights(wt_mod)
-  if (is.null(weights) || all(weights == 1)) {
-    return(invisible(TRUE))
-  }
-
-  abort(
-    c(
-      "{.fun ipw} does not support {.val {se_method}} standard errors for a \\
-      propensity score model fit with case weights.",
-      x = "{.arg wt_mod} was fit with non-unit {.arg weights}.",
-      i = "{.fun ipw} reads the case weights of a propensity score model as \\
-      sampling weights, and only {.code se_method = \"mestimation\"} carries \\
-      them into the variance.",
-      i = "Use {.code se_method = \"mestimation\"}."
-    ),
-    error_class = "propensity_ipw_ps_weights_error",
-    call = call
-  )
 }
 
 # Refuse a binary propensity score model whose iterations diverged. `glm` hands
@@ -3501,6 +3718,112 @@ check_ipw_outcome_exposure_levels <- function(
   invisible(TRUE)
 }
 
+# Require the outcome model to read the exposure as the propensity score model
+# does, for the routes that predict from it at the propensity score model's
+# exposure values: the linearization and the robust diagnostic. Both fits have
+# to code it as the same type and, for a factor, on the same levels, which is
+# what `predict()` needs to read those values at all; without this it refuses
+# in its own terms, naming a variable type or a new level. M-estimation builds
+# its designs from the outcome model's own coding instead and reads the codings
+# `rows_same_coding()` describes as one exposure.
+#
+# Silent when the outcome model records no class under the exposure's name, as
+# when its formula transforms the exposure, which the outcome-shape check
+# reports.
+check_ipw_exposure_coding <- function(
+  outcome_mod,
+  exposure,
+  exposure_name,
+  se_method,
+  data_supplied = FALSE,
+  call = rlang::caller_env()
+) {
+  data_classes <- attr(stats::terms(outcome_mod), "dataClasses")
+  if (is.null(data_classes) || !exposure_name %in% names(data_classes)) {
+    return(invisible(TRUE))
+  }
+
+  outcome_class <- ipw_exposure_class(data_classes[[exposure_name]])
+  ps_class <- ipw_exposure_class(stats::.MFclass(exposure))
+  outcome_levels <- outcome_mod$xlevels[[exposure_name]]
+  ps_levels <- if (is.factor(exposure)) {
+    levels(droplevels(exposure))
+  } else if (is.character(exposure)) {
+    sort(unique(exposure[!is.na(exposure)]))
+  }
+
+  same_class <- identical(outcome_class, ps_class)
+  same_levels <- is.null(outcome_levels) ||
+    is.null(ps_levels) ||
+    setequal(outcome_levels, ps_levels)
+  if (same_class && same_levels) {
+    return(invisible(TRUE))
+  }
+
+  # M-estimation is offered where it reads the pair as one exposure, which the
+  # row pairing it makes decides, read by label where `.data` was supplied as
+  # it is there. Its counterfactual designs write the values that pairing
+  # finds, so where it accepts the pair it gets each arm right. Fits of
+  # different lengths leave no rows to pair, and a labeled exposure in the
+  # propensity score model is then the one it can read.
+  fitted_exposure <- tryCatch(
+    stats::model.frame(outcome_mod)[[exposure_name]],
+    error = function(e) NULL
+  )
+  mestimation_reads <- if (
+    !is.null(fitted_exposure) &&
+      identical(NROW(fitted_exposure), NROW(exposure))
+  ) {
+    rows_exposure_pairing(
+      exposure,
+      fitted_exposure,
+      by_label = data_supplied
+    )$accepted
+  } else {
+    !is.numeric(exposure)
+  }
+
+  abort(
+    c(
+      "{.arg outcome_mod} must code the exposure as {.arg wt_mod} does for \\
+      {.val {se_method}} standard errors.",
+      x = if (is.null(ps_levels)) {
+        "{.arg wt_mod} was fit to {.val {exposure_name}} as a {ps_class} \\
+        column."
+      } else {
+        "{.arg wt_mod} was fit to {.val {exposure_name}} on the levels \\
+        {.val {ps_levels}}."
+      },
+      x = if (is.null(outcome_levels)) {
+        "{.arg outcome_mod} was fit to it as a {outcome_class} column."
+      } else {
+        "{.arg outcome_mod} was fit to it on the levels \\
+        {.val {outcome_levels}}."
+      },
+      i = "This route predicts from {.arg outcome_mod} at the exposure values \\
+      {.arg wt_mod} was fit to, so both fits must code the exposure as the \\
+      same type and, for a factor, on the same levels.",
+      i = if (mestimation_reads) {
+        "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} codes it, \\
+        or use {.code se_method = \"mestimation\"}, which reads an exposure \\
+        relabeled in the same level order, or coded as the 0 and 1 that \\
+        indicate its second level, as the same exposure."
+      } else {
+        "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} codes it."
+      }
+    ),
+    error_class = "propensity_ipw_exposure_error",
+    call = call
+  )
+}
+
+# The type a model frame records for a variable, with an ordered factor read as
+# the factor `predict()` accepts in its place and a character column as the
+# factor the fit made of it.
+ipw_exposure_class <- function(class) {
+  if (class %in% c("ordered", "character")) "factor" else class
+}
+
 # Reject an outcome model whose family or link the estimating equations cannot
 # stack. Both standard error paths classify the outcome model as either a
 # gaussian identity linear score or a binomial score with the model's link, so
@@ -4078,6 +4401,241 @@ linearize_variables_for_wts <- function(Z, Y, wts, marginal_means) {
 }
 
 
+# The prior case weights the propensity score model was fit with, one per row
+# the propensity score equations are read over. A fit with case weights solves
+# the weighted score, so each unit's contribution to that score and to its
+# information is its unweighted contribution times its weight, and the
+# correction for having estimated the scores has to carry them: left out, the
+# correction is the one for a model that was not fit, and on a fit whose weights
+# track the exposure the standard errors come out far too small.
+#
+# A constant weight scales the score and the information alike and cancels, so
+# it changes nothing and is not read at all.
+#
+# `ps_side` holds the rows the equations are read over: the exposure, the
+# scores, and the design there, and the frame they were rebuilt from when the
+# caller supplied `.data`. Without `.data` every model is read off its own fit,
+# so the fit's own weights are in the order of those rows. With `.data` the
+# scores are predicted from its rows, in its order, which need not be the order
+# the fit kept them in, so the weights are read from those rows the way the fit
+# read them from its own data, and then checked against the fit's.
+ipw_linearization_prior_weights <- function(
+  wt_mod,
+  ps_side,
+  ps_link,
+  call = rlang::caller_env()
+) {
+  n <- length(ps_side$ps)
+  fit_weights <- ipw_model_prior_weights(wt_mod)
+  if (is.null(fit_weights) || all(fit_weights == fit_weights[[1]])) {
+    return(rep(1, n))
+  }
+  fit_weights <- unname(as.double(fit_weights))
+
+  if (is.null(ps_side$data)) {
+    if (!identical(length(fit_weights), as.integer(n))) {
+      n_weights <- length(fit_weights)
+      abort(
+        c(
+          "{.fun ipw} can't place the case weights {.arg wt_mod} was fit with.",
+          x = "There are {n_weights} case weights for the {n} rows the \\
+          propensity score equations are read over.",
+          i = "Supply the data frame {.arg wt_mod} was fit to as \\
+          {.arg .data}."
+        ),
+        error_class = "propensity_ipw_ps_weights_error",
+        call = call
+      )
+    }
+    return(fit_weights)
+  }
+
+  weights <- ipw_read_prior_weights(wt_mod, ps_side$data, call = call)
+  check_ipw_read_prior_weights(
+    wt_mod,
+    weights,
+    fit_weights,
+    ps_side,
+    ps_link,
+    call = call
+  )
+
+  weights
+}
+
+# The case weights of a fit read over the rows of `data`, by evaluating the
+# expression the fit's call gave them as, in `data` and then where the fit
+# evaluated it. Each variable the expression reads must be a column of `data`,
+# since anything else is found where the fit found it and carries no row of
+# `data`. The expression alone is evaluated, not the fit's call, so a `subset`
+# the fit was made under is not applied a second time to a `data` that already
+# holds the rows it kept.
+ipw_read_prior_weights <- function(wt_mod, data, call) {
+  weights_expr <- wt_mod$call$weights
+  weights_vars <- if (is.null(weights_expr)) NULL else all.vars(weights_expr)
+  headline <- "{.fun ipw} can't read the case weights {.arg wt_mod} was fit \\
+  with from {.arg .data}."
+
+  if (is.null(weights_expr) || length(weights_vars) == 0) {
+    abort(
+      c(
+        headline,
+        x = "The call that fit {.arg wt_mod} names no column its weights are \\
+        read from.",
+        i = "Refit {.arg wt_mod} with {.code weights =} a bare column name of \\
+        its data, or omit {.arg .data}."
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  missing_vars <- setdiff(weights_vars, names(data))
+  if (length(missing_vars) > 0) {
+    expr_text <- paste(deparse(weights_expr), collapse = " ")
+    # An expression that reaches into another object by name, such as
+    # `d$s`, read its weights from that object, and a column named after the
+    # object would not be them.
+    by_name <- any(c("$", "[[", "@") %in% all.names(weights_expr))
+    remedy <- if (by_name) {
+      c(
+        i = "{.arg wt_mod} read its weights from another object by name. Refit \\
+        it with {.code weights =} a bare column name of its data, or omit \\
+        {.arg .data}."
+      )
+    } else {
+      c(
+        i = "Add {cli::qty(missing_vars)}{?that column/those columns} to \\
+        {.arg .data}, or omit {.arg .data}."
+      )
+    }
+    abort(
+      c(
+        headline,
+        x = "{.arg wt_mod} read its weights from {.code {expr_text}}, and \\
+        {.arg .data} has no column {.val {missing_vars}}.",
+        remedy
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  weights <- tryCatch(
+    eval(weights_expr, data, environment(stats::formula(wt_mod))),
+    error = function(e) e
+  )
+  if (inherits(weights, "error")) {
+    cause <- conditionMessage(weights)
+    abort(
+      c(headline, x = "{cause}"),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  if (!is.numeric(weights) || !identical(length(weights), nrow(data))) {
+    n_rows <- nrow(data)
+    abort(
+      c(
+        headline,
+        x = "Evaluated over {.arg .data}, they are not one number for each of \\
+        its {n_rows} rows."
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  unname(as.double(weights))
+}
+
+# Whether the case weights read from `.data` are the ones the fit was made with,
+# placed on the units the fit gave them to. Two things are read, neither of
+# which depends on the order of the rows. The weights have to be the fit's own
+# values, up to a constant multiple, which cancels from the correction. And at
+# the fitted coefficients the weighted score over the rows of `.data` has to
+# vanish as the fit's own did, which it does only when each weight sits with the
+# unit it was given to: the same values on other units leave a score of the
+# order of one over the square root of the number of rows. A column that shares
+# a name with the weights the fit read, or one changed after the fit, fails one
+# or the other.
+check_ipw_read_prior_weights <- function(
+  wt_mod,
+  weights,
+  fit_weights,
+  ps_side,
+  ps_link,
+  call
+) {
+  headline <- "The case weights in {.arg .data} are not the ones {.arg wt_mod} \\
+  was fit with."
+  remedy <- c(
+    i = "A column that shares a name with the weights the fit read, or one \\
+    changed after the fit, is the usual cause.",
+    i = "Supply the data frame {.arg wt_mod} was fit to as {.arg .data}."
+  )
+
+  same_values <- identical(length(weights), length(fit_weights)) &&
+    sum(weights) > 0
+  if (same_values) {
+    read_sorted <- sort(weights) / sum(weights)
+    fit_sorted <- sort(fit_weights) / sum(fit_weights)
+    same_values <- max(abs(read_sorted - fit_sorted)) <=
+      1e-8 * max(abs(fit_sorted))
+  }
+  if (!same_values) {
+    abort(
+      c(
+        headline,
+        x = "Read from {.arg .data}, they take other values than the fit's, \\
+        beyond a constant multiple.",
+        remedy
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  score_factor_f <- derive_score_factor(ps_link)
+  relative_score <- function(w, X, z, ps) {
+    u <- w * (z - ps) * score_factor_f(ps) * X
+    max(abs(colSums(u)) / pmax(colSums(abs(u)), .Machine$double.xmin))
+  }
+
+  read_score <- relative_score(
+    weights,
+    ps_side$X,
+    ps_side$exposure,
+    ps_side$ps
+  )
+  fit_score <- tryCatch(
+    relative_score(
+      fit_weights,
+      stats::model.matrix(wt_mod),
+      as.double(wt_mod$y),
+      as.double(wt_mod$fitted.values)
+    ),
+    error = function(e) 0
+  )
+
+  if (read_score > max(1e-6, 100 * fit_score)) {
+    abort(
+      c(
+        headline,
+        x = "They hold the fit's values on other units: at the coefficients of \\
+        {.arg wt_mod}, the weighted score over the rows of {.arg .data} is not \\
+        zero.",
+        remedy
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  invisible(TRUE)
+}
+
 # additionally adds variability for the estimation of the PS
 linearize_variables_for_ps <- function(
   exposure,
@@ -4088,7 +4646,9 @@ linearize_variables_for_ps <- function(
   weight_matrix,
   marginal_means,
   uncorrected_lin_vars,
-  ps_link
+  ps_link,
+  prior_weights = rep(1, length(exposure)),
+  stabilizer = effective_stabilizer(wts, exposure, estimand)
 ) {
   n <- length(exposure)
   score_factor_f <- derive_score_factor(ps_link)
@@ -4104,13 +4664,14 @@ linearize_variables_for_ps <- function(
     ps_link = ps_link,
     estimand = estimand
   ) *
-    effective_stabilizer(wts, exposure, estimand)
+    stabilizer
 
   correction_mat <- compute_ps_correction_matrix_inv(
     weight_matrix = weight_matrix,
     ps = ps,
     ps_link = ps_link,
-    n = n
+    n = n,
+    prior_weights = prior_weights
   )
 
   l1 <- uncorrected_lin_vars$l1 +
@@ -4124,6 +4685,7 @@ linearize_variables_for_ps <- function(
       weight_derivatives = weight_derivatives,
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
+      prior_weights = prior_weights,
       n = n
     )
 
@@ -4139,13 +4701,22 @@ linearize_variables_for_ps <- function(
       weight_derivatives = weight_derivatives,
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
+      prior_weights = prior_weights,
       n = n
     )
 
   list(l1 = l1, l0 = l0)
 }
 
-compute_ps_correction_matrix_inv <- function(weight_matrix, ps, ps_link, n) {
+# The information of the propensity score model, each unit's contribution scaled
+# by the case weight it was fit with.
+compute_ps_correction_matrix_inv <- function(
+  weight_matrix,
+  ps,
+  ps_link,
+  n,
+  prior_weights = rep(1, length(ps))
+) {
   deriv_link_f <- derive_link(ps_link)
 
   # row-by-row x_i x_i^T
@@ -4153,7 +4724,10 @@ compute_ps_correction_matrix_inv <- function(weight_matrix, ps, ps_link, n) {
 
   # build the correction matrix
   correction_mat <- matrix(
-    colSums(crossprods / (ps * (1 - ps) * (deriv_link_f(ps)^2))) / n,
+    colSums(
+      crossprods * prior_weights / (ps * (1 - ps) * (deriv_link_f(ps)^2))
+    ) /
+      n,
     ncol(weight_matrix),
     ncol(weight_matrix)
   )
@@ -4184,6 +4758,7 @@ correct_for_ps <- function(
   weight_derivatives,
   correction_mat,
   score_factor_f,
+  prior_weights = rep(1, length(ps)),
   n
 ) {
   # first, compute partial-derivative sums over subjects (averaged by n)
@@ -4195,9 +4770,11 @@ correct_for_ps <- function(
   # then build the transformation matrix for correction. The score of a binomial
   # GLM with link g is x_i (Z_i - p_i) / (p_i (1 - p_i) g'(p_i)); the score factor
   # 1 / (p (1 - p) g'(p)) generalizes the correction to any link. It is exactly 1
-  # for the canonical logit, leaving the logit influence values unchanged.
+  # for the canonical logit, leaving the logit influence values unchanged. A fit
+  # with case weights solves the weighted score, so each unit's score carries
+  # its weight.
   transformation_mat <- correction_mat %*%
-    t((exposure - ps) * score_factor_f(ps) * weight_matrix)
+    t(prior_weights * (exposure - ps) * score_factor_f(ps) * weight_matrix)
 
   # and then apply the partial-derivative sums to that transformation
   correction_contrib <- rbind(partial_derivative_sums) %*% transformation_mat

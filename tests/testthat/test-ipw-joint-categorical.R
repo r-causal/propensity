@@ -2853,7 +2853,7 @@ joint_categorical_level_shares <- function(exposure) {
   )
 }
 
-test_that("a categorical component's marginal numerator is seeded at the fit's proportions and solved at the analyzed rows'", {
+test_that("a categorical component's marginal numerator is seeded at the fit's proportions and not solved again at the analyzed rows'", {
   skip_if_not_installed("nnet")
   dat <- sim_joint_categorical_gap()
   kept <- !is.na(dat$w)
@@ -2895,7 +2895,7 @@ test_that("a categorical component's marginal numerator is seeded at the fit's p
 
   # The rows written for the proportions are not at their root there, and what
   # they are off by is exactly the gap between the two readings: the seed is
-  # where the weights were built and the solve is what moves it to the rows
+  # where the weights were built, and a solve would move it to the rows
   # analyzed.
   mat <- build_ipw_psi(spec, layout)(layout$init)
   expect_false(anyNA(mat))
@@ -2906,43 +2906,21 @@ test_that("a categorical component's marginal numerator is seeded at the fit's p
     tolerance = 1e-10
   )
 
-  res <- ipw(fx$models, fx$outcome_mod, .data = dat)
-  theta <- coef(res$fit)
-
-  expect_s3_class(res, "ipw")
-  expect_identical(
-    names(theta)[grepl("^stab_", names(theta))],
-    c("stab_z_mid", "stab_z_hi")
+  # Solving them there would estimate another numerator than the one the
+  # weights came from, and the treatment models are in the same position, so
+  # the stacked system refuses rather than move the seed, by either way of
+  # supplying the frame.
+  expect_error(
+    ipw(fx$models, fx$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-
-  # One row per non-reference level, the indicator of that level less the
-  # parameter, written over the rows the spec analyzes and so solved by their
-  # proportions rather than by the fit's.
-  expect_equal(
-    unname(theta[c("stab_z_mid", "stab_z_hi")]),
-    unname(analyzed_shares),
-    tolerance = 1e-8
+  expect_error(
+    ipw(fx$models, fx$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-
-  # Supplying the frame the fits were given and supplying the rows `ipw()`
-  # restricts it to are the same request.
-  res_kept <- ipw(fx$models, fx$outcome_mod, .data = dat[kept, ])
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
-  )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
-  )
-  expect_identical(nrow(res$estimates), 24L)
-  expect_true(all(is.finite(res$estimates$std.err)))
-  expect_true(all(res$estimates$std.err > 0))
 })
 
-test_that("a categorical component's numerator model is seeded at its own coefficients and solved at the analyzed rows' refit", {
+test_that("a categorical component's numerator model is seeded at its own coefficients and not solved again at the analyzed rows' refit", {
   skip_if_not_installed("nnet")
   dat <- sim_joint_categorical_gap()
   kept <- !is.na(dat$w)
@@ -2988,36 +2966,21 @@ test_that("a categorical component's numerator model is seeded at its own coeffi
   )
   expect_false(anyNA(build_ipw_psi(spec, layout)(layout$init)))
 
-  res <- muffle_coverage_warning(ipw(fx$models, fx$outcome_mod, .data = dat))
-  theta <- coef(res$fit)
-
-  expect_s3_class(res, "ipw")
-  expect_identical(names(theta)[grepl("^stab_", names(theta))], stab_names)
-  expect_equal(unname(theta[stab_names]), refit_coefs, tolerance = 1e-6)
-  expect_false(isTRUE(all.equal(
-    unname(theta[stab_names]),
-    fitted_coefs,
-    tolerance = 1e-3
-  )))
-
-  res_kept <- muffle_coverage_warning(ipw(
-    fx$models,
-    fx$outcome_mod,
-    .data = dat[kept, ]
-  ))
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
+  # The root of the block over the rows the outcome model kept is the refit,
+  # another numerator than the one the weights came from, so the stacked system
+  # refuses rather than solve to it, by either way of supplying the frame.
+  expect_error(
+    muffle_coverage_warning(ipw(fx$models, fx$outcome_mod, .data = dat)),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    muffle_coverage_warning(ipw(
+      fx$models,
+      fx$outcome_mod,
+      .data = dat[kept, ]
+    )),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_identical(nrow(res$estimates), 24L)
-  expect_true(all(is.finite(res$estimates$std.err)))
-  expect_true(all(res$estimates$std.err > 0))
 })
 
 test_that("a categorical joint fit reports the same thing whether or not .data is supplied", {
@@ -3250,15 +3213,25 @@ test_that("a categorical component's numerator design rebuilt to another width i
   expect_match(message, "5 columns", fixed = TRUE)
   expect_match(message, "4 coefficients per equation", fixed = TRUE)
 
-  # The same frame with the column it was fit to rebuilds the design and the fit
-  # runs, so the refusal is about the width rather than about the shape.
-  res <- muffle_coverage_warning(ipw(fx$models, fx$outcome_mod, .data = dat))
+  # A frame with the column it was fit to rebuilds the design and the fit runs,
+  # so the refusal is about the width rather than about the shape. The rows are
+  # the ones every model reads, since the gap above is refused on its own terms
+  # once the width passes.
+  complete <- dat[!is.na(dat$w), ]
+  fx_complete <- fit_joint_categorical_numerator_covariate(complete, "vm")
+  res <- muffle_coverage_warning(ipw(
+    fx_complete$models,
+    fx_complete$outcome_mod,
+    .data = complete
+  ))
   expect_s3_class(res, "ipw")
 })
 
 test_that("a categorical treatment `.data` levels another way is resolved rather than refused", {
   skip_if_not_installed("nnet")
+  # The rows every model reads, so that the estimates compared below exist.
   dat <- sim_joint_categorical_gap()
+  dat <- dat[!is.na(dat$w), ]
   fx <- fit_joint_categorical_gap_route(dat, numerator = "marginal")
 
   # A binary component's treatment column is read positionally, so the order it
@@ -3321,6 +3294,26 @@ test_that("a categorical treatment `.data` holds a level the model never saw is 
   message <- gsub("[[:space:]]+", " ", conditionMessage(err))
   expect_match(message, "elsewhere", fixed = TRUE)
   expect_match(message, "z", fixed = TRUE)
+})
+
+test_that("a gap frame with nothing else wrong reaches the fewer-rows refusal", {
+  skip_if_not_installed("nnet")
+  dat <- sim_joint_categorical_gap()
+  kept <- !is.na(dat$w)
+  fx <- fit_joint_categorical_gap_route(dat, numerator = "marginal")
+
+  # The guards above each find a fault in what `.data` supplies and report it
+  # first. The same gapped frame with nothing wrong in it goes on to the
+  # refusal of treatment models fit to more rows than the outcome model, which
+  # names `ipw()` and the two counts.
+  err <- expect_error(
+    ipw(fx$models, fx$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  expect_identical(deparse(conditionCall(err)[[1]]), "ipw")
+  message <- gsub("[[:space:]]+", " ", conditionMessage(err))
+  expect_match(message, as.character(nrow(dat)), fixed = TRUE)
+  expect_match(message, as.character(sum(kept)), fixed = TRUE)
 })
 
 test_that("a categorical component's numerator model whose data is gone asks for .data", {

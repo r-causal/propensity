@@ -201,6 +201,39 @@ test_that("ipw() accepts the full-length .data a na.exclude fit was given", {
   expect_equal(padded$estimates, reference$estimates, tolerance = 1e-8)
 })
 
+test_that("the full-length .data reaches the robust and linearization routes", {
+  dat <- sim_na_exclude()
+  complete <- complete_rows(dat)
+
+  # These routes predict the propensity scores and the counterfactual outcomes
+  # from `.data`, so they have to read the frame restricted to the rows the
+  # fits used rather than the one the caller passed.
+  ps_padded <- glm(
+    bin ~ x1 + x2,
+    data = dat,
+    family = binomial(),
+    na.action = na.exclude
+  )
+  dat$w <- wt_ate(ps_padded)
+  out_padded <- lm(y ~ bin, data = dat, weights = w)
+
+  ps_complete <- glm(bin ~ x1 + x2, data = complete, family = binomial())
+  complete$w <- wt_ate(ps_complete)
+  out_complete <- lm(y ~ bin, data = complete, weights = w)
+
+  for (se_method in c("robust", "linearization")) {
+    padded <- ipw(ps_padded, out_padded, .data = dat, se_method = se_method)
+    reference <- ipw(
+      ps_complete,
+      out_complete,
+      .data = complete,
+      se_method = se_method
+    )
+
+    expect_equal(padded$estimates, reference$estimates, tolerance = 1e-10)
+  }
+})
+
 test_that("ipw() still refuses a .data whose complete rows disagree with the fit", {
   # The relaxation is for the rows a fit dropped, not for any longer frame: a
   # `.data` holding more complete rows than the models were fit to is the wrong

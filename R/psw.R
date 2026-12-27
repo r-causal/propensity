@@ -74,6 +74,15 @@
 #' Arithmetic operations on `psw` objects preserve the class and attributes,
 #' so operations like normalization (`weights / sum(weights)`) retain metadata.
 #'
+#' The exception is arithmetic with a matrix or array, including one of type
+#' logical, in either order. The result is no longer one weight per
+#' observation, so it is exactly what base R gives for the same operation on
+#' `as.numeric(weights)`: a plain matrix or array with no `psw` class or
+#' attributes of its own, keeping the matrix's dimensions and attributes, and
+#' recycling and warning as base R does. A `1 x n` matrix times `n` weights is
+#' therefore a `1 x n` matrix. This lets a `psw` weight a covariate or design
+#' matrix wherever a numeric vector of weights is expected.
+#'
 #' An operation between two `psw` objects merges what each of them records. Two
 #' different estimands are pasted together, and an estimand only one operand
 #' names stands for the result; the result is stabilized only when both operands
@@ -1185,6 +1194,10 @@ vec_arith.psw <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.psw default
 vec_arith.psw.default <- function(op, x, y, ...) {
+  if (is_logical_array(y)) {
+    return(arith_with_array(op, x, y))
+  }
+
   stop_incompatible_op(op, x, y)
 }
 
@@ -1274,22 +1287,41 @@ vec_arith.psw.MISSING <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.psw numeric
 vec_arith.psw.numeric <- function(op, x, y, ...) {
-  result <- vec_arith_base(op, x, y)
-  restore_psw(result, x, in_place = TRUE)
+  if (has_array_operand(x, y)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
 }
 
 #' @export
 #' @method vec_arith.numeric psw
 vec_arith.numeric.psw <- function(op, x, y, ...) {
-  result <- vec_arith_base(op, x, y)
-  restore_psw(result, y, in_place = TRUE)
+  if (has_array_operand(x, y)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  restore_psw(vec_arith_base(op, x, y), y, in_place = TRUE)
 }
 
 #' @export
 #' @method vec_arith.psw integer
 vec_arith.psw.integer <- function(op, x, y, ...) {
-  result <- vec_arith_base(op, x, y)
-  restore_psw(result, x, in_place = TRUE)
+  if (has_array_operand(x, y)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+}
+
+#' @export
+#' @method vec_arith.logical psw
+vec_arith.logical.psw <- function(op, x, y, ...) {
+  if (is_logical_array(x)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  stop_incompatible_op(op, x, y)
 }
 
 # The estimand a caller records, checked where it is recorded. It names the

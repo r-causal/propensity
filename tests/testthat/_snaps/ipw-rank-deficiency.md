@@ -30,8 +30,10 @@
       Warning in `ipw()`:
       The estimating equations behind these estimates have no unique root at the values the solver returned.
       x The standard errors reported for "mean for 0", "mean for 1", "rd for 1 vs 0", "log(rr) for 1 vs 0", and "log(or) for 1 vs 0" are not meaningful: they collapsed to essentially zero, which makes the test statistics and the intervals built from them meaningless too.
+      x No standard error in the table is reliable, since every one of them is read from the same variance.
       i At least one direction in the parameter space leaves the equations unchanged, so the sandwich variance along it is not identified.
       i An exposure level in which every outcome is an event, or none is, is one cause: the outcome model has no finite fit within it. Check the outcome within each level of the exposure, and both designs for columns that duplicate one another.
+      i A covariate or outcome far from zero beside its spread is another: double precision cannot then resolve the equations near their root. Center or rescale such a covariate, and center such an outcome, before fitting both models.
       i The estimates are reported as the solver returned them.
     Output
       Inverse Probability Weight Estimator
@@ -86,6 +88,7 @@
       ! Can't compute a variance for this fit.
       i The stacked estimating equations have no finite derivative at the values the solver returned, so there is no variance to build from them.
       i Check the outcome within each level of the exposure, and both designs for columns that all but duplicate one another: a column the fit kept a coefficient for can still leave the equations flat enough here that their derivatives are not finite.
+      i A covariate far from zero beside its spread does the same, as the intercept and its coefficient cancel. Center or rescale it before fitting both models; the weights and the effects are unchanged.
       i `ipw()` reports estimates with inference or not at all, so no estimates are returned.
 
 # the collapsed standard error report reads in the user's terms
@@ -97,6 +100,7 @@
       The standard errors reported for "mean for 0", "mean for 1", and "diff for 1 vs 0" are not meaningful.
       x They are zero, or so small beside the estimates they accompany that the test statistics and the intervals built from them carry no information.
       i An exposure group the outcome does not vary within is one cause: its counterfactual mean, and any contrast built on that mean, is then a fixed value rather than a quantity with any spread. Check the outcome within each level of the exposure.
+      i An outcome far from zero beside its spread is another: the standard errors are then below what double precision resolves beside the estimates. Center or rescale the outcome before fitting.
       i The estimates are reported as they were computed.
     Output
       Inverse Probability Weight Estimator

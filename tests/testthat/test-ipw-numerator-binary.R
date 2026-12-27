@@ -316,60 +316,46 @@ binary_numerator_gap_fits <- function(dat) {
   list(ps_mod = ps_mod, num_mod = num_mod, outcome_mod = outcome_mod)
 }
 
-test_that("a binary numerator design is restricted to the rows .data keeps", {
+test_that("M-estimation refuses a binary numerator over a frame the outcome model dropped rows of", {
   dat <- sim_binary_numerator_gap()
   fits <- binary_numerator_gap_fits(dat)
   kept <- !is.na(dat$w)
 
-  # Supplying the frame the fits were given and supplying the rows `ipw()`
-  # restricts it to are the same request, so they report the same thing. The
-  # numerator's design is one of the designs that restriction is for.
-  res_given <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
-  res_kept <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ])
-
-  expect_s3_class(res_given, "ipw")
-  expect_equal(
-    res_given$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-8
+  # The propensity score and numerator models kept the rows the outcome model
+  # dropped. Solving their equations again over the rows with an outcome would
+  # estimate other models than the ones the weights came from, so supplying the
+  # frame the fits were given and supplying the rows the outcome model kept are
+  # both refused.
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res_given$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-8
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res_given$estimates$std.err)))
 })
 
-test_that("a stacked binary numerator block solves over the rows .data keeps", {
+test_that("M-estimation refuses to solve a binary numerator block again over the rows .data keeps", {
   dat <- sim_binary_numerator_gap()
   fits <- binary_numerator_gap_fits(dat)
   kept <- !is.na(dat$w)
 
-  # The block the numerator contributes is its own binomial score, which is
-  # exactly identified, so the rows its design carries are the rows its solved
-  # coefficients are the fit over. The numerator arrived fit to the whole frame
-  # and the system reads it over the rows the outcome model kept, so what it
-  # solves to is the refit on those rows rather than the coefficients it came
-  # with. The two differ by more than the tolerance, which is what makes the pin
-  # say anything.
-  res <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
+  # The numerator arrived fit to the whole frame. Its block solved over the rows
+  # the outcome model kept would be the refit on those rows, which differs from
+  # the coefficients the weights were built at, so the stacked system refuses
+  # rather than report the estimate of that other model.
   refit <- glm(z ~ v, data = dat[kept, ], family = binomial())
-
-  stab_names <- paste0("stab_", names(coef(refit)))
-  theta <- coef(res$fit)
-
-  expect_true(all(stab_names %in% names(theta)))
-  expect_equal(
-    unname(theta[stab_names]),
-    unname(coef(refit)),
-    tolerance = 1e-6
-  )
   expect_false(isTRUE(all.equal(
     unname(coef(refit)),
     unname(coef(fits$num_mod)),
     tolerance = 1e-6
   )))
+
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
 })
 
 # ---- a numerator covariate `.data` supplies as another type ------------------
@@ -574,4 +560,87 @@ test_that("a binary numerator model whose data is gone is rebuilt from .data", {
     res_recovered$estimates$std.err,
     tolerance = 1e-6
   )
+})
+
+test_that("the robust diagnostic reads a na.exclude numerator at the kept rows", {
+  withr::local_seed(8102)
+  n <- 300
+  dat <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  dat$z <- rbinom(n, 1, plogis(0.4 * dat$x - 0.7 * dat$v))
+  dat$y <- rnorm(n, 0.8 * dat$z + 0.5 * dat$x + 0.6 * dat$v)
+  dat$v[c(3, 10)] <- NA
+
+  # The numerator model reports one fitted value per row of the data it was
+  # given, padded with NA where it dropped one, while the rebuild reads the
+  # propensity scores over the rows the outcome model kept. Read against each
+  # other the two recycle and the weights look mismatched when they agree.
+  robust_fit <- function(dat, na_action) {
+    ps_mod <- glm(
+      z ~ x + v,
+      data = dat,
+      family = binomial(),
+      na.action = na_action
+    )
+    num_mod <- glm(
+      z ~ v,
+      data = dat,
+      family = binomial(),
+      na.action = na_action
+    )
+    dat$w <- wt_ate(ps_mod, stabilize = num_mod)
+    outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+    # The robust diagnostic reads an outcome model of the exposure alone, so it
+    # cannot read what the numerator conditions on, and both fits are told so.
+    expect_warning(
+      fit <- ipw(ps_mod, outcome_mod, se_method = "robust"),
+      class = "propensity_ipw_stabilizer_coverage_warning"
+    )
+    fit
+  }
+
+  padded <- robust_fit(dat, na.exclude)
+  complete <- robust_fit(dat[-c(3, 10), ], na.omit)
+
+  expect_equal(
+    padded$estimates$estimate,
+    complete$estimates$estimate,
+    tolerance = 1e-10
+  )
+  expect_equal(
+    padded$estimates$std.err,
+    complete$estimates$std.err,
+    tolerance = 1e-10
+  )
+})
+
+test_that("a numerator fit to other rows is refused the same way on both routes", {
+  withr::local_seed(8102)
+  n <- 300
+  dat <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  dat$z <- rbinom(n, 1, plogis(0.4 * dat$x - 0.7 * dat$v))
+  dat$y <- rnorm(n, 0.8 * dat$z + 0.5 * dat$x + 0.6 * dat$v)
+
+  # The propensity score model drops the rows missing `x`, which the numerator
+  # does not read, so the numerator keeps two rows the other models do not.
+  dat$x[c(5, 12)] <- NA
+  ps_mod <- glm(
+    z ~ x + v,
+    data = dat,
+    family = binomial(),
+    na.action = na.exclude
+  )
+  num_mod <- glm(z ~ v, data = dat, family = binomial(), na.action = na.exclude)
+  dat$w <- wt_ate(ps_mod, stabilize = num_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+  for (se_method in c("robust", "mestimation")) {
+    expect_warning(
+      expect_error(
+        ipw(ps_mod, outcome_mod, se_method = se_method),
+        class = "propensity_ipw_numerator_error"
+      ),
+      class = "propensity_ipw_stabilizer_coverage_warning"
+    )
+  }
 })

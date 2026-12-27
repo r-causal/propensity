@@ -473,17 +473,37 @@ test_that("the tilted estimands are the balancing weights times s", {
 })
 
 test_that("censoring weights for a binary indicator read the sampling weights", {
-  e <- fitted(sampling_glm())
+  # `z` is read as the censoring indicator, 1 for a censored unit, and `e` as
+  # each unit's probability of being censored.
+  e <- unname(fitted(sampling_glm()))
   z <- sampling_data$z
   s <- sampling_data$s
+  censored <- z == 1
 
-  w <- wt_cens(e, z, stabilize = TRUE, .sampling_weights = s)
-  expect_identical(estimand(w), "uncensored")
-  expect_true(is_sampling_weighted(w))
+  # An uncensored unit's weight is its sampling weight over its probability of
+  # remaining uncensored, and a censored unit's is zero whatever its sampling
+  # weight.
+  unstabilized <- wt_cens(e, z, stabilize = FALSE, .sampling_weights = s)
+  expect_identical(estimand(unstabilized), "uncensored")
+  expect_true(is_sampling_weighted(unstabilized))
   expect_equal(
-    as.numeric(w),
-    as.numeric(wt_ate(e, z, stabilize = TRUE, .sampling_weights = s))
+    as.numeric(unstabilized),
+    ifelse(censored, 0, s / (1 - e)),
+    tolerance = 1e-12
   )
+
+  # The stabilizer is the sampling-weighted share of uncensored units, which
+  # differs from the unweighted share for these sampling weights.
+  share <- sum(s[!censored]) / sum(s)
+  expect_gt(abs(share - mean(!censored)), 1e-3)
+  stabilized <- wt_cens(e, z, stabilize = TRUE, .sampling_weights = s)
+  expect_true(is_sampling_weighted(stabilized))
+  expect_equal(
+    as.numeric(stabilized),
+    ifelse(censored, 0, share * s / (1 - e)),
+    tolerance = 1e-12
+  )
+  expect_true(all(as.numeric(stabilized)[censored] == 0))
 })
 
 # ---- invariance -------------------------------------------------------------
@@ -763,6 +783,7 @@ sampling_routes <- function() {
 
   list(
     s = s,
+    z = z,
     a = a,
     binary = binary,
     categorical = categorical,
@@ -800,6 +821,23 @@ test_that("every route of every weight function multiplies by s", {
     expect_true(is_sampling_weighted(with_s), label = label)
     expect_false(is_sampling_weighted(without), label = label)
     expect_identical(estimand(with_s), estimand(without), label = label)
+  }
+
+  # The censoring weights read `z` as the censoring indicator, so every
+  # censored unit a route reports a weight for gets exactly zero, whatever its
+  # sampling weight, and every uncensored unit a positive weight.
+  for (route in names(routes$binary)) {
+    with_s <- muffle_no_refit(rlang::exec(
+      binary_fns$wt_cens,
+      !!!routes$binary[[route]],
+      .sampling_weights = s
+    ))
+    values <- as.numeric(with_s)
+    reported <- !is.na(values)
+    label <- paste("wt_cens on the binary", route, "route")
+    expect_true(any(routes$z == 1 & reported), label = label)
+    expect_true(all(values[routes$z == 1 & reported] == 0), label = label)
+    expect_true(all(values[routes$z == 0 & reported] > 0), label = label)
   }
 
   for (route in names(routes$binary)) {

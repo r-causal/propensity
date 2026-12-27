@@ -123,8 +123,9 @@ it reports, and the exposure is then read off the model as well unless
 \code{\link[stats:glm]{stats::glm()}} and a two-level \code{nnet::multinom()} report the one score per
 unit calibration reads. A \code{nnet::multinom()} of three or more levels reports
 one column per level and no single score to calibrate, so it is refused with
-an error of class \code{propensity_model_family_error}; calibrate the columns one
-at a time against the exposure indicator each of them belongs to.
+an error of class \code{propensity_model_family_error}. Calibration of a
+categorical exposure is not supported yet: calibrating the columns one at a
+time leaves rows that no longer sum to 1, which the weight functions refuse.
 
 \strong{Missing values:}
 A unit with a missing exposure tells the calibration model nothing, so it is
@@ -139,6 +140,15 @@ missing propensity score yields a missing calibrated score.
 
 The calibrated scores are returned as a \code{ps_calib} object, which can be
 passed directly to weight functions such as \code{\link[=wt_ate]{wt_ate()}}.
+
+\strong{Arithmetic behavior:}
+Arithmetic operations on \code{ps_calib} objects return plain numeric vectors,
+since transformed propensity scores (e.g., \code{1/ps}) are no longer propensity
+scores. The exception is arithmetic with a matrix or array, including one of
+type logical, in either order: the result is exactly what base R gives for
+the same operation on \code{as.numeric()} of the scores, a plain matrix or array
+that keeps the matrix's dimensions and attributes and recycles and warns as
+base R does.
 }
 \examples{
 # Simulate data

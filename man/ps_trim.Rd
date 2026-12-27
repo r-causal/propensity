@@ -38,7 +38,10 @@ closed interval for a categorical matrix and is the repair; see
 \code{.pred_class} column, which a fitted tidymodels classification model
 returns when no prediction type is named, carries predicted levels rather
 than probabilities and is refused with an error of class
-\code{propensity_df_class_column_error}.}
+\code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trunc]{ps_trunc()}} already
+truncated are trimmed as the values they hold, and the result carries only
+the trim record, which replaces the truncation record; a record that the
+scores were calibrated is kept.}
 
 \item{method}{Trimming method. One of:
 \itemize{
@@ -330,7 +333,11 @@ should not describe, and say so when reporting the estimand.
 Arithmetic operations on \code{ps_trim} objects return plain numeric vectors,
 since transformed propensity scores (e.g., \code{1/ps}) are no longer propensity
 scores. Trimmed values propagate as \code{NA} in calculations; use \code{na.rm = TRUE}
-where appropriate.
+where appropriate. The exception is arithmetic with a matrix or array,
+including one of type logical, in either order: the result is exactly what
+base R gives for the same operation on \code{as.numeric()} of the scores, a plain
+matrix or array that keeps the matrix's dimensions and attributes and
+recycles and warns as base R does.
 
 When combining \code{ps_trim} objects with \code{\link[=c]{c()}}, trimming parameters must match.
 Mismatched parameters trigger a warning and return a numeric vector.

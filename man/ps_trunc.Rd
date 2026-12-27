@@ -36,7 +36,10 @@ truncation whose own computed bounds leave a score at an endpoint; see
 \code{.pred_class} column, which a fitted tidymodels classification model
 returns when no prediction type is named, carries predicted levels rather
 than probabilities and is refused with an error of class
-\code{propensity_df_class_column_error}.}
+\code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trim]{ps_trim()}} already
+trimmed are truncated as the values they hold, and the result carries
+only the truncation record, which replaces the trim record; a record that
+the scores were calibrated is kept.}
 
 \item{method}{One of \code{"ps"}, \code{"adaptive"}, \code{"pctl"}, or \code{"cr"}:
 \itemize{
@@ -197,7 +200,11 @@ read as one binary score and accepted.
 
 \strong{Arithmetic behavior}: Arithmetic operations on \code{ps_trunc} objects return
 plain numeric vectors. Once propensity scores are transformed (e.g., into
-weights), the result is no longer a propensity score.
+weights), the result is no longer a propensity score. The exception is
+arithmetic with a matrix or array, including one of type logical, in either
+order: the result is exactly what base R gives for the same operation on
+\code{as.numeric()} of the scores, a plain matrix or array that keeps the matrix's
+dimensions and attributes and recycles and warns as base R does.
 
 \strong{Combining behavior}: Combining \code{ps_trunc} objects with \code{c()} requires
 matching truncation parameters. Mismatched parameters produce a warning and

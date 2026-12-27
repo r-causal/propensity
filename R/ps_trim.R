@@ -24,7 +24,10 @@
 #'   `.pred_class` column, which a fitted tidymodels classification model
 #'   returns when no prediction type is named, carries predicted levels rather
 #'   than probabilities and is refused with an error of class
-#'   `propensity_df_class_column_error`.
+#'   `propensity_df_class_column_error`. Scores that [ps_trunc()] already
+#'   truncated are trimmed as the values they hold, and the result carries only
+#'   the trim record, which replaces the truncation record; a record that the
+#'   scores were calibrated is kept.
 #' @param method Trimming method. One of:
 #'
 #'   * **`"ps"`** (default): Fixed threshold. Observations with propensity
@@ -264,7 +267,11 @@
 #' Arithmetic operations on `ps_trim` objects return plain numeric vectors,
 #' since transformed propensity scores (e.g., `1/ps`) are no longer propensity
 #' scores. Trimmed values propagate as `NA` in calculations; use `na.rm = TRUE`
-#' where appropriate.
+#' where appropriate. The exception is arithmetic with a matrix or array,
+#' including one of type logical, in either order: the result is exactly what
+#' base R gives for the same operation on `as.numeric()` of the scores, a plain
+#' matrix or array that keeps the matrix's dimensions and attributes and
+#' recycles and warns as base R does.
 #'
 #' When combining `ps_trim` objects with [c()], trimming parameters must match.
 #' Mismatched parameters trigger a warning and return a numeric vector.
@@ -549,8 +556,16 @@ ps_trim.default <- function(
   # for the class attached to it. What comes back is a trimmed score rather
   # than a calibrated one, so the class is dropped and what it recorded is kept
   # in the trim metadata, where `is_ps_calibrated()` reads it.
-  calibrated <- inherits(.propensity, "ps_calib")
-  if (calibrated) {
+  #
+  # Scores that were calibrated and then trimmed or truncated record the
+  # calibration in their own metadata, and modifying them again keeps that
+  # record, so the predicate is read rather than the class.
+  calibrated <- is_ps_calibrated(.propensity)
+  #
+  # A score that was already trimmed or truncated by the other function is
+  # read the same way: this function trims the scores it holds, and its own
+  # record replaces the one the class carried.
+  if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
     .propensity <- as.numeric(.propensity)
   }
 
@@ -981,6 +996,9 @@ ps_trim.matrix <- function(
   # Replace trimmed entries with NA
   ps_na <- .propensity
   ps_na[trimmed_idx, ] <- NA_real_
+  # Scores truncated before they were trimmed are trimmed as the values they
+  # hold, and the truncation record describes an operation this one replaces.
+  attr(ps_na, "ps_trunc_meta") <- NULL
 
   new_trimmed_ps(
     x = ps_na,
@@ -2139,13 +2157,13 @@ vec_arith.ps_trim <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trim default
 vec_arith.ps_trim.default <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trim ps_trim
 vec_arith.ps_trim.ps_trim <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
@@ -2162,19 +2180,29 @@ vec_arith.ps_trim.MISSING <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trim numeric
 vec_arith.ps_trim.numeric <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.numeric ps_trim
 vec_arith.numeric.ps_trim <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
+}
+
+#' @export
+#' @method vec_arith.logical ps_trim
+vec_arith.logical.ps_trim <- function(op, x, y, ...) {
+  if (is_logical_array(x)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  stop_incompatible_op(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trim integer
 vec_arith.ps_trim.integer <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export

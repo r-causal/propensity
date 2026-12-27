@@ -57,10 +57,14 @@
 * `ipw()` accepts sampling weights with `se_method = "mestimation"` for a
   binary exposure fit with `glm()`, a categorical exposure fit with
   `nnet::multinom()`, and a continuous exposure fit with `lm()`, a gaussian
-  `glm()`, `MASS::rlm(wt.method = "case")`, or `mgcv::gam()`. It reads them
-  off the propensity score model's case weights and multiplies every
-  estimating function by them. 0.2.0 refused a propensity score model fit with
-  case weights on this route.
+  `glm()`, `MASS::rlm(wt.method = "case")`, or `mgcv::gam()`. The outcome
+  weights say what the case weights of the propensity score model mean: when
+  they are the balancing weights times those case weights, `ipw()` reads the
+  case weights as sampling weights and multiplies every estimating function
+  by them. 0.2.0 refused a propensity score model fit with case weights on
+  this route. Outcome weights equal to the balancing weights alone describe
+  the unweighted sample, which `se_method = "linearization"` reads as in
+  0.2.0.
 
 * The `ipw()` sandwich treats the sampling weights as fixed and known, and
   does not account for strata, clusters, or finite-population corrections.
@@ -77,9 +81,17 @@
   The default marginal numerator gives other weights and adds rows to the
   stack that WeightIt does not have.
 
-* `ipw()` refuses outcome weights that leave the sampling weights out, or
-  that carry them while the propensity score model does not, with a hint
+* `ipw(se_method = "mestimation")` refuses outcome weights that leave the
+  case weights of the propensity score model out, or that carry sampling
+  weights while the propensity score model has no case weights, with a hint
   saying so (`propensity_ipw_weights_mismatch_error`).
+
+* `ipw()` with `se_method = "linearization"` or `se_method = "robust"`
+  refuses outcome weights equal to the balancing weights times the case
+  weights of the propensity score model, and any weights built with
+  `.sampling_weights`, and points to `se_method = "mestimation"`
+  (`propensity_ipw_ps_weights_error`). Neither route has sampling-weighted
+  influence functions.
 
 * `ipw()` requires a numerator model fit with the same case weights as the
   propensity score model, and refuses a `MASS::rlm()` propensity score or
@@ -97,11 +109,6 @@
   sampling weights by their mean before fitting, which changes no estimate or
   standard error. A separated fit is still reported as separation.
 
-* `ipw()` with `se_method = "linearization"` or `se_method = "robust"` refuses
-  a propensity score model fit with case weights
-  (`propensity_ipw_ps_weights_error`). 0.2.0 accepted such a model and
-  computed its standard errors as though its case weights were absent.
-
 ## Documentation
 
 * The getting started vignette gains a section on sampling weights.
@@ -109,6 +116,19 @@
 # propensity 0.2.0
 
 ## Breaking changes
+
+* **`wt_cens()` codes its indicator as 1 for a censored unit and gives
+  censored units weight 0.** A numeric `.propensity` is each unit's
+  probability of being censored, as `glm(censored ~ x, family = binomial())`
+  fits, and an uncensored unit's weight is `1 / (1 - p)`. 0.1.0 used the
+  `wt_ate()` formula, which gives an uncensored unit the same weight,
+  `1 / P(uncensored)`, under either coding, and gave censored units a nonzero
+  weight. Code that coded 1 as uncensored, as the 0.1.0 vignette did, must
+  recode, or it silently gets inverted weights. Code that already passed 1 for
+  censored with the probability of being censored keeps its uncensored units'
+  weights, and its censored units now get 0. `wt_trunc()` reads these zeros as
+  censored units: no lower bound raises them, and `method = "pctl"` and
+  `"count"` read their bounds from the other units.
 
 * `ipw()` is now an S3 generic owned by causalgenerics and re-exported here,
   with methods for `glm`, `lm`, `multinom`, `joint_wt_models`, and a default;
@@ -149,9 +169,9 @@
 * `ipw()` refuses inputs that 0.1.0 accepted and estimated incorrectly: an
   outcome model with an offset, an outcome family or link it cannot stack (such
   as `poisson()`), an outcome model that omits the exposure or has no baseline
-  at some level (such as `y ~ z - 1`), a propensity score model fit with case
-  weights or that separates the exposure, and a `.data` whose row count
-  disagrees with the models.
+  at some level (such as `y ~ z - 1`), a propensity score model that separates
+  the exposure or, under `se_method = "mestimation"`, one fit with case
+  weights, and a `.data` whose row count disagrees with the models.
 
 * `ipw()` now rebuilds the weights from `wt_mod` and refuses outcome weights
   that differ from them, such as `w * 2`, `w / mean(w)`, or numeric weights
@@ -333,7 +353,10 @@
 
 * `ipw()` warns when standard errors collapse to zero, when the estimating
   equations have no unique root, and when a contrast is undefined along the
-  solver's path, and reports a variance that cannot be built.
+  solver's path, and reports a variance that cannot be built. M-estimation
+  solves data far from zero beside its spread, such as an outcome in large
+  units, on a balanced scale, and refuses standard errors that double precision
+  cannot resolve with `propensity_ipw_precision_error`.
 
 ### Tidiers
 
@@ -346,6 +369,10 @@
 
 ## Minor improvements and fixes
 
+* `ps_trim()` of scores `ps_trunc()` truncated, and `ps_trunc()` of scores
+  `ps_trim()` trimmed, modify the values the scores hold, and the second
+  record replaces the first. 0.1.0 failed with an internal vctrs error.
+
 * Trimming, truncation, calibration, and stabilization records follow the
   values through `[`, `rev()`, `sort()`, `unique()`, `rep()`, `c()`,
   arithmetic, and assignment. Operations that cannot re-index a record, such
@@ -357,6 +384,12 @@
   records the inputs agree on and warns when it drops one. Combining with an
   integer vector gives a numeric result rather than failing or truncating the
   values.
+
+* Arithmetic between a `psw`, `ps_trim`, `ps_trunc`, or `ps_calib` and a
+  numeric or logical matrix or array, in either order, returns exactly what
+  base R gives for `as.numeric()` of the vector, rather than failing or
+  recycling the matrix's rows. A `psw` can then be passed as weights to
+  functions such as `cobalt::bal.tab()` that weight a covariate matrix.
 
 * Comparisons on `psw` and `ps_calib` objects are silent, and
   `broom::tidy(glm_fit, conf.int = TRUE)` works on a model weighted by a `psw`.
@@ -388,6 +421,59 @@
   `.data`, and refuses matrix responses, rank-deficient designs, and
   unsupported families or links with classed errors. `ps_link` is deprecated,
   since the link is always read from `wt_mod`.
+
+* `ipw(se_method = "linearization")` now carries the case weights a
+  propensity score model was fit with into its correction for estimating the
+  scores. For a logit model its standard errors then match the stacked
+  sandwich of the weighted fit, up to a factor of `sqrt(n / (n - 1))`; other
+  links use the expected information. 0.1.0 applied the correction for an
+  unweighted fit, which can make the standard errors far too small. With
+  `.data`, the weights are read from its rows and checked against the fit's,
+  so a sorted or shuffled frame is handled, and weights it lacks the columns
+  for, or holds other values or other placements of, are refused with
+  `propensity_ipw_ps_weights_error`.
+
+* When the outcome model drops rows the propensity score model kept, as a
+  missing outcome does, `ipw(se_method = "linearization")` now reads the
+  propensity score equations over every row that model was fit to, so its
+  standard errors are those of the stacked sandwich rather than ones that fall
+  further below it the more outcomes are missing. `.data` must then hold every
+  row the propensity score model was fit to.
+
+* `ipw(se_method = "mestimation")`, the default, refuses an outcome model fit
+  to fewer rows than the propensity score model, or to more, with
+  `propensity_ipw_rows_mismatch_error`, with or without `.data`, since solving
+  the propensity score equations over the outcome model's rows would estimate
+  another model than the one the weights came from. For a missing outcome, use
+  `se_method = "linearization"` with `.data`, which reads the propensity score
+  model over its own rows, or refit the propensity score model on the rows the
+  outcome model uses.
+
+* `ipw()` refuses a propensity score model and an outcome model fit to the
+  same units in different orders, and a `.data` whose rows are not the outcome
+  model's in its order, with `propensity_ipw_rows_mismatch_error` and
+  `propensity_ipw_data_mismatch_error`. 0.1.0 paired the rows by position and
+  returned an estimate of no analysis without a condition.
+
+* `ipw()` refuses an outcome model whose exposure is coded differently from
+  the propensity score model's with `propensity_ipw_rows_mismatch_error`.
+  M-estimation reads the same levels under other labels in the same order,
+  and a factor, character, or logical exposure against the 0 and 1 that
+  indicate its second level, as the same exposure, with or without `.data`; a
+  factor whose levels are in another order is refused unless `.data` supplies
+  the propensity score model's coding, and labels given to other arms in each
+  fit are refused on every route. For each level, its counterfactual designs
+  write the value the outcome model holds on that level's rows, so an ordered
+  factor against its 0 and 1, or a `contrasts` option other than the one the
+  outcome model was fit under, no longer scales or reverses the effect. The
+  joint route, which reads the treatments only through these designs, accepts
+  any coding in which each level of a treatment holds one value of its own,
+  such as 1 - z or -1/1 against 0/1, and refuses any other, as well as labels
+  the two fits give to different arms. The linearization and the robust
+  diagnostic require the same exposure type and levels in both fits, and
+  refuse any other coding with `propensity_ipw_exposure_error`.
+  0.1.0 predicted at the propensity model's exposure values and so reported
+  wrong contrasts.
 
 * Categorical weights are faster to compute.
 

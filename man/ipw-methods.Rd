@@ -104,6 +104,9 @@ be supplied by name. Anything left in them, such as a \code{.data} argument
 given by position or a misspelled argument name, errors.}
 
 \item{.data}{A data frame containing the exposure, outcome, and covariates.
+When the weights were stabilized on a fitted numerator model, it must also
+contain the columns that model reads, since its design is rebuilt from
+\code{.data} alongside the others.
 If \code{NULL} (the default), \code{ipw()} extracts data from the model objects.
 Supply \code{.data} explicitly if the outcome model formula contains
 transformations that prevent extraction of the exposure variable from
@@ -140,7 +143,68 @@ and such a model is g-computation on the model as specified. Without
 model's own model frame, which holds each such term at the values it was fit
 on. A term that has to derive the exposure's levels from the values it sees,
 such as \code{factor(a)}, is therefore rejected on that route, with \code{.data} named
-as the remedy.}
+as the remedy.
+
+The models and \code{.data} are read together unit by unit, so they have to
+describe the same units in the same order. Without \code{.data}, the variables
+the propensity score model and the outcome model both hold, the exposure
+among them, are compared row by row, and two fits that disagree, such as an
+outcome model fit to the rows sorted or shuffled, error with class
+\code{propensity_ipw_rows_mismatch_error}. With \code{.data}, its outcome and the
+outcome model's predictions rebuilt from it are compared with the fit row
+by row, and a \code{.data} in another order errors with class
+\code{propensity_ipw_data_mismatch_error}. Numbers are compared to a relative
+tolerance of \code{1e-10}, read against no less than a hundredth of the
+column's largest magnitude, and predictions against the size of the terms
+they sum, so a round trip through text does not count as a difference,
+nor do columns such as \code{poly()} or \code{splines::ns()} computed again from the
+round-tripped values. A covariate coded one way in one fit and another way
+in the other is the same covariate when the two codings are a strictly
+monotone function of each other, such as a centered or rescaled number,
+or, where its values repeat, pair one to one, such as a relabeled factor.
+The exposure is held to more, since each counterfactual design sets it to
+one of its levels and every route has to read that level as the same arm:
+the outcome model's exposure has to hold the same values, the same levels
+under other labels in the same order, or, for a factor, character, or
+logical exposure, the 0 and 1 that indicate its second level. For a
+binary exposure, one coded 1 and 2, or -1 and 1, against 0 and 1 is
+refused, with or without \code{.data}, and so is a factor whose levels are in
+another order in each fit, unless \code{.data} supplies the exposure as the
+propensity score model codes it, when the levels are read by their
+labels. These codings are the ones M-estimation reads; the joint route's
+rule is given under \strong{Joint exposures}. An outcome model that holds the
+propensity score model's labels on other arms, such as factors on \code{"a"}
+and \code{"b"} with the arms swapped, is refused on every route. For each
+exposure level, the counterfactual designs write the value the outcome
+model holds on that level's rows, so the contrasts in force when \code{ipw()}
+is called do not change the result.
+The linearization and the robust diagnostic predict from the outcome model
+at the propensity score model's exposure values, so they require the same
+exposure type and the same levels in both fits, and refuse any other
+coding with class \code{propensity_ipw_exposure_error}.
+
+When the outcome model dropped rows the propensity score model kept, as a
+missing outcome does, the propensity score model's equations were solved
+over rows the analysis has no outcome for. \code{se_method = "linearization"}
+then reads those equations over every row the model was fit to and the
+mean equations over the rows with an outcome, which is the stacked
+sandwich of the two fits as they were made; \code{.data} has to hold every row
+the propensity score model was fit to, or the call errors with class
+\code{propensity_ipw_data_error}. \code{se_method = "mestimation"} refuses such a
+pair with class \code{propensity_ipw_rows_mismatch_error}, since solving the
+propensity score equations again over the rows with an outcome would
+estimate another model than the one the weights came from; use
+linearization for a binary exposure under unstabilized \code{ate}, \code{att},
+\code{ato}, or \code{atm} weights, or refit the propensity score model on the rows
+the outcome model uses. It refuses a propensity score model fit to fewer
+rows than the outcome model the same way, as weights predicted for rows
+that model never read leave, and both refusals are made with or without
+\code{.data}. Linearization refuses that second pair as well, with the same
+class, since it would read the propensity score equations over rows the
+model never read and report standard errors that are too small.
+Linearization and the robust diagnostic need \code{.data} to say which rows the
+outcome model kept; the robust diagnostic then reads the outcome model's
+rows alone.}
 
 \item{.by}{A single unquoted variable naming a modifier to report effects
 within, or \code{NULL} (the default) to report the effect for the sample as a
@@ -788,7 +852,11 @@ A joint intervention can also be weighted through the sequential
 factorization it really has, \eqn{f(A | L) f(E | A, L)}: one treatment model
 per treatment, recorded with \code{\link[=joint_wt_models]{joint_wt_models()}}, and the product of their
 weights, built with \code{\link[=wt_joint]{wt_joint()}}. Pass the container as \code{wt_mod} and an
-outcome model that reads both treatments as separate columns.
+outcome model that reads both treatments as separate columns. The outcome
+model may code each treatment in any way that gives each of its levels one
+value of its own on that level's rows, such as \code{1 - a} or a factor on other
+labels, and is refused with class \code{propensity_ipw_rows_mismatch_error}
+otherwise, or when it holds a treatment model's labels on other levels.
 
 The reported surface is the one above, row for row and label for label: the
 same cell means, simple effects, and interaction, under the same
@@ -1005,7 +1073,12 @@ from \code{.data} errors with class \code{propensity_columns_exist_error}, and o
 supplied as another type errors with class \code{propensity_ipw_data_error},
 naming the fits that recorded it, a treatment model by the treatment it fits.
 A set of fits made under \code{na.action = na.exclude} is reconciled with the
-frame they were given by restricting \code{.data} to the rows they analyzed.
+frame they were given by restricting \code{.data} to the rows they analyzed. A
+treatment model fit to rows the outcome model dropped, as a missing outcome
+leaves, errors with class \code{propensity_ipw_rows_mismatch_error}: solving its
+equations again over the rows with an outcome would estimate another model
+than the one the weights came from, so refit it on the rows the outcome
+model uses.
 
 The dose model contributes its coefficients and the conditional scale its
 conditional density is read at, all as parameters of the same stacked system.
@@ -1184,6 +1257,16 @@ its fitted probabilities. Write the shape each smooth term carries out as
 columns of a \code{\link[stats:glm]{stats::glm()}} formula, or bootstrap the whole fit by hand. An
 additive dose model is stacked at its penalized score instead, as described
 under \strong{Continuous propensity score models}.
+
+Data far from zero beside its spread, such as an outcome measured in large
+units or a covariate near a million that varies by a few units, puts the
+stacked equations on very different scales, and M-estimation solves them on
+a balanced scale so that its standard errors follow the data's units. Where
+double precision still cannot resolve the derivatives the sandwich is built
+from, it refuses with class \code{propensity_ipw_precision_error} rather than
+report standard errors wrong in their leading digits. Centering or rescaling
+such a covariate, and centering such an outcome or offset, before fitting
+both models leaves the weights unchanged and resolves the equations.
 
 M-estimation standard errors for a categorical exposure allocate memory
 roughly linearly in the number of observations, on the order of 70 to 90
@@ -1528,7 +1611,33 @@ diagnostic ones is the method it records, \code{se_method = "robust"}.
 }
 
 \section{Sampling weights}{
-\code{ipw()} obtains sampling (survey) weights from the propensity score model.
+A propensity score model fit with case weights can describe two analyses,
+and the weights you fit the outcome model with tell \code{ipw()} which one you
+mean:
+\itemize{
+\item Outcome weights equal to the balancing weights times the case weights
+read the case weights as sampling (survey) weights. The estimates then
+describe the population the sample stands for. M-estimation, the default
+\code{se_method = "mestimation"}, supports this analysis, as the rest of this
+section describes.
+\item Outcome weights equal to the balancing weights alone read the case
+weights as part of the propensity score model only. The estimates then
+describe the unweighted sample. \code{se_method = "linearization"} supports
+this analysis for a binary exposure, carrying each unit's case weight into
+its correction for the estimated propensity scores, as \strong{Model
+requirements} below describes, and the robust diagnostic accepts these
+weights too.
+}
+
+Each route refuses the other analysis. M-estimation refuses outcome weights
+that leave out the case weights with an error of class
+\code{propensity_ipw_weights_mismatch_error}, whose message names the sampling
+weights. The linearization and the robust diagnostic have no
+sampling-weighted influence functions, so they refuse outcome weights that
+carry the case weights, and any weights built with \code{.sampling_weights}, with
+an error of class \code{propensity_ipw_ps_weights_error} that points to
+\code{se_method = "mestimation"}.
+
 To use sampling weights with \code{ipw()}, follow these steps.
 \enumerate{
 \item Fit the propensity score model with the sampling weights as case
@@ -1558,10 +1667,11 @@ numerator model that drops rows for a covariate of its own is held to the
 sampling weights of the rows it kept; one fit to other data errors with
 class \code{propensity_ipw_numerator_error}.
 
-\code{ipw()} uses the propensity score model's prior weights as sampling weights.
-It reconstructs the balancing weights and checks that their product with the
-sampling weights matches the outcome model's weights. If all prior weights
-equal one, \code{ipw()} treats the propensity score model as unweighted.
+With \code{se_method = "mestimation"}, \code{ipw()} uses the propensity score model's
+prior weights as sampling weights. It reconstructs the balancing weights and
+checks that their product with the sampling weights matches the outcome
+model's weights. If all prior weights equal one, \code{ipw()} treats the
+propensity score model as unweighted.
 
 If the weights do not match, \code{ipw()} raises an error of class
 \code{propensity_ipw_weights_mismatch_error}. The message helps identify three
@@ -1638,18 +1748,14 @@ weight zero holds no such unit in the population the fit describes, and
 errors with class \code{propensity_ipw_by_levels_error}. With \code{.data}, the
 sampling weights are read over the rows the propensity score model analyzed,
 padded under \code{na.action = na.exclude} the way its scores are, and restricted
-to the rows of \code{.data} the models were fit to; case weights that cover other
-rows error with class \code{propensity_ipw_data_error}. A propensity score model
-fit under \code{na.action = na.omit} keeps its case weights over the rows it used
-alone, so once the outcome model drops other rows they cannot be matched to
-the rows of \code{.data}; fit it under \code{na.action = na.exclude} instead.
+to the rows of \code{.data} the models were fit to. A propensity score model fit
+to rows the outcome model was not fit to, as a missing outcome leaves, is
+refused with an error of class \code{propensity_ipw_rows_mismatch_error}, as it
+is without sampling weights.
 
-\code{se_method = "linearization"} and \code{se_method = "robust"} refuse a propensity
-score model fit with case weights, with an error of class
-\code{propensity_ipw_ps_weights_error}: the linearization's influence functions
-are the unweighted ones, and the diagnostic reads the weights as known
-constants. The treatment models of a joint exposure fit with case weights
-are refused with the same class for now, and a kernel density, which
+The treatment models of a joint exposure fit with case weights are refused
+with an error of class \code{propensity_ipw_ps_weights_error} for now, and a
+kernel density, which
 \code{\link[=wt_ate]{wt_ate()}} refuses with sampling weights, has no sandwich here with or
 without them. A \code{\link[causalgenerics:joint_exposure]{causalgenerics::joint_exposure()}} modeled by
 one \code{\link[nnet:multinom]{nnet::multinom()}} over its cells is a categorical exposure here and is
@@ -1910,12 +2016,50 @@ propensity score or a truncated weight, so a separated fit is repaired for the
 weight functions rather than for this one. See \strong{Propensity scores at 0 and
 1} in \code{\link[=wt_ate]{wt_ate()}} for the remedy.
 
-The case weights of the propensity score model are read as sampling weights,
-as \strong{Sampling weights} above describes, and only the stacked system carries
-them. A propensity score model fit with case weights is refused on the
-linearization and robust paths, whose influence functions are unweighted,
-and, for now, on the joint treatment route, each with an error of class
-\code{propensity_ipw_ps_weights_error}.
+A propensity score model fit with case weights is read through the weights
+the outcome model was fit with, as \strong{Sampling weights} above describes.
+Outcome weights equal to the balancing weights times the case weights read
+them as sampling weights, which only the stacked system carries. The
+linearization and the robust diagnostic refuse such outcome weights, and any
+weights built with \code{.sampling_weights}, with an error of class
+\code{propensity_ipw_ps_weights_error} that points to
+\code{se_method = "mestimation"}. The treatment models of a joint exposure fit
+with case weights are refused with the same class for now.
+
+Outcome weights equal to the balancing weights alone describe the unweighted
+sample. M-estimation reads the case weights of the propensity score model as
+sampling weights, so it refuses these outcome weights for a case-weighted fit
+with an error of class \code{propensity_ipw_weights_mismatch_error}. The
+linearization route accepts them: it corrects for the uncertainty of
+estimating the propensity scores through the influence functions rather than
+a stacked score, and that correction carries each unit's case weight into the
+propensity score model's score and information. The correction reads the
+information at its expected value, which for the logit link is the
+derivative of the score, so for a logit model the standard errors are those
+of the stacked sandwich of the weighted fit, up to the factor
+\eqn{\sqrt{n / (n - 1)}} by which the linearization route rescales every
+variance. For any other link they use the expected information in place of
+the observed. With \code{.data}, the case weights are read from its rows the way
+the fit read them from its own data, so a frame whose rows are sorted or
+shuffled is read correctly, and every column the fit's \code{weights} reads must
+be in \code{.data}; a \code{subset} the fit was made under is not applied again, since
+\code{.data} already holds the rows it kept. The weights read are then checked
+against the fit's: they must be its values up to a constant multiple, which
+cancels from the correction, and at the fitted coefficients the weighted
+score over the rows of \code{.data} must vanish as the fit's did, which it does
+only when each weight sits with the unit it was given to. Weights that cannot
+be read that way, because a column is missing or because the fit read them
+from outside its data, and weights that fail either check, such as a column
+that shares a name with the weights the fit read or one changed after the
+fit, are refused with an error of class \code{propensity_ipw_ps_weights_error}.
+Without \code{.data} the
+fit's own weights are read in the order of its own rows, and an outcome model
+fit to other rows is refused before they are read, with an error of class
+\code{propensity_length_error} when the row counts differ and
+\code{propensity_ipw_weights_mismatch_error} when the same number of rows is in
+another order. Constant case weights change nothing and are not read.
+The robust diagnostic drops the correction, and with it any use of the case
+weights, which is what makes it a diagnostic.
 }
 
 \examples{

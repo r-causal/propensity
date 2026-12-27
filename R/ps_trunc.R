@@ -24,7 +24,10 @@
 #'   `.pred_class` column, which a fitted tidymodels classification model
 #'   returns when no prediction type is named, carries predicted levels rather
 #'   than probabilities and is refused with an error of class
-#'   `propensity_df_class_column_error`.
+#'   `propensity_df_class_column_error`. Scores that [ps_trim()] already
+#'   trimmed are truncated as the values they hold, and the result carries
+#'   only the truncation record, which replaces the trim record; a record that
+#'   the scores were calibrated is kept.
 #' @param .exposure An exposure vector. Required for method `"cr"` (binary
 #'   exposure vector) and for categorical exposures (factor or character vector)
 #'   with any method.
@@ -156,7 +159,11 @@
 #'
 #' **Arithmetic behavior**: Arithmetic operations on `ps_trunc` objects return
 #' plain numeric vectors. Once propensity scores are transformed (e.g., into
-#' weights), the result is no longer a propensity score.
+#' weights), the result is no longer a propensity score. The exception is
+#' arithmetic with a matrix or array, including one of type logical, in either
+#' order: the result is exactly what base R gives for the same operation on
+#' `as.numeric()` of the scores, a plain matrix or array that keeps the matrix's
+#' dimensions and attributes and recycles and warns as base R does.
 #'
 #' **Combining behavior**: Combining `ps_trunc` objects with `c()` requires
 #' matching truncation parameters. Mismatched parameters produce a warning and
@@ -400,8 +407,16 @@ ps_trunc.default <- function(
   # for the class attached to it. What comes back is a bounded score rather
   # than a calibrated one, so the class is dropped and what it recorded is kept
   # in the truncation metadata, where `is_ps_calibrated()` reads it.
-  calibrated <- inherits(.propensity, "ps_calib")
-  if (calibrated) {
+  #
+  # Scores that were calibrated and then trimmed or truncated record the
+  # calibration in their own metadata, and modifying them again keeps that
+  # record, so the predicate is read rather than the class.
+  calibrated <- is_ps_calibrated(.propensity)
+  #
+  # A score that was already trimmed or truncated by the other function is
+  # read the same way: this function truncates the scores it holds, and its own
+  # record replaces the one the class carried.
+  if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
     .propensity <- as.numeric(.propensity)
   }
 
@@ -730,6 +745,9 @@ ps_trunc.matrix <- function(
     meta$upper_pctl <- upper
   }
 
+  # Scores trimmed before they were truncated are truncated as the values they
+  # hold, and the trim record describes an operation this one replaces.
+  attr(bounded, "ps_trim_meta") <- NULL
   new_ps_trunc(bounded, meta)
 }
 
@@ -1655,7 +1673,8 @@ vec_ptype_full.ps_trunc <- function(x, ...) {
   )
 }
 
-# Arithmetic disallowed
+# Arithmetic returns the plain values, or base R's result against a matrix or
+# array; see `vec_arith_values()`.
 #' @export
 #' @method vec_arith ps_trunc
 vec_arith.ps_trunc <- function(op, x, y, ...) {
@@ -1665,13 +1684,13 @@ vec_arith.ps_trunc <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trunc default
 vec_arith.ps_trunc.default <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trunc ps_trunc
 vec_arith.ps_trunc.ps_trunc <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
@@ -1688,19 +1707,29 @@ vec_arith.ps_trunc.MISSING <- function(op, x, y, ...) {
 #' @export
 #' @method vec_arith.ps_trunc numeric
 vec_arith.ps_trunc.numeric <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.numeric ps_trunc
 vec_arith.numeric.ps_trunc <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
+}
+
+#' @export
+#' @method vec_arith.logical ps_trunc
+vec_arith.logical.ps_trunc <- function(op, x, y, ...) {
+  if (is_logical_array(x)) {
+    return(arith_with_array(op, x, y))
+  }
+
+  stop_incompatible_op(op, x, y)
 }
 
 #' @export
 #' @method vec_arith.ps_trunc integer
 vec_arith.ps_trunc.integer <- function(op, x, y, ...) {
-  vec_arith_base(op, x, y)
+  vec_arith_values(op, x, y)
 }
 
 # Combining / Casting

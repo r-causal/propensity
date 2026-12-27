@@ -856,7 +856,10 @@ test_that("a declared joint exposure through one weighted multinom matches the p
 
   expect_identical(declared$contrast, levels(dat$joint))
   expect_equal(declared$estimate, plain$estimate, tolerance = 1e-10)
-  expect_equal(declared$std.err, plain$std.err, tolerance = 1e-10)
+  # The two systems stack the same cells under different contrasts, so their
+  # derivatives are taken along different directions, and the standard errors
+  # agree to the precision of those numerical derivatives.
+  expect_equal(declared$std.err, plain$std.err, tolerance = 1e-6)
 })
 
 # ---- units of sampling weight zero ------------------------------------------
@@ -1034,8 +1037,8 @@ ipw_sampling_padded <- function(missing) {
   out_complete <- lm(y ~ z + x1, data = complete, weights = wts)
 
   list(
-    padded = ipw(ps_padded, out_padded, .data = dat),
-    reference = ipw(ps_complete, out_complete)
+    padded = function() ipw(ps_padded, out_padded, .data = dat),
+    reference = function() ipw(ps_complete, out_complete)
   )
 }
 
@@ -1047,30 +1050,24 @@ test_that("the sampling weights follow a fit's rows under na.exclude", {
   # model drops the same rows, so the two chains are fit to the same rows.
   fits <- ipw_sampling_padded("x3")
   expect_equal(
-    fits$padded$estimates,
-    fits$reference$estimates,
+    fits$padded()$estimates,
+    fits$reference()$estimates,
     tolerance = 1e-8
   )
 })
 
-test_that("the sampling weights follow `.data` past rows the outcome dropped", {
+test_that("the sampling weights follow `.data` to the refusal of rows the outcome dropped", {
   skip_on_cran()
 
   # The outcome model drops rows the propensity score model kept, so the case
-  # weights are padded and then restricted to the rows `.data` is restricted
-  # to. The propensity score model was fit to the rows the stacked system
-  # leaves out as well, so the system solves its score again over the rows that
-  # remain, and the two chains agree to the precision of that solve.
+  # weights are padded and restricted to the rows `.data` is restricted to,
+  # which places them, and the call reaches the refusal M-estimation makes of
+  # such a pair with or without sampling weights: solving the propensity score
+  # equations again over the rows with an outcome would estimate another model.
   fits <- ipw_sampling_padded(c("x3", "y"))
-  expect_equal(
-    fits$padded$estimates$estimate,
-    fits$reference$estimates$estimate,
-    tolerance = 1e-6
-  )
-  expect_equal(
-    fits$padded$estimates$std.err,
-    fits$reference$estimates$std.err,
-    tolerance = 1e-6
+  expect_error(
+    fits$padded(),
+    class = "propensity_ipw_rows_mismatch_error"
   )
 })
 
@@ -1082,10 +1079,13 @@ test_that("a .data whose rows the sampling weights do not cover is refused", {
   short <- dat[-(1:5), , drop = FALSE]
   outcome_mod <- lm(y ~ z, data = short, weights = wts)
 
+  # The outcome model was fit to fewer rows than the propensity score model, so
+  # its case weights cannot be placed on the rows of `.data`, and the pair is
+  # refused as the row mismatch it is.
   expect_propensity_error(ipw(ps_mod, outcome_mod, .data = short))
   expect_error(
     ipw(ps_mod, outcome_mod, .data = short),
-    class = "propensity_ipw_data_error"
+    class = "propensity_ipw_rows_mismatch_error"
   )
   expect_identical(
     condition_call_name(ipw(ps_mod, outcome_mod, .data = short)),
@@ -1102,7 +1102,9 @@ test_that("an na.omit fit whose case weights cannot follow `.data` is refused", 
   # The propensity score model drops the rows its covariate is missing from and
   # keeps no padding for its case weights, so once the outcome model has dropped
   # other rows there is no way to tell which of the case weights belong to the
-  # rows of `.data` both models kept.
+  # rows of `.data` both models kept. The pair is refused as the row mismatch
+  # it is, since the outcome model dropped rows the propensity score model
+  # kept, rather than as case weights that disagree with `.data`.
   ps_mod <- ipw_sampling_ps(data = dat, na.action = stats::na.omit)
   kept <- !is.na(dat$x3)
   dat$wts <- NA_real_
@@ -1110,21 +1112,13 @@ test_that("an na.omit fit whose case weights cannot follow `.data` is refused", 
   outcome_mod <- lm(y ~ z + x1, data = dat, weights = wts)
 
   expect_propensity_error(ipw(ps_mod, outcome_mod, .data = dat))
-  err <- expect_error(
+  expect_error(
     ipw(ps_mod, outcome_mod, .data = dat),
-    class = "propensity_ipw_data_error"
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_match(
-    cli::ansi_strip(conditionMessage(err)),
-    "na.action = na.exclude",
-    fixed = TRUE
-  )
-  # The report gives the size of `.data` as supplied, beside the rows of it the
-  # case weights were matched to.
-  expect_match(
-    cli::ansi_strip(conditionMessage(err)),
-    "`.data` has 500 rows, 495 of them",
-    fixed = TRUE
+  expect_identical(
+    condition_call_name(ipw(ps_mod, outcome_mod, .data = dat)),
+    "ipw"
   )
 })
 
@@ -1416,53 +1410,6 @@ test_that("a diverged fit that reports convergence is reported as divergence", {
     ipw(rescaled, stats::lm(y ~ z, data = dat, weights = wts1)),
     "ipw"
   )
-})
-
-# ---- standard error methods that refuse case weights ------------------------
-
-test_that("linearization and robust errors refuse a weighted propensity model", {
-  skip_on_cran()
-  dat <- ipw_sampling_data
-  ps_mod <- ipw_sampling_ps()
-  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
-  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
-
-  expect_propensity_error(
-    ipw(ps_mod, outcome_mod, se_method = "linearization")
-  )
-  for (se_method in c("linearization", "robust")) {
-    expect_error(
-      ipw(ps_mod, outcome_mod, se_method = se_method),
-      class = "propensity_ipw_ps_weights_error"
-    )
-    expect_identical(
-      condition_call_name(ipw(ps_mod, outcome_mod, se_method = se_method)),
-      "ipw"
-    )
-  }
-})
-
-test_that("linearization refuses a weighted propensity model without sampling weights", {
-  skip_on_cran()
-  dat <- ipw_sampling_data
-  # Before this refusal the linearization and robust routes accepted any
-  # weighted propensity score model and treated its case weights as absent.
-  ps_mod <- glm(
-    z ~ x1 + x2 + x3,
-    data = dat,
-    family = binomial(),
-    weights = rep(c(1, 2), length.out = nrow(dat))
-  )
-  dat$wts <- wt_ate(ps_mod)
-  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
-
-  expect_propensity_error(ipw(ps_mod, outcome_mod, se_method = "robust"))
-  for (se_method in c("linearization", "robust")) {
-    expect_error(
-      ipw(ps_mod, outcome_mod, se_method = se_method),
-      class = "propensity_ipw_ps_weights_error"
-    )
-  }
 })
 
 # ---- continuous exposures ---------------------------------------------------
@@ -2494,13 +2441,15 @@ test_that("a numerator model under na.exclude is held to the case weights of the
   # values missing from it, so the numerator model keeps fewer rows than the
   # propensity score model and its case weights are the sampling weights of
   # those rows alone. Padded to the frame both were fit to, they are the
-  # propensity score model's case weights wherever both have one, and the
-  # chain matches the one fit to the complete rows from the start.
+  # propensity score model's case weights wherever both have one, so the
+  # numerator passes the check of its case weights. The weights are missing at
+  # the rows it dropped, so the outcome model drops them too, and the call
+  # reaches the refusal M-estimation makes of an outcome model fit to fewer
+  # rows than the propensity score model.
   dat <- ipw_sampling_data
   dat$v <- dat$x1 + stats::rnorm(nrow(dat), sd = 0.5)
   dat$v[c(5, 60, 222)] <- NA
   dat$w_fit <- dat$s
-  complete <- dat[!is.na(dat$v), , drop = FALSE]
 
   chains <- list(
     dose = list(
@@ -2527,28 +2476,20 @@ test_that("a numerator model under na.exclude is held to the case weights of the
   )
 
   for (chain in chains) {
-    fit_chain <- function(d, na.action, .data = NULL) {
-      ps_mod <- chain$ps(d)
-      d$wts <- wt_ate(
-        ps_mod,
-        stabilize = chain$num(d, na.action),
-        .sampling_weights = d$s
+    ps_mod <- chain$ps(dat)
+    num_mod <- chain$num(dat, stats::na.exclude)
+    expect_no_error(
+      check_ipw_numerator_model_weights(
+        num_mod,
+        ps_weights = ipw_padded_prior_weights(ps_mod)
       )
-      outcome_mod <- stats::lm(chain$outcome, data = d, weights = wts)
-      ipw(ps_mod, outcome_mod, .data = .data)
-    }
-    padded <- fit_chain(dat, stats::na.exclude, .data = dat)
-    reference <- fit_chain(complete, stats::na.omit)
-
-    expect_equal(
-      padded$estimates$estimate,
-      reference$estimates$estimate,
-      tolerance = 1e-6
     )
-    expect_equal(
-      padded$estimates$std.err,
-      reference$estimates$std.err,
-      tolerance = 1e-5
+
+    dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+    outcome_mod <- stats::lm(chain$outcome, data = dat, weights = wts)
+    expect_error(
+      ipw(ps_mod, outcome_mod, .data = dat),
+      class = "propensity_ipw_rows_mismatch_error"
     )
   }
 })

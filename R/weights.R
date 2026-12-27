@@ -15,18 +15,32 @@
 #'   weights proportional to overlap.
 #' - `wt_entropy()`: **Entropy-weighted Average Treatment Effect** --
 #'   the entropy-tilted population.
-#' - `wt_cens()`: **Inverse probability of censoring weights** -- uses the
-#'   same formula as `wt_ate()` but labels the estimand `"uncensored"`. For a
-#'   binary indicator coded 1 for remaining uncensored, the unstabilized weight
-#'   of an uncensored unit is the reciprocal of its estimated probability of
-#'   remaining uncensored; censored units receive a weight too, which an
-#'   analysis of the uncensored units does not use. `wt_cens()` does not build
-#'   risk sets or accumulate probabilities over follow-up, so for a
-#'   longitudinal analysis supply the cumulative probability of remaining
-#'   uncensored over the risk set the analysis uses. It accepts binary and
-#'   continuous variables and refuses categorical ones; a continuous variable
-#'   is weighted exactly as `wt_ate()` weights a continuous exposure, from its
-#'   conditional density.
+#' - `wt_cens()`: **Inverse probability of censoring weights** -- labels the
+#'   estimand `"uncensored"`. The indicator is coded 1 for a censored unit and
+#'   0 for one that remained uncensored, and a numeric `.propensity` is each
+#'   unit's estimated probability of being censored, which is what
+#'   `glm(censored ~ x, family = binomial())` fits; the model itself can be
+#'   passed instead. For a factor or other two-level indicator, the focal level
+#'   (the second level, or the one `.focal_level` names) is being censored. An
+#'   uncensored unit's unstabilized weight is \eqn{1 / (1 - p)}, the
+#'   reciprocal of its probability of remaining uncensored; stabilized, the
+#'   numerator is the share of units that remained uncensored, or the
+#'   probability of remaining uncensored a numerator model gives. A censored
+#'   unit's weight is exactly 0, stabilized or not, since it has no outcome for
+#'   the analysis to weight. A unit with a missing indicator, or one a trimmed
+#'   score set aside, keeps a missing weight. 0.1.0 used the `wt_ate()`
+#'   formula, which gives an uncensored unit the same weight under either
+#'   coding and gave censored units a nonzero weight. Code that coded the
+#'   indicator as 1 for remaining uncensored, as the 0.1.0 vignette did, must
+#'   recode it, or it silently gets inverted weights; code that already passed
+#'   1 for censored with the probability of being censored keeps its
+#'   uncensored units' weights, and its censored units now get 0.
+#'   `wt_cens()` does not build risk sets or accumulate probabilities over
+#'   follow-up, so for a longitudinal analysis supply one minus the cumulative
+#'   probability of remaining uncensored over the risk set the analysis uses.
+#'   It accepts binary and continuous variables and refuses categorical ones;
+#'   a continuous variable is weighted exactly as `wt_ate()` weights a
+#'   continuous exposure, from its conditional density.
 #'
 #' `.propensity` accepts a numeric vector of predicted probabilities (or, for a
 #' continuous exposure, fitted conditional means), a `data.frame` or matrix of
@@ -254,11 +268,14 @@
 #'
 #' If you plan to use [ipw()], fit the propensity score model with exactly the
 #' vector you pass to `.sampling_weights`. Case weights proportional to it are
-#' enough for the weight functions but not for [ipw()]. For binary,
-#' categorical, and continuous exposures, [ipw()] uses the propensity score
-#' model's case weights as sampling weights. It checks that the outcome model's
-#' weights equal the balancing weights it reconstructs multiplied by those
-#' sampling weights. See **Sampling weights** in [ipw()].
+#' enough for the weight functions but not for [ipw()]. [ipw()] reads the
+#' outcome model's weights to tell what the case weights of a propensity score
+#' model mean. Outcome weights equal to the balancing weights times the case
+#' weights make them sampling weights, which `se_method = "mestimation"`
+#' supports for binary, categorical, and continuous exposures. Outcome weights
+#' built from the same model without `.sampling_weights` describe the unweighted
+#' sample instead, which `se_method = "linearization"` supports for a binary
+#' exposure. See **Sampling weights** in [ipw()].
 #'
 #' The default stabilizer of an ATE weight uses sampling-weighted exposure
 #' proportions. For a binary exposure, the proportion at the focal level is
@@ -270,6 +287,13 @@
 #' see [ipw()] for its stricter requirements. The other estimands have no
 #' population quantity beyond the propensity scores themselves, so their
 #' weights are the balancing weights times the sampling weights.
+#'
+#' `wt_cens()` reads a binary indicator coded 1 for a censored unit and a
+#' score that is each unit's probability of being censored. With sampling
+#' weights, an uncensored unit's weight is \eqn{s_i / (1 - p_i)}, times the
+#' sampling-weighted share of uncensored units,
+#' \eqn{\sum_{C_i = 0} s_i / \sum_i s_i}, when stabilized. A censored unit's
+#' weight is zero whatever its sampling weight.
 #'
 #' For a continuous exposure, the weight function uses the sampling weights to
 #' estimate spreads and numerators. These calculations include only units with
@@ -1016,12 +1040,20 @@
 #' wt_ate(ps_df, exposure, .propensity_col = "treated")
 #'
 #' # -- Censoring weights -----------------------------------------------
-#' # cens_ps is the probability of remaining uncensored, and cens_ind is 1 for
-#' # the units that remained uncensored
-#' cens_ps <- runif(50, 0.6, 0.95)
+#' # cens_ps is the probability of being censored, and cens_ind is 1 for the
+#' # units that were censored, which get a weight of 0
+#' cens_ps <- runif(50, 0.05, 0.4)
 #' cens_ind <- rbinom(50, 1, cens_ps)
 #' wt_cens(cens_ps, cens_ind)
 #' estimand(wt_cens(cens_ps, cens_ind))  # "uncensored"
+#'
+#' # A factor indicator names its censored level with `.focal_level`; here
+#' # "lost" is the first level, so without it "kept" would be read as censored
+#' cens_status <- factor(
+#'   ifelse(cens_ind == 1, "lost", "kept"),
+#'   levels = c("lost", "kept")
+#' )
+#' wt_cens(cens_ps, cens_status, .focal_level = "lost")
 #'
 #' @examplesIf requireNamespace("nnet", quietly = TRUE)
 #' # -- Categorical exposure from a multinomial fit ---------------------
@@ -3242,6 +3274,26 @@ wt_cens.numeric <- function(
     .sampling_weights = .sampling_weights,
     ...
   )
+
+  # The indicator is coded 1 for a censored unit, so the focal level is being
+  # censored and the score is the probability of it. The ATE formula then gives
+  # each uncensored unit the reciprocal of its probability of remaining
+  # uncensored, with a stabilizer read for the level it took, and a censored
+  # unit has no outcome the analysis of the uncensored units can weight, so it
+  # carries weight zero in place of the formula's. A unit with a missing
+  # indicator keeps its missing weight, and so does a unit a trimmed score set
+  # aside, which the trimming record still names.
+  if (identical(exposure_type, "binary")) {
+    censored <- transform_exposure_binary(
+      .exposure,
+      .focal_level = .focal_level,
+      .reference_level = .reference_level,
+      call = call
+    )
+    values <- vec_data(wts)
+    values[which(censored == 1 & !is.na(values))] <- 0
+    wts <- restore_psw(values, wts, in_place = TRUE)
+  }
 
   # Update estimand to "uncensored"
   estimand(wts) <- "uncensored"

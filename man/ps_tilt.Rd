@@ -76,7 +76,9 @@ e_K)} and focal level \eqn{f}: \code{"ate"} is \eqn{1}, \code{"att"} is \eqn{e_f
 
 Stabilization and censoring weights are not tilts. Stabilization multiplies a
 weight by a marginal quantity that does not depend on the covariates, and
-\code{wt_cens()} reuses the \code{"ate"} formula, so neither has an entry here.
+\code{wt_cens()} gives each uncensored unit the reciprocal of its probability of
+remaining uncensored and each censored unit a weight of 0, so neither has an
+entry here.
 }
 
 \section{Standardizing model predictions}{

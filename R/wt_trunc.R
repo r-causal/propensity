@@ -71,6 +71,18 @@
 #' `"adaptive"` and `"pctl"` need at least two weights present, and every
 #' method leaves a missing weight missing.
 #'
+#' ## Censoring weights
+#'
+#' [wt_cens()] gives a censored unit a weight of exactly 0, and weights whose
+#' estimand names `"uncensored"`, such as `wt_ate() * wt_cens()`, carry those
+#' zeros. In such weights a zero is read as a censored unit: `"pctl"` and
+#' `"count"` read their bounds from the weights of the other units, and no
+#' method raises a zero to a `lower` bound. `"adaptive"` still counts every
+#' weight present, censored units included, since the censoring weights
+#' describe the whole sample rather than the uncensored part of it. A plain
+#' numeric vector records no estimand, so a zero in one is read as a weight
+#' like any other.
+#'
 #' ## One-sided by default
 #'
 #' Each method bounds only the upper tail unless `lower` is supplied, and
@@ -396,9 +408,13 @@ abort_wt_trunc_dims <- function(.weights, call = rlang::caller_env()) {
 truncate_weights <- function(.weights, method, lower, upper, call) {
   # A psw holds doubles, and `vec_data()` keeps the names the weights carry.
   x <- vec_data(.weights)
+  censored <- wt_trunc_censored(.weights, x)
 
   # The adaptive bound reads only how many weights are present, so only the
-  # methods that read their values pay for collecting them.
+  # methods that read their values pay for collecting them. The methods that
+  # read them read the weights of the units the analysis describes, which a
+  # censored unit's zero is not one of: counted among them, the zeros would pull
+  # a percentile down and fill the lower tail a count reads.
   bounds <- switch(
     method,
     adaptive = wt_trunc_adaptive_bounds(
@@ -408,15 +424,27 @@ truncate_weights <- function(.weights, method, lower, upper, call) {
       call = call
     ),
     wt = wt_trunc_wt_bounds(lower, upper, call = call),
-    pctl = wt_trunc_pctl_bounds(x[!is.na(x)], lower, upper, call = call),
-    count = wt_trunc_count_bounds(x[!is.na(x)], lower, upper, call = call)
+    pctl = wt_trunc_pctl_bounds(
+      x[!is.na(x) & !censored],
+      lower,
+      upper,
+      call = call
+    ),
+    count = wt_trunc_count_bounds(
+      x[!is.na(x) & !censored],
+      lower,
+      upper,
+      call = call
+    )
   )
 
   # A missing weight compares as neither above nor below a bound, and `which()`
-  # drops it, so it is left missing and is not among the weights moved.
+  # drops it, so it is left missing and is not among the weights moved. A
+  # censored unit's zero is not raised to a lower bound either, which would give
+  # weight to a unit the censoring weights exclude.
   low <- integer()
   if (!is.null(bounds$lower_value)) {
-    low <- which(x < bounds$lower_value)
+    low <- which(x < bounds$lower_value & !censored)
     x[low] <- bounds$lower_value
   }
   high <- which(x > bounds$upper_value)
@@ -755,4 +783,35 @@ format_psw_trunc_line <- function(x) {
     ")",
     counts
   )
+}
+
+# The units weights record as censored: those whose weight is exactly zero, in
+# weights whose estimand says a censoring weight is part of them. `wt_cens()`
+# gives a censored unit weight zero, and so does any product it enters, while
+# no estimand's formula gives an uncensored unit a weight of zero, since every
+# one of them divides by a probability the weight functions keep away from 0
+# and 1. Weights that record no censoring have no zero to read this way, and a
+# plain numeric vector records nothing, so every weight in them counts.
+wt_trunc_censored <- function(.weights, x) {
+  if (!estimand_records_censoring(estimand(.weights))) {
+    return(rep(FALSE, length(x)))
+  }
+
+  !is.na(x) & x == 0
+}
+
+# Whether an estimand label names a censoring weight among its parts. Labels
+# are joined with ", " when weights are multiplied and suffixed with "; ..."
+# when a score or the weights are modified. A factor's suffix stays with that
+# factor, so "ate; truncated, uncensored" has the parts "ate; truncated" and
+# "uncensored": the label is split into its factors first and each factor's
+# suffix is dropped after, since dropping everything after the first "; "
+# would drop every factor that follows a modified one.
+estimand_records_censoring <- function(estimand) {
+  if (!is.character(estimand) || length(estimand) != 1L) {
+    return(FALSE)
+  }
+
+  parts <- strsplit(estimand, ", ", fixed = TRUE)[[1]]
+  "uncensored" %in% trimws(sub(";.*$", "", parts))
 }

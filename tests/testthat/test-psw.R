@@ -505,6 +505,190 @@ test_that("vec_arith performs arithmetic on psw objects", {
   expect_propensity_error(x * list(runif(10)))
 })
 
+# What an expression gives, its warnings, or the error it raises, so two
+# expressions can be compared on all three.
+arith_outcome <- function(expr) {
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- character()
+  value <- tryCatch(
+    withCallingHandlers(
+      expr,
+      warning = function(cnd) {
+        seen$warnings <- c(seen$warnings, conditionMessage(cnd))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = function(cnd) list(error = conditionMessage(cnd))
+  )
+  list(value = value, warnings = seen$warnings)
+}
+
+arith_weight_vectors <- function() {
+  exposure <- c(0, 1, 0, 0, 1, 0, 1, 1, 0, 1)
+  ps <- c(0.14, 0.22, 0.31, 0.4, 0.48, 0.55, 0.62, 0.7, 0.78, 0.86)
+  list(
+    psw = wt_ate(ps, exposure, exposure_type = "binary", .focal_level = 1),
+    ps_trim = ps_trim(ps),
+    ps_trunc = ps_trunc(ps),
+    ps_calib = ps_calibrate(ps, exposure)
+  )
+}
+
+arith_array_operands <- function() {
+  design <- data.frame(
+    g = factor(rep(c("a", "b"), 5)),
+    z = c(3, 1, 4, 1, 5, 9, 2, 6, 5, 3)
+  )
+
+  list(
+    integer = matrix(1:20, nrow = 10),
+    double = matrix(seq(0.5, 10, by = 0.5), nrow = 10),
+    logical = matrix(rep(c(TRUE, FALSE, TRUE, TRUE), 5), nrow = 10),
+    named = matrix(
+      1:20,
+      nrow = 10,
+      dimnames = list(letters[1:10], c("x", "z"))
+    ),
+    column = matrix(c(2, 1, 0, 5, 3, 3, 1, 4, 2, 6), ncol = 1),
+    row = t(1:10),
+    one_by_one = matrix(2),
+    one_d = array(1:10),
+    three_d = array(c(1.5, 2:20), dim = c(10, 1, 2)),
+    model_matrix = stats::model.matrix(~ g + z, design),
+    scaled = scale(matrix(c(1:10, 10:1), nrow = 10)),
+    recycled_rows = matrix(1:20, nrow = 5),
+    partial_recycle = matrix(1:12, nrow = 4),
+    too_short = matrix(1:6, nrow = 3)
+  )
+}
+
+test_that("arithmetic with a matrix or array matches base R on as.numeric()", {
+  vectors <- arith_weight_vectors()
+  operands <- arith_array_operands()
+  ops <- c("+", "-", "*", "/", "^", "%%", "%/%")
+
+  for (class_name in names(vectors)) {
+    v <- vectors[[class_name]]
+    reference <- as.numeric(v)
+
+    for (name in names(operands)) {
+      m <- operands[[name]]
+      for (op in ops) {
+        fn <- match.fun(op)
+
+        expect_identical(
+          arith_outcome(fn(v, m)),
+          arith_outcome(fn(reference, m)),
+          label = paste(class_name, op, name)
+        )
+        expect_identical(
+          arith_outcome(fn(m, v)),
+          arith_outcome(fn(m, reference)),
+          label = paste(name, op, class_name)
+        )
+      }
+    }
+  }
+})
+
+test_that("arithmetic with a matrix keeps base R's shape and attributes", {
+  w <- arith_weight_vectors()$psw
+  operands <- arith_array_operands()
+
+  row <- operands$row * w
+  expect_identical(dim(row), c(1L, 10L))
+  expect_identical(sum(row), sum(operands$row * as.numeric(w)))
+
+  expect_identical(dim(w * operands$column), c(10L, 1L))
+  expect_identical(dim(w * operands$one_d), 10L)
+  expect_identical(dim(w * operands$three_d), c(10L, 1L, 2L))
+  # Base R drops a 1 x 1 matrix's dimensions against a longer vector, and warns
+  # that the recycling is deprecated.
+  expect_warning(
+    scalar <- operands$one_by_one * w,
+    "Recycling array of length 1"
+  )
+  expect_false(is_psw(scalar))
+  expect_identical(scalar, 2 * as.numeric(w))
+
+  design <- w * operands$model_matrix
+  expect_false(is_psw(design))
+  expect_identical(
+    attr(design, "assign"),
+    attr(operands$model_matrix, "assign")
+  )
+  expect_identical(
+    attr(design, "contrasts"),
+    attr(operands$model_matrix, "contrasts")
+  )
+  expect_null(attr(design, "estimand"))
+
+  expect_warning(
+    w * operands$partial_recycle,
+    "longer object length is not a multiple of shorter object length"
+  )
+  # Base R warns about the recycling before it refuses the mismatched dims.
+  expect_warning(
+    expect_error(w * operands$too_short, "dims \\[product 6\\]"),
+    "longer object length is not a multiple of shorter object length"
+  )
+})
+
+test_that("a logical vector is still refused on the left of a weight vector", {
+  for (v in arith_weight_vectors()) {
+    expect_error(TRUE * v, class = "vctrs_error_incompatible_op")
+    expect_error(
+      c(TRUE, FALSE) * v,
+      class = "vctrs_error_incompatible_op"
+    )
+  }
+
+  w <- arith_weight_vectors()$psw
+  expect_error(w * TRUE, class = "vctrs_error_incompatible_op")
+})
+
+test_that("an estimating function can be weighted by a psw", {
+  w <- wt_ate(c(0.2, 0.5, 0.7, 0.4), c(0, 1, 1, 0))
+  y <- c(2, 1, 0, 5)
+
+  fit_psw <- deli::m_estimate(
+    function(theta) deli::ee_mean(theta, y = y) * w,
+    init = 0
+  )
+  fit_numeric <- deli::m_estimate(
+    function(theta) deli::ee_mean(theta, y = y) * as.numeric(w),
+    init = 0
+  )
+
+  expect_identical(coef(fit_psw), coef(fit_numeric))
+  expect_identical(vcov(fit_psw), vcov(fit_numeric))
+})
+
+test_that("arithmetic between psw and a plain vector keeps the psw class", {
+  w <- wt_ate(c(0.2, 0.5, 0.7), c(0, 1, 1))
+  w_data <- vec_data(w)
+
+  for (op in c("+", "-", "*", "/", "^")) {
+    fn <- match.fun(op)
+    for (other in list(2, 2L, c(1, 2, 3), 1:3)) {
+      left <- fn(w, other)
+      expect_true(is_psw(left))
+      expect_null(dim(left))
+      expect_equal(vec_data(left), fn(w_data, other))
+      expect_equal(estimand(left), "ate")
+
+      right <- fn(other, w)
+      expect_true(is_psw(right))
+      expect_null(dim(right))
+      expect_equal(vec_data(right), fn(other, w_data))
+      expect_equal(estimand(right), "ate")
+    }
+  }
+
+  expect_error(w * TRUE, class = "vctrs_error_incompatible_op")
+  expect_error(TRUE * w, class = "vctrs_error_incompatible_op")
+})
+
 test_that("vec_math applies math functions to psw objects", {
   x <- psw(c(1, 4, 9), estimand = "ate")
 
