@@ -404,7 +404,9 @@ test_that("mismatched weights error on both standard error paths", {
 test_that("a case-weighted binary propensity model errors on the mestimation path", {
   skip_on_cran()
   dat <- se_method_data()
-  case_weights <- rep(c(1, 2), length.out = nrow(dat))
+  # A column of the data, so that the linearization route below can read the
+  # weights from the rows of `.data`.
+  dat$case_weights <- rep(c(1, 2), length.out = nrow(dat))
   ps_mod <- glm(
     z ~ x1 + x2,
     data = dat,
