@@ -3240,7 +3240,7 @@ ipw_mestimation <- function(
   check_ipw_model_rank(spec$outcome$coefs, "outcome_mod", call = call)
 
   layout <- ipw_theta_layout(spec, call = call)
-  psi <- build_ipw_psi(spec, layout, call = call)
+  build_psi <- function() build_ipw_psi(spec, layout, call = call)
 
   if (!is.null(spec$outcome$weights)) {
     ipw_check_weight_consistency(
@@ -3252,14 +3252,16 @@ ipw_mestimation <- function(
   }
   ipw_run_rows_check(attr(spec, "rows_check"), call = call)
 
-  m <- deli::MEstimator(stacked_equations = psi, init = layout$init)
-  solved <- ipw_solve(m)
+  solved <- ipw_solve_scaled(build_psi, layout$init)
 
   # Before the estimates are read, because reading them is where a fit with no
   # variance dies: the standard errors come from the variance the solve did not
   # build.
   if (solved$no_variance) {
     abort_ipw_no_variance(spec, call = call)
+  }
+  if (isTRUE(solved$imprecise)) {
+    abort_ipw_imprecise(call = call)
   }
 
   estimates <- ipw_mestimation_estimates(
@@ -3304,6 +3306,313 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
     outcome_mod = new_ipw_model(outcome_mod, fit$outcome_vcov)
   )
 }
+
+# The stacked system, solved in coordinates in which it is well conditioned and
+# read back in the ones it was written in.
+#
+# The equations mix quantities of every scale the data carry. An outcome in
+# dollars puts the outcome coefficients, the counterfactual means, and the rows
+# that solve for them near 1e5 while the propensity score rows stay near 1, and
+# a covariate near 1e6 puts its coefficient and the intercept beside it in near
+# cancellation. The matrix of derivatives the sandwich inverts is then singular
+# to working precision even though the equations pin every parameter down, and
+# a pseudo-inverse of it drops the small directions: the standard errors
+# collapse toward zero, and the solver, judging convergence on the raw scale,
+# reports equations it has in fact solved as unsolved.
+#
+# The remedy is a change of coordinates, which leaves the estimator what it
+# was. With the derivatives `B0` read at the initial values, rows and columns
+# are first balanced, `D_r B0 D_c`, and that balanced matrix is inverted where
+# it can be. The equations are then solved as `R psi(init + T phi) = 0` over
+# `phi`, with `R = D_r` and `T = D_c (D_r B0 D_c)^-1`, so that the derivatives
+# of the system in `phi` are near the identity whatever the data's scale. The
+# estimates and their variance are read back exactly: `theta = init + T phi`
+# and `Var(theta) = T Var(phi) T'`, which is the sandwich of the original
+# system, `B^-1 M B^-T`, computed where it can be computed. The derivatives in
+# `phi` are taken along the columns of `T`, so a direction the original
+# coordinates resolved only through cancellation is a single step here. Where
+# no step resolves them, as with a covariate far from zero beside its spread,
+# the fit is refused rather than reported (see `ipw_solve_variance()`).
+#
+# Where the balanced matrix cannot be inverted, or the solve in these
+# coordinates does not settle, as when the equations really do leave a
+# direction undetermined, the system is solved directly instead and reports
+# what it always reported about such a system.
+ipw_solve_scaled <- function(build_psi, init) {
+  solve_directly <- function() {
+    ipw_solve(deli::MEstimator(stacked_equations = build_psi(), init = init))
+  }
+
+  # The attempt in balanced coordinates evaluates the equations at points the
+  # direct solve never visits, and the reports they raise there are about those
+  # points. They are held until the attempt is kept, and dropped with it
+  # otherwise. The equations report each undefined contrast once, so the direct
+  # solve gets equations of its own, and reports what it always reported.
+  held <- new.env(parent = emptyenv())
+  held$warnings <- list()
+  attempt <- withCallingHandlers(
+    ipw_solve_balanced(build_psi(), init),
+    warning = function(cnd) {
+      held$warnings[[length(held$warnings) + 1L]] <- cnd
+      rlang::cnd_muffle(cnd)
+    }
+  )
+  if (is.null(attempt)) {
+    return(solve_directly())
+  }
+  for (cnd in held$warnings) {
+    warning(cnd)
+  }
+  attempt
+}
+
+# The solve in balanced coordinates, or `NULL` where it cannot stand in for the
+# direct one: a balanced matrix that cannot be inverted, or a solve that left
+# the equations unsolved, wandered to values that are not finite, or built no
+# variance. Those are systems whose equations leave a direction undetermined,
+# which the direct solve diagnoses and reports in the terms the user reads.
+ipw_solve_balanced <- function(psi, init) {
+  p <- length(init)
+  jacobian <- ipw_summed_jacobian(psi, init)
+  base <- unname(init)
+  coordinates <- ipw_solve_coordinates(jacobian)
+  if (!coordinates$inverted) {
+    return(NULL)
+  }
+  coordinates <- ipw_solve_steps(coordinates, base)
+  R <- coordinates$R
+  Tm <- coordinates$T
+
+  psi_phi <- function(phi) {
+    R %*% psi(base + drop(Tm %*% phi))
+  }
+  phi_init <- stats::setNames(rep(0, p), names(init))
+
+  m <- deli::MEstimator(stacked_equations = psi_phi, init = phi_init)
+  solved <- ipw_solve(m)
+  if (
+    solved$no_variance ||
+      solved$unsolved ||
+      !all(is.finite(solved$fit@theta)) ||
+      is.null(solved$fit@variance)
+  ) {
+    return(NULL)
+  }
+
+  fit <- solved$fit
+  resolved <- ipw_solve_variance(
+    psi_phi,
+    fit,
+    Tm,
+    theta = base + drop(Tm %*% fit@theta)
+  )
+  if (is.null(resolved)) {
+    solved$imprecise <- TRUE
+    return(solved)
+  }
+  fit <- S7::set_props(
+    fit,
+    bread = resolved$bread,
+    asymptotic_variance = resolved$asymptotic_variance,
+    variance = resolved$asymptotic_variance / fit@n_obs
+  )
+  theta <- base + drop(Tm %*% fit@theta)
+  names(theta) <- names(init)
+  dims <- list(names(init), names(init))
+  R_inv <- diag(1 / diag(R), nrow = p)
+  T_inv <- coordinates$T_inv
+  transform_variance <- function(v) {
+    if (is.null(v)) {
+      return(v)
+    }
+    out <- Tm %*% v %*% t(Tm)
+    dimnames(out) <- dims
+    out
+  }
+  bread <- R_inv %*% fit@bread %*% T_inv
+  meat <- R_inv %*% fit@meat %*% t(R_inv)
+  dimnames(bread) <- dims
+  dimnames(meat) <- dims
+
+  solved$fit <- S7::set_props(
+    fit,
+    stacked_equations = psi,
+    init = init,
+    theta = theta,
+    bread = bread,
+    meat = meat,
+    variance = transform_variance(fit@variance),
+    asymptotic_variance = transform_variance(fit@asymptotic_variance)
+  )
+  solved
+}
+
+# The derivatives of the summed estimating equations at `theta`, by central
+# differences, with the step deli takes by default: never smaller than ten
+# thousand units in the last place of the parameter it moves.
+ipw_summed_jacobian <- function(
+  psi,
+  theta,
+  step = pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
+) {
+  theta <- unname(theta)
+  p <- length(theta)
+  columns <- lapply(seq_len(p), function(j) {
+    upper <- theta
+    upper[[j]] <- upper[[j]] + step[[j]]
+    lower <- theta
+    lower[[j]] <- lower[[j]] - step[[j]]
+    (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step[[j]])
+  })
+  matrix(unlist(columns), nrow = p, ncol = p)
+}
+
+# The derivatives and variance of a solve in balanced coordinates, checked
+# against the same quantities taken with longer steps.
+#
+# deli differentiates with steps near `1e-9`, which resolve equations whose
+# parameters sit near the scale of their spread. Data far from zero beside its
+# spread, a covariate near `1e5` that varies by 1 or an outcome near `1e7`,
+# leaves differences that short partly made of rounding, and the variance built
+# from them can be off in its leading digits with nothing in it to say so. The
+# variance is therefore rebuilt with steps ten times as long, then a hundred,
+# and so on up to a hundred million. Rounding shrinks as the step grows and the
+# curvature of the equations weighs more, so two neighbouring steps whose
+# standard errors agree to within half a percent have resolved the equations
+# to about that, and the longer of the two, which carries less rounding, is
+# used. In a healthy fit the pair is deli's own step and ten times it, and the
+# check costs one more set of derivatives. A ladder with no agreeing pair means
+# no step resolves the equations in double precision, and the fit is reported
+# as such rather than with standard errors that look like any others.
+ipw_solve_variance <- function(psi_phi, fit, Tm, theta, tolerance = 5e-3) {
+  phi <- unname(fit@theta)
+  own_step <- pmax(1e-9, 1e4 * .Machine$double.eps * abs(phi))
+  sandwich <- function(bread) {
+    tryCatch(
+      {
+        inverse <- solve(bread)
+        inverse %*% fit@meat %*% t(inverse)
+      },
+      error = function(e) NULL
+    )
+  }
+  se <- function(v) {
+    if (is.null(v) || !all(is.finite(v))) {
+      return(NULL)
+    }
+    v <- diag(Tm %*% v %*% t(Tm))
+    if (any(v < 0)) {
+      return(NULL)
+    }
+    sqrt(v)
+  }
+  # A standard error that collapsed with the equations along some direction
+  # is rounding at any step, and is left to the degenerate report rather than
+  # read as a disagreement.
+  scale <- max(abs(theta))
+  agree <- function(a, b) {
+    if (is.null(a) || is.null(b)) {
+      return(FALSE)
+    }
+    floor <- 1e3 * .Machine$double.eps * max(scale, a, b)
+    reported <- pmax(a, b) > floor
+    !any(reported) ||
+      max(abs(a - b)[reported] / pmax(a, b)[reported]) <= tolerance
+  }
+  at_step <- function(stretch) {
+    if (stretch == 1) {
+      v <- fit@asymptotic_variance
+      return(list(bread = fit@bread, asymptotic_variance = v, se = se(v)))
+    }
+    bread <- -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) /
+      fit@n_obs
+    v <- sandwich(bread)
+    list(bread = bread, asymptotic_variance = v, se = se(v))
+  }
+
+  previous <- at_step(1)
+  for (stretch in 10^(1:8)) {
+    current <- at_step(stretch)
+    if (agree(previous$se, current$se)) {
+      return(current[c("bread", "asymptotic_variance")])
+    }
+    previous <- current
+  }
+  NULL
+}
+
+# The coordinates `ipw_solve_balanced()` solves in. Rows and columns are balanced
+# by repeated division by the square roots of their largest entries, which
+# brings every row and column of the result to a largest entry near 1 and is
+# exact in floating point up to the rounding of the scales themselves. The
+# balanced matrix is inverted when its reciprocal condition number leaves room
+# to; one that does not is a system whose equations leave a direction
+# undetermined, which is solved directly.
+ipw_solve_coordinates <- function(jacobian, iterations = 20L) {
+  p <- nrow(jacobian)
+  row_scale <- rep(1, p)
+  col_scale <- rep(1, p)
+  finite <- all(is.finite(jacobian))
+
+  if (finite) {
+    for (i in seq_len(iterations)) {
+      balanced <- row_scale * t(t(jacobian) * col_scale)
+      row_max <- apply(abs(balanced), 1, max)
+      row_max[row_max == 0] <- 1
+      row_scale <- row_scale / sqrt(row_max)
+      balanced <- row_scale * t(t(jacobian) * col_scale)
+      col_max <- apply(abs(balanced), 2, max)
+      col_max[col_max == 0] <- 1
+      col_scale <- col_scale / sqrt(col_max)
+    }
+  }
+
+  balanced <- row_scale * t(t(jacobian) * col_scale)
+  inverse <- NULL
+  if (finite && rcond(balanced) > ipw_solve_rcond_floor) {
+    inverse <- tryCatch(solve(balanced), error = function(e) NULL)
+  }
+
+  if (is.null(inverse)) {
+    return(list(inverted = FALSE))
+  }
+
+  list(
+    R = diag(row_scale, nrow = p),
+    T = col_scale * inverse,
+    T_inv = balanced %*% diag(1 / col_scale, nrow = p),
+    inverted = TRUE
+  )
+}
+
+# The coordinates rescaled so that the step deli differentiates by, `dx` in
+# each coordinate near zero, is one the differences can resolve.
+#
+# Two things set that step. A step along a column of `T` must move the
+# parameters by at least the `dx` deli would have stepped them by directly, or
+# the differences are made of rounding the original coordinates never had.
+# And a parameter near `1e8` is held only to about `1e-8`, which the
+# coordinates inherit as noise of about `eps |T^-1| |theta|` in each, so each
+# step is kept ten thousand times its coordinate's noise, the margin deli keeps
+# over a parameter's own rounding. Stretching columns changes no pivot the
+# solve of the derivatives makes, so the coordinates stay as well conditioned
+# as they were. What rounding the steps still leave is measured afterwards, by
+# `ipw_solve_variance()`.
+ipw_solve_steps <- function(coordinates, theta, dx = 1e-9) {
+  noise <- drop(abs(coordinates$T_inv) %*% abs(theta))
+  reach <- apply(abs(coordinates$T), 2, max)
+  reach[!is.finite(reach) | reach == 0] <- 1
+  step <- pmax(dx / reach, 1e4 * .Machine$double.eps * noise)
+  stretch <- step / dx
+  p <- length(stretch)
+  coordinates$T <- coordinates$T %*% diag(stretch, nrow = p)
+  coordinates$T_inv <- diag(1 / stretch, nrow = p) %*% coordinates$T_inv
+  coordinates
+}
+
+# The reciprocal condition number below which the balanced derivatives are read
+# as singular rather than inverted.
+ipw_solve_rcond_floor <- 1e-13
 
 # Run the solve, holding back the two reports deli makes about it in its own
 # vocabulary. The first is that it could not pin the solution down, signaled as
@@ -3386,12 +3695,18 @@ ipw_estimate_scale <- function(estimate, std.err) {
 # table comes from one pair of models fitted to one sample, so what the fit is
 # measured in is a property of the table.
 #
-# The threshold is the square root of machine epsilon, about 1.5e-8, applied to
-# that scale. Measured across the exposure types and both standard error paths,
-# healthy fits keep every standard error within a factor of 36 of the scale of
-# their own table, including outcomes rescaled by 1e-9; the degenerate fixtures
-# sit between 4.5e16 and 4.1e27 below theirs. The threshold clears the healthy
-# fits by six orders of magnitude and the degenerate ones by nine.
+# The threshold is a million units in the last place, about 2.2e-10, applied
+# to that scale. Measured across the exposure types and both standard
+# error paths, healthy fits keep every standard error within a factor of 36 of
+# the scale of their own table, including outcomes rescaled by 1e-9; the
+# degenerate fixtures sit between 4.5e16 and 4.1e27 below theirs, below a
+# single unit in the last place. An outcome shifted far from zero is the
+# healthy fit that comes nearest: an outcome near 1e7 that varies by 1 reports
+# counterfactual means near 1e7 with standard errors near 0.06, about 6e-9 of
+# the scale, which a threshold at the square root of machine epsilon reported
+# as carrying no information. The threshold clears that fit until the shift is
+# about 4.5e9 times its standard errors, the healthy fits above by eight orders
+# of magnitude, and the degenerate fixtures by seven.
 #
 # A standard error of exactly zero is degenerate whatever the estimate is, and
 # is taken on its own: it is what an outcome that is constant at zero in both
@@ -3401,7 +3716,7 @@ ipw_degenerate_se <- function(estimate, std.err) {
   scale <- ipw_estimate_scale(estimate[reported], std.err[reported])
 
   (reported & std.err == 0) |
-    (reported & std.err < scale * sqrt(.Machine$double.eps))
+    (reported & std.err < scale * 1e6 * .Machine$double.eps)
 }
 
 # The rows of an estimates table whose standard errors carry that signature,
@@ -3463,6 +3778,9 @@ warn_ipw_degenerate_se <- function(estimates, call = rlang::caller_env()) {
       its counterfactual mean, and any contrast built on that mean, is then a \\
       fixed value rather than a quantity with any spread. Check the outcome \\
       within each level of the exposure.",
+      i = "An outcome far from zero beside its spread is another: the \\
+      standard errors are then below what double precision resolves beside \\
+      the estimates. Center or rescale the outcome before fitting.",
       i = "The estimates are reported as they were computed."
     ),
     warning_class = "propensity_ipw_degenerate_se_warning",
@@ -3505,6 +3823,10 @@ warn_ipw_unsolved <- function(estimates, call = rlang::caller_env()) {
       is one cause: the outcome model has no finite fit within it. Check the \\
       outcome within each level of the exposure, and both designs for columns \\
       that duplicate one another.",
+      i = "A covariate or outcome far from zero beside its spread is another: \\
+      double precision cannot then resolve the equations near their root. \\
+      Center or rescale such variables before fitting both models; the \\
+      weights and the effects are unchanged.",
       i = "The estimates are reported as the solver returned them."
     ),
     warning_class = "propensity_ipw_solver_warning",
@@ -3560,15 +3882,43 @@ ipw_degenerate_arm_label <- function(values, family) {
   paste0("holds the single outcome value ", format(value))
 }
 
+# Refuse a fit whose sandwich variance double precision cannot resolve. The
+# derivatives behind it moved in their leading digits with the length of the
+# step they were taken over, which is what data far from zero beside its spread
+# does to them; the remedy, centering or rescaling before fitting, changes
+# neither the weights nor the effects. An error, for the reason the no-variance
+# report below is one: standard errors that are wrong in their leading digits
+# look like any others once they are printed.
+abort_ipw_imprecise <- function(call = rlang::caller_env()) {
+  abort(
+    c(
+      "Can't compute standard errors for this fit in double precision.",
+      x = "The derivatives of the estimating equations change in their \
+      leading digits with the step they are taken over, so the variance built \
+      from them is not determined.",
+      i = "A covariate or outcome whose values sit far from zero beside their \
+      spread is the usual cause, such as a covariate near a million that \
+      varies by a few units.",
+      i = "Center or rescale such variables before fitting both models. The \
+      weights and the effects are unchanged, and the equations become ones \
+      double precision can resolve."
+    ),
+    error_class = "propensity_ipw_precision_error",
+    call = call
+  )
+}
+
 # Report a fit whose variance could not be built, in the terms of the fit the
-# user handed over rather than of the matrix deli could not invert. Two things
+# user handed over rather than of the matrix deli could not invert. Three things
 # arrive here. One is an outcome that never varies within an exposure arm, which
 # leaves the outcome model with no finite fit inside that arm and the equations
 # without a finite derivative at the solution; the fit carries that structure
-# and it is read off and named. The other is a design the fits kept every
+# and it is read off and named. Another is a design the fits kept every
 # coefficient for but that all but repeats itself, whose derivatives are not
-# finite at the solution without any arm being degenerate; nothing in the fit
-# names that, so the report says what is true of both and where to look.
+# finite at the solution without any arm being degenerate, and the third a
+# covariate so far from zero beside its spread that the same happens. Nothing
+# in the fit names either of those, so the report says what is true of all of
+# them and where to look.
 #
 # Only the first degenerate arm is named: the fix is to drop it or to remodel
 # the outcome, after which the fit runs again and finds the next.
@@ -3606,7 +3956,10 @@ abort_ipw_no_variance <- function(spec, call = rlang::caller_env()) {
       i = "Check the outcome within each level of the exposure, and both \\
       designs for columns that all but duplicate one another: a column the fit \\
       kept a coefficient for can still leave the equations flat enough here \\
-      that their derivatives are not finite."
+      that their derivatives are not finite.",
+      i = "A covariate far from zero beside its spread does the same, as the \\
+      intercept and its coefficient cancel. Center or rescale it before \\
+      fitting both models; the weights and the effects are unchanged."
     )
   }
 

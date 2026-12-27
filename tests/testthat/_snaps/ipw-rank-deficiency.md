@@ -87,6 +87,7 @@
       ! Can't compute a variance for this fit.
       i The stacked estimating equations have no finite derivative at the values the solver returned, so there is no variance to build from them.
       i Check the outcome within each level of the exposure, and both designs for columns that all but duplicate one another: a column the fit kept a coefficient for can still leave the equations flat enough here that their derivatives are not finite.
+      i A covariate far from zero beside its spread does the same, as the intercept and its coefficient cancel. Center or rescale it before fitting both models; the weights and the effects are unchanged.
       i `ipw()` reports estimates with inference or not at all, so no estimates are returned.
 
 # the collapsed standard error report reads in the user's terms
