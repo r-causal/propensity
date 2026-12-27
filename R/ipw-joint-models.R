@@ -1805,7 +1805,16 @@ ipw_joint_models_designs <- function(
   rebuilt,
   call = rlang::caller_env()
 ) {
-  values <- lapply(treatments, ipw_joint_models_level_values)
+  # Each treatment's values are written in the coding the outcome model holds
+  # it under, as on the binary route, so that the contrasts in force at the call
+  # cannot code a treatment the fit read as a number.
+  values <- lapply(seq_along(treatments), function(i) {
+    ipw_counterfactual_exposure_values(
+      outcome_mod,
+      names[[i]],
+      ipw_joint_models_level_values(treatments[[i]])
+    )
+  })
   grid <- expand.grid(
     seq_along(values[[1]]),
     seq_along(values[[2]]),

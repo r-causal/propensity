@@ -103,9 +103,13 @@
 #'   exposure has to hold the same values, the same levels under other labels
 #'   in the same order, or, for a factor, character, or logical exposure, the 0
 #'   and 1 that indicate its second level. An exposure coded 1 and 2, or -1 and
-#'   1, against 0 and 1 is refused, and so is a factor whose levels are in
-#'   another order in each fit. These codings are the ones M-estimation reads.
-#'   The linearization and the robust diagnostic predict from the outcome model
+#'   1, against 0 and 1 is refused, with or without `.data`, and so is a factor
+#'   whose levels are in another order in each fit, unless `.data` supplies the
+#'   exposure as the propensity score model codes it, when the levels are read
+#'   by their labels. These codings are the ones M-estimation reads. Its
+#'   counterfactual designs write each exposure level in the outcome model's
+#'   own coding, so the contrasts in force when `ipw()` is called do not change
+#'   the result. The linearization and the robust diagnostic predict from the outcome model
 #'   at the propensity score model's exposure values, so they require the same
 #'   exposure type and the same levels in both fits, and refuse any other
 #'   coding with class `propensity_ipw_exposure_error`.
@@ -128,9 +132,10 @@
 #'   that model never read leave, and both refusals are made with or without
 #'   `.data`. Linearization refuses that second pair as well, with the same
 #'   class, since it would read the propensity score equations over rows the
-#'   model never read and report standard errors that are too small. Linearization and the robust diagnostic need `.data` to
-#'   say which rows the outcome model kept; the robust diagnostic then reads
-#'   the outcome model's rows alone.
+#'   model never read and report standard errors that are too small.
+#'   Linearization and the robust diagnostic need `.data` to say which rows the
+#'   outcome model kept; the robust diagnostic then reads the outcome model's
+#'   rows alone.
 #' @param .by A single unquoted variable naming a modifier to report effects
 #'   within, or `NULL` (the default) to report the effect for the sample as a
 #'   whole and nothing else. The variable is looked up in `.data` when you
@@ -3473,6 +3478,25 @@ check_ipw_exposure_coding <- function(
     return(invisible(TRUE))
   }
 
+  # M-estimation is offered where it reads the pair as one exposure, which the
+  # row check it makes decides: the same values, or a coding
+  # `rows_same_coding()` describes. Fits of different lengths leave no rows to
+  # pair, and a labeled exposure in the propensity score model is then the one
+  # it can read.
+  fitted_exposure <- tryCatch(
+    stats::model.frame(outcome_mod)[[exposure_name]],
+    error = function(e) NULL
+  )
+  mestimation_reads <- if (
+    !is.null(fitted_exposure) &&
+      identical(NROW(fitted_exposure), NROW(exposure))
+  ) {
+    !any(rows_values_differ(exposure, fitted_exposure)) ||
+      rows_same_coding(exposure, fitted_exposure)
+  } else {
+    !is.numeric(exposure)
+  }
+
   abort(
     c(
       "{.arg outcome_mod} must code the exposure as {.arg wt_mod} does for \\
@@ -3493,10 +3517,14 @@ check_ipw_exposure_coding <- function(
       i = "This route predicts from {.arg outcome_mod} at the exposure values \\
       {.arg wt_mod} was fit to, so both fits must code the exposure as the \\
       same type and, for a factor, on the same levels.",
-      i = "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} codes it, \\
-      or use {.code se_method = \"mestimation\"}, which reads an exposure \\
-      relabeled in the same level order, or coded as the 0 and 1 that \\
-      indicate its second level, as the same exposure."
+      i = if (mestimation_reads) {
+        "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} codes it, \\
+        or use {.code se_method = \"mestimation\"}, which reads an exposure \\
+        relabeled in the same level order, or coded as the 0 and 1 that \\
+        indicate its second level, as the same exposure."
+      } else {
+        "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} codes it."
+      }
     ),
     error_class = "propensity_ipw_exposure_error",
     call = call

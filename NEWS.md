@@ -344,11 +344,16 @@
   the propensity score model's with `propensity_ipw_rows_mismatch_error`.
   M-estimation reads the same levels under other labels in the same order,
   and a factor, character, or logical exposure against the 0 and 1 that
-  indicate its second level, as the same exposure; a factor whose levels are
-  in another order is refused. The linearization and the robust diagnostic
-  require the same exposure type and levels in both fits, and refuse any other
-  coding with `propensity_ipw_exposure_error`. 0.1.0 predicted at the
-  propensity model's exposure values and so reported wrong contrasts.
+  indicate its second level, as the same exposure, with or without `.data`; a
+  factor whose levels are in another order is refused unless `.data` supplies
+  the propensity score model's coding. Its counterfactual designs write each
+  level in the outcome model's own coding, so an ordered factor against its 0
+  and 1, or a `contrasts` option other than the one the outcome model was fit
+  under, no longer scales or reverses the effect. The linearization and the
+  robust diagnostic require the same exposure type and levels in both fits,
+  and refuse any other coding with `propensity_ipw_exposure_error`. 0.1.0
+  predicted at the propensity model's exposure values and so reported wrong
+  contrasts.
 
 * Categorical weights are faster to compute.
 

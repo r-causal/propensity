@@ -167,9 +167,13 @@ the values the propensity score model was fit to: the outcome model's
 exposure has to hold the same values, the same levels under other labels
 in the same order, or, for a factor, character, or logical exposure, the 0
 and 1 that indicate its second level. An exposure coded 1 and 2, or -1 and
-1, against 0 and 1 is refused, and so is a factor whose levels are in
-another order in each fit. These codings are the ones M-estimation reads.
-The linearization and the robust diagnostic predict from the outcome model
+1, against 0 and 1 is refused, with or without \code{.data}, and so is a factor
+whose levels are in another order in each fit, unless \code{.data} supplies the
+exposure as the propensity score model codes it, when the levels are read
+by their labels. These codings are the ones M-estimation reads. Its
+counterfactual designs write each exposure level in the outcome model's
+own coding, so the contrasts in force when \code{ipw()} is called do not change
+the result. The linearization and the robust diagnostic predict from the outcome model
 at the propensity score model's exposure values, so they require the same
 exposure type and the same levels in both fits, and refuse any other
 coding with class \code{propensity_ipw_exposure_error}.
@@ -192,9 +196,10 @@ rows than the outcome model the same way, as weights predicted for rows
 that model never read leave, and both refusals are made with or without
 \code{.data}. Linearization refuses that second pair as well, with the same
 class, since it would read the propensity score equations over rows the
-model never read and report standard errors that are too small. Linearization and the robust diagnostic need \code{.data} to
-say which rows the outcome model kept; the robust diagnostic then reads
-the outcome model's rows alone.}
+model never read and report standard errors that are too small.
+Linearization and the robust diagnostic need \code{.data} to say which rows the
+outcome model kept; the robust diagnostic then reads the outcome model's
+rows alone.}
 
 \item{.by}{A single unquoted variable naming a modifier to report effects
 within, or \code{NULL} (the default) to report the effect for the sample as a

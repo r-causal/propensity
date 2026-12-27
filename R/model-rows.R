@@ -295,34 +295,98 @@ check_model_rows <- function(
       next
     }
 
-    n_differ <- sum(differs)
-    abort(
-      c(
-        "{.arg wt_mod} and {.arg outcome_mod} must be fit to the same rows.",
-        x = "Both were fit to {n_wt} observations, but {.val {column}} \\
-        differs between them in {n_differ} of those rows.",
-        i = if (is_exposure) {
-          "The two fits must hold the same units in the same order, with the \\
-          exposure coded the same way. Rows sorted differently, a different \\
-          sample of the same size, or an exposure recoded in one fit, such as \\
-          1 and 2 against 0 and 1 or a factor whose levels are in another \\
-          order, are the usual causes: the counterfactual designs set the \\
-          exposure to the values {.arg wt_mod} was fit to."
-        } else {
-          "The two fits must hold the same units in the same order. Rows \\
-          sorted differently, a different sample of the same size, or a \\
-          variable recoded in one fit in a way that is not one to one are the \\
-          usual causes."
-        },
-        i = "Fit both models to the same data frame, or supply as {.arg .data} \\
-        the data frame the outcome model was fit to."
-      ),
+    abort_model_rows_differ(
+      column,
+      n_wt,
+      sum(differs),
+      is_exposure = is_exposure,
       error_class = error_class,
       call = call
     )
   }
 
   invisible(TRUE)
+}
+
+# The refusal for two fits whose shared column differs in some rows, on terms
+# the column decides: the exposure is held to the codings `rows_same_coding()`
+# describes and any other column to those `rows_recoded()` describes.
+# `data_supplied` says the exposure compared is the one `.data` holds as the
+# propensity score model codes it, which the outcome model's frame could not
+# replace, so the remedy is the refit.
+abort_model_rows_differ <- function(
+  column,
+  n,
+  n_differ,
+  is_exposure,
+  error_class,
+  data_supplied = FALSE,
+  call = rlang::caller_env()
+) {
+  abort(
+    c(
+      "{.arg wt_mod} and {.arg outcome_mod} must be fit to the same rows.",
+      x = "Both were fit to {n} observations, but {.val {column}} \\
+      differs between them in {n_differ} of those rows.",
+      i = if (is_exposure) {
+        "The two fits must hold the same units in the same order, with the \\
+        exposure coded the same way. Rows sorted differently, a different \\
+        sample of the same size, or an exposure recoded in one fit, such as \\
+        1 and 2 against 0 and 1 or a factor whose levels are in another \\
+        order, are the usual causes: the counterfactual designs set the \\
+        exposure to the values {.arg wt_mod} was fit to."
+      } else {
+        "The two fits must hold the same units in the same order. Rows \\
+        sorted differently, a different sample of the same size, or a \\
+        variable recoded in one fit in a way that is not one to one are the \\
+        usual causes."
+      },
+      i = if (data_supplied) {
+        "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} and \\
+        {.arg .data} code it."
+      } else {
+        "Fit both models to the same data frame, or supply as {.arg .data} \\
+        the data frame the outcome model was fit to."
+      }
+    ),
+    error_class = error_class,
+    call = call
+  )
+}
+
+# Whether the exposure `.data` supplies, as the propensity score model codes
+# it, is one the outcome model was fit to under a coding the counterfactual
+# designs can write: the same values, or a coding `rows_same_coding()`
+# describes. Without `.data` the comparison is part of `check_model_rows()`;
+# with it the outcome model's frame is compared to `.data` through its
+# predictions, which a type mismatch, such as a logical exposure against a
+# number, leaves with nothing to compare. A factor on the same labels is read by
+# label here, whatever their order in each fit, since the designs are rebuilt
+# from `.data` against the outcome model's levels. `x` is the exposure `.data`
+# holds over the outcome model's rows and `y` the one its frame holds.
+check_data_exposure_coding <- function(
+  x,
+  y,
+  column,
+  error_class,
+  call = rlang::caller_env()
+) {
+  if (is.null(x) || is.null(y) || !identical(NROW(x), NROW(y))) {
+    return(invisible(TRUE))
+  }
+  differs <- rows_values_differ(x, y)
+  if (!any(differs) || rows_same_coding(x, y)) {
+    return(invisible(TRUE))
+  }
+  abort_model_rows_differ(
+    column,
+    NROW(x),
+    sum(differs),
+    is_exposure = TRUE,
+    error_class = error_class,
+    data_supplied = TRUE,
+    call = call
+  )
 }
 
 # Whether `.data` holds the rows the outcome model was fit to, in the order it

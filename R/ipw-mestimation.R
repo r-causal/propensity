@@ -158,9 +158,7 @@ check_ipw_binary_exposure_coding <- function(
   categorical <- !is.na(fit_class) &&
     identical(ipw_design_coding(fit_class[[1]]), "categorical")
 
-  if (
-    !categorical || is.factor(exposure_values) || is.logical(exposure_values)
-  ) {
+  if (!categorical || !is.character(exposure_values)) {
     return(invisible(TRUE))
   }
 
@@ -181,6 +179,77 @@ check_ipw_binary_exposure_coding <- function(
     error_class = "propensity_ipw_data_error",
     call = call
   )
+}
+
+# The values a binary counterfactual design writes for each level of the
+# exposure, in the coding the outcome model holds it under, read in level order
+# from `exposure_values`, the propensity score model's sorted values. The row
+# checks have by then established that the two codings name the same levels in
+# the same order, so a level the outcome model codes under another label is
+# found at its position.
+#
+# A number is written where the fit read a number: the propensity score
+# model's own value, the number a label spells where the fit holds that
+# number, and otherwise the fit's own value at that position, which for the 0
+# and 1 that indicate the second level is the indicator. A logical is written
+# where the fit read a logical, and a factor on the fit's levels where it read a
+# factor, chosen by label where the label is one of them. Writing the
+# propensity score model's value instead would hand `model.matrix()` a factor
+# for a numeric term, which it codes under the contrasts in force at the call:
+# an ordered factor's polynomial coding scales the effect, and `contr.sum`
+# reverses it. An exposure the outcome model reads only through a call records
+# no class under its name and is written as it is.
+ipw_counterfactual_exposure_values <- function(
+  outcome_mod,
+  exposure_name,
+  exposure_values
+) {
+  as_is <- lapply(seq_along(exposure_values), function(k) exposure_values[k])
+  fit_class <- attr(stats::terms(outcome_mod), "dataClasses")[exposure_name]
+  if (is.na(fit_class)) {
+    return(as_is)
+  }
+  fit_class <- fit_class[[1]]
+  labels <- as.character(exposure_values)
+  k <- seq_along(exposure_values)
+
+  if (identical(fit_class, "numeric")) {
+    if (is.numeric(exposure_values)) {
+      return(as_is)
+    }
+    fitted <- sort(unique(stats::model.frame(outcome_mod)[[exposure_name]]))
+    numbers <- suppressWarnings(as.numeric(labels))
+    if (!anyNA(numbers) && all(numbers %in% fitted)) {
+      return(as.list(numbers))
+    }
+    if (!identical(length(fitted), length(exposure_values))) {
+      return(as_is)
+    }
+    return(as.list(as.double(fitted)))
+  }
+
+  if (identical(fit_class, "logical")) {
+    if (is.logical(exposure_values)) {
+      return(as_is)
+    }
+    if (all(labels %in% c("FALSE", "TRUE"))) {
+      return(as.list(as.logical(labels)))
+    }
+    return(as.list(c(FALSE, TRUE)[k]))
+  }
+
+  levs <- outcome_mod$xlevels[[exposure_name]]
+  if (
+    !fit_class %in% c("factor", "ordered", "character") ||
+      is.null(levs) ||
+      !identical(length(levs), length(exposure_values))
+  ) {
+    return(as_is)
+  }
+  chosen <- if (all(labels %in% levs)) labels else levs
+  lapply(chosen, function(level) {
+    factor(level, levels = levs, ordered = identical(fit_class, "ordered"))
+  })
 }
 
 # Index pair of the first two designs that agree in every entry, or NULL if all
@@ -352,7 +421,17 @@ ipw_spec_binary <- function(
   # so it has to reproduce the coding those coefficients were fit under.
   # `contrasts.arg` carries it: setting the exposure column drops any contrasts
   # attribute it had, and a factor-free fit records NULL, which is the default.
+  #
+  # The value written is the exposure level in the outcome model's own coding
+  # rather than the propensity score model's, so that a factor written where
+  # the fit read a number does not take whatever contrasts the session has in
+  # force at the call.
   out_terms <- stats::delete.response(stats::terms(outcome_mod))
+  counterfactual_values <- ipw_counterfactual_exposure_values(
+    outcome_mod,
+    exposure_name,
+    exposure_values
+  )
   counterfactual_mm <- function(value) {
     d <- mm_data
     d[[exposure_name]] <- value
@@ -364,8 +443,8 @@ ipw_spec_binary <- function(
       call = call
     )
   }
-  x1 <- counterfactual_mm(exposure_values[[2]])
-  x0 <- counterfactual_mm(exposure_values[[1]])
+  x1 <- counterfactual_mm(counterfactual_values[[2]])
+  x0 <- counterfactual_mm(counterfactual_values[[1]])
 
   check_ipw_outcome_design_width(list(x0, x1), outcome_mod, call = call)
   check_ipw_counterfactual_designs(
@@ -1030,10 +1109,18 @@ ipw_extract_ps_design <- function(
     # `.data`, so that a frame whose content moves the weights stays the weight
     # problem it is reported as, and this one reports the rows that disagree
     # with the outcome model alone.
+    #
+    # The exposure is compared on its own as well, against the outcome model's
+    # frame: a coding of another type leaves the predictions with nothing to
+    # compare, and the counterfactual designs would be written in a coding the
+    # outcome model never read.
     rows_check <- list(
       outcome_mod = outcome_mod,
       data = .data,
-      outcome = outcome
+      outcome = outcome,
+      exposure_name = exposure_name,
+      exposure = exposure,
+      fitted_exposure = outcome_frame[[exposure_name]]
     )
 
     ps_X <- NULL
@@ -1099,8 +1186,9 @@ ipw_spec_rows_check <- function(spec, extracted) {
 
 # The `.data` row checks prepared by the design extraction, made on their own
 # terms: an outcome model fit to fewer rows than the propensity score model, on
-# a route that refuses one, and a `.data` whose rows are not the outcome
-# model's. `rows_check` is `NULL` when no `.data` was supplied.
+# a route that refuses one, a `.data` whose rows are not the outcome model's,
+# and an exposure `.data` holds in a coding the outcome model was not fit to.
+# `rows_check` is `NULL` when no `.data` was supplied.
 ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
   if (is.null(rows_check)) {
     return(invisible(TRUE))
@@ -1130,6 +1218,14 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
     rows_check$data,
     rows_check$outcome,
     error_class = "propensity_ipw_data_mismatch_error",
+    call = call
+  )
+
+  check_data_exposure_coding(
+    rows_check$exposure,
+    rows_check$fitted_exposure,
+    rows_check$exposure_name,
+    error_class = "propensity_ipw_rows_mismatch_error",
     call = call
   )
 }
@@ -1241,6 +1337,12 @@ abort_ipw_fewer_outcome_rows <- function(
         keeps it. Solving the propensity score equations again over the rows \\
         with an outcome would estimate another model than the one the weights \\
         came from."
+      } else if (identical(se_method, "linearization")) {
+        "Weights predicted from {.arg wt_mod} for rows it was not fit to are \\
+        the usual cause. The linearization would read the propensity score \\
+        equations over every row the outcome model was fit to, rows \\
+        {.arg wt_mod} never read, and report standard errors that are too \\
+        small."
       } else {
         "Weights predicted from {.arg wt_mod} for rows it was not fit to are \\
         the usual cause. Solving the propensity score equations over every row \\
