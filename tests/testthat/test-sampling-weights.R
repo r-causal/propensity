@@ -1531,6 +1531,21 @@ test_that("the t scale reads its degenerate case in the sampling weights", {
     t_sigma_mle(c(r, 50), df = 4, weights = c(1, 1, 1, 1, 1, 0)),
     t_sigma_mle(r, df = 4, weights = c(1, 1, 1, 1, 1))
   )
+
+  # Nor is it counted among the residuals the degenerate case reports: the
+  # message speaks of the five units that hold the sampling weight, not of six.
+  cnd <- rlang::catch_cnd(
+    t_sigma_mle(c(r, 50), df = 4, weights = c(5, 5, 5, 1, 1, 0)),
+    classes = "propensity_density_error"
+  )
+  expect_s3_class(cnd, "propensity_density_error")
+  message <- gsub("\\s+", " ", conditionMessage(cnd))
+  expect_match(message, "3 of the 5 residuals", fixed = TRUE)
+  expect_match(message, "hold 88% of the sampling weight", fixed = TRUE)
+  expect_snapshot(
+    t_sigma_mle(c(r, 50), df = 4, weights = c(5, 5, 5, 1, 1, 0)),
+    error = TRUE
+  )
 })
 
 test_that("a continuous numerator model may be unweighted or weighted by s", {
@@ -1891,6 +1906,362 @@ test_that("continuous sampling weights are validated", {
       class = "propensity_sampling_weights_error"
     )
   }
+})
+
+# ---- units of sampling weight zero in a continuous exposure -----------------
+
+# A dose confounded by three covariates, with twenty units of sampling weight
+# zero moved 45 standard deviations out into the tail, where the normal
+# conditional density underflows to exactly zero. Those units stand for no one,
+# so nothing they hold may refuse the call or reach another unit's weight.
+tail_data <- local({
+  withr::local_seed(11)
+  n <- 400
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rbinom(n, 1, 0.4))
+  d$a <- 1 + 0.5 * d$x1 - 0.3 * d$x2 + 0.4 * d$x3 + rnorm(n)
+  d$s <- rexp(n) + 0.1
+  d$s[1:20] <- 0
+  d$a[1:20] <- d$a[1:20] + 45
+  d
+})
+
+test_that("units of sampling weight zero are not held to the density checks", {
+  d <- tail_data
+  out <- 1:20
+  rest <- d[-out, ]
+  fit <- stats::lm(a ~ x1 + x2 + x3, data = d, weights = s)
+  fit_rest <- stats::lm(a ~ x1 + x2 + x3, data = rest, weights = s)
+  num <- stats::lm(a ~ x2, data = d, weights = s)
+  num_rest <- stats::lm(a ~ x2, data = rest, weights = s)
+  score <- seq(0.2, 0.4, length.out = nrow(d))
+
+  # Each setting is read with every unit and again with the zero-weight units
+  # dropped, which is the population the weights describe either way.
+  settings <- list(
+    list(all = list(), rest = list()),
+    list(all = list(stabilize = FALSE), rest = list(stabilize = FALSE)),
+    list(
+      all = list(.density = dens_t(df = 4)),
+      rest = list(.density = dens_t(df = 4))
+    ),
+    list(all = list(.density = "laplace"), rest = list(.density = "laplace")),
+    list(all = list(stabilize = num), rest = list(stabilize = num_rest)),
+    list(
+      all = list(stabilize = TRUE, stabilization_score = score),
+      rest = list(stabilize = TRUE, stabilization_score = score[-out])
+    )
+  )
+
+  for (setting in settings) {
+    for (fn in list(wt_ate, wt_cens)) {
+      w <- rlang::exec(fn, fit, !!!setting$all, .sampling_weights = d$s)
+      expect_identical(as.numeric(w[out]), rep(0, length(out)))
+      expect_true(all(is.finite(as.numeric(w))))
+
+      w_rest <- rlang::exec(
+        fn,
+        fit_rest,
+        !!!setting$rest,
+        .sampling_weights = rest$s
+      )
+      expect_equal(
+        as.numeric(w[-out]),
+        as.numeric(w_rest),
+        tolerance = 1e-10,
+        ignore_attr = TRUE
+      )
+    }
+  }
+
+  # The numeric method reads the same units the model method does.
+  mu <- unname(fitted(fit))
+  expect_equal(
+    as.numeric(wt_ate(mu, d$a, .sampling_weights = d$s)),
+    as.numeric(wt_ate(fit, .sampling_weights = d$s)),
+    tolerance = 1e-12
+  )
+
+  # Without sampling weights the same units are refused as before, since there
+  # they stand for units of the sample.
+  expect_error(
+    wt_ate(fit),
+    class = "propensity_density_error"
+  )
+})
+
+test_that("the integrated numerator gives zero-weight units in the tail zero", {
+  d <- tail_data
+  out <- 1:20
+  fit <- stats::lm(a ~ x1 + x2 + x3, data = d, weights = s)
+  mu <- unname(fitted(fit))
+  sigma <- sw_rms(d$a - mu, d$s)
+
+  # The grid still spans every exposure with a fitted mean, the zero-weight
+  # units' included, as WeightIt's does, so the weights are held to the
+  # integrated numerator written out by hand over that grid rather than to the
+  # call with those units dropped, whose grid ends 45 standard deviations
+  # sooner. The hand computation divides zero by a density of zero at those
+  # units, and the weight there is zero.
+  expected <- sw_integrated(stats::dnorm, d$a, mu, d$s, sigma = sigma)
+  expected[out] <- 0
+
+  w <- wt_ate(fit, numerator = "integrated", .sampling_weights = d$s)
+  expect_identical(as.numeric(w[out]), rep(0, length(out)))
+  expect_equal(as.numeric(w), expected, tolerance = 1e-12, ignore_attr = TRUE)
+  expect_equal(
+    as.numeric(wt_cens(fit, numerator = "integrated", .sampling_weights = d$s)),
+    expected,
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+
+  skip_on_cran()
+  skip_if_not_installed("WeightIt", "2.0.0")
+
+  # WeightIt reaches the same zeros by setting the infinite weights it computes
+  # at those units to zero, and says so in a warning about its own output.
+  theirs <- suppressWarnings(WeightIt::weightit(
+    a ~ x1 + x2 + x3,
+    data = d,
+    method = "glm",
+    s.weights = "s"
+  ))
+  expect_equal(
+    as.numeric(w),
+    as.numeric(theirs$weights * theirs$s.weights),
+    tolerance = 1e-6,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("a spread of zero among the units with positive sampling weight is refused", {
+  s <- c(1, 1, 1, 1, 0)
+
+  # Every unit with a positive sampling weight is fit exactly, and only the
+  # unit of sampling weight zero has a residual.
+  mu <- c(1, 2, 3, 4, 5)
+  a <- c(1, 2, 3, 4, 9)
+  expect_propensity_error(wt_ate(mu, a, .sampling_weights = s))
+  for (setting in list(
+    list(stabilize = FALSE),
+    list(numerator = "integrated"),
+    list(.density = "laplace"),
+    list(.density = dens_t(df = 4))
+  )) {
+    expect_error(
+      rlang::exec(wt_ate, mu, a, !!!setting, .sampling_weights = s),
+      class = "propensity_sampling_weights_error"
+    )
+  }
+  expect_error(
+    wt_cens(mu, a, exposure_type = "continuous", .sampling_weights = s),
+    class = "propensity_density_error"
+  )
+
+  # Every unit with a positive sampling weight takes the same exposure, so the
+  # marginal numerator has no spread among them.
+  a_flat <- c(3, 3, 3, 3, 9)
+  expect_propensity_error(wt_ate(mu, a_flat, .sampling_weights = s))
+
+  # Every unit with a positive sampling weight is fit exactly by the numerator
+  # model, which leaves the numerator no spread.
+  d <- data.frame(x = 1:5, a = c(2, 2, 2, 2, 9), s = s)
+  num <- stats::lm(a ~ x, data = d, weights = s)
+  mu_off <- c(1.5, 1.8, 2.2, 2.6, 5)
+  expect_propensity_error(
+    wt_ate(mu_off, d$a, stabilize = num, .sampling_weights = s)
+  )
+
+  # A spread supplied to `.sigma` is the caller's, and the units it spreads
+  # are given weights as before.
+  w <- wt_ate(mu, a, .sigma = 1, stabilize = FALSE, .sampling_weights = s)
+  expect_identical(as.numeric(w[5]), 0)
+  expect_true(all(is.finite(as.numeric(w))))
+})
+
+test_that("a numerator model with no residual at a positive sampling weight is refused", {
+  d <- data.frame(
+    x = c(NA, NA, NA, 1, 2, 3),
+    a = c(1.2, 0.4, 2.1, 1.7, 0.9, 1.4),
+    s = c(1, 2, 1, 0, 0, 0)
+  )
+  mu <- c(1, 0.6, 1.8, 1.5, 1.1, 1.3)
+  num <- stats::lm(a ~ x, data = d, na.action = stats::na.exclude)
+
+  expect_propensity_error(
+    wt_ate(mu, d$a, stabilize = num, .sampling_weights = d$s)
+  )
+  expect_error(
+    wt_cens(
+      mu,
+      d$a,
+      exposure_type = "continuous",
+      stabilize = num,
+      .sampling_weights = d$s
+    ),
+    class = "propensity_sampling_weights_error"
+  )
+})
+
+# ---- continuous routes with sampling weights --------------------------------
+
+test_that("the integrated numerator reads the rows a model under na.exclude kept", {
+  data <- sampling_data
+  data$x1[c(2, 11)] <- NA
+  fit <- sampling_lm(
+    weights = data$s,
+    data = data,
+    na.action = stats::na.exclude
+  )
+  mu <- unname(fitted(fit))
+  kept <- !is.na(mu)
+  a <- data$a
+  s <- data$s
+
+  w <- wt_ate(fit, numerator = "integrated", .sampling_weights = s)
+  expect_length(w, nrow(data))
+  expect_true(all(is.na(as.numeric(w[!kept]))))
+  expect_equal(
+    as.numeric(w[kept]),
+    sw_integrated(
+      stats::dnorm,
+      a[kept],
+      mu[kept],
+      s[kept],
+      sigma = sw_rms(a[kept] - mu[kept], s[kept])
+    ),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("the integrated numerator of a trimmed dose reads the units kept", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  trimmed <- ps_trim(sampling_lm(), method = "density", lower = 0.05)
+  mu <- as.numeric(trimmed)
+  kept <- !is.na(mu)
+  sigma <- attr(trimmed, "ps_trim_meta")$sigma
+  expect_true(any(!kept))
+
+  w <- muffle_no_refit(
+    wt_ate(trimmed, a, numerator = "integrated", .sampling_weights = s)
+  )
+  expect_true(all(is.na(as.numeric(w[!kept]))))
+  expect_equal(
+    as.numeric(w[kept]),
+    sw_integrated(stats::dnorm, a[kept], mu[kept], s[kept], sigma = sigma),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("a residual trim reads the recorded spread and the kept units' moments", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  trimmed <- ps_trim(sampling_lm(), method = "resid", upper = 2)
+  mu <- as.numeric(trimmed)
+  expect_true(anyNA(mu))
+
+  w <- muffle_no_refit(wt_ate(trimmed, a, .sampling_weights = s))
+  expect_equal(
+    as.numeric(w),
+    sw_marginal_normal(a, mu, s, sigma = attr(trimmed, "ps_trim_meta")$sigma),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+})
+
+test_that("a gam dose model is read with the sampling weights", {
+  skip_if_not_installed("mgcv")
+  s <- sampling_data$s
+  a <- sampling_data$a
+  data <- sampling_data
+  data$w_fit <- s
+  fit <- mgcv::gam(a ~ s(x1) + x2 + x3, data = data, weights = w_fit)
+  mu <- as.numeric(fitted(fit))
+
+  expect_equal(
+    as.numeric(wt_ate(fit, .sampling_weights = s)),
+    sw_marginal_normal(a, mu, s),
+    tolerance = 1e-10,
+    ignore_attr = TRUE
+  )
+  expect_equal(
+    as.numeric(wt_ate(fit, numerator = "integrated", .sampling_weights = s)),
+    sw_integrated(stats::dnorm, a, mu, s, sigma = sw_rms(a - mu, s)),
+    tolerance = 1e-10,
+    ignore_attr = TRUE
+  )
+
+  data$w_other <- rev(s)
+  other <- mgcv::gam(a ~ s(x1) + x2 + x3, data = data, weights = w_other)
+  expect_error(
+    wt_ate(other, .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+})
+
+test_that("a robust dose model is read with the sampling weights", {
+  skip_if_not_installed("MASS")
+  s <- sampling_data$s
+  a <- sampling_data$a
+  data <- sampling_data
+  data$w_fit <- s
+  fit <- MASS::rlm(a ~ x1 + x2 + x3, data = data, weights = w_fit)
+  mu <- as.numeric(fitted(fit))
+
+  expect_equal(
+    as.numeric(wt_ate(fit, .sampling_weights = s)),
+    sw_marginal_normal(a, mu, s),
+    tolerance = 1e-10,
+    ignore_attr = TRUE
+  )
+
+  # An unweighted robust fit is accepted, and one weighted by something else
+  # is refused.
+  unweighted <- MASS::rlm(a ~ x1 + x2 + x3, data = data)
+  expect_equal(
+    as.numeric(wt_ate(unweighted, .sampling_weights = s)),
+    sw_marginal_normal(a, as.numeric(fitted(unweighted)), s),
+    tolerance = 1e-10,
+    ignore_attr = TRUE
+  )
+  data$w_other <- rev(s)
+  other <- MASS::rlm(a ~ x1 + x2 + x3, data = data, weights = w_other)
+  expect_error(
+    wt_ate(other, .sampling_weights = s),
+    class = "propensity_sampling_weights_model_error"
+  )
+})
+
+test_that("a numerator model under na.exclude reads its own rows with s", {
+  s <- sampling_data$s
+  a <- sampling_data$a
+  mu <- unname(fitted(sampling_lm()))
+  sigma <- sw_rms(a - mu, s)
+  data <- sampling_data
+  data$x2[c(4, 8)] <- NA
+  data$w_fit <- s
+  num <- stats::lm(
+    a ~ x2,
+    data = data,
+    weights = w_fit,
+    na.action = stats::na.exclude
+  )
+  mu_n <- unname(fitted(num))
+  expect_true(all(is.na(mu_n[c(4, 8)])))
+
+  w <- wt_ate(mu, a, stabilize = num, .sampling_weights = s)
+  expect_true(all(is.na(as.numeric(w[c(4, 8)]))))
+  expect_equal(
+    as.numeric(w),
+    s *
+      stats::dnorm(a, mu_n, sw_rms(a - mu_n, s)) /
+      stats::dnorm(a, mu, sigma),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
 })
 
 # ---- modifiers that refuse sampling-weighted weights ------------------------
