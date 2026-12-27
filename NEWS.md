@@ -254,10 +254,13 @@
 
 * Combining calibrated scores, or weights built from them, compares the fitted
   calibration (the temperature, the multinomial coefficients, or the isotonic
-  floors) as well as the method and smoothing. Scores of two different fits no
-  longer combine silently under the first one's record: `c()` and row binds
-  warn and return plain numbers, and a cast or an assignment, including one
-  into a `ps_calib_matrix`, is refused.
+  floors) as well as the method and smoothing. `ps_calib` columns of two
+  differently fitted categorical calibrations no longer combine silently under
+  the first one's record: `c()`, `vctrs::vec_rbind()`, and
+  `dplyr::bind_rows()` warn and return plain numbers, while a cast, an
+  assignment, and base `rbind()` of data frames holding such columns are
+  refused. Assigning another calibration's `ps_calib` or `ps_calib_matrix`
+  scores into a `ps_calib_matrix` with `[<-` or `[[<-` is refused as well.
 
 * `ps_trim()` trims truncated scores, and `ps_trunc()` truncates trimmed
   scores, where both previously failed. The result carries only the last

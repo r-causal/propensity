@@ -344,13 +344,24 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   and `n_obs`, the number of rows. A subset of its rows keeps the class;
 #'   [as.data.frame()] and `tibble::as_tibble()` return one `ps_calib` column
 #'   per level, carrying the same metadata, which the weight functions read as
-#'   they read the matrix. Calibrated scores keep their metadata through [c()],
-#'   row binds, and assignment only when the pieces share the method and the
-#'   fitted parameters, compared up to numerical tolerance; otherwise [c()] and
-#'   row binds warn and return plain numbers, assignment is refused, and
-#'   [base::rbind()] or [base::cbind()] of the matrices returns a plain matrix.
-#'   [ps_trunc()] and [ps_trim()] accept it and record that the scores were
-#'   calibrated.
+#'   they read the matrix. [ps_trunc()] and [ps_trim()] accept it and record
+#'   that the scores were calibrated.
+#'
+#'   `ps_calib` vectors, including the columns of such a frame, keep their
+#'   metadata through [c()], `vctrs::vec_rbind()`, `dplyr::bind_rows()`, and
+#'   assignment only when the pieces share the method, the smoothing, and any
+#'   fitted parameters their metadata records (the temperature, the
+#'   coefficients, or the floors of a categorical calibration), compared up to
+#'   numerical tolerance. Otherwise [c()], `vctrs::vec_rbind()`, and
+#'   `dplyr::bind_rows()` warn and return plain numbers, while a cast, an
+#'   assignment, and [base::rbind()] of data frames, which assigns the rows of
+#'   later frames into the columns of the first, are refused. A binary
+#'   `ps_calib` records only the method and the smoothing, so two binary fits
+#'   that share both are not told apart. Assigning a `ps_calib` or
+#'   `ps_calib_matrix` value into a `ps_calib_matrix` with `[<-` or `[[<-` is
+#'   refused in the same way when the value's metadata records another
+#'   calibration. [c()], [base::rbind()], and [base::cbind()] of the matrices
+#'   themselves keep no metadata and return plain values, whatever the fits.
 #'
 #'   Use [is_ps_calibrated()] to test whether an object has been calibrated.
 #'
@@ -1971,10 +1982,16 @@ calib_parameters <- function(meta) {
 # The fitted parameters are numbers an optimizer returned, so two records of one
 # fit can disagree in the last bits after a round trip through storage or
 # arithmetic. Each field is compared up to the tolerance of `all.equal()`, which
-# still tells a different method, smoothing, or fit apart.
+# still tells a different method, smoothing, or fit apart. Records of one fit
+# are usually identical, and a bind compares every piece of every column, so
+# identity is checked first and the slower comparison is left for the rest.
 calib_parameters_agree <- function(x, y) {
   x <- calib_parameters(x)
   y <- calib_parameters(y)
+
+  if (identical(x, y)) {
+    return(TRUE)
+  }
 
   all(vapply(
     names(x),
@@ -2278,9 +2295,25 @@ as_tibble.ps_calib_matrix <- function(x, ...) {
 # what is assigned must be scores of that fit or plain values. Scores carrying
 # the record of another calibration would leave the matrix describing a fit some
 # of its rows were never calibrated by, so they are refused as a vctrs cast
-# between the two would refuse them, naming what disagrees.
+# between the two would refuse them, naming what disagrees. A single cell
+# assigned with `[[<-` is checked the same way.
 #' @export
 `[<-.ps_calib_matrix` <- function(x, i, j, ..., value) {
+  check_calib_matrix_assignment(x, value)
+  NextMethod()
+}
+
+#' @export
+`[[<-.ps_calib_matrix` <- function(x, i, j, ..., value) {
+  check_calib_matrix_assignment(x, value)
+  NextMethod()
+}
+
+check_calib_matrix_assignment <- function(
+  x,
+  value,
+  call = rlang::caller_env()
+) {
   if (
     inherits(value, "ps_calib") &&
       !calib_parameters_agree(ps_calib_meta(value), ps_calib_meta(x))
@@ -2290,11 +2323,12 @@ as_tibble.ps_calib_matrix <- function(x, ...) {
       x,
       x_arg = "",
       to_arg = "",
-      details = "different calibration parameters"
+      details = "different calibration parameters",
+      call = call
     )
   }
 
-  NextMethod()
+  invisible(x)
 }
 
 # Transformed scores are no longer propensity scores, so arithmetic,
