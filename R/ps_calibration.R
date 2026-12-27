@@ -112,9 +112,8 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   and binary or categorical for a matrix or data frame of them.
 #' @param method Calibration method. For a binary exposure, `"logistic"` (the
 #'   default) or `"isoreg"`. For a matrix of scores for a categorical
-#'   exposure, `"temperature"` (the default) or `"multinomial"`; `"isoreg"`
-#'   is accepted by the argument check but not yet computed. `"logistic"` is
-#'   refused for a matrix of scores.
+#'   exposure, `"temperature"` (the default), `"multinomial"`, or
+#'   `"isoreg"`. `"logistic"` is refused for a matrix of scores.
 #'   The binary methods:
 #'   \describe{
 #'     \item{`"logistic"`}{(Default) Logistic calibration. Fits a binomial
@@ -140,6 +139,10 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'       `.exposure` on the log ratios `log(p_k / p_1)` of every level's score
 #'       to the first level's with `nnet::multinom()`, and returns its fitted
 #'       probabilities. Requires the `nnet` package. See **Categorical
+#'       exposures** below.}
+#'     \item{`"isoreg"`}{Isotonic regression of each level's indicator on
+#'       that level's column of scores, with each column floored at a positive
+#'       value and the rows renormalized to sum to 1. See **Categorical
 #'       exposures** below.}
 #'   }
 #' @param smooth Logical. When `method = "logistic"`, controls the form of the
@@ -247,6 +250,20 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' calibration is refused with an error of class
 #' `propensity_categorical_levels_error`.
 #'
+#' With `method = "isoreg"`, each column is fit on its own: the isotonic
+#' regression of the indicator of the column's level on the column's scores,
+#' read as a step function. Tied scores are pooled into one block and read
+#' the same value. A column's lowest block is 0 when the lowest scores in the
+#' column belong to units of other levels, so each column is floored at the
+#' smallest value its step function takes among the units in the fit that
+#' received its level, which is always positive, and each row is then divided
+#' by its sum. Renormalizing drops the guarantee that each level's calibrated
+#' score is monotone in that level's input score, since a row's sum depends on
+#' its other columns. Unlike `"isoreg"` for a binary exposure, which reads each
+#' unit from the fit for its own exposure group, the matrix method returns a
+#' full row for every unit with a complete row of scores. As for
+#' `"multinomial"`, each level must be taken by at least one unit in the fit.
+#'
 #' Calibration conditions on the score, not on the covariates. The calibrated
 #' score estimates the probability of each level given the estimated score,
 #' which is smoother than the probability given the covariates, so calibration
@@ -261,8 +278,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'
 #' A row with a missing score comes back missing and takes no part in the fit.
 #' A complete row whose exposure is missing is left out of the fit and is still
-#' calibrated by it: rescaled by the fitted temperature, or read off the fitted
-#' multinomial model. Arguments that name a focal level, and
+#' calibrated by it: rescaled by the fitted temperature, read off the fitted
+#' multinomial model, or read off the isotonic step functions and floored and
+#' renormalized. Arguments that name a focal level, and
 #' `smooth`, are refused for a categorical exposure.
 #'
 #' **Arithmetic behavior:**
@@ -285,7 +303,8 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   parameters (`temperature` for temperature scaling; `coefficients` for
 #'   multinomial calibration, a matrix with one row per level after the first
 #'   and columns for the intercept and the log ratio of each of those levels'
-#'   scores to the first level's), `is_matrix = TRUE`,
+#'   scores to the first level's; `floors` for isotonic calibration, the
+#'   floor of each column, named by level), `is_matrix = TRUE`,
 #'   and `n_obs`, the number of rows. A subset of its rows keeps the class;
 #'   [as.data.frame()] and `tibble::as_tibble()` return one `ps_calib` column
 #'   per level, carrying the same metadata, which the weight functions read as
@@ -365,6 +384,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' if (rlang::is_installed("nnet")) {
 #'   ps_calibrate(scores, arm, method = "multinomial")
 #' }
+#'
+#' # Isotonic calibration of each column, floored and renormalized
+#' ps_calibrate(scores, arm, method = "isoreg")
 #'
 #' @importFrom stats glm binomial predict
 #' @export
@@ -928,7 +950,12 @@ ps_calibrate.matrix <- function(
       fit_rows = fit_rows,
       call = call
     ),
-    abort_calibrate_matrix_pending(method, call = call)
+    isoreg = calibrate_matrix_isoreg(
+      values,
+      .exposure,
+      complete = complete,
+      fit_rows = fit_rows
+    )
   )
 
   check_calibrated_matrix(fitted$scores, method = method, call = call)
@@ -1147,6 +1174,64 @@ calibrate_matrix_multinomial <- function(
   list(scores = calibrated, parameters = list(coefficients = coefficients))
 }
 
+# Isotonic calibration of a score matrix fits each column on its own: the
+# isotonic regression of the indicator of the column's level on the column's
+# scores, by pool-adjacent-violators over the fitted units, read as a step
+# function. Every complete row is read off the step functions, including
+# rows whose exposure is missing, so unlike the binary isotonic method, which
+# reads each unit from the fit for its own group, every unit gets a full row.
+#
+# A column's lowest block is 0 when the lowest scores in the column belong to
+# units of other levels, and a score of 0 has no weight. Each column is
+# therefore floored at the smallest value its step function takes among the
+# fitted units of its level, which is positive because each such unit's block
+# holds an indicator of 1, and the rows are then renormalized to sum to 1.
+# Renormalizing divides each row by its own sum, so the calibrated scores of a
+# level are no longer monotone in that level's input scores.
+calibrate_matrix_isoreg <- function(scores, .exposure, complete, fit_rows) {
+  arm <- as.integer(.exposure)
+  n_levels <- ncol(scores)
+  stepped <- matrix(NA_real_, nrow(scores), n_levels)
+  floors <- numeric(n_levels)
+
+  for (k in seq_len(n_levels)) {
+    x <- scores[fit_rows, k]
+    in_level <- as.numeric(arm[fit_rows] == k)
+    # Within a run of tied scores the units of the level come first, so the run
+    # reads as a violation and is pooled into one block, and tied scores get
+    # one fitted value. This is the order `stats::isoreg()` sorts tied inputs
+    # by. `pava_weighted()` keeps the order it is given when its `x` is the
+    # positions.
+    order_x <- order(x, -in_level)
+    sorted_x <- x[order_x]
+    sorted_fit <- pava_weighted(seq_along(order_x), in_level[order_x])
+
+    stepped[complete, k] <- isotonic_step_value(
+      sorted_x,
+      sorted_fit,
+      scores[complete, k]
+    )
+    floors[[k]] <- min(stepped[fit_rows & arm == k, k])
+  }
+
+  floored <- sweep(stepped, 2, floors, pmax)
+  calibrated <- scores
+  calibrated[] <- floored / rowSums(floored)
+  names(floors) <- levels(.exposure)
+
+  list(scores = calibrated, parameters = list(floors = floors))
+}
+
+# The value of an isotonic fit at new scores: the fitted value at the largest
+# fitted score at or below each one, so that tied scores read the same value,
+# the last of their block. A score below every fitted score reads the first
+# value, and one above them all reads the last.
+isotonic_step_value <- function(sorted_x, sorted_fit, new_x) {
+  position <- findInterval(new_x, sorted_x, left.open = FALSE)
+  position[position < 1] <- 1L
+  sorted_fit[position]
+}
+
 # The log ratio of every level's score to the first level's, after the scores
 # are floored so that a score of 0 has a logarithm.
 calibration_log_ratios <- function(scores) {
@@ -1194,19 +1279,6 @@ row_log_sum_exp <- function(z) {
 row_softmax <- function(z) {
   e <- exp(z - row_max(z))
   e / rowSums(e)
-}
-
-# These methods are accepted by the argument check and not yet computed.
-abort_calibrate_matrix_pending <- function(method, call = rlang::caller_env()) {
-  abort(
-    c(
-      "Method {.val {method}} is not yet available for a matrix of propensity
-       scores.",
-      i = "Use {.val temperature}."
-    ),
-    error_class = "propensity_not_implemented_error",
-    call = call
-  )
 }
 
 # What calibration returns has to be a score matrix the weight functions read:
@@ -1935,6 +2007,15 @@ calib_matrix_parameter_text <- function(meta) {
           paste(vapply(row, format, "", digits = 3), collapse = ", ")
         }),
         ")",
+        collapse = ", "
+      )
+    ),
+    isoreg = paste0(
+      "; floors ",
+      paste0(
+        names(meta$floors),
+        "=",
+        vapply(meta$floors, format, "", digits = 3),
         collapse = ", "
       )
     ),

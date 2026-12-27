@@ -49,9 +49,8 @@ and binary or categorical for a matrix or data frame of them.}
 
 \item{method}{Calibration method. For a binary exposure, \code{"logistic"} (the
 default) or \code{"isoreg"}. For a matrix of scores for a categorical
-exposure, \code{"temperature"} (the default) or \code{"multinomial"}; \code{"isoreg"}
-is accepted by the argument check but not yet computed. \code{"logistic"} is
-refused for a matrix of scores.
+exposure, \code{"temperature"} (the default), \code{"multinomial"}, or
+\code{"isoreg"}. \code{"logistic"} is refused for a matrix of scores.
 The binary methods:
 \describe{
 \item{\code{"logistic"}}{(Default) Logistic calibration. Fits a binomial
@@ -77,6 +76,10 @@ calibration of Kull et al. (2019). Fits a multinomial logit of
 \code{.exposure} on the log ratios \code{log(p_k / p_1)} of every level's score
 to the first level's with \code{nnet::multinom()}, and returns its fitted
 probabilities. Requires the \code{nnet} package. See \strong{Categorical
+exposures} below.}
+\item{\code{"isoreg"}}{Isotonic regression of each level's indicator on
+that level's column of scores, with each column floored at a positive
+value and the rows renormalized to sum to 1. See \strong{Categorical
 exposures} below.}
 }}
 
@@ -130,7 +133,8 @@ levels. Its \code{ps_calib_meta} attribute holds the method, the fitted
 parameters (\code{temperature} for temperature scaling; \code{coefficients} for
 multinomial calibration, a matrix with one row per level after the first
 and columns for the intercept and the log ratio of each of those levels'
-scores to the first level's), \code{is_matrix = TRUE},
+scores to the first level's; \code{floors} for isotonic calibration, the
+floor of each column, named by level), \code{is_matrix = TRUE},
 and \code{n_obs}, the number of rows. A subset of its rows keeps the class;
 \code{\link[=as.data.frame]{as.data.frame()}} and \code{tibble::as_tibble()} return one \code{ps_calib} column
 per level, carrying the same metadata, which the weight functions read as
@@ -222,6 +226,20 @@ model. Each level must be taken by at least one unit in the fit, or the
 calibration is refused with an error of class
 \code{propensity_categorical_levels_error}.
 
+With \code{method = "isoreg"}, each column is fit on its own: the isotonic
+regression of the indicator of the column's level on the column's scores,
+read as a step function. Tied scores are pooled into one block and read
+the same value. A column's lowest block is 0 when the lowest scores in the
+column belong to units of other levels, so each column is floored at the
+smallest value its step function takes among the units in the fit that
+received its level, which is always positive, and each row is then divided
+by its sum. Renormalizing drops the guarantee that each level's calibrated
+score is monotone in that level's input score, since a row's sum depends on
+its other columns. Unlike \code{"isoreg"} for a binary exposure, which reads each
+unit from the fit for its own exposure group, the matrix method returns a
+full row for every unit with a complete row of scores. As for
+\code{"multinomial"}, each level must be taken by at least one unit in the fit.
+
 Calibration conditions on the score, not on the covariates. The calibrated
 score estimates the probability of each level given the estimated score,
 which is smoother than the probability given the covariates, so calibration
@@ -236,8 +254,9 @@ sample afterwards, for example with \code{halfmoon::check_balance()}.
 
 A row with a missing score comes back missing and takes no part in the fit.
 A complete row whose exposure is missing is left out of the fit and is still
-calibrated by it: rescaled by the fitted temperature, or read off the fitted
-multinomial model. Arguments that name a focal level, and
+calibrated by it: rescaled by the fitted temperature, read off the fitted
+multinomial model, or read off the isotonic step functions and floored and
+renormalized. Arguments that name a focal level, and
 \code{smooth}, are refused for a categorical exposure.
 
 \strong{Arithmetic behavior:}
@@ -297,6 +316,9 @@ wt_ate(cal_matrix, arm)
 if (rlang::is_installed("nnet")) {
   ps_calibrate(scores, arm, method = "multinomial")
 }
+
+# Isotonic calibration of each column, floored and renormalized
+ps_calibrate(scores, arm, method = "isoreg")
 
 }
 \references{

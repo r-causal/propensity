@@ -162,12 +162,13 @@
 
 * `ps_calibrate()` calibrates a matrix or data frame of scores for a
   categorical exposure with `method = "temperature"`, temperature scaling
-  fit by maximum likelihood, or `method = "multinomial"`, a multinomial logit
-  on the log ratios of the scores fit with `nnet::multinom()`, and returns a
-  `ps_calib_matrix` whose rows still sum to 1. The weight functions, `ps_trunc()`, and `ps_trim()` accept it, and
-  `ipw()` refuses weights built from it as it refuses other calibrated
-  weights. A matrix of scores for a binary exposure is read on the binary
-  path.
+  fit by maximum likelihood; `method = "multinomial"`, a multinomial logit on
+  the log ratios of the scores fit with `nnet::multinom()`; or
+  `method = "isoreg"`, isotonic regression of each column, floored and
+  renormalized. It returns a `ps_calib_matrix` whose rows still sum to 1.
+  The weight functions, `ps_trunc()`, and `ps_trim()` accept it, and `ipw()`
+  refuses weights built from it as it refuses other calibrated weights. A
+  matrix of scores for a binary exposure is read on the binary path.
 
 ### Joint treatments
 
@@ -202,10 +203,6 @@
 * `ps_trim()` and `ps_trunc()` accept calibrated scores, including calibrated
   scores the other one already modified, and keep the record of the
   calibration. `ps_calibrate()` gains a data frame method.
-
-* `ps_trim()` trims truncated scores, and `ps_trunc()` truncates trimmed
-  scores, where both previously failed. The result carries only the last
-  modification's record.
 
 ### `ipw()` and inference
 
@@ -251,6 +248,10 @@
   data.
 
 ## Minor improvements and fixes
+
+* `ps_trim()` trims truncated scores, and `ps_trunc()` truncates trimmed
+  scores, where both previously failed. The result carries only the last
+  modification's record.
 
 * Trimming, truncation, calibration, and stabilization records follow the
   values through `[`, `rev()`, `sort()`, `unique()`, `rep()`, `c()`,

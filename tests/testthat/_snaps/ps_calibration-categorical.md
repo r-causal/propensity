@@ -125,6 +125,17 @@
       x No unit with a complete row of scores takes levels "c" and "d".
       i Drop levels the exposure never takes, or use "temperature", which fits one parameter for every level.
 
+# a ps_calib_matrix prints its isotonic floors
+
+    Code
+      print(calibrated, n = 2)
+    Output
+      <ps_calib_matrix[300 x 3]; method=isoreg; floors a=0.0769, b=0.025, c=0.0822>
+                   a         b          c
+      [1,] 0.3298429 0.1465969 0.52356021
+      [2,] 0.3405770 0.5774445 0.08197843
+      # ... with 298 more rows
+
 # isotonic calibration refuses an exposure level no fitted unit takes
 
     Code
