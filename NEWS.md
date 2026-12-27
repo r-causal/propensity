@@ -302,10 +302,13 @@
 
 * `ipw(se_method = "linearization")` now carries the case weights a
   propensity score model was fit with into its correction for estimating the
-  scores, so its standard errors match the stacked sandwich of the weighted
-  fit. 0.1.0 applied the correction for an unweighted fit, which can make the
-  standard errors far too small. Case weights over rows the analysis does not
-  use are refused.
+  scores. For a logit model its standard errors then match the stacked
+  sandwich of the weighted fit, up to a factor of `sqrt(n / (n - 1))`; other
+  links use the expected information. 0.1.0 applied the correction for an
+  unweighted fit, which can make the standard errors far too small. With
+  `.data`, the weights are read from its rows, so a sorted or shuffled frame is
+  handled, and weights it lacks the columns for are refused with
+  `propensity_ipw_ps_weights_error`.
 
 * Categorical weights are faster to compute.
 

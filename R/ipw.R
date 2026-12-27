@@ -1492,11 +1492,23 @@
 #' route accepts a fit with case weights: it corrects for the uncertainty of
 #' estimating the propensity scores through the influence functions rather than
 #' a stacked score, and that correction carries each unit's case weight into the
-#' propensity score model's score and information, so its standard errors are
-#' those of the stacked sandwich of the weighted fit. The case weights are the
-#' fit's own, so they must describe the rows the analysis uses; weights over
-#' other rows, as when the outcome model drops rows the propensity score model
-#' kept, are refused with an error of class `propensity_ipw_ps_weights_error`.
+#' propensity score model's score and information. The correction reads the
+#' information at its expected value, which for the logit link is the
+#' derivative of the score, so for a logit model the standard errors are those
+#' of the stacked sandwich of the weighted fit, up to the factor
+#' \eqn{\sqrt{n / (n - 1)}} by which the linearization route rescales every
+#' variance. For any other link they use the expected information in place of
+#' the observed. With `.data`, the case weights are read from its rows the way
+#' the fit read them from its own data, so a frame whose rows are sorted or
+#' shuffled is read correctly, and every column the fit's `weights` reads must
+#' be in `.data`. Weights that cannot be read that way, because a column is
+#' missing or because the fit read them from outside its data, are refused with
+#' an error of class `propensity_ipw_ps_weights_error`. Without `.data` the
+#' fit's own weights are read in the order of its own rows, and an outcome model
+#' fit to other rows is refused before they are read, with an error of class
+#' `propensity_length_error` when the row counts differ and
+#' `propensity_ipw_weights_mismatch_error` when the same number of rows is in
+#' another order. Constant case weights change nothing and are not read.
 #' The robust diagnostic drops the correction, and with it any use of the case
 #' weights, which is what makes it a diagnostic.
 #'
@@ -2027,7 +2039,9 @@ ipw.glm <- function(
       ps_link = ps_link,
       prior_weights = ipw_linearization_prior_weights(
         wt_mod,
-        length(exposure_binary)
+        length(exposure_binary),
+        model_data = model_data,
+        call = rlang::current_env()
       )
     )
   }
@@ -3867,14 +3881,30 @@ linearize_variables_for_wts <- function(Z, Y, wts, marginal_means) {
 # correction is the one for a model that was not fit, and on a fit whose weights
 # track the exposure the standard errors come out far too small.
 #
-# The weights are the fit's own, over the rows it kept, so they line up with the
-# rows here only when the two describe the same units. Weights over other rows
-# cannot be placed and are refused rather than recycled. Unit weights, and a fit
-# that records none, change nothing and need no such check.
-ipw_linearization_prior_weights <- function(wt_mod, n) {
+# A constant weight scales the score and the information alike and cancels, so
+# it changes nothing and is not read at all.
+#
+# Without `.data` every model is read off its own fit, so the fit's own weights
+# are in the order of the rows here. With `.data` the scores are predicted from
+# its rows, in its order, which need not be the order the fit kept them in: a
+# sorted or shuffled frame holds the same units in other places. The weights are
+# therefore read from those rows, the way the fit read them from its own data,
+# and the columns they are read from have to be in `.data`. Weights the fit read
+# from anywhere else could only be placed by position, which a reordered frame
+# would silently get wrong, so they are refused.
+ipw_linearization_prior_weights <- function(
+  wt_mod,
+  n,
+  model_data = NULL,
+  call = rlang::caller_env()
+) {
   prior_weights <- ipw_model_prior_weights(wt_mod)
-  if (is.null(prior_weights) || all(prior_weights == 1)) {
+  if (is.null(prior_weights) || all(prior_weights == prior_weights[[1]])) {
     return(rep(1, n))
+  }
+
+  if (!is.null(model_data)) {
+    prior_weights <- ipw_read_prior_weights(wt_mod, model_data, call = call)
   }
 
   if (!identical(length(prior_weights), as.integer(n))) {
@@ -3882,15 +3912,81 @@ ipw_linearization_prior_weights <- function(wt_mod, n) {
     abort(
       c(
         "{.fun ipw} can't place the case weights {.arg wt_mod} was fit with.",
-        x = "{.arg wt_mod} records {n_weights} case weights; the analysis has \
-        {n} rows.",
-        i = "Fit the propensity score and outcome models to the same rows."
+        x = "There are {n_weights} case weights for the {n} rows the analysis \
+        uses.",
+        i = "Fit the propensity score and outcome models to the same rows, or \
+        supply them as {.arg .data}."
       ),
-      error_class = "propensity_ipw_ps_weights_error"
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
     )
   }
 
   unname(as.double(prior_weights))
+}
+
+# The case weights of a fit read over the rows of `model_data`, by asking the
+# fit to build its own model frame there. The fit's call names the weights; each
+# variable it reads must be a column of `model_data`, since anything else is
+# found where the fit found it and carries no row of `model_data`.
+ipw_read_prior_weights <- function(wt_mod, model_data, call) {
+  weights_expr <- wt_mod$call$weights
+  weights_vars <- if (is.null(weights_expr)) NULL else all.vars(weights_expr)
+  missing_vars <- setdiff(weights_vars, names(model_data))
+
+  if (is.null(weights_expr) || length(weights_vars) == 0) {
+    abort(
+      c(
+        "{.fun ipw} can't read the case weights {.arg wt_mod} was fit with \
+        from {.arg .data}.",
+        x = "The call that fit {.arg wt_mod} names no column its weights are \
+        read from.",
+        i = "Fit {.arg wt_mod} with {.code weights = } a column of its data, \
+        and supply that column in {.arg .data}."
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  if (length(missing_vars) > 0) {
+    abort(
+      c(
+        "{.fun ipw} can't read the case weights {.arg wt_mod} was fit with \
+        from {.arg .data}.",
+        x = "{.arg .data} is missing {.val {missing_vars}}, which the weights \
+        are read from.",
+        i = "Add {cli::qty(missing_vars)}{?that column/those columns} to \
+        {.arg .data}."
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  frame <- tryCatch(
+    stats::model.frame(wt_mod, data = model_data),
+    error = function(e) e
+  )
+  if (inherits(frame, "error")) {
+    cause <- conditionMessage(frame)
+    abort(
+      c(
+        "{.fun ipw} can't read the case weights {.arg wt_mod} was fit with \
+        from {.arg .data}.",
+        x = "{cause}"
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  weights <- stats::model.weights(frame)
+  if (is.null(weights)) {
+    weights <- rep(1, nrow(frame))
+  }
+
+  weights
 }
 
 # additionally adds variability for the estimation of the PS

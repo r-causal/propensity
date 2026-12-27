@@ -1776,11 +1776,23 @@ unweighted and a weighted fit would not sit at their root. The linearization
 route accepts a fit with case weights: it corrects for the uncertainty of
 estimating the propensity scores through the influence functions rather than
 a stacked score, and that correction carries each unit's case weight into the
-propensity score model's score and information, so its standard errors are
-those of the stacked sandwich of the weighted fit. The case weights are the
-fit's own, so they must describe the rows the analysis uses; weights over
-other rows, as when the outcome model drops rows the propensity score model
-kept, are refused with an error of class \code{propensity_ipw_ps_weights_error}.
+propensity score model's score and information. The correction reads the
+information at its expected value, which for the logit link is the
+derivative of the score, so for a logit model the standard errors are those
+of the stacked sandwich of the weighted fit, up to the factor
+\eqn{\sqrt{n / (n - 1)}} by which the linearization route rescales every
+variance. For any other link they use the expected information in place of
+the observed. With \code{.data}, the case weights are read from its rows the way
+the fit read them from its own data, so a frame whose rows are sorted or
+shuffled is read correctly, and every column the fit's \code{weights} reads must
+be in \code{.data}. Weights that cannot be read that way, because a column is
+missing or because the fit read them from outside its data, are refused with
+an error of class \code{propensity_ipw_ps_weights_error}. Without \code{.data} the
+fit's own weights are read in the order of its own rows, and an outcome model
+fit to other rows is refused before they are read, with an error of class
+\code{propensity_length_error} when the row counts differ and
+\code{propensity_ipw_weights_mismatch_error} when the same number of rows is in
+another order. Constant case weights change nothing and are not read.
 The robust diagnostic drops the correction, and with it any use of the case
 weights, which is what makes it a diagnostic.
 }
