@@ -193,12 +193,39 @@ rows_same_coding <- function(x, y) {
   FALSE
 }
 
+# Which rows of two labeled columns sit at different positions among their
+# levels, for an exposure whose values compare alike as text but whose levels
+# are in another order in each fit, such as a factor on "trt" and "ctl" against
+# the same labels in the other order. Text alone reads the two as the same
+# values, and the counterfactual designs would then read each arm under the
+# other's coding. A column without levels to read differs nowhere here; a
+# missing value differs from a present one.
+rows_codes_differ <- function(x, y) {
+  x_codes <- rows_level_codes(x)
+  y_codes <- rows_level_codes(y)
+  if (
+    is.null(x_codes) ||
+      is.null(y_codes) ||
+      !identical(length(x_codes), length(y_codes))
+  ) {
+    return(rep(FALSE, NROW(x)))
+  }
+  missing_x <- is.na(x_codes)
+  missing_y <- is.na(y_codes)
+  xor(missing_x, missing_y) |
+    (!missing_x & !missing_y & x_codes != y_codes)
+}
+
 # The position of each value among a labeled column's levels: a factor's own
 # order, `FALSE` before `TRUE`, and the sorted values of a character vector.
-# A numeric column has no levels to read and gives `NULL`.
+# A numeric column has no levels to read and gives `NULL`. A factor's positions
+# are counted among the levels it uses, as `droplevels()` would count them, but
+# read off its codes, since a factor class of another package can object to
+# having its levels dropped.
 rows_level_codes <- function(x) {
   if (is.factor(x)) {
-    return(as.integer(droplevels(x)))
+    codes <- as.integer(unclass(x))
+    return(match(codes, sort(unique(codes))))
   }
   if (is.logical(x)) {
     return(as.integer(x) + 1L)
@@ -257,10 +284,13 @@ check_model_rows <- function(
     x <- frames$wt[[column]]
     y <- frames$outcome[[column]]
     differs <- rows_values_differ(x, y)
+    is_exposure <- identical(column, exposure)
+    if (is_exposure) {
+      differs <- differs | rows_codes_differ(x, y)
+    }
     if (!any(differs)) {
       next
     }
-    is_exposure <- identical(column, exposure)
     if (if (is_exposure) rows_same_coding(x, y) else rows_recoded(x, y)) {
       next
     }
@@ -275,8 +305,9 @@ check_model_rows <- function(
           "The two fits must hold the same units in the same order, with the \\
           exposure coded the same way. Rows sorted differently, a different \\
           sample of the same size, or an exposure recoded in one fit, such as \\
-          1 and 2 against 0 and 1, are the usual causes: the counterfactual \\
-          designs set the exposure to the values {.arg wt_mod} was fit to."
+          1 and 2 against 0 and 1 or a factor whose levels are in another \\
+          order, are the usual causes: the counterfactual designs set the \\
+          exposure to the values {.arg wt_mod} was fit to."
         } else {
           "The two fits must hold the same units in the same order. Rows \\
           sorted differently, a different sample of the same size, or a \\

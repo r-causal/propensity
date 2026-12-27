@@ -238,7 +238,10 @@
 
 * `ipw()` warns when standard errors collapse to zero, when the estimating
   equations have no unique root, and when a contrast is undefined along the
-  solver's path, and reports a variance that cannot be built.
+  solver's path, and reports a variance that cannot be built. M-estimation
+  solves data far from zero beside its spread, such as an outcome in large
+  units, on a balanced scale, and refuses standard errors that double precision
+  cannot resolve with `propensity_ipw_precision_error`.
 
 ### Tidiers
 
@@ -338,12 +341,14 @@
   returned an estimate of no analysis without a condition.
 
 * `ipw()` refuses an outcome model whose exposure is coded differently from
-  the propensity score model's, other than a factor, character, or logical
-  exposure against the 0 and 1 that indicate its second level, with
-  `propensity_ipw_rows_mismatch_error`. 0.1.0 set the outcome model's exposure
-  to the propensity score model's values and so reported the means at the
-  wrong exposure values, and a difference scaled by the coding as well under
-  -1 and 1.
+  the propensity score model's with `propensity_ipw_rows_mismatch_error`.
+  M-estimation reads the same levels under other labels in the same order,
+  and a factor, character, or logical exposure against the 0 and 1 that
+  indicate its second level, as the same exposure; a factor whose levels are
+  in another order is refused. The linearization and the robust diagnostic
+  require the same exposure type and levels in both fits, and refuse any other
+  coding with `propensity_ipw_exposure_error`. 0.1.0 predicted at the
+  propensity model's exposure values and so reported wrong contrasts.
 
 * Categorical weights are faster to compute.
 

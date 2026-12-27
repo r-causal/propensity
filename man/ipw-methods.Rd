@@ -167,7 +167,12 @@ the values the propensity score model was fit to: the outcome model's
 exposure has to hold the same values, the same levels under other labels
 in the same order, or, for a factor, character, or logical exposure, the 0
 and 1 that indicate its second level. An exposure coded 1 and 2, or -1 and
-1, against 0 and 1 is refused.
+1, against 0 and 1 is refused, and so is a factor whose levels are in
+another order in each fit. These codings are the ones M-estimation reads.
+The linearization and the robust diagnostic predict from the outcome model
+at the propensity score model's exposure values, so they require the same
+exposure type and the same levels in both fits, and refuse any other
+coding with class \code{propensity_ipw_exposure_error}.
 
 When the outcome model dropped rows the propensity score model kept, as a
 missing outcome does, the propensity score model's equations were solved
@@ -180,11 +185,14 @@ the propensity score model was fit to, or the call errors with class
 pair with class \code{propensity_ipw_rows_mismatch_error}, since solving the
 propensity score equations again over the rows with an outcome would
 estimate another model than the one the weights came from; use
-linearization for a binary exposure, or refit the propensity score model
-on the rows the outcome model uses. It refuses a propensity score model
-fit to fewer rows than the outcome model the same way, as weights predicted
-for rows that model never read leave, and both refusals are made with or
-without \code{.data}. Linearization and the robust diagnostic need \code{.data} to
+linearization for a binary exposure under unstabilized \code{ate}, \code{att},
+\code{ato}, or \code{atm} weights, or refit the propensity score model on the rows
+the outcome model uses. It refuses a propensity score model fit to fewer
+rows than the outcome model the same way, as weights predicted for rows
+that model never read leave, and both refusals are made with or without
+\code{.data}. Linearization refuses that second pair as well, with the same
+class, since it would read the propensity score equations over rows the
+model never read and report standard errors that are too small. Linearization and the robust diagnostic need \code{.data} to
 say which rows the outcome model kept; the robust diagnostic then reads
 the outcome model's rows alone.}
 
@@ -1235,6 +1243,16 @@ its fitted probabilities. Write the shape each smooth term carries out as
 columns of a \code{\link[stats:glm]{stats::glm()}} formula, or bootstrap the whole fit by hand. An
 additive dose model is stacked at its penalized score instead, as described
 under \strong{Continuous propensity score models}.
+
+Data far from zero beside its spread, such as an outcome measured in large
+units or a covariate near a million that varies by a few units, puts the
+stacked equations on very different scales, and M-estimation solves them on
+a balanced scale so that its standard errors follow the data's units. Where
+double precision still cannot resolve the derivatives the sandwich is built
+from, it refuses with class \code{propensity_ipw_precision_error} rather than
+report standard errors wrong in their leading digits. Centering or rescaling
+such a covariate, and centering such an outcome or offset, before fitting
+both models leaves the weights unchanged and resolves the equations.
 
 M-estimation standard errors for a categorical exposure allocate memory
 roughly linearly in the number of observations, on the order of 70 to 90

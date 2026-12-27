@@ -103,7 +103,12 @@
 #'   exposure has to hold the same values, the same levels under other labels
 #'   in the same order, or, for a factor, character, or logical exposure, the 0
 #'   and 1 that indicate its second level. An exposure coded 1 and 2, or -1 and
-#'   1, against 0 and 1 is refused.
+#'   1, against 0 and 1 is refused, and so is a factor whose levels are in
+#'   another order in each fit. These codings are the ones M-estimation reads.
+#'   The linearization and the robust diagnostic predict from the outcome model
+#'   at the propensity score model's exposure values, so they require the same
+#'   exposure type and the same levels in both fits, and refuse any other
+#'   coding with class `propensity_ipw_exposure_error`.
 #'
 #'   When the outcome model dropped rows the propensity score model kept, as a
 #'   missing outcome does, the propensity score model's equations were solved
@@ -116,11 +121,14 @@
 #'   pair with class `propensity_ipw_rows_mismatch_error`, since solving the
 #'   propensity score equations again over the rows with an outcome would
 #'   estimate another model than the one the weights came from; use
-#'   linearization for a binary exposure, or refit the propensity score model
-#'   on the rows the outcome model uses. It refuses a propensity score model
-#'   fit to fewer rows than the outcome model the same way, as weights predicted
-#'   for rows that model never read leave, and both refusals are made with or
-#'   without `.data`. Linearization and the robust diagnostic need `.data` to
+#'   linearization for a binary exposure under unstabilized `ate`, `att`,
+#'   `ato`, or `atm` weights, or refit the propensity score model on the rows
+#'   the outcome model uses. It refuses a propensity score model fit to fewer
+#'   rows than the outcome model the same way, as weights predicted for rows
+#'   that model never read leave, and both refusals are made with or without
+#'   `.data`. Linearization refuses that second pair as well, with the same
+#'   class, since it would read the propensity score equations over rows the
+#'   model never read and report standard errors that are too small. Linearization and the robust diagnostic need `.data` to
 #'   say which rows the outcome model kept; the robust diagnostic then reads
 #'   the outcome model's rows alone.
 #' @param .by A single unquoted variable naming a modifier to report effects
@@ -954,6 +962,16 @@
 #' columns of a [stats::glm()] formula, or bootstrap the whole fit by hand. An
 #' additive dose model is stacked at its penalized score instead, as described
 #' under **Continuous propensity score models**.
+#'
+#' Data far from zero beside its spread, such as an outcome measured in large
+#' units or a covariate near a million that varies by a few units, puts the
+#' stacked equations on very different scales, and M-estimation solves them on
+#' a balanced scale so that its standard errors follow the data's units. Where
+#' double precision still cannot resolve the derivatives the sandwich is built
+#' from, it refuses with class `propensity_ipw_precision_error` rather than
+#' report standard errors wrong in their leading digits. Centering or rescaling
+#' such a covariate, and centering such an outcome or offset, before fitting
+#' both models leaves the weights unchanged and resolves the equations.
 #'
 #' M-estimation standard errors for a categorical exposure allocate memory
 #' roughly linearly in the number of observations, on the order of 70 to 90
@@ -1921,6 +1939,7 @@ ipw.glm <- function(
   exposure <- extracted$exposure
   outcome <- extracted$outcome
   weight_matrix <- extracted$ps_X
+  check_ipw_exposure_coding(outcome_mod, exposure, exposure_name, se_method)
 
   # Every model is read from here on over the rows the exposure, the outcome,
   # and the weights above describe. A supplied `.data` is the frame the
@@ -3411,6 +3430,84 @@ check_ipw_outcome_exposure_levels <- function(
   }
 
   invisible(TRUE)
+}
+
+# Require the outcome model to read the exposure as the propensity score model
+# does, for the routes that predict from it at the propensity score model's
+# exposure values: the linearization and the robust diagnostic. Both fits have
+# to code it as the same type and, for a factor, on the same levels, which is
+# what `predict()` needs to read those values at all; without this it refuses
+# in its own terms, naming a variable type or a new level. M-estimation builds
+# its designs from the outcome model's own coding instead and reads the codings
+# `rows_same_coding()` describes as one exposure.
+#
+# Silent when the outcome model records no class under the exposure's name, as
+# when its formula transforms the exposure, which the outcome-shape check
+# reports.
+check_ipw_exposure_coding <- function(
+  outcome_mod,
+  exposure,
+  exposure_name,
+  se_method,
+  call = rlang::caller_env()
+) {
+  data_classes <- attr(stats::terms(outcome_mod), "dataClasses")
+  if (is.null(data_classes) || !exposure_name %in% names(data_classes)) {
+    return(invisible(TRUE))
+  }
+
+  outcome_class <- ipw_exposure_class(data_classes[[exposure_name]])
+  ps_class <- ipw_exposure_class(stats::.MFclass(exposure))
+  outcome_levels <- outcome_mod$xlevels[[exposure_name]]
+  ps_levels <- if (is.factor(exposure)) {
+    levels(droplevels(exposure))
+  } else if (is.character(exposure)) {
+    sort(unique(exposure[!is.na(exposure)]))
+  }
+
+  same_class <- identical(outcome_class, ps_class)
+  same_levels <- is.null(outcome_levels) ||
+    is.null(ps_levels) ||
+    setequal(outcome_levels, ps_levels)
+  if (same_class && same_levels) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.arg outcome_mod} must code the exposure as {.arg wt_mod} does for \\
+      {.val {se_method}} standard errors.",
+      x = if (is.null(ps_levels)) {
+        "{.arg wt_mod} was fit to {.val {exposure_name}} as a {ps_class} \\
+        column."
+      } else {
+        "{.arg wt_mod} was fit to {.val {exposure_name}} on the levels \\
+        {.val {ps_levels}}."
+      },
+      x = if (is.null(outcome_levels)) {
+        "{.arg outcome_mod} was fit to it as a {outcome_class} column."
+      } else {
+        "{.arg outcome_mod} was fit to it on the levels \\
+        {.val {outcome_levels}}."
+      },
+      i = "This route predicts from {.arg outcome_mod} at the exposure values \\
+      {.arg wt_mod} was fit to, so both fits must code the exposure as the \\
+      same type and, for a factor, on the same levels.",
+      i = "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} codes it, \\
+      or use {.code se_method = \"mestimation\"}, which reads an exposure \\
+      relabeled in the same level order, or coded as the 0 and 1 that \\
+      indicate its second level, as the same exposure."
+    ),
+    error_class = "propensity_ipw_exposure_error",
+    call = call
+  )
+}
+
+# The type a model frame records for a variable, with an ordered factor read as
+# the factor `predict()` accepts in its place and a character column as the
+# factor the fit made of it.
+ipw_exposure_class <- function(class) {
+  if (class %in% c("ordered", "character")) "factor" else class
 }
 
 # Reject an outcome model whose family or link the estimating equations cannot

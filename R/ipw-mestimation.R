@@ -252,9 +252,13 @@ ipw_spec_binary <- function(
     exposure_name = exposure_name,
     check_exposure_levels = TRUE,
     numerator_mod = numerator_mod,
-    linearization_hint = is.null(numerator_mod) &&
-      ipw_by_absent(.by) &&
-      ipw_linearization_takes_outcome(outcome_mod, exposure_name),
+    linearization_hint = ipw_linearization_offered(
+      outcome_mod,
+      exposure_name,
+      wts,
+      estimand = estimand,
+      .by = .by
+    ),
     call = call
   )
   exposure <- extracted$exposure
@@ -1048,15 +1052,19 @@ ipw_extract_ps_design <- function(
     # analysis has no outcome for. A route that stacks those equations reads
     # them over every row the model was fit to; one that would solve them again
     # over the rows with an outcome would report the estimate of another model,
-    # and is refused. So is one fit to fewer rows than the outcome model, whose
-    # equations such a route would solve over rows it never read. The refusal
-    # is made with the row check, after every guard on what `.data` and the
+    # and is refused. So is one fit to fewer rows than the outcome model, on
+    # either route: its equations would be solved, or stacked, over rows it
+    # never read, and the stacked variance would be too small. The refusal is
+    # made with the row check, after every guard on what `.data` and the
     # weights supply, so that a frame with a fault of its own is told about
     # that fault.
     n_ps <- NROW(ps_mod$fitted.values)
     if (n_ps != n_fitted && identical(outcome_rows, "refuse")) {
       rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
       rows_check$linearization <- linearization_hint
+    } else if (n_ps < n_fitted && identical(outcome_rows, "stack")) {
+      rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
+      rows_check$se_method <- "linearization"
     } else if (n_ps > n_fitted && identical(outcome_rows, "stack")) {
       ps_rows <- ipw_ps_rows(
         ps_mod,
@@ -1104,6 +1112,11 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
       counts[[1]],
       counts[[2]],
       linearization = isTRUE(rows_check$linearization),
+      se_method = if (is.null(rows_check$se_method)) {
+        "mestimation"
+      } else {
+        rows_check$se_method
+      },
       call = call
     )
   }
@@ -1198,13 +1211,16 @@ ipw_ps_rows <- function(
 # weights came from, and its variance would be that other model's. Fewer rows
 # are what a missing outcome leaves; more are what weights predicted for rows
 # the propensity score model never read leave. `linearization` says whether
-# `se_method = "linearization"` could take the call, which it can for a binary
-# exposure whose outcome model it supports and whose weights no numerator model
-# stabilized, and only when the outcome model has fewer rows.
+# `se_method = "linearization"` could take the call, as
+# `ipw_linearization_offered()` reads it, and only when the outcome model has
+# fewer rows. `se_method` is the
+# route refusing the call, which for the linearization is only ever one whose
+# outcome model has more rows.
 abort_ipw_fewer_outcome_rows <- function(
   n_ps,
   n_fitted,
   linearization = FALSE,
+  se_method = "mestimation",
   call = rlang::caller_env()
 ) {
   fewer <- n_fitted < n_ps
@@ -1212,10 +1228,10 @@ abort_ipw_fewer_outcome_rows <- function(
     c(
       if (fewer) {
         "{.arg outcome_mod} must be fit to every row {.arg wt_mod} was fit to \\
-        for {.val mestimation} standard errors."
+        for {.val {se_method}} standard errors."
       } else {
         "{.arg wt_mod} must be fit to every row {.arg outcome_mod} was fit to \\
-        for {.val mestimation} standard errors."
+        for {.val {se_method}} standard errors."
       },
       x = "{.arg wt_mod} was fit to {n_ps} observations and \\
       {.arg outcome_mod} to {n_fitted}.",
@@ -1241,6 +1257,34 @@ abort_ipw_fewer_outcome_rows <- function(
     error_class = "propensity_ipw_rows_mismatch_error",
     call = call
   )
+}
+
+# Whether a refusal may point to `se_method = "linearization"` for a binary
+# exposure whose outcome model dropped rows: only where that call would run.
+# It needs an outcome model it supports, no `.by`, an estimand it has influence
+# functions for, and weights that are not stabilized, which it cannot rebuild
+# over rows with no outcome. The estimand is read the way the call would read
+# it, and one that cannot be read, which the call would refuse, offers nothing.
+ipw_linearization_offered <- function(
+  outcome_mod,
+  exposure_name,
+  wts,
+  estimand = NULL,
+  .by = NULL
+) {
+  if (
+    !ipw_by_absent(.by) ||
+      is_stabilized(wts) ||
+      !is.null(numerator_model(wts)) ||
+      !ipw_linearization_takes_outcome(outcome_mod, exposure_name)
+  ) {
+    return(FALSE)
+  }
+  resolved <- tryCatch(
+    check_estimand(wts, estimand),
+    error = function(e) NULL
+  )
+  isTRUE(resolved %in% c("ate", "att", "ato", "atm"))
 }
 
 # Whether `se_method = "linearization"` supports this outcome model: one of the
@@ -3786,7 +3830,8 @@ warn_ipw_degenerate_se <- function(estimates, call = rlang::caller_env()) {
 }
 
 # Report a solve the equations do not pin down, naming the rows whose standard
-# errors came back degenerate. The estimates stay in the output: they are the
+# errors came back degenerate and saying that the others, read from the same
+# variance, are no more reliable. The estimates stay in the output: they are the
 # values the solver returned and remain the g-computation point estimates, and
 # it is the inference around them that is empty.
 #
@@ -3812,6 +3857,8 @@ warn_ipw_unsolved <- function(estimates, call = rlang::caller_env()) {
       "The estimating equations behind these estimates have no unique root at \\
       the values the solver returned.",
       degenerate_bullet,
+      x = "No standard error in the table is reliable, since every one of \\
+      them is read from the same variance.",
       i = "At least one direction in the parameter space leaves the equations \\
       unchanged, so the sandwich variance along it is not identified.",
       i = "An exposure level in which every outcome is an event, or none is, \\
@@ -3820,8 +3867,8 @@ warn_ipw_unsolved <- function(estimates, call = rlang::caller_env()) {
       that duplicate one another.",
       i = "A covariate or outcome far from zero beside its spread is another: \\
       double precision cannot then resolve the equations near their root. \\
-      Center or rescale such variables before fitting both models; the \\
-      weights and the effects are unchanged.",
+      Center or rescale such a covariate, and center such an outcome, before \\
+      fitting both models.",
       i = "The estimates are reported as the solver returned them."
     ),
     warning_class = "propensity_ipw_solver_warning",
@@ -3880,23 +3927,27 @@ ipw_degenerate_arm_label <- function(values, family) {
 # Refuse a fit whose sandwich variance double precision cannot resolve. The
 # derivatives behind it moved in their leading digits with the length of the
 # step they were taken over, which is what data far from zero beside its spread
-# does to them; the remedy, centering or rescaling before fitting, changes
-# neither the weights nor the effects. An error, for the reason the no-variance
+# does to them, and what a few extreme outcome values can do. The remedy for a
+# covariate, centering or rescaling it, changes neither the weights nor the
+# effects; centering an outcome or an offset leaves the weights and the
+# contrasts of a linear outcome model alone but moves the means, so the report
+# claims nothing about the effects. An error, for the reason the no-variance
 # report below is one: standard errors that are wrong in their leading digits
 # look like any others once they are printed.
 abort_ipw_imprecise <- function(call = rlang::caller_env()) {
   abort(
     c(
       "Can't compute standard errors for this fit in double precision.",
-      x = "The derivatives of the estimating equations change in their \
-      leading digits with the step they are taken over, so the variance built \
+      x = "The derivatives of the estimating equations change in their \\
+      leading digits with the step they are taken over, so the variance built \\
       from them is not determined.",
-      i = "A covariate or outcome whose values sit far from zero beside their \
-      spread is the usual cause, such as a covariate near a million that \
-      varies by a few units.",
-      i = "Center or rescale such variables before fitting both models. The \
-      weights and the effects are unchanged, and the equations become ones \
-      double precision can resolve."
+      i = "A variable whose values sit far from zero beside their spread is \\
+      the usual cause, such as a covariate near a million that varies by a few \\
+      units, or an outcome or an offset shifted far from zero.",
+      i = "Center or rescale such a covariate, and center such an outcome or \\
+      offset, before fitting both models, or check for extreme outcome values. \\
+      The weights are unchanged, and the equations become ones double \\
+      precision can resolve."
     ),
     error_class = "propensity_ipw_precision_error",
     call = call
