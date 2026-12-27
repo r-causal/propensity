@@ -225,7 +225,7 @@
       out <- ps_calibrate(fit, .exposure = dat$trt)
     Message
       i Treating `.exposure` as categorical
-      i Recalibrating a model's own in-sample fit with method "temperature" returns it essentially unchanged, since the fitted temperature is close to 1. Calibrate out-of-fold predicted probabilities instead.
+      i A model's own in-sample predictions are already calibrated for method "temperature" when the model is an unweighted, unpenalized maximum likelihood fit, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
 
 ---
 
@@ -233,7 +233,7 @@
       out <- ps_calibrate(fit, .exposure = dat$trt, method = "multinomial")
     Message
       i Treating `.exposure` as categorical
-      i Recalibrating a model's own in-sample fit with method "multinomial" returns it essentially unchanged, since the fit's log ratios lie inside the family the calibration fits. Calibrate out-of-fold predicted probabilities instead.
+      i A model's own in-sample predictions are already calibrated for method "multinomial" when the model is an unweighted, unpenalized maximum likelihood fit, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
 
 # a multinomial fit of three or more levels refuses what the matrix path refuses
 

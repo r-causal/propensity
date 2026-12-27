@@ -157,7 +157,8 @@
   model, including a `nnet::multinom()` fit. `ps_calibrate()` accepts a fitted
   model of a binary exposure, and calibrates a `nnet::multinom()` fit of three
   or more levels as the matrix of probabilities it fits, noting that
-  recalibrating a model's own in-sample fit returns it essentially unchanged.
+  temperature scaling and multinomial calibration barely change the in-sample
+  predictions of an unweighted, unpenalized maximum likelihood fit.
 
 * `ps_trunc()` accepts a categorical score matrix with cells of exactly 0 or 1,
   as a separated `nnet::multinom()` fit produces.

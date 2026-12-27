@@ -183,11 +183,16 @@ the matrix methods and default (see \strong{Categorical exposures} below);
 \code{"logistic"}, \code{smooth}, and the arguments that name a focal level are
 refused as they are for a matrix.
 
-Recalibrating a model's own in-sample fit with \code{"temperature"} or
-\code{"multinomial"} returns it essentially unchanged: at the maximum likelihood
-fit of a multinomial logit with an intercept the fitted temperature is 1,
-and the fit's log ratios lie inside the family multinomial calibration fits.
-Such a call announces this and suggests calibrating out-of-fold predicted
+\code{"temperature"} and \code{"multinomial"} barely change the in-sample fit of a
+multinomial logit with an intercept when that fit is unweighted,
+unpenalized, and converged and is calibrated against its own response: its
+score equations put the fitted temperature at 1, and its log ratios lie
+inside the family multinomial calibration fits, where they are already the
+maximum likelihood fit. A fit with case weights, a penalty such as \code{decay},
+no intercept, or an early stop need not satisfy those conditions, and its
+calibrated scores can differ from it. Either way, a call with one of these
+methods announces that recalibrating a model's own in-sample predictions
+changes little for such a fit and suggests calibrating out-of-fold predicted
 probabilities instead; \code{options(propensity.quiet = TRUE)} or
 \code{\link[=suppressMessages]{suppressMessages()}} silences the message. Isotonic calibration of a fitted
 model is not announced.
@@ -275,11 +280,11 @@ score estimates the probability of each level given the estimated score,
 which is smoother than the probability given the covariates, so calibration
 trades variance for bias in the weights, as truncation does, rather than
 repairing a misspecified model. Calibrate scores the calibration was not fit
-to, such as out-of-fold predictions: the in-sample fit of a multinomial
-model is already the one its own likelihood prefers, so temperature scaling
-returns it nearly unchanged, with \code{T} close to 1, and multinomial
-calibration of the in-sample fit of a multinomial logit with an intercept
-returns it unchanged up to the tolerance of the fit. Check covariate balance
+to, such as out-of-fold predictions: the unweighted, unpenalized in-sample
+fit of a multinomial logit with an intercept is already the one its own
+likelihood prefers, so temperature scaling returns it nearly unchanged, with
+\code{T} close to 1, and multinomial calibration returns it unchanged up to the
+tolerance of the fit (see \strong{Fitted models} above). Check covariate balance
 on the weighted sample afterwards, for example with
 \code{halfmoon::check_balance()}.
 
@@ -352,9 +357,9 @@ if (rlang::is_installed("nnet")) {
 ps_calibrate(scores, arm, method = "isoreg")
 
 # A multinomial fit of three or more levels is calibrated as the matrix of
-# probabilities it fits. Recalibrating its own in-sample fit with
-# temperature scaling or the multinomial method returns it essentially
-# unchanged, so calibrate out-of-fold predictions in practice.
+# probabilities it fits. Temperature scaling and the multinomial method
+# barely change its own unweighted in-sample fit, so calibrate out-of-fold
+# predictions in practice.
 if (rlang::is_installed("nnet")) {
   z <- rnorm(200)
   arm_fit <- nnet::multinom(arm ~ z, trace = FALSE)
