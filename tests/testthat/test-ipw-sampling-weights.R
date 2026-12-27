@@ -1116,6 +1116,13 @@ test_that("an na.omit fit whose case weights cannot follow `.data` is refused", 
     "na.action = na.exclude",
     fixed = TRUE
   )
+  # The report gives the size of `.data` as supplied, beside the rows of it the
+  # case weights were matched to.
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "`.data` has 500 rows, 495 of them",
+    fixed = TRUE
+  )
 })
 
 # ---- outcome weights that disagree with the propensity score model ----------
@@ -1142,7 +1149,8 @@ test_that("stabilized outcome weights built without the sampling weights are dia
   ps_mod <- ipw_sampling_ps()
   # Without `.sampling_weights` the stabilizer is the unweighted share of the
   # exposed units, while the weights rebuilt from the weighted model carry the
-  # sampling-weighted share, so the two differ by more than the sampling weights.
+  # sampling-weighted share, so the two differ by more than the sampling
+  # weights.
   dat$wts <- wt_ate(ps_mod, stabilize = TRUE)
   outcome_mod <- lm(y ~ z, data = dat, weights = wts)
 

@@ -246,7 +246,7 @@ ipw_ps_sampling_weights <- function(
     # place back among the rows of `.data`. Supplying other data does not help
     # there, since the frame the models were fit to is the one at hand; a fit
     # made under `na.exclude` is padded and can be matched to it.
-    remedy <- if (
+    na_omit <- if (
       !is.null(data_rows) && inherits(stats::na.action(ps_mod), "omit")
     ) {
       c(
@@ -257,17 +257,29 @@ ipw_ps_sampling_weights <- function(
         pads them to the frame it was given, and rebuild the weights from \\
         that fit."
       )
+    }
+
+    # The size of `.data` itself, which the restriction to the rows every model
+    # read may have cut down to `n`. Both are reported when they differ, since
+    # the caller knows the first and the case weights were matched to the
+    # second.
+    data_n <- if (is.null(data_rows)) n else length(data_rows)
+    found <- if (identical(as.integer(data_n), as.integer(n))) {
+      "{.arg wt_mod} was fit with {n_fit} case weight{?s}, read as sampling \\
+      weights, and {.arg .data} has {data_n} row{?s}."
     } else {
-      c(i = "Supply the data the models were fit to, or omit {.arg .data}.")
+      "{.arg wt_mod} was fit with {n_fit} case weight{?s}, read as sampling \\
+      weights, and {.arg .data} has {data_n} row{?s}, {n} of them complete in \\
+      every column the models read."
     }
 
     abort(
       c(
         "The case weights of {.arg wt_mod} must cover the rows of \\
         {.arg .data}.",
-        x = "{.arg wt_mod} was fit with {n_fit} case weight{?s}, read as \\
-        sampling weights, and {.arg .data} has {n} row{?s}.",
-        remedy
+        x = found,
+        na_omit,
+        i = "Supply the data the models were fit to, or omit {.arg .data}."
       ),
       error_class = "propensity_ipw_data_error",
       call = call
@@ -2964,16 +2976,11 @@ ipw_check_weight_consistency <- function(
 ) {
   # The weights the system rebuilds are the balancing weights times the
   # sampling weights, which is what the weight functions return when handed
-  # `.sampling_weights`. The weights the same function returns without them are
-  # kept to say which of the two factors a mismatch is missing.
+  # `.sampling_weights`. The weights the same function returns without them
+  # say which of the two factors a mismatch is missing, and are rebuilt only
+  # once there is a mismatch to explain.
   balancing <- ipw_weights_at_init(spec, layout, call = call)
   recomputed <- ipw_sampling_product(balancing, spec$sampling_weights)
-  unsampled <- ipw_weights_without_sampling(
-    spec,
-    layout,
-    balancing,
-    call = call
-  )
 
   ipw_compare_weights(
     recomputed,
@@ -3001,14 +3008,19 @@ ipw_check_weight_consistency <- function(
         logical(1)
       )]
     },
-    sampling_hint = ipw_sampling_weights_hint(
-      unsampled,
-      recomputed,
-      observed_wts,
-      spec$sampling_weights,
-      sampled_outcome = isTRUE(spec$outcome$sampling_weighted),
-      exposure_type = spec$exposure_type
-    ),
+    # Read only once the comparison has failed: the weights without the
+    # sampling weights take a second rebuild, which a fit whose weights agree
+    # has no use for.
+    sampling_hint = function() {
+      ipw_sampling_weights_hint(
+        ipw_weights_without_sampling(spec, layout, balancing, call = call),
+        recomputed,
+        observed_wts,
+        spec$sampling_weights,
+        sampled_outcome = isTRUE(spec$outcome$sampling_weighted),
+        exposure_type = spec$exposure_type
+      )
+    },
     call = call
   )
 }
@@ -3154,6 +3166,8 @@ ipw_compare_weights <- function(
   components = NULL,
   ratio = NULL,
   stand_in = NULL,
+  # A string, or a function returning one or `NULL`, called only when the
+  # weights disagree.
   sampling_hint = NULL,
   call = rlang::caller_env()
 ) {
@@ -3247,6 +3261,9 @@ ipw_compare_weights <- function(
     # A reading specific to sampling weights names the factor the two vectors
     # differ by, which is the most specific diagnosis the comparison has, so it
     # comes before the general causes.
+    if (is.function(sampling_hint)) {
+      sampling_hint <- sampling_hint()
+    }
     if (!is.null(sampling_hint)) {
       msg <- c(msg, i = sampling_hint)
     }

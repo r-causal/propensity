@@ -37,9 +37,10 @@
     Condition <propensity_ipw_data_error>
       Error in `ipw()`:
       ! The case weights of `wt_mod` must cover the rows of `.data`.
-      x `wt_mod` was fit with 498 case weights, read as sampling weights, and `.data` has 495 rows.
+      x `wt_mod` was fit with 498 case weights, read as sampling weights, and `.data` has 500 rows, 495 of them complete in every column the models read.
       i `wt_mod` was fit with `na.action = na.omit`, which keeps its case weights over the rows it used alone, so they cannot be matched to the rows of `.data`.
       i Refit `wt_mod` with `na.action = na.exclude`, which pads them to the frame it was given, and rebuild the weights from that fit.
+      i Supply the data the models were fit to, or omit `.data`.
 
 # outcome weights built without the sampling weights are diagnosed
 
