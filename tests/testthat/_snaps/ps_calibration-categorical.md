@@ -211,11 +211,11 @@
 # a multinomial fit stopped at the iteration limit says so in the warning it raises
 
     Code
-      out <- ps_calibrate(scores, exposure, method = "multinomial")
+      out <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
       A calibrated score lies within 1e-8 of 0 or 1.
-      x <n> calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
-      x `nnet::multinom()` stopped after 1000 iterations, before its tolerance was met.
+      x 10 calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
+      x `nnet::multinom()` stopped after 10 iterations, before its tolerance was met.
       i Check the scores for levels some units are nearly certain not to receive, and check covariate balance on the weighted sample.
 

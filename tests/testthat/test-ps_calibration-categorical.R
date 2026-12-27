@@ -1679,40 +1679,53 @@ test_that("a ps_calib_matrix of six levels prints the range of its isotonic floo
   expect_snapshot(print(calibrated, n = 2))
 })
 
-# Thirty units, two of whose levels overlap while the third is ranked apart from
-# both, give a fit that runs to the iteration limit with calibrated scores near
-# 0 or 1. One warning reports both: the scores near the ends of the interval,
-# and that the fit stopped before its tolerance was met. How many rows lie
-# within 1e-8 of an end depends on where the iterations stopped, so the
-# snapshot leaves the count out.
+# A fit cut off at ten iterations, well short of where this fixture converges,
+# already holds the ten rows whose scores lie far below 1e-8. One warning
+# reports both: the scores near the ends of the interval, and that the fit
+# stopped before its tolerance was met.
 test_that("a multinomial fit stopped at the iteration limit says so in the warning it raises", {
   skip_if_not_installed("nnet")
-  withr::local_seed(1)
-  level_names <- c("a", "b", "c")
-  n <- 30
-  exposure <- factor(
-    sample(level_names, n, replace = TRUE),
-    levels = level_names
+  fx <- calib_near_endpoint_scores()
+  local_mocked_bindings(
+    calibration_multinom_control = function() list(maxit = 10L, reltol = 1e-10)
   )
-  x <- stats::rnorm(n)
-  eta <- cbind(
-    0,
-    0.5 * x + stats::rnorm(n, sd = 0.5),
-    ifelse(exposure == "c", 0.1, -0.1) + stats::runif(n, -0.1, 0.1)
-  )
-  scores <- calib_softmax(eta)
-  colnames(scores) <- level_names
 
   message <- calib_convergence_message(
-    ps_calibrate(scores, exposure, method = "multinomial")
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
   )
   expect_match(message, "within 1e-8 of 0 or 1", fixed = TRUE)
+  expect_match(message, "stopped after 10 iterations", fixed = TRUE)
+  expect_length(
+    testthat::capture_warnings(
+      ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+    ),
+    1
+  )
+  expect_propensity_warning(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
+})
+
+# A fit that separates the levels and also reached the iteration limit reports
+# both in the one separation warning. The checker is called directly with a
+# stand-in for the fit, since a real fit that does both is not reproducible.
+test_that("a separated multinomial fit stopped at the iteration limit says so in the separation warning", {
+  fit <- list(value = 1e-5, convergence = 1L)
+  calibrated <- matrix(c(0.2, 0.3, 0.5, 0.6, 0.3, 0.1), 2, byrow = TRUE)
+
+  expect_warning(
+    check_multinomial_calibration_fit(fit, calibrated, maxit = 1000L),
+    class = "propensity_convergence_warning"
+  )
+  message <- calib_convergence_message(
+    check_multinomial_calibration_fit(fit, calibrated, maxit = 1000L)
+  )
+  expect_match(message, "separate the exposure levels", fixed = TRUE)
   expect_match(message, "stopped after 1000 iterations", fixed = TRUE)
-  expect_snapshot(
-    out <- ps_calibrate(scores, exposure, method = "multinomial"),
-    cnd_class = TRUE,
-    transform = function(lines) {
-      gsub("[0-9]+ calibrated rows? holds?", "<n> calibrated rows hold", lines)
-    }
+  expect_length(
+    testthat::capture_warnings(
+      check_multinomial_calibration_fit(fit, calibrated, maxit = 1000L)
+    ),
+    1
   )
 })
