@@ -399,11 +399,11 @@ or \code{numerator = "integrated"} is \code{propensity_numerator_error}. So is a
 model fit with case \code{weights}, which estimates the numerator in a
 reweighted sample rather than in the one the weights are being built
 for, unless those weights are proportional to \code{.sampling_weights}; see
-\strong{Sampling weights} in Details. A model with a fitted value for some other set of observations is
-\code{propensity_length_error}. That check counts the fitted values rather
-than reading which rows they came from, so a model fit to another dataset
-of the same length passes it: fit the numerator model on the data the
-weights are being built for.
+\strong{Sampling weights} in Details. A model with a fitted value for some
+other set of observations is \code{propensity_length_error}. That check
+counts the fitted values rather than reading which rows they came from,
+so a model fit to another dataset of the same length passes it: fit the
+numerator model on the data the weights are being built for.
 }
 
 Anything else is refused with an error of class

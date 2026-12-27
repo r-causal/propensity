@@ -51,7 +51,7 @@
     Condition <propensity_sampling_weights_error>
       Error in `wt_ate()`:
       ! `.sampling_weights` must not all be zero.
-      x Every unit would carry a weight of zero, so the weights would describe no population.
+      x Every unit with an observed exposure has a sampling weight of zero, so the weights would describe no population.
 
 ---
 
@@ -61,6 +61,15 @@
       Error in `wt_ate()`:
       ! `.sampling_weights` must hold one value per unit.
       x It is an array of dimensions 4 x 2, which holds more than one column.
+
+# sampling weights held only by units with no exposure are refused
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_ate()`:
+      ! `.sampling_weights` must not all be zero.
+      x Every unit with an observed exposure has a sampling weight of zero, so the weights would describe no population.
 
 # a model fit with prior weights not proportional to s is refused
 

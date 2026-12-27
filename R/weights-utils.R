@@ -1666,9 +1666,11 @@ record_exposure_attrs <- function(psw_obj, wts, exposure_type) {
 # The sampling weights a weight function was handed, checked and returned as a
 # bare double vector, or `NULL` when none were. A sampling weight says how many
 # units of the target population a sampled unit stands for, so it is a
-# non-negative, finite number for every unit, and they cannot all be zero. A
-# zero is allowed: such a unit stands for no one, carries a weight of zero, and
-# takes no part in any share the weights are built from.
+# non-negative, finite number for every unit, one for each unit of `.exposure`.
+# A zero is allowed: such a unit stands for no one, carries a weight of zero,
+# and takes no part in any share the weights are built from. They cannot all be
+# zero over the units whose exposure is observed, since those are the units the
+# shares are read over, and a population of none of them is no population.
 #
 # A continuous exposure is refused before anything is checked, since its
 # weights are a ratio of densities whose spreads and numerator are not yet read
@@ -1677,12 +1679,14 @@ record_exposure_attrs <- function(psw_obj, wts, exposure_type) {
 check_sampling_weights <- function(
   .sampling_weights,
   exposure_type,
-  n,
+  .exposure,
   call = rlang::caller_env()
 ) {
   if (is.null(.sampling_weights)) {
     return(NULL)
   }
+
+  n <- length(.exposure)
 
   if (identical(exposure_type, "continuous")) {
     abort(
@@ -1783,12 +1787,12 @@ check_sampling_weights <- function(
     )
   }
 
-  if (all(s == 0)) {
+  if (all(s[!is.na(.exposure)] == 0)) {
     abort(
       c(
         "{.arg .sampling_weights} must not all be zero.",
-        x = "Every unit would carry a weight of zero, so the weights would
-             describe no population."
+        x = "Every unit with an observed exposure has a sampling weight of
+             zero, so the weights would describe no population."
       ),
       error_class = "propensity_sampling_weights_error",
       call = call
@@ -1833,9 +1837,12 @@ model_prior_weights_match <- function(model, sampling_weights) {
     return(TRUE)
   }
 
+  # Prior weights for some other number of units belong to a model of other
+  # rows, which is not a question about the sampling weights: the check that
+  # holds the scores against the exposure reports it, by its own class.
   prior <- pad_dropped_rows(model, prior)
   if (length(prior) != length(sampling_weights)) {
-    return(FALSE)
+    return(TRUE)
   }
 
   kept <- !is.na(prior)
@@ -2465,7 +2472,7 @@ prepare_model_weight_args <- function(
   sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
-    n = length(.exposure),
+    .exposure = .exposure,
     call = call
   )
 

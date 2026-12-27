@@ -764,11 +764,11 @@
 #'     model fit with case `weights`, which estimates the numerator in a
 #'     reweighted sample rather than in the one the weights are being built
 #'     for, unless those weights are proportional to `.sampling_weights`; see
-#'     **Sampling weights** in Details. A model with a fitted value for some other set of observations is
-#'     `propensity_length_error`. That check counts the fitted values rather
-#'     than reading which rows they came from, so a model fit to another dataset
-#'     of the same length passes it: fit the numerator model on the data the
-#'     weights are being built for.
+#'     **Sampling weights** in Details. A model with a fitted value for some
+#'     other set of observations is `propensity_length_error`. That check
+#'     counts the fitted values rather than reading which rows they came from,
+#'     so a model fit to another dataset of the same length passes it: fit the
+#'     numerator model on the data the weights are being built for.
 #'
 #'   Anything else is refused with an error of class
 #'   `propensity_stabilize_error`. Stabilization is only supported by
@@ -1114,7 +1114,7 @@ wt_ate.numeric <- function(
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
-    n = length(.exposure),
+    .exposure = .exposure,
     call = call
   )
 
@@ -1740,7 +1740,7 @@ wt_att.numeric <- function(
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
-    n = length(.exposure),
+    .exposure = .exposure,
     call = call
   )
 
@@ -2008,7 +2008,7 @@ wt_atu.numeric <- function(
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
-    n = length(.exposure),
+    .exposure = .exposure,
     call = call
   )
 
@@ -2272,7 +2272,7 @@ wt_atm.numeric <- function(
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
-    n = length(.exposure),
+    .exposure = .exposure,
     call = call
   )
 
@@ -2529,7 +2529,7 @@ wt_ato.numeric <- function(
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
-    n = length(.exposure),
+    .exposure = .exposure,
     call = call
   )
 
@@ -2785,7 +2785,7 @@ wt_entropy.numeric <- function(
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
     exposure_type,
-    n = length(.exposure),
+    .exposure = .exposure,
     call = call
   )
 

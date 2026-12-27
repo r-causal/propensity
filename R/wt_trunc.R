@@ -333,9 +333,6 @@ wt_trunc.ps_calib <- function(.weights, ...) {
   abort_wt_trunc_scores(.weights, call = rlang::current_env())
 }
 
-# A modified propensity score is a vector of numbers between 0 and 1, and
-# bounding it as though it were a weight would bound the wrong quantity without
-# complaint.
 # Weights that carry sampling weights are the balancing weights times the
 # sampling weights, and bounding that product is not the same as bounding the
 # balancing weights and multiplying by the sampling weights afterwards: a unit
@@ -361,6 +358,9 @@ check_wt_trunc_sampling_weights <- function(.weights, call) {
   )
 }
 
+# A modified propensity score is a vector of numbers between 0 and 1, and
+# bounding it as though it were a weight would bound the wrong quantity without
+# complaint.
 abort_wt_trunc_scores <- function(.weights, call = rlang::caller_env()) {
   abort(
     c(

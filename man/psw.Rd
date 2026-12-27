@@ -176,13 +176,14 @@ are, and sampling-weighted only when both operands are, and it is marked as
 trimmed, truncated, calibrated, or weight-truncated when either operand is.
 The remaining attributes, the \code{stabilization_score}, the records left by a
 modified propensity score, the attributes describing a categorical exposure,
-and the exposure records, are carried by agreement: one only a single operand records carries, and one
-both record with the same value carries. One they record differently is
-dropped, since neither value describes the result, and a warning of class
-\code{propensity_metadata_conflict_warning} names it, once for each attribute
-dropped that way and whatever order the inputs were given in. The rule is
-applied per operation, so an attribute one operation drops for a
-disagreement can be carried again by a later operation whose operands agree.
+and the exposure records, are carried by agreement: one only a single
+operand records carries, and one both record with the same value carries. One
+they record differently is dropped, since neither value describes the
+result, and a warning of class \code{propensity_metadata_conflict_warning} names
+it, once for each attribute dropped that way and whatever order the inputs
+were given in. The rule is applied per operation, so an attribute one
+operation drops for a disagreement can be carried again by a later operation
+whose operands agree.
 Two density records agree when they name the same family with the same
 parameters and the same numerator and residual scale, so weights built the
 same way in two calls agree even though each call builds its own copy of the
@@ -283,10 +284,10 @@ record is absent entirely.
 The result of any of these operations stays a \code{psw} and keeps every other
 attribute, including its stabilized, sampling-weighted, trimmed, truncated,
 and calibrated status, the calibration record, which names a calibration
-curve rather than any unit, the attributes describing a categorical exposure, which name the
-exposure levels rather than the units, and the exposure records, which
-describe the exposure rather than any unit, so all of them mean the same
-thing at any length.
+curve rather than any unit, the attributes describing a categorical
+exposure, which name the exposure levels rather than the units, and the
+exposure records, which describe the exposure rather than any unit, so all of
+them mean the same thing at any length.
 
 Matrix or array subscripts intentionally drop the \code{psw} class and return
 a plain numeric vector via base R linear indexing; this is required so
