@@ -174,8 +174,28 @@
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
       The scores nearly separate the exposure levels.
-      x The multinomial calibration model has no finite coefficients, and the calibrated scores are near 0 or 1.
-      i Weights built from scores this close to 0 or 1 are extreme. Check the scores for levels the model separates, and calibrate out-of-fold predictions.
+      x The multinomial calibration model's negative log-likelihood fell below nnet's absolute tolerance, 1e-4, which only a fit that classifies every unit to its own level reaches, so its coefficients are not identified.
+      i Calibrated scores from such a fit carry no usable information about how the levels overlap. Check the scores for levels the model separates, and calibrate out-of-fold predictions.
+
+# a multinomial fit stopped by separation is reported as separation
+
+    Code
+      out <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+    Condition <propensity_convergence_warning>
+      Warning in `ps_calibrate()`:
+      The scores nearly separate the exposure levels.
+      x The multinomial calibration model's negative log-likelihood fell below nnet's absolute tolerance, 1e-4, which only a fit that classifies every unit to its own level reaches, so its coefficients are not identified.
+      i Calibrated scores from such a fit carry no usable information about how the levels overlap. Check the scores for levels the model separates, and calibrate out-of-fold predictions.
+
+# a calibrated score near 0 or 1 without separation is reported as such
+
+    Code
+      out <- ps_calibrate(scores, exposure, method = "multinomial")
+    Condition <propensity_convergence_warning>
+      Warning in `ps_calibrate()`:
+      A calibrated score lies within 1e-8 of 0 or 1.
+      x 37 calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
+      i Check the scores for levels some units are nearly certain not to receive, and check covariate balance on the weighted sample.
 
 # a ps_calib_matrix of six levels prints the range of its isotonic floors
 
