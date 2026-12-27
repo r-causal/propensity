@@ -174,6 +174,16 @@
       i `ipw()` reads the case weights of `wt_mod` as sampling weights and multiplies every estimating function by them, the numerator model's score among them.
       i Refit `stabilize` with `weights` set to the sampling weights `wt_mod` was fit with, and rebuild the weights from it.
 
+# a numerator model fit to other rows is reported as that
+
+    Code
+      expr
+    Condition <propensity_ipw_numerator_error>
+      Error:
+      ! The model supplied to `stabilize` must be fit to the observations the other models were fit to.
+      x It was fit to data of 495 rows and `wt_mod` to data of 500.
+      i Refit the numerator model on the data the other models were fit to, and rebuild the weights from it.
+
 # dose weights built without the sampling weights are diagnosed
 
     Code

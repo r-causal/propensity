@@ -170,6 +170,16 @@
       x Every unit with a residual from the model supplied to `stabilize` has a sampling weight of zero, so the spread of its residuals would describe no population.
       i A model fit under `na.action = na.exclude` has no residual at the rows it dropped. Fit the numerator model on rows that hold sampling weight.
 
+# a robust dose model reading its weights as inverse variances is refused
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_model_error>
+      Error in `wt_ate()`:
+      ! A <rlm> propensity score model fit with `.sampling_weights` must read them as case weights.
+      x It was fit with `weights` under `wt.method = "inv.var"`, which reads them as inverse variances rather than as case weights.
+      i Refit the model with `wt.method = "case"`.
+
 # weight truncation refuses sampling-weighted weights
 
     Code

@@ -442,7 +442,7 @@ ipw_spec_binary <- function(
   numerator_block <- ipw_binary_numerator_block(
     numerator_mod,
     .data = if (!is.null(.data)) mm_data,
-    ps_weights = ipw_model_prior_weights(ps_mod),
+    ps_weights = ipw_padded_prior_weights(ps_mod),
     call = call
   )
   if (!is.null(numerator_block)) {
@@ -604,9 +604,9 @@ ipw_spec_binary <- function(
 # the joint route, where naming the argument alone would leave a caller with two
 # stabilized components unable to tell which fit is refused.
 #
-# `ps_weights` are the propensity score model's prior weights, which the
-# numerator model's are held to. The joint route passes none, since it refuses
-# case weights on every model it stacks.
+# `ps_weights` are the propensity score model's prior weights, padded to the
+# frame it was given, which the numerator model's are held to. The joint route
+# passes none, since it refuses case weights on every model it stacks.
 ipw_binary_numerator_block <- function(
   numerator_model,
   .data = NULL,
@@ -2251,7 +2251,7 @@ ipw_spec_categorical <- function(
     numerator_mod,
     ps_mod,
     .data = if (!is.null(.data)) mm_data,
-    ps_weights = ipw_model_prior_weights(ps_mod),
+    ps_weights = ipw_padded_prior_weights(ps_mod),
     call = call
   )
   if (!is.null(numerator_block)) {
@@ -2594,7 +2594,7 @@ ipw_spec_continuous <- function(
       numerator_mod,
       ratio$density,
       .data = if (!is.null(.data)) mm_data,
-      ps_weights = ipw_model_prior_weights(ps_mod),
+      ps_weights = ipw_padded_prior_weights(ps_mod),
       call = call
     )
   }

@@ -191,8 +191,9 @@ ipw_continuous_gam_entry <- function(
   # from the record is not the one the fit was made under and nothing in the
   # fitted object says so. The score is the check that no field is.
   #
-  # The tolerance is on the score divided by the number of observations, so it
-  # reads the same at any sample size. The fits this route stacks sit five or
+  # The tolerance is on the score divided by the total prior weight, which is
+  # the number of observations for an unweighted fit, so it reads the same at
+  # any sample size and at any scale of the sampling weights. The fits this route stacks sit five or
   # more orders of magnitude below it, and a floor small enough to move the
   # smoothing parameters in their fourth significant digit already sits above
   # it at the sample size the fixtures use. That last margin is the one thing
@@ -250,9 +251,9 @@ ipw_gam_design <- function(fit) {
 }
 
 # How far a fitted additive model's coefficients sit from the root of the
-# penalized score rebuilt from its record, per observation:
+# penalized score rebuilt from its record, per unit of prior weight:
 #
-#   max |X'W(a - mu(X alpha)) - S_lambda alpha| / n.
+#   max |X'W(a - mu(X alpha)) - S_lambda alpha| / sum(W).
 #
 # The data half is the score this route stacks, read at the fit's own design and
 # response, and the penalty half is the one built from the fit's smoothing
@@ -263,6 +264,15 @@ ipw_gam_design <- function(fit) {
 # The prior weights are the fit's own, which `ipw()` reads as sampling weights
 # and multiplies the score it stacks by, so the score asked about here is the
 # weighted one that score is.
+#
+# The gap is divided by the total of those weights rather than by the number of
+# observations. The weighted score is a sum over the weights, so the rounding a
+# fit leaves in it grows with their scale, and survey weights with a mean in
+# the tens of thousands would put a fit that solved its score to rounding above
+# a tolerance read per observation. Read per unit of weight, the gap is the same
+# at every scale of the weights. Without weights, or with weights of one, the
+# total is the number of observations exactly, so an unweighted fit is read as
+# it was before sampling weights reached this route.
 #
 # The design is the one the entry built, since the score is read at the same
 # basis the psi function multiplies later.
@@ -290,7 +300,7 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
 
       score <- ipw_continuous_link_fns(link)$score
       total <- as.vector(score(alpha, X = X, y = y) %*% weights)
-      max(abs(total - as.vector(penalty %*% alpha))) / length(y)
+      max(abs(total - as.vector(penalty %*% alpha))) / sum(weights)
     },
     error = function(e) NA_real_
   )
@@ -303,14 +313,14 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
 }
 
 # How close to the root of its own penalized score a fitted additive model's
-# coefficients have to sit, per observation, to be stacked. The fits this route
+# coefficients have to sit, per unit of prior weight, to be stacked. The fits this route
 # reads solve their score to rounding and the shapes it refuses miss it by
 # orders of magnitude, so the tolerance is placed between the two with room on
 # both sides rather than at either edge.
 #
 # Room on both sides is not the same as a bright line: what passes is a floor
 # whose effect on the stacked fit is proportionally below the tolerance, which
-# depends on the sample size the gap is read over as well as on the floor.
+# depends on the total weight the gap is read over as well as on the floor.
 ipw_gam_score_tolerance <- 1e-6
 
 # The smoothing parameters of a fitted additive model, one for each penalty
@@ -1080,8 +1090,8 @@ ipw_continuous_ratio_meta <- function(
 # the joint route, where naming the argument alone would leave a caller with two
 # stabilized components unable to tell which fit is refused.
 #
-# `ps_weights` are the propensity score model's prior weights, which the single
-# dose route reads as sampling weights; the numerator model has to be fit with
+# `ps_weights` are the propensity score model's prior weights, padded to the
+# frame it was given, which the single dose route reads as sampling weights; the numerator model has to be fit with
 # the same ones, and the spread its density is read at is then the weighted
 # one, as in `numerator_model_moments()`. The joint route reads none.
 ipw_numerator_model_block <- function(
@@ -1166,7 +1176,7 @@ ipw_numerator_model_block <- function(
 # propensity score model's, padded under `na.exclude` the way its residuals
 # are. `NULL` where the propensity score model carries no sampling weights.
 ipw_numerator_sampling_weights <- function(numerator_model, ps_weights) {
-  if (is.null(ps_weights) || all(ps_weights == 1)) {
+  if (is.null(ps_weights) || all(ps_weights == 1, na.rm = TRUE)) {
     return(NULL)
   }
 
@@ -1287,6 +1297,16 @@ ipw_integrated_fit_design <- function(
 # it is held to are compared value for value, and asking for the one vector
 # keeps that comparison from depending on which multiple was used.
 #
+# The two sets of weights are compared over the frame both models were given,
+# each padded to it the way `na.exclude` pads the model's predictions, and at
+# the rows both kept. A numerator model that reads a covariate the propensity
+# score model does not can drop rows the other kept, and its weights are then
+# the sampling weights of the rows it kept, which is what it should be fit
+# with: those rows have no numerator, so no weight, and leave every model of the
+# stack once the outcome model drops them. Weights over frames of different
+# sizes belong to models of different data, and that is reported first, as
+# such, rather than as weights that disagree.
+#
 # `component` names the component the numerator was built for where there is
 # one to name, which is what the joint route has and the single-treatment routes
 # do not.
@@ -1298,21 +1318,49 @@ check_ipw_numerator_model_weights <- function(
 ) {
   weights <- ipw_model_prior_weights(numerator_model)
   unweighted <- is.null(weights) || all(weights == 1)
-  sampled <- !is.null(ps_weights) && !all(ps_weights == 1)
+  sampled <- !is.null(ps_weights) && !all(ps_weights == 1, na.rm = TRUE)
 
   if (sampled) {
-    same <- !unweighted &&
-      length(weights) == length(ps_weights) &&
-      isTRUE(all.equal(
-        as.double(weights),
-        as.double(ps_weights),
+    labels <- ipw_numerator_labels(component)
+
+    if (!unweighted) {
+      weights <- pad_dropped_rows(numerator_model, as.double(weights))
+      ps_weights <- as.double(ps_weights)
+
+      if (length(weights) != length(ps_weights)) {
+        n_numerator <- length(weights)
+        n_ps <- length(ps_weights)
+        abort(
+          c(
+            paste0(
+              "The model supplied to ",
+              labels$numerator,
+              " must be fit to the observations the other models were fit to."
+            ),
+            x = paste0(
+              "It was fit to data of {n_numerator} row{?s} and ",
+              labels$model,
+              " to data of {n_ps}."
+            ),
+            i = "Refit the numerator model on the data the other models were \
+            fit to, and rebuild the weights from it."
+          ),
+          error_class = "propensity_ipw_numerator_error",
+          call = call
+        )
+      }
+
+      shared <- !is.na(weights) & !is.na(ps_weights)
+      same <- isTRUE(all.equal(
+        weights[shared],
+        ps_weights[shared],
         check.attributes = FALSE
       ))
-    if (same) {
-      return(invisible(TRUE))
+      if (same) {
+        return(invisible(TRUE))
+      }
     }
 
-    labels <- ipw_numerator_labels(component)
     found <- if (unweighted) {
       " was fit without case weights."
     } else {

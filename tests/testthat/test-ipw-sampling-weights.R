@@ -2263,7 +2263,7 @@ test_that("an additive dose is stacked at sampling weights of survey scale", {
   expect_equal(
     scaled$fit$estimates$estimate,
     base$fit$estimates$estimate,
-    tolerance = 1e-6
+    tolerance = 1e-8
   )
   expect_equal(
     scaled$fit$estimates$std.err,
@@ -2295,12 +2295,16 @@ test_that("an additive dose is stacked at sampling weights of survey scale", {
   expect_equal(
     scaled$fit$estimates$estimate,
     base$fit$estimates$estimate,
-    tolerance = 1e-6
+    tolerance = 1e-8
   )
+  # The numerical derivative the standard errors are read off takes a step that
+  # is fixed in absolute terms, and the dose's scale moves the numerator's
+  # spread three orders of magnitude away from it. Doubling the weights alone
+  # moves this standard error in its sixth digit, so it is held to the fifth.
   expect_equal(
     scaled$fit$estimates$std.err,
     base$fit$estimates$std.err,
-    tolerance = 1e-5
+    tolerance = 1e-4
   )
 })
 

@@ -2463,6 +2463,19 @@ ipw_model_prior_weights <- function(fit) {
   fit$weights
 }
 
+# The same prior weights padded to the frame the fit was given, missing at the
+# rows it dropped under `na.exclude`, the way its predictions are. They line up
+# with another model's padded weights wherever the two were fit to one frame,
+# whichever rows each of them dropped. `NULL` for a fit that records none.
+ipw_padded_prior_weights <- function(fit) {
+  weights <- ipw_model_prior_weights(fit)
+  if (is.null(weights)) {
+    return(NULL)
+  }
+
+  pad_dropped_rows(fit, as.double(weights))
+}
+
 # Refuse a propensity score model fit with case weights on a standard error
 # method other than M-estimation. The stacked system reads the case weights as
 # sampling weights and multiplies every estimating function by them. The

@@ -863,12 +863,18 @@ density_scale_estimate <- function(
 # when there are sampling weights. Without them it is the plain mean, computed
 # exactly as it always was, so a caller that passes none reads the number it
 # read before sampling weights existed.
+#
+# A unit of sampling weight zero stands for no one, so it is set aside before
+# the mean rather than multiplied by its weight: a value of it can be infinite,
+# such as the square of a residual far out in the tail, and zero times an
+# infinite value is undefined. This is the rule the t scale's estimator follows.
 sampling_weighted_mean <- function(x, weights = NULL) {
   if (is.null(weights)) {
     return(mean(x, na.rm = TRUE))
   }
 
-  stats::weighted.mean(x, weights, na.rm = TRUE)
+  sampled <- weights != 0
+  stats::weighted.mean(x[sampled], weights[sampled], na.rm = TRUE)
 }
 
 # The moments the marginal density of a continuous exposure is read at: the

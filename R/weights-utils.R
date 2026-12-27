@@ -2031,6 +2031,7 @@ check_model_sampling_weights <- function(
   }
 
   if (model_prior_weights_match(model, sampling_weights)) {
+    check_model_rlm_case_weights(model, call = call)
     return(invisible(NULL))
   }
 
@@ -2042,6 +2043,50 @@ check_model_sampling_weights <- function(
            {.arg .sampling_weights}, so its scores describe another
            population.",
       i = "Refit the model with {.code weights} set to the sampling weights."
+    ),
+    error_class = "propensity_sampling_weights_model_error",
+    call = call
+  )
+}
+
+# A robust fit reads its weights as case weights only under
+# `wt.method = "case"`. Under its default, `"inv.var"`, it reads them as inverse
+# variances, scaling each residual by the root of its weight before the psi
+# function clips it, which solves another equation than the case-weighted one
+# and gives a fit in no population the sampling weights describe, even when the
+# weights are theirs. `ipw()` refuses such a fit for the same reason, so it is
+# refused here too rather than accepted by the weight function and refused only
+# once the weights reach `ipw()`. Weights of one are no weights at all, and the
+# two readings of them agree.
+check_model_rlm_case_weights <- function(model, call = rlang::caller_env()) {
+  if (!inherits(model, "rlm")) {
+    return(invisible(NULL))
+  }
+
+  prior <- ipw_model_prior_weights(model)
+  if (is.null(prior) || all(prior == 1)) {
+    return(invisible(NULL))
+  }
+
+  wt_method <- ipw_rlm_wt_method(model)
+  if (identical(wt_method, "case")) {
+    return(invisible(NULL))
+  }
+
+  found <- if (is.null(wt_method)) {
+    "It was fit with {.arg weights} under a {.arg wt.method} that cannot be
+     read off its call."
+  } else {
+    "It was fit with {.arg weights} under {.code wt.method = \"inv.var\"},
+     which reads them as inverse variances rather than as case weights."
+  }
+
+  abort(
+    c(
+      "A {.cls rlm} propensity score model fit with {.arg .sampling_weights}
+       must read them as case weights.",
+      x = found,
+      i = "Refit the model with {.code wt.method = \"case\"}."
     ),
     error_class = "propensity_sampling_weights_model_error",
     call = call
