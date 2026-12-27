@@ -339,13 +339,18 @@ ipw_contrast_transform <- function(form, mu_hi, mu_lo) {
 # difference is defined everywhere, a log risk ratio needs a positive mean, and
 # a log odds ratio needs a mean strictly inside (0, 1). A mean that is already
 # NA carries no information about the domain and is left to the transform.
-ipw_contrast_defined <- function(form, mu) {
+#
+# `tolerance` widens each bound by that much, for a caller whose mean is a sum
+# of ratios that can land a rounding error to either side of a bound it lies on
+# exactly. A mean within `tolerance` of a bound is then on it, and undefined
+# wherever the bound is.
+ipw_contrast_defined <- function(form, mu, tolerance = 0) {
   switch(
     form,
     rd = TRUE,
     diff = TRUE,
-    "log(rr)" = is.na(mu) || mu > 0,
-    "log(or)" = is.na(mu) || (mu > 0 && mu < 1)
+    "log(rr)" = is.na(mu) || mu > tolerance,
+    "log(or)" = is.na(mu) || (mu > tolerance && mu < 1 - tolerance)
   )
 }
 

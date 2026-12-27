@@ -1084,10 +1084,12 @@ aipw_mestimation <- function(
 
   plugin <- aipw_plugin(spec, call = call)
   mu <- plugin$mu
+  tolerance <- aipw_bound_tolerance(spec$n)
   defined <- vapply(
     spec$contrasts,
     function(form) {
-      ipw_contrast_defined(form, mu[[1]]) && ipw_contrast_defined(form, mu[[2]])
+      ipw_contrast_defined(form, mu[[1]], tolerance) &&
+        ipw_contrast_defined(form, mu[[2]], tolerance)
     },
     logical(1)
   )
@@ -1116,6 +1118,7 @@ aipw_mestimation <- function(
       spec,
       mu,
       spec$contrasts[!defined],
+      tolerance = tolerance,
       call = call
     )
     fit$estimates <- aipw_restore_contrasts(fit$estimates, spec, conf_level)
@@ -1124,28 +1127,39 @@ aipw_mestimation <- function(
   fit
 }
 
+# How far from 0 or 1 an augmented risk over `n` units can land by rounding
+# alone when it lies on the bound exactly. Such a risk is a mean of outcomes
+# that are all events, or none, such as the focal arm of the att or atu whenever
+# its outcome never varies. It is computed as a mean prediction plus a weighted
+# mean of residuals, each a ratio of sums over the rows. A weighted mean over
+# `n` rows of terms of at most unit size carries a rounding error of up to about
+# `n` units in the last place, in a direction set by the order of the rows, and
+# predictions and binary residuals are of at most unit size. Four times that
+# covers both sums, the two divisions, and the addition. A genuine risk that
+# close to a bound has no logit or logarithm distinguishable from that of the
+# bound itself.
+aipw_bound_tolerance <- function(n) {
+  4 * n * .Machine$double.eps
+}
+
 # Report the ratio contrasts an augmented risk outside (0, 1) leaves undefined.
-# `mu` holds the two augmented means, exposed first.
-#
-# A risk within a few units in the last place of 0 or 1 is reported as on the
-# bound. Such a risk is a mean of outcomes that are all events, or none, as the
-# focal arm of the att or atu is whenever its outcome never varies, computed as
-# a ratio of sums that can land a rounding error past the bound; the cause is
-# then the outcomes, not the augmentation.
+# `mu` holds the two augmented means, exposed first. A risk within `tolerance`
+# of 0 or 1 is on that bound, and its cause is then the outcomes, not the
+# augmentation.
 warn_aipw_undefined_contrasts <- function(
   spec,
   mu,
   forms,
+  tolerance = 0,
   call = rlang::caller_env()
 ) {
   levels <- spec$exposure_levels[c(2L, 1L)]
   risk <- unname(mu)
-  bound_tolerance <- 8 * .Machine$double.eps
-  bound <- ifelse(abs(risk - 1) <= bound_tolerance, 1, NA_real_)
-  bound[abs(risk) <= bound_tolerance] <- 0
+  bound <- ifelse(abs(risk - 1) <= tolerance, 1, NA_real_)
+  bound[abs(risk) <= tolerance] <- 0
   excess <- as.character(signif(risk - 1, 3))
   value <- as.character(signif(risk, 3))
-  outside <- !(risk > 0 & risk < 1)
+  outside <- !(risk > tolerance & risk < 1 - tolerance)
   where <- vapply(
     which(outside),
     function(i) aipw_risk_outside(i, risk[[i]], bound[[i]]),
@@ -1188,8 +1202,9 @@ warn_aipw_undefined_contrasts <- function(
 # Where the `i`th augmented risk lies outside (0, 1), as a line of the warning
 # that reads `levels`, `excess`, and `value` from the warning's own frame. A
 # risk on a bound, `bound` being 0 or 1 or else missing, is reported as that
-# bound. A risk above 1 is reported by how far it exceeds 1, since a value such
-# as 1.00117 rounds to 1 at the precision a message reports.
+# bound. A risk off both bounds is above 1 or below 0. One above 1 is reported
+# by how far it exceeds 1, since a value such as 1.00117 rounds to 1 at the
+# precision a message reports.
 aipw_risk_outside <- function(i, risk, bound) {
   at <- paste0(
     "The augmented risk at exposure level {.val {levels[[",
@@ -1202,10 +1217,7 @@ aipw_risk_outside <- function(i, risk, bound) {
   if (risk > 1) {
     return(paste0(at, " exceeds 1 by {excess[[", i, "]]}, outside (0, 1)."))
   }
-  if (risk < 0) {
-    return(paste0(at, " is {value[[", i, "]]}, below 0 and outside (0, 1)."))
-  }
-  paste0(at, " is {value[[", i, "]]}, on the boundary of (0, 1).")
+  paste0(at, " is {value[[", i, "]]}, below 0 and outside (0, 1).")
 }
 
 # Put the contrasts the solve left out back into the estimates table as rows
