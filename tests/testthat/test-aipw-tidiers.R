@@ -279,6 +279,26 @@ test_that("augment() refuses a frame it cannot carry the fit's columns on", {
   expect_error(augment(res, newdata = fx$dat), class = "rlib_error_dots")
 })
 
+test_that("weights() and model.frame() read the unweighted outcome model", {
+  fx <- aipw_tidiers_fixture()
+
+  res <- aipw(fx$ps_mod, fx$out_lin)
+  expect_null(stats::weights(res))
+  expect_named(stats::model.frame(res), c("y", "z", "x1", "x2"))
+  expect_equal(
+    as.list(stats::model.frame(res)),
+    as.list(stats::model.frame(fx$out_lin)),
+    ignore_attr = TRUE
+  )
+
+  # An outcome model fit with unit weights reports them, and its frame is read
+  # without the column that records them.
+  unit <- lm(y ~ z * (x1 + x2), data = fx$dat, weights = rep(1, nrow(fx$dat)))
+  res_unit <- aipw(fx$ps_mod, unit)
+  expect_identical(unname(stats::weights(res_unit)), rep(1, nrow(fx$dat)))
+  expect_named(stats::model.frame(res_unit), c("y", "z", "x1", "x2"))
+})
+
 test_that("augment() names the predictions by the exposure's levels", {
   dat <- aipw_sim_data()
   dat$arm <- factor(ifelse(dat$z == 1, "treated", "control"))
