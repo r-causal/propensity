@@ -488,6 +488,51 @@ so for a longitudinal analysis, fit the censoring model over the risk set at
 each time and multiply the probabilities of remaining uncensored over the
 follow-up before taking the reciprocal.
 
+### Sampling weights
+
+Data from a survey often come with sampling weights, which say how many units
+of the population each sampled unit stands for. To estimate an effect in that
+population rather than in the sample, fit the propensity score model with the
+sampling weights as case weights, and pass the same vector to the weight
+function as `.sampling_weights`:
+
+```{r sampling-weights}
+set.seed(21)
+dat$s <- exp(0.5 * dat$x1 + rnorm(n, sd = 0.3))
+
+ps_sw <- glm(z ~ x1 + x2, data = dat, family = quasibinomial(), weights = s)
+wts_sw <- wt_ate(ps_sw, .sampling_weights = dat$s)
+is_sampling_weighted(wts_sw)
+
+out_sw <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts_sw)
+ipw(ps_sw, out_sw)
+```
+
+The weights returned are the balancing weights times the sampling weights, so
+they are the weights to fit the outcome model with. WeightIt differs here: its
+`$weights` exclude its `s.weights`, and the comparable quantity there is
+`$weights * $s.weights`. `ipw()` reads the sampling weights back off the
+propensity score model, so they are not passed to it again, and it multiplies
+every estimating function by them. Its standard errors treat the sampling
+weights as fixed and known. They do not account for the strata, clusters, or
+finite-population corrections of a survey design; for a design-based
+variance, use the survey package.
+
+Survey weights often have a mean in the thousands, which can make the
+iterations of `glm()` diverge. Dividing the sampling weights by their mean
+before fitting, and passing the same rescaled vector to `.sampling_weights`,
+avoids that and changes no estimate or standard error.
+
+Not everything takes sampling weights yet. `wt_trunc()`,
+`wt_trunc_sensitivity()`, and `wt_joint()` refuse weights built with them. A
+kernel density (`dens_kernel()`) refuses them, and so does `ipw()` for joint
+treatments and for `se_method = "linearization"` or `"robust"`. `ps_trim()`,
+`ps_trunc()`, `ps_calibrate()`, and `ps_refit()` take no `.sampling_weights`:
+their bounds and calibrations are computed in the sample, and `ps_refit()`
+keeps whatever case weights the model was fit with. The weight functions accept
+`.sampling_weights` for the scores these return. See **Sampling weights** in
+`?wt_ate` and `?ipw` for the details.
+
 ### Learning more
 
 See the function reference for details:
