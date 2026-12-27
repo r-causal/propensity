@@ -125,3 +125,13 @@
       x No unit with a complete row of scores takes levels "c" and "d".
       i Drop levels the exposure never takes, or use "temperature", which fits one parameter for every level.
 
+# isotonic calibration refuses an exposure level no fitted unit takes
+
+    Code
+      expr
+    Condition <propensity_categorical_levels_error>
+      Error in `ps_calibrate()`:
+      ! Method "isoreg" needs a unit in every exposure level.
+      x No unit with a complete row of scores takes level "d".
+      i Drop levels the exposure never takes, or use "temperature", which fits one parameter for every level.
+

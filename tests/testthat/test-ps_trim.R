@@ -3814,3 +3814,35 @@ test_that("ps_trim() trims a truncated score matrix without its truncation recor
     ps_trim(plain, lower = 0.12, .exposure = exposure)
   )
 })
+
+# Each modification replaces the record of the one before, so a trim of a
+# truncation of a trim carries the last trim's record and nothing else.
+test_that("ps_trim() of a truncated trim of a score matrix keeps only the last trim's record", {
+  withr::local_seed(45)
+  exposure <- factor(sample(c("a", "b", "c"), 60, replace = TRUE))
+  scores <- matrix(runif(180, 0.05, 1), ncol = 3)
+  scores <- scores / rowSums(scores)
+  colnames(scores) <- levels(exposure)
+
+  first_trim <- ps_trim(scores, lower = 0.08, .exposure = exposure)
+  truncated <- ps_trunc(first_trim, lower = 0.1, .exposure = exposure)
+  trimmed <- ps_trim(truncated, lower = 0.12, .exposure = exposure)
+
+  expect_s3_class(
+    trimmed,
+    c("ps_trim_matrix", "ps_trim", "matrix"),
+    exact = TRUE
+  )
+  expect_setequal(
+    setdiff(names(attributes(trimmed)), c("dim", "dimnames", "class")),
+    "ps_trim_meta"
+  )
+  expect_false(is_ps_truncated(trimmed))
+  expect_null(ps_trim_meta(trimmed)$calibrated)
+  plain <- unclass(truncated)
+  attr(plain, "ps_trunc_meta") <- NULL
+  expect_identical(
+    trimmed,
+    ps_trim(plain, lower = 0.12, .exposure = exposure)
+  )
+})

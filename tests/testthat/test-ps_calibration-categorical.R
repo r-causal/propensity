@@ -332,16 +332,6 @@ test_that("a calibrated score matrix is not calibrated again", {
   )
 })
 
-# This method is accepted by the argument check and not yet computed.
-test_that("the isotonic matrix method is not yet available", {
-  fx <- calib_matrix_data()
-
-  expect_error(
-    ps_calibrate(fx$scores, fx$exposure, method = "isoreg"),
-    class = "propensity_not_implemented_error"
-  )
-})
-
 # The refusal is caught by class as well as by the call it names, so a refusal
 # raised elsewhere, under another class, does not pass for it.
 calib_refusal <- function(expr) {
@@ -857,6 +847,18 @@ test_that("a data frame of calibrated weights is not read as calibrated scores",
     frame_as_score_matrix(frame),
     as.matrix(frame)
   )
+  expect_error(
+    ps_trim(frame, .exposure = fx$exposure),
+    class = "propensity_matrix_sum_error"
+  )
+  expect_error(
+    ps_trunc(frame, .exposure = fx$exposure),
+    class = "propensity_matrix_sum_error"
+  )
+  expect_error(
+    ps_calibrate(frame, fx$exposure),
+    class = "propensity_matrix_sum_error"
+  )
 })
 
 # Multinomial calibration -----------------------------------------------------
@@ -1106,4 +1108,225 @@ test_that("multinomial calibration refuses an exposure level no fitted unit take
     exposure,
     method = "multinomial"
   ))
+})
+
+# Isotonic calibration --------------------------------------------------------
+
+# The reference implementation of the validation study that chose the matrix
+# methods, written with `stats::isoreg()` rather than the package's own
+# pool-adjacent-violators code. Each column is fit by isotonic regression of
+# the indicator of its level on its scores, and read as a step function that
+# takes the value of the block whose left end is the largest fitted score at or
+# below the score read, clamped at both ends. Each column is then floored at
+# the smallest value it takes among units of its level, and the rows are
+# renormalized. `fit_rows` selects the units the fit reads; every row is read.
+calib_isoreg_oracle <- function(scores, exposure, fit_rows = NULL) {
+  if (is.null(fit_rows)) {
+    fit_rows <- !is.na(exposure)
+  }
+  k <- ncol(scores)
+  arm <- as.integer(exposure)
+  pav_fit <- function(x, y) {
+    o <- order(x)
+    fit <- stats::isoreg(x[o], y[o])
+    list(x = x[o], yf = fit$yf)
+  }
+  pav_predict <- function(fit, xn) {
+    i <- findInterval(xn, fit$x, left.open = FALSE)
+    i[i < 1] <- 1
+    fit$yf[i]
+  }
+  fits <- lapply(seq_len(k), function(j) {
+    pav_fit(scores[fit_rows, j], as.numeric(arm[fit_rows] == j))
+  })
+  unfloored <- sapply(seq_len(k), function(j) {
+    pav_predict(fits[[j]], scores[, j])
+  })
+  floors <- vapply(
+    seq_len(k),
+    function(j) min(unfloored[fit_rows & arm == j, j]),
+    numeric(1)
+  )
+  floored <- sweep(unfloored, 2, floors, pmax)
+
+  list(
+    scores = floored / rowSums(floored),
+    unfloored = unfloored,
+    floors = floors
+  )
+}
+
+test_that("isotonic calibration returns a ps_calib_matrix with its floors", {
+  fx <- calib_matrix_data(scale = 1.5)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+
+  expect_s3_class(
+    calibrated,
+    c("ps_calib_matrix", "ps_calib", "matrix"),
+    exact = TRUE
+  )
+  expect_identical(colnames(calibrated), levels(fx$exposure))
+  meta <- ps_calib_meta(calibrated)
+  expect_identical(meta$method, "isoreg")
+  expect_identical(names(meta$floors), levels(fx$exposure))
+  expect_true(all(meta$floors > 0))
+  expect_true(meta$is_matrix)
+  expect_identical(meta$n_obs, nrow(fx$scores))
+  expect_true(is_ps_calibrated(calibrated))
+})
+
+test_that("isotonic calibration matches the reference implementation", {
+  fx <- calib_matrix_data(n = 500, scale = 1.5, seed = 20251227)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+  oracle <- calib_isoreg_oracle(fx$scores, fx$exposure)
+
+  expect_equal(
+    unname(calib_values(calibrated)),
+    unname(oracle$scores),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    unname(ps_calib_meta(calibrated)$floors),
+    oracle$floors,
+    tolerance = 1e-12
+  )
+})
+
+# The lowest block of a column's step function holds no unit of that column's
+# level whenever the lowest scores of the column belong to other levels, and
+# its value is then 0. The floor lifts it to a positive score.
+test_that("isotonic calibration floors each column before renormalizing the rows", {
+  fx <- calib_matrix_data(scale = 2)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+  oracle <- calib_isoreg_oracle(fx$scores, fx$exposure)
+  values <- calib_values(calibrated)
+
+  expect_true(any(oracle$unfloored == 0))
+  expect_true(all(ps_calib_meta(calibrated)$floors > 0))
+  expect_true(all(values > 0 & values < 1))
+  expect_true(all(abs(rowSums(values) - 1) < 1e-6))
+
+  floors <- ps_calib_meta(calibrated)$floors
+  lifted <- which(oracle$unfloored == 0, arr.ind = TRUE)
+  floored <- sweep(oracle$unfloored, 2, floors, pmax)
+  expect_equal(
+    values[lifted],
+    unname(floors[lifted[, "col"]] / rowSums(floored)[lifted[, "row"]]),
+    tolerance = 1e-12
+  )
+})
+
+# Tied scores fall in the same block of the step function, so units with the
+# same row of scores come back with the same calibrated row.
+test_that("isotonic calibration reads tied scores as one value", {
+  fx <- calib_matrix_data(n = 400, scale = 1.5)
+  scores <- round(fx$scores, 1)
+  scores[, "c"] <- 1 - scores[, "a"] - scores[, "b"]
+  keep <- scores[, "c"] >= 0
+  scores <- scores[keep, ]
+  exposure <- fx$exposure[keep]
+
+  calibrated <- ps_calibrate(scores, exposure, method = "isoreg")
+  values <- calib_values(calibrated)
+
+  expect_equal(
+    unname(values),
+    unname(calib_isoreg_oracle(scores, exposure)$scores),
+    tolerance = 1e-12
+  )
+  row_key <- apply(scores, 1, paste, collapse = "/")
+  expect_lt(length(unique(row_key)), length(row_key))
+  for (key in unique(row_key[duplicated(row_key)])) {
+    same <- values[row_key == key, , drop = FALSE]
+    expect_equal(
+      same,
+      same[rep(1, nrow(same)), , drop = FALSE],
+      tolerance = 1e-12,
+      ignore_attr = TRUE
+    )
+  }
+  expect_true(all(abs(rowSums(values) - 1) < 1e-6))
+  expect_true(all(values > 0 & values < 1))
+})
+
+# Unlike binary isotonic calibration, which reads each unit from the fit for
+# the group it belongs to, the matrix method reads every column for every unit,
+# so a complete row whose exposure is missing is read off the step functions
+# and returned as a full row.
+test_that("isotonic calibration fits on complete rows with an observed exposure and maps every complete row", {
+  fx <- calib_matrix_data(scale = 1.5)
+  scores <- fx$scores
+  scores[3, 2] <- NA
+  scores[7, ] <- NA
+  exposure <- fx$exposure
+  exposure[c(2, 9)] <- NA
+
+  calibrated <- ps_calibrate(scores, exposure, method = "isoreg")
+  values <- calib_values(calibrated)
+
+  expect_true(all(is.na(values[c(3, 7), ])))
+  expect_false(anyNA(values[-c(3, 7), ]))
+
+  fit_rows <- !seq_len(nrow(scores)) %in% c(2, 3, 7, 9)
+  oracle <- calib_isoreg_oracle(fx$scores, fx$exposure, fit_rows)
+  expect_equal(
+    unname(values[-c(3, 7), ]),
+    unname(oracle$scores[-c(3, 7), ]),
+    tolerance = 1e-12
+  )
+})
+
+test_that("a data frame of scores is calibrated by isotonic regression as its matrix is", {
+  fx <- calib_matrix_data(scale = 1.5)
+
+  expect_identical(
+    ps_calibrate(as.data.frame(fx$scores), fx$exposure, method = "isoreg"),
+    ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+  )
+})
+
+test_that("weights from an isotonic calibration are calibrated weights", {
+  fx <- calib_matrix_data(scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+
+  weights <- wt_ate(calibrated, .exposure = fx$exposure)
+
+  expect_true(is_ps_calibrated(weights))
+  expect_identical(estimand(weights), "ate; calibrated")
+  expect_equal(
+    as.numeric(weights),
+    as.numeric(wt_ate(calib_values(calibrated), .exposure = fx$exposure)),
+    tolerance = 1e-12
+  )
+})
+
+test_that("a ps_calib_matrix prints its isotonic floors", {
+  fx <- calib_matrix_data(scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+
+  expect_snapshot(print(calibrated, n = 2))
+})
+
+# A level no unit in the fit takes has an indicator that is never 1, so its
+# column has no fit and no floor.
+test_that("isotonic calibration refuses an exposure level no fitted unit takes", {
+  fx <- calib_matrix_data(scale = 1.5)
+  exposure <- factor(as.character(fx$exposure), levels = c("a", "b", "c", "d"))
+  scores <- cbind(fx$scores * 0.9, d = 0.1)
+
+  expect_error(
+    ps_calibrate(scores, exposure, method = "isoreg"),
+    class = "propensity_categorical_levels_error"
+  )
+  expect_propensity_error(ps_calibrate(scores, exposure, method = "isoreg"))
+
+  exposure[scores[, "a"] > 0] <- NA
+  exposure[1:3] <- c("a", "b", "c")
+  expect_error(
+    ps_calibrate(scores, exposure, method = "isoreg"),
+    class = "propensity_categorical_levels_error"
+  )
 })
