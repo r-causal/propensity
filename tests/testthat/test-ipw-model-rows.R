@@ -1342,3 +1342,95 @@ test_that("M-estimation never solves on placeholder counterfactual designs", {
     "placeholder"
   )
 })
+
+test_that("a dose standardized with scale() is read as its vector", {
+  withr::local_seed(5)
+  n <- 400
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  d$a <- 0.5 * d$x + rnorm(n)
+  d$y <- rnorm(n, 0.4 * d$a + 0.5 * d$x)
+  d$a <- scale(d$a)
+  plain <- d
+  plain$a <- as.numeric(d$a)
+  ps_plain <- lm(a ~ x + v, data = plain)
+  plain$w <- wt_ate(ps_plain)
+  reference <- ipw(ps_plain, lm(y ~ a, data = plain, weights = w))$estimates
+
+  ps_mod <- lm(a ~ x + v, data = d)
+  d$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ a, data = d, weights = w)
+  for (supplied in list(NULL, d)) {
+    res <- expect_no_error(ipw(ps_mod, outcome_mod, .data = supplied))
+    expect_equal(res$estimates$estimate, reference$estimate, tolerance = 1e-10)
+    expect_equal(res$estimates$std.err, reference$std.err, tolerance = 1e-8)
+  }
+})
+
+test_that("a categorical treatment coded as numbers pairs its levels on every route", {
+  skip_if_not_installed("nnet")
+  withr::local_seed(11)
+  n <- 400
+  dg <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  g <- sample(0:2, n, TRUE, prob = c(0.4, 0.3, 0.3))
+  dg$g <- g
+  dg$y <- rnorm(n, 0.5 * g + dg$x)
+  ps_mod <- nnet::multinom(g ~ x + v, data = dg, trace = FALSE)
+  dg$w <- wt_ate(ps_mod)
+  w <- as.numeric(dg$w)
+  truth <- vapply(
+    0:2,
+    function(k) weighted.mean(dg$y[g == k], w[g == k]),
+    numeric(1)
+  )
+  outcome_on <- function(coding) {
+    do <- dg
+    do$g <- coding
+    lm(y ~ g, data = do, weights = w)
+  }
+
+  # The same labels on the same arms: each mean is its arm's weighted mean.
+  for (supplied in list(NULL, dg)) {
+    res <- ipw(ps_mod, outcome_on(factor(g)), .data = supplied)
+    means <- res$estimates[res$estimates$effect == "mean", ]
+    expect_equal(
+      means$estimate,
+      truth[match(means$contrast, c("0", "1", "2"))],
+      tolerance = 1e-6
+    )
+  }
+
+  # The labels given to other arms: three values, but no dose, so the levels
+  # are paired and the pair refused, with or without `.data`.
+  for (supplied in list(NULL, dg)) {
+    expect_error(
+      ipw(ps_mod, outcome_on(factor((g + 1) %% 3)), .data = supplied),
+      class = "propensity_ipw_rows_mismatch_error"
+    )
+  }
+})
+
+test_that("a pairing refusal names the fit and the condition", {
+  x <- c(0, 1, 0, 1)
+  expect_match(
+    rows_exposure_pairing(list(0, 1, 0, 1), x)$problem,
+    "wt_mod"
+  )
+  expect_match(
+    rows_exposure_pairing(x, list(0, 1, 0, 1))$problem,
+    "outcome_mod"
+  )
+  expect_match(
+    rows_exposure_pairing(x, matrix(c(x, x), ncol = 2))$problem,
+    "matrix"
+  )
+  expect_match(rows_exposure_pairing(x, c(x, 0))$problem, "4 rows .* 5")
+  missing_y <- x
+  missing_y[1] <- NA
+  expect_match(
+    rows_exposure_pairing(x, missing_y)$problem,
+    "missing in .*outcome_mod"
+  )
+
+  # A one-column matrix is its vector.
+  expect_true(rows_exposure_pairing(x, matrix(x, ncol = 1))$accepted)
+})
