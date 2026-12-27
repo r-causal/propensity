@@ -440,9 +440,10 @@ which under \code{na.action = na.exclude} includes the rows it dropped. \code{NU
 the default, builds weights for the sample itself. See \strong{Sampling weights}
 in Details.
 
-Every value must be finite and not negative, none may be missing, and they
-may not all be zero; anything else, including a vector of another length
-or a matrix of more than one column, is refused with an error of class
+Every value must be finite and not negative, and none may be missing.
+Among the units with an observed exposure they may not all be zero. Any
+other input, including a vector of another length or a matrix of more than
+one column, is refused with an error of class
 \code{propensity_sampling_weights_error}. A zero is allowed and gives that unit
 a weight of zero. Sampling weights for a continuous exposure are refused
 with an error of class \code{propensity_sampling_weights_unsupported_error}.

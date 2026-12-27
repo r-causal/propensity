@@ -1787,7 +1787,10 @@ check_sampling_weights <- function(
     )
   }
 
-  if (all(s[!is.na(.exposure)] == 0)) {
+  # With no exposure observed there is no unit to read, and the weight
+  # functions report that case as they do without sampling weights.
+  observed <- !is.na(.exposure)
+  if (any(observed) && all(s[observed] == 0)) {
     abort(
       c(
         "{.arg .sampling_weights} must not all be zero.",
