@@ -97,14 +97,18 @@ test_that("ipw() refuses an outcome model fit to the rows in another order", {
 
 test_that("ipw() refuses a .data whose covariates the outcome model was not fit to", {
   dat <- model_rows_data()
+  dat$v <- withr::with_seed(5, rnorm(nrow(dat)))
   ps_mod <- model_rows_ps(dat, "binary")
   w <- model_rows_weights(ps_mod, "binary")
-  outcome_mod <- lm(y ~ z + x1, data = dat, weights = w)
+  outcome_mod <- lm(y ~ z + v, data = dat, weights = w)
 
-  # The outcome matches row by row, but the covariate the outcome model reads
-  # does not, so the predictions rebuilt from `.data` are not the fitted ones.
+  # The outcome matches row by row, but a covariate only the outcome model reads
+  # does not, so the weights rebuilt from `.data` agree with the fit's and the
+  # predictions rebuilt from it are not the fitted ones. A covariate the
+  # propensity score model reads as well moves the rebuilt weights, and is
+  # reported as the weight problem it then is.
   moved <- dat
-  moved$x1 <- withr::with_seed(3, sample(moved$x1))
+  moved$v <- withr::with_seed(3, sample(moved$v))
   expect_error(
     ipw(ps_mod, outcome_mod, .data = moved),
     class = "propensity_ipw_data_mismatch_error"
