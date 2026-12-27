@@ -825,6 +825,172 @@ augment.ipw <- function(x, data = NULL, ...) {
   tibble::as_tibble(columns, .name_repair = "minimal")
 }
 
+#' Augment an augmented inverse probability weighted result
+#'
+#' @description
+#' `augment()` on an [aipw()] result works per observation, as it does on an
+#' [ipw()] result: the data the result was produced from, carried through in
+#' full, with the quantities the augmented estimator averages attached as
+#' dot-prefixed columns. Nothing is dropped and no column of the source frame
+#' is changed.
+#'
+#' The columns are the terms of the estimator itself. For each exposure level
+#' `a`, the counterfactual mean is the outcome model's prediction under `a`
+#' averaged over the tilt, plus its residuals among the units observed at `a`
+#' averaged with the arm weights:
+#'
+#' \preformatted{
+#' mu_a = weighted.mean(.fitted_a, .tilt) +
+#'   weighted.mean(.resid[exposure == a], .weights[exposure == a])
+#' }
+#'
+#' so the means [aipw()] reports can be rebuilt from the returned frame. The
+#' tilt and the arm weights are those the estimand defines, described in
+#' [aipw()]: the tilt is 1 for every unit under the `"ate"`, the focal arm's
+#' indicator under the `"att"` and `"atu"`, and the tilting function of the
+#' propensity score under the `"ato"`, `"atm"`, and `"entropy"`, and each
+#' unit's arm weight is the weight [wt_ate()] or its counterpart for the
+#' estimand gives it.
+#'
+#' Every column is read from the two models the result holds, so they describe
+#' the fit rather than the frame they are attached to, and `data` says which
+#' frame to carry them on, as it does for an [ipw()] result. The checks are that
+#' method's, less the one that refuses an outcome model fit without weights,
+#' which an augmented estimator's outcome model always is: the two models must
+#' describe the same observations, a supplied frame must have a row for each of
+#' them, and a frame that already holds a column this call adds is refused.
+#'
+#' @param x An `aipw` object, as returned by [aipw()].
+#' @param data A data frame with one row for each observation the fit used, or
+#'   `NULL`, the default, to use the outcome model's own model frame. A
+#'   `(weights)` column in that frame, which an outcome model fit with unit
+#'   weights records, is left out of it.
+#' @param ... These dots are for future extensions and must be empty.
+#'
+#' @return A [tibble][tibble::tibble] with one row per observation, holding
+#' every column of the source frame in its own order followed by:
+#' \describe{
+#'   \item{`.propensity`}{The propensity score, the probability of exposure
+#'     the propensity score model predicts.}
+#'   \item{`.tilt`}{The tilt, the weight that defines the estimand's target
+#'     population, over which the predictions are averaged.}
+#'   \item{`.weights`}{The arm weight, with which the unit's residual is
+#'     averaged among the units observed at its own exposure level, as a
+#'     [psw()] vector recording the estimand.}
+#'   \item{`.fitted_<level>`}{The outcome model's prediction with the exposure
+#'     set to each level, on the response scale, one column per level, the
+#'     reference level first.}
+#'   \item{`.fitted`}{The outcome model's fitted values, the prediction at the
+#'     level each unit was observed at.}
+#'   \item{`.resid`}{The observed outcome less `.fitted`. Present only when the
+#'     source frame holds the outcome the model was fit on, which the default
+#'     frame always does.}
+#' }
+#'
+#' @examples
+#' set.seed(1)
+#' n <- 200
+#' x1 <- rnorm(n)
+#' z <- rbinom(n, 1, plogis(0.5 * x1))
+#' y <- 1 + 2 * z + x1 + rnorm(n)
+#' dat <- data.frame(x1, z, y)
+#'
+#' ps_mod <- glm(z ~ x1, family = binomial(), data = dat)
+#' outcome_mod <- lm(y ~ z * x1, data = dat)
+#' result <- aipw(ps_mod, outcome_mod, estimand = "att")
+#'
+#' aug <- augment(result)
+#' aug
+#'
+#' # The counterfactual mean under exposure, rebuilt from the columns
+#' with(
+#'   aug,
+#'   weighted.mean(.fitted_1, .tilt) +
+#'     weighted.mean(.resid[z == 1], .weights[z == 1])
+#' )
+#'
+#' @seealso [aipw()] for the estimator, [`augment()`][augment.ipw()] for the
+#'   same columns of an [ipw()] result, and [`tidy()`][tidy.ipw()] and
+#'   [`glance()`][glance.ipw()], which read an augmented result as they read an
+#'   [ipw()] one.
+#'
+#' @exportS3Method generics::augment aipw
+augment.aipw <- function(x, data = NULL, ...) {
+  rlang::check_dots_empty()
+
+  outcome_frame <- stats::model.frame(x$outcome_mod)
+
+  supplied <- !is.null(data)
+  if (supplied) {
+    assert_class(data, "data.frame")
+  } else {
+    # An outcome model fit with unit weights records them in its frame. They
+    # are no part of the estimator, which weights nothing in that model.
+    data <- outcome_frame[names(outcome_frame) != "(weights)"]
+  }
+
+  fitted <- unname(stats::predict(x$outcome_mod, type = "response"))
+  check_augment_alignment(
+    x$wt_mod,
+    augment_propensity_columns(x$wt_mod),
+    fitted,
+    outcome_frame
+  )
+
+  if (supplied) {
+    check_augment_rows(data, nrow(outcome_frame))
+  }
+
+  # The spec the stack was solved from, rebuilt from the fits, so that every
+  # column is the quantity the stack used rather than a second computation of
+  # it.
+  spec <- aipw_spec_binary(x$wt_mod, x$outcome_mod, estimand = x$estimand)
+  units <- augment_aipw_columns(spec)
+
+  response <- names(outcome_frame)[[
+    attr(stats::terms(x$outcome_mod), "response")
+  ]]
+  resid <- response %in% names(data)
+
+  check_augment_columns(
+    data,
+    c(names(units), ".fitted", if (resid) ".resid"),
+    supplied = supplied
+  )
+
+  columns <- c(as.list(data), units, list(.fitted = fitted))
+  if (resid) {
+    columns$.resid <- ipw_outcome_numeric(data[[response]]) - fitted
+  }
+
+  tibble::as_tibble(columns, .name_repair = "minimal")
+}
+
+# The per-unit terms of the augmented estimator, as the columns `augment()`
+# adds: the propensity score, the tilt, the arm weight of the unit's own arm,
+# and the predictions under each level, reference first. A unit is observed in
+# one arm, so its two arm weights reduce to the one of that arm. The tilt of the
+# ate is the constant one the stack leaves implicit.
+augment_aipw_columns <- function(spec) {
+  parts <- aipw_unit_parts(spec)
+  arms <- parts$arms
+  tilt <- if (is.null(arms$tilt)) rep(1, length(parts$e)) else arms$tilt
+
+  predictions <- rlang::set_names(
+    list(parts$m0, parts$m1),
+    paste0(".fitted_", spec$exposure_levels)
+  )
+
+  c(
+    list(
+      .propensity = parts$e,
+      .tilt = tilt,
+      .weights = psw(arms$w1 + arms$w0, estimand = spec$estimand)
+    ),
+    predictions
+  )
+}
+
 # The propensity score of each observation, as the columns it takes to hold it.
 # A binary or continuous exposure has one number per observation and so one
 # column; a categorical exposure has a probability for every level, and each

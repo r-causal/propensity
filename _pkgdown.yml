@@ -74,6 +74,7 @@ reference:
   - tidy.ipw
   - glance.ipw
   - augment.ipw
+  - augment.aipw
   - tidy.ipw_pooled
   - glance.ipw_pooled
 - title: Re-exports

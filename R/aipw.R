@@ -117,8 +117,10 @@
 #'   with `estimates` holding the counterfactual mean at each exposure level
 #'   followed by the contrasts. It answers to the accessors an [ipw()] result
 #'   answers to, such as `coef()`, `vcov()`, `confint()`, `tidy()`, and
-#'   `glance()`, with the exception of `augment()`, which does not yet read an
-#'   augmented result.
+#'   `glance()`, and [pool_ipw()] pools a list of them into an `aipw_pooled`
+#'   result. [`augment()`][augment.aipw()] reports the propensity score, the
+#'   tilt, the arm weight, and the outcome model's predictions under each
+#'   exposure level for every unit.
 #'
 #' @section Errors:
 #' An outcome model fit with weights other than 1 errors with class
@@ -911,10 +913,12 @@ aipw_binary_arms <- function(estimand) {
   }
 }
 
-# The plug-in solution of the augmented stack, from the fitted models alone: the
-# standardized predictions `nu`, the weighted residual means `delta`, and the
-# augmented means `mu` that are their sums, each exposed first.
-aipw_plugin <- function(spec, call = rlang::caller_env()) {
+# The per-unit quantities of the augmented stack at the fitted models: the
+# propensity score `e`, the 0/1 exposure `z`, the outcome `y`, the estimand's
+# tilt and arm weights, and the outcome model's predictions with the exposure
+# set to each level, `m1` and `m0`. The plug-in solution below averages them,
+# and `augment()` reports them unit by unit, so both read the same numbers.
+aipw_unit_parts <- function(spec, call = rlang::caller_env()) {
   inv_ps <- ipw_inv_link(spec$ps$link, call = call)
   e <- inv_ps(as.vector(spec$ps$X %*% spec$ps$coefs))
 
@@ -925,11 +929,26 @@ aipw_plugin <- function(spec, call = rlang::caller_env()) {
 
   beta <- spec$outcome$coefs
   inv_out <- ipw_inv_link(spec$outcome$link, call = call)
-  m1 <- inv_out(as.vector(spec$outcome$X_counterfactual$X1 %*% beta))
-  m0 <- inv_out(as.vector(spec$outcome$X_counterfactual$X0 %*% beta))
-  y <- spec$outcome$y
 
-  arms <- aipw_binary_arms(spec$estimand)(e, spec$exposure)
+  list(
+    e = e,
+    z = spec$exposure,
+    y = spec$outcome$y,
+    arms = aipw_binary_arms(spec$estimand)(e, spec$exposure),
+    m1 = inv_out(as.vector(spec$outcome$X_counterfactual$X1 %*% beta)),
+    m0 = inv_out(as.vector(spec$outcome$X_counterfactual$X0 %*% beta))
+  )
+}
+
+# The plug-in solution of the augmented stack, from the fitted models alone: the
+# standardized predictions `nu`, the weighted residual means `delta`, and the
+# augmented means `mu` that are their sums, each exposed first.
+aipw_plugin <- function(spec, call = rlang::caller_env()) {
+  parts <- aipw_unit_parts(spec, call = call)
+  m1 <- parts$m1
+  m0 <- parts$m0
+  y <- parts$y
+  arms <- parts$arms
   h <- arms$tilt
 
   nu <- if (is.null(h)) {
@@ -1127,17 +1146,17 @@ aipw_mestimation <- function(
   fit
 }
 
-# How far from 0 or 1 an augmented risk over `n` units can land by rounding
-# alone when it lies on the bound exactly. Such a risk is a mean of outcomes
-# that are all events, or none, such as the focal arm of the att or atu whenever
-# its outcome never varies. It is computed as a mean prediction plus a weighted
-# mean of residuals, each a ratio of sums over the rows. A weighted mean over
-# `n` rows of terms of at most unit size carries a rounding error of up to about
-# `n` units in the last place, in a direction set by the order of the rows, and
-# predictions and binary residuals are of at most unit size. Four times that
-# covers both sums, the two divisions, and the addition. A genuine risk that
-# close to a bound has no logit or logarithm distinguishable from that of the
-# bound itself.
+# How far from 0 or 1 rounding alone can carry an augmented risk over `n` rows.
+# The risk is a mean prediction plus a weighted mean of residuals, each a ratio
+# of sums over the rows, and every term of both sums is at most 1 in size,
+# predictions and binary residuals alike. A weighted mean of `n` such terms
+# carries an absolute rounding error of up to about `n` times the machine
+# epsilon, in a direction the order of the rows sets, and four times that
+# covers the two sums, the two divisions, and the addition. A risk that lies on
+# a bound exactly, such as that of the focal arm of an att or atu whose focal
+# outcomes never vary, can land that far to either side of it, so a risk within
+# this distance of a bound is treated as on it: nothing in the arithmetic tells
+# the two apart.
 aipw_bound_tolerance <- function(n) {
   4 * n * .Machine$double.eps
 }

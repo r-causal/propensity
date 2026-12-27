@@ -64,8 +64,10 @@ An object of class \code{c("aipw", "ipw")} built by
 with \code{estimates} holding the counterfactual mean at each exposure level
 followed by the contrasts. It answers to the accessors an \code{\link[=ipw]{ipw()}} result
 answers to, such as \code{coef()}, \code{vcov()}, \code{confint()}, \code{tidy()}, and
-\code{glance()}, with the exception of \code{augment()}, which does not yet read an
-augmented result.
+\code{glance()}, and \code{\link[=pool_ipw]{pool_ipw()}} pools a list of them into an \code{aipw_pooled}
+result. \code{\link[=augment.aipw]{augment()}} reports the propensity score, the
+tilt, the arm weight, and the outcome model's predictions under each
+exposure level for every unit.
 }
 \description{
 \code{aipw()} is a bring-your-own-model augmented inverse probability weighted
