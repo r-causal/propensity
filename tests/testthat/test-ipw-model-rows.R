@@ -309,3 +309,193 @@ test_that("the .data row check reads predictions to the scale of their terms", {
     class = "propensity_ipw_data_mismatch_error"
   )
 })
+
+# ---- variables coded another way in each fit --------------------------------
+
+model_rows_coding_data <- function(n = 600) {
+  withr::local_seed(77)
+  x <- rnorm(n)
+  v <- rbinom(n, 1, 0.5)
+  z <- rbinom(n, 1, plogis(0.4 * x - 0.5 * v))
+  y <- rnorm(n, 0.8 * z + 0.6 * x + 0.4 * v)
+  data.frame(x, v, z, y)
+}
+
+model_rows_exposure_codings <- list(
+  "0/1" = function(z) z,
+  "1/2" = function(z) z + 1,
+  "-1/1" = function(z) 2 * z - 1,
+  "reversed 0/1" = function(z) 1 - z,
+  "logical" = function(z) z == 1,
+  "character a/b" = function(z) c("a", "b")[z + 1],
+  "factor a/b" = function(z) factor(c("a", "b")[z + 1]),
+  "factor 0/1" = function(z) factor(z)
+)
+
+model_rows_coded_fit <- function(dat, ps_coding, outcome_coding) {
+  ps_dat <- dat
+  ps_dat$z <- model_rows_exposure_codings[[ps_coding]](dat$z)
+  if (is.character(ps_dat$z)) {
+    ps_dat$z <- factor(ps_dat$z)
+  }
+  ps_mod <- glm(z ~ x + v, data = ps_dat, family = binomial())
+  outcome_dat <- dat
+  outcome_dat$z <- model_rows_exposure_codings[[outcome_coding]](dat$z)
+  outcome_dat$w <- wt_ate(ps_mod)
+  list(
+    ps_mod = ps_mod,
+    outcome_mod = lm(y ~ z, data = outcome_dat, weights = w)
+  )
+}
+
+test_that("ipw() reads an exposure coded the way the counterfactual designs set it", {
+  dat <- model_rows_coding_data()
+  reference <- model_rows_coded_fit(dat, "0/1", "0/1")
+  expected <- ipw(reference$ps_mod, reference$outcome_mod)$estimates$estimate
+
+  # The same levels under other labels in the same order, and a labeled
+  # exposure against the 0 and 1 that indicate its second level, which is what
+  # a binary fit codes it as.
+  accepted <- list(
+    c("logical", "0/1"),
+    c("factor a/b", "0/1"),
+    c("character a/b", "0/1"),
+    c("factor a/b", "logical"),
+    c("character a/b", "factor a/b"),
+    c("factor 0/1", "factor a/b"),
+    c("factor 0/1", "0/1")
+  )
+  for (pair in accepted) {
+    fx <- model_rows_coded_fit(dat, pair[[1]], pair[[2]])
+    res <- ipw(fx$ps_mod, fx$outcome_mod)
+    expect_equal(
+      res$estimates$estimate,
+      expected,
+      tolerance = 1e-8,
+      label = paste(pair, collapse = " against ")
+    )
+  }
+})
+
+test_that("ipw() refuses an outcome model fit to the exposure coded another way", {
+  dat <- model_rows_coding_data()
+
+  # Each of these would be read at the propensity score model's values, which
+  # the outcome model never saw: the means would be reported at the wrong
+  # exposure values, and under -1/1 the difference would be halved.
+  refused <- list(
+    c("0/1", "1/2"),
+    c("0/1", "-1/1"),
+    c("0/1", "reversed 0/1"),
+    c("logical", "1/2"),
+    c("factor a/b", "1/2"),
+    c("factor a/b", "-1/1"),
+    c("factor a/b", "reversed 0/1"),
+    c("character a/b", "-1/1")
+  )
+  for (pair in refused) {
+    fx <- model_rows_coded_fit(dat, pair[[1]], pair[[2]])
+    label <- paste(pair, collapse = " against ")
+    for (se_method in c("mestimation", "linearization")) {
+      err <- expect_error(
+        ipw(fx$ps_mod, fx$outcome_mod, se_method = se_method),
+        class = "propensity_ipw_rows_mismatch_error",
+        label = paste(label, se_method)
+      )
+      expect_match(
+        gsub("[[:space:]]+", " ", conditionMessage(err)),
+        "exposure recoded in one fit",
+        fixed = TRUE,
+        label = label
+      )
+    }
+  }
+})
+
+test_that("ipw() reads a covariate coded another way in each fit as the same covariate", {
+  dat <- model_rows_coding_data()
+  ps_mod <- glm(z ~ x + v, data = dat, family = binomial())
+  dat$w <- wt_ate(ps_mod)
+  expected <- ipw(
+    ps_mod,
+    lm(y ~ z + x + v, data = dat, weights = w)
+  )$estimates$estimate
+
+  # Centered, rescaled, and reversed numbers, and a binary covariate relabeled,
+  # describe the same units; a model reads the covariate however it is coded.
+  recodings <- list(
+    centered = function(d) transform(d, x = x - mean(x)),
+    rescaled = function(d) transform(d, x = 10 * x + 3),
+    reversed = function(d) transform(d, x = -x),
+    "v as 1/2" = function(d) transform(d, v = v + 1),
+    "v as a factor" = function(d) {
+      transform(d, v = factor(c("no", "yes")[v + 1]))
+    }
+  )
+  for (name in names(recodings)) {
+    recoded <- recodings[[name]](dat)
+    res <- ipw(ps_mod, lm(y ~ z + x + v, data = recoded, weights = w))
+    expect_equal(
+      res$estimates$estimate,
+      expected,
+      tolerance = 1e-8,
+      label = name
+    )
+  }
+
+  # A recoding that is not one to one describes other values, and a shuffle
+  # describes other units.
+  for (name in c("many to one", "shuffled")) {
+    recoded <- dat
+    recoded$x <- if (identical(name, "many to one")) {
+      pmax(dat$x, 0)
+    } else {
+      dat$x[withr::with_seed(3, sample(nrow(dat)))]
+    }
+    err <- expect_error(
+      ipw(ps_mod, lm(y ~ z + x + v, data = recoded, weights = w)),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = name
+    )
+    expect_match(
+      gsub("[[:space:]]+", " ", conditionMessage(err)),
+      "variable recoded in one fit",
+      fixed = TRUE,
+      label = name
+    )
+  }
+})
+
+test_that("a one-to-one pairing counts as a recoding only where values repeat", {
+  withr::local_seed(4)
+  shuffle <- sample(50)
+
+  # Every pairing of distinct values is one to one, a shuffled identifier among
+  # them, so those are read as the values they hold.
+  id <- sprintf("u%03d", 1:50)
+  expect_true(any(rows_values_differ(id, id[shuffle])))
+  expect_false(rows_recoded(id, id[shuffle]))
+
+  dates <- as.Date("2020-01-01") + 1:50
+  expect_false(rows_recoded(dates, dates[shuffle]))
+  times <- as.POSIXct("2020-01-01", tz = "UTC") + 3600 * (1:50)
+  expect_false(rows_recoded(times, times[shuffle]))
+  spans <- as.difftime(1:50, units = "days")
+  expect_false(rows_recoded(spans, spans[shuffle]))
+
+  # Dates, date-times, and time differences are compared as the numbers they
+  # hold, so a shifted date is a monotone recoding and the same date is no
+  # difference at all.
+  expect_false(any(rows_values_differ(dates, as.Date(as.character(dates)))))
+  expect_true(rows_recoded(dates, dates + 10))
+  expect_false(any(rows_values_differ(times, times + 0)))
+
+  # Labels that repeat and pair one to one are a relabeling; labels that merge
+  # two values are not.
+  groups <- sample(c("p", "q", "r"), 50, replace = TRUE)
+  relabeled <- c(p = "x", q = "y", r = "z")[groups]
+  merged <- c(p = "x", q = "x", r = "z")[groups]
+  expect_true(rows_recoded(groups, unname(relabeled)))
+  expect_false(rows_recoded(groups, unname(merged)))
+  expect_false(rows_recoded(groups, groups[shuffle]))
+})
