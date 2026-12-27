@@ -123,8 +123,9 @@ it reports, and the exposure is then read off the model as well unless
 \code{\link[stats:glm]{stats::glm()}} and a two-level \code{nnet::multinom()} report the one score per
 unit calibration reads. A \code{nnet::multinom()} of three or more levels reports
 one column per level and no single score to calibrate, so it is refused with
-an error of class \code{propensity_model_family_error}; calibrate the columns one
-at a time against the exposure indicator each of them belongs to.
+an error of class \code{propensity_model_family_error}. Calibration of a
+categorical exposure is not supported yet: calibrating the columns one at a
+time leaves rows that no longer sum to 1, which the weight functions refuse.
 
 \strong{Missing values:}
 A unit with a missing exposure tells the calibration model nothing, so it is

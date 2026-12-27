@@ -164,8 +164,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' [stats::glm()] and a two-level `nnet::multinom()` report the one score per
 #' unit calibration reads. A `nnet::multinom()` of three or more levels reports
 #' one column per level and no single score to calibrate, so it is refused with
-#' an error of class `propensity_model_family_error`; calibrate the columns one
-#' at a time against the exposure indicator each of them belongs to.
+#' an error of class `propensity_model_family_error`. Calibration of a
+#' categorical exposure is not supported yet: calibrating the columns one at a
+#' time leaves rows that no longer sum to 1, which the weight functions refuse.
 #'
 #' **Missing values:**
 #' A unit with a missing exposure tells the calibration model nothing, so it is
@@ -329,8 +330,9 @@ ps_calibrate.default <- function(
         "{.arg .propensity} must be a numeric vector.",
         x = "It is {.cls {class(.propensity)[[1]]}} with \\
         {length(dim(.propensity))} dimension{?s}.",
-        i = "Calibration reads one propensity score per observation. Calibrate
-             the columns of a matrix of scores one at a time."
+        i = "Calibration reads one propensity score per observation.
+             Calibrating a categorical exposure's matrix of scores is not
+             supported yet."
       ),
       error_class = "propensity_type_error",
       call = call
@@ -668,9 +670,9 @@ calibrate_from_model <- function(
 }
 
 # A fit of three or more levels holds one probability for each level and no
-# single score to calibrate. The remedy is calibration's own: each column is the
-# probability of one level, and calibrating it against the indicator for that
-# level is the reading the model has to offer.
+# single score to calibrate. Calibrating the columns one at a time is no remedy:
+# each column is calibrated on its own, so the rows no longer sum to one and the
+# weight functions refuse the matrix that results.
 abort_calibrate_levels <- function(model, call = rlang::caller_env()) {
   fit_levels <- model_levels(model)
   n_levels <- length(fit_levels)
@@ -681,8 +683,7 @@ abort_calibrate_levels <- function(model, call = rlang::caller_env()) {
       x = "{.arg .propensity} was fit to {n_levels} levels
            ({.val {fit_levels}}), so it fits one probability for each level rather
            than one for each unit.",
-      i = "Calibrate the columns of {.code fitted(fit)} one at a time against
-           the indicator for each level."
+      i = "Calibrating a categorical exposure is not supported yet."
     ),
     error_class = "propensity_model_family_error",
     call = call

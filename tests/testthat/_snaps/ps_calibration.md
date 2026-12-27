@@ -92,7 +92,7 @@
       Error in `ps_calibrate()`:
       ! `.propensity` must be a numeric vector.
       x It is <matrix> with 2 dimensions.
-      i Calibration reads one propensity score per observation. Calibrate the columns of a matrix of scores one at a time.
+      i Calibration reads one propensity score per observation. Calibrating a categorical exposure's matrix of scores is not supported yet.
 
 # ps_calibrate() names the class of a fit it has no reading for
 
@@ -110,7 +110,7 @@
       Error in `ps_calibrate()`:
       ! Calibration reads one propensity score for each unit.
       x `.propensity` was fit to 3 levels ("a", "b", and "c"), so it fits one probability for each level rather than one for each unit.
-      i Calibrate the columns of `fitted(fit)` one at a time against the indicator for each level.
+      i Calibrating a categorical exposure is not supported yet.
 
 # ps_calibrate() names the exposure it was not given
 
