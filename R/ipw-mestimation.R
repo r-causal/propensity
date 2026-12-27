@@ -3410,12 +3410,6 @@ ipw_solve_balanced <- function(psi, init) {
     solved$imprecise <- TRUE
     return(solved)
   }
-  fit <- S7::set_props(
-    fit,
-    bread = resolved$bread,
-    asymptotic_variance = resolved$asymptotic_variance,
-    variance = resolved$asymptotic_variance / fit@n_obs
-  )
   theta <- base + drop(Tm %*% fit@theta)
   names(theta) <- names(init)
   dims <- list(names(init), names(init))
@@ -3429,21 +3423,22 @@ ipw_solve_balanced <- function(psi, init) {
     dimnames(out) <- dims
     out
   }
-  bread <- R_inv %*% fit@bread %*% T_inv
+  bread <- R_inv %*% resolved$bread %*% T_inv
   meat <- R_inv %*% fit@meat %*% t(R_inv)
   dimnames(bread) <- dims
   dimnames(meat) <- dims
+  asymptotic_variance <- transform_variance(resolved$asymptotic_variance)
 
-  solved$fit <- S7::set_props(
-    fit,
-    stacked_equations = psi,
-    init = init,
-    theta = theta,
-    bread = bread,
-    meat = meat,
-    variance = transform_variance(fit@variance),
-    asymptotic_variance = transform_variance(fit@asymptotic_variance)
-  )
+  # The fit is handed on in the coordinates the equations were written in, so
+  # that everything downstream reads it as it would a direct solve.
+  fit@stacked_equations <- psi
+  fit@init <- init
+  fit@theta <- theta
+  fit@bread <- bread
+  fit@meat <- meat
+  fit@asymptotic_variance <- asymptotic_variance
+  fit@variance <- asymptotic_variance / fit@n_obs
+  solved$fit <- fit
   solved
 }
 
