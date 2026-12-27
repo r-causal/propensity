@@ -1211,14 +1211,12 @@ calibrate_matrix_temperature <- function(
   if (any(abs(fit$minimum - bounds) < 1e-4)) {
     warn(
       c(
-        "The fitted temperature reached the edge of the interval it is
-         searched over.",
-        x = "It is {format(temperature, digits = 3)}, and the search runs from
-             {calibration_temperature_bounds[[1]]} to
-             {calibration_temperature_bounds[[2]]}.",
-        i = "A temperature this extreme means the scores carry almost no
-             information about the exposure, or separate its levels almost
-             perfectly. Check the scores before calibrating them."
+        "The fitted temperature is near a boundary of the search interval.",
+        x = "The estimated temperature is {format(temperature, digits = 3)}.
+             The search interval is [{calibration_temperature_bounds[[1]]},
+             {calibration_temperature_bounds[[2]]}].",
+        i = "Check whether the scores distinguish the exposure levels poorly or
+             predict them almost perfectly."
       ),
       warning_class = "propensity_convergence_warning",
       call = call
@@ -1360,23 +1358,22 @@ check_multinomial_calibration_fit <- function(
   stopped_early <- !identical(as.integer(fit$convergence), 0L)
   iteration_note <- if (stopped_early) {
     c(
-      x = "{.fun nnet::multinom} stopped after {maxit} iteration{?s}, before
-           its tolerance was met."
+      x = "{.fun nnet::multinom} reached the limit of {maxit} iteration{?s}
+           without converging."
     )
   }
 
   if (fit$value < calibration_multinom_abstol) {
     warn(
       c(
-        "The scores nearly separate the exposure levels.",
-        x = "The multinomial calibration model's negative log-likelihood fell
-             below nnet's absolute tolerance, 1e-4, which only a fit that
-             classifies every unit to its own level reaches, so its
-             coefficients are not identified.",
+        "The multinomial calibration fit indicates separation between
+         exposure levels.",
+        x = "The negative log-likelihood is below 1e-4. The model assigns
+             nearly all probability to the observed exposure level for every
+             observation in the fit.",
         iteration_note,
-        i = "Calibrated scores from such a fit carry no usable information
-             about how the levels overlap. Check the scores for levels the
-             model separates, and calibrate out-of-fold predictions."
+        i = "The coefficient estimates may be unstable. Check overlap between
+             exposure levels and use out-of-fold predictions when possible."
       ),
       warning_class = "propensity_convergence_warning",
       call = call
@@ -1385,13 +1382,14 @@ check_multinomial_calibration_fit <- function(
     n_rows <- sum(rowSums(near_endpoint) > 0)
     warn(
       c(
-        "A calibrated score lies within 1e-8 of 0 or 1.",
-        x = "{n_rows} calibrated row{?s} hold{?s/} a score this close to an end
-             of the interval, and weights that divide by such a score are
-             extreme.",
+        "The calibrated score matrix contains probabilities within 1e-8 of 0
+         or 1.",
+        x = "{n_rows} row{?s} contain{?s/} at least one such probability. A
+             near-zero probability for the observed exposure level can produce
+             an extreme inverse probability weight.",
         iteration_note,
-        i = "Check the scores for levels some units are nearly certain not to
-             receive, and check covariate balance on the weighted sample."
+        i = "Check overlap between exposure levels, inspect the weights, and
+             assess covariate balance after weighting."
       ),
       warning_class = "propensity_convergence_warning",
       call = call
@@ -1400,10 +1398,10 @@ check_multinomial_calibration_fit <- function(
     warn(
       c(
         "The multinomial calibration model did not converge.",
-        x = "{.fun nnet::multinom} stopped after {maxit} iteration{?s}, before
-             its tolerance was met.",
-        i = "The calibrated scores come from the last iteration and may be
-             far from the maximum likelihood fit."
+        x = "{.fun nnet::multinom} reached the limit of {maxit} iteration{?s}
+             without converging.",
+        i = "The calibrated scores are based on the final iteration and may be
+             unreliable. Check for separation between exposure levels."
       ),
       warning_class = "propensity_convergence_warning",
       call = call
@@ -1540,12 +1538,12 @@ check_calibrated_matrix <- function(
   n_rows <- sum(rowSums(at_endpoint) > 0)
   abort(
     c(
-      "Calibration left {n_rows} row{?s} of propensity scores at 0 or 1.",
-      x = "The calibration fit with method {.val {method}} moved scores that
-           were close to certain until they rounded to the ends of the
-           interval, where no weight can be built from them.",
-      i = "Check the scores for exposure levels the model separates, and
-           calibrate out-of-fold predictions."
+      "Method {.val {method}} produced a calibrated score of 0 or 1 in
+       {n_rows} row{?s}.",
+      x = "The weight functions require calibrated scores strictly between 0
+           and 1.",
+      i = "Check for separation between exposure levels and use out-of-fold
+           predictions when possible."
     ),
     error_class = "propensity_range_error",
     call = call
@@ -1757,7 +1755,7 @@ calibrate_from_categorical_model <- function(
 
   if (method %in% c("temperature", "multinomial")) {
     alert_info(
-      "A model's own in-sample predictions are already calibrated for method {.val {method}} when the model is an unweighted, unpenalized maximum likelihood fit with an intercept, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead."
+      "Method {.val {method}} usually changes in-sample predictions very little for a converged, unweighted, unpenalized multinomial logistic model with an intercept. For calibration, supply out-of-fold predictions when possible."
     )
   }
 

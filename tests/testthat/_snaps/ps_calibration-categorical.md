@@ -62,9 +62,9 @@
       out <- ps_calibrate(misranked, fx$exposure)
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
-      The fitted temperature reached the edge of the interval it is searched over.
-      x It is 50, and the search runs from 0.02 to 50.
-      i A temperature this extreme means the scores carry almost no information about the exposure, or separate its levels almost perfectly. Check the scores before calibrating them.
+      The fitted temperature is near a boundary of the search interval.
+      x The estimated temperature is 50. The search interval is [0.02, 50].
+      i Check whether the scores distinguish the exposure levels poorly or predict them almost perfectly.
 
 # a calibration that rounds scores to 0 or 1 is refused
 
@@ -72,9 +72,9 @@
       expr
     Condition <propensity_range_error>
       Error in `ps_calibrate()`:
-      ! Calibration left 60 rows of propensity scores at 0 or 1.
-      x The calibration fit with method "temperature" moved scores that were close to certain until they rounded to the ends of the interval, where no weight can be built from them.
-      i Check the scores for exposure levels the model separates, and calibrate out-of-fold predictions.
+      ! Method "temperature" produced a calibrated score of 0 or 1 in 60 rows.
+      x The weight functions require calibrated scores strictly between 0 and 1.
+      i Check for separation between exposure levels and use out-of-fold predictions when possible.
 
 # a matrix with no complete row to fit is refused
 
@@ -112,8 +112,8 @@
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
       The multinomial calibration model did not converge.
-      x `nnet::multinom()` stopped after 1 iteration, before its tolerance was met.
-      i The calibrated scores come from the last iteration and may be far from the maximum likelihood fit.
+      x `nnet::multinom()` reached the limit of 1 iteration without converging.
+      i The calibrated scores are based on the final iteration and may be unreliable. Check for separation between exposure levels.
 
 # multinomial calibration refuses an exposure level no fitted unit takes
 
@@ -173,9 +173,9 @@
       out <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
-      The scores nearly separate the exposure levels.
-      x The multinomial calibration model's negative log-likelihood fell below nnet's absolute tolerance, 1e-4, which only a fit that classifies every unit to its own level reaches, so its coefficients are not identified.
-      i Calibrated scores from such a fit carry no usable information about how the levels overlap. Check the scores for levels the model separates, and calibrate out-of-fold predictions.
+      The multinomial calibration fit indicates separation between exposure levels.
+      x The negative log-likelihood is below 1e-4. The model assigns nearly all probability to the observed exposure level for every observation in the fit.
+      i The coefficient estimates may be unstable. Check overlap between exposure levels and use out-of-fold predictions when possible.
 
 # a multinomial calibration that rounds separated scores to 0 or 1 is refused
 
@@ -183,9 +183,9 @@
       expr
     Condition <propensity_range_error>
       Error in `ps_calibrate()`:
-      ! Calibration left 100 rows of propensity scores at 0 or 1.
-      x The calibration fit with method "multinomial" moved scores that were close to certain until they rounded to the ends of the interval, where no weight can be built from them.
-      i Check the scores for exposure levels the model separates, and calibrate out-of-fold predictions.
+      ! Method "multinomial" produced a calibrated score of 0 or 1 in 100 rows.
+      x The weight functions require calibrated scores strictly between 0 and 1.
+      i Check for separation between exposure levels and use out-of-fold predictions when possible.
 
 # a multinomial fit stopped by separation is reported as separation
 
@@ -193,9 +193,9 @@
       out <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
-      The scores nearly separate the exposure levels.
-      x The multinomial calibration model's negative log-likelihood fell below nnet's absolute tolerance, 1e-4, which only a fit that classifies every unit to its own level reaches, so its coefficients are not identified.
-      i Calibrated scores from such a fit carry no usable information about how the levels overlap. Check the scores for levels the model separates, and calibrate out-of-fold predictions.
+      The multinomial calibration fit indicates separation between exposure levels.
+      x The negative log-likelihood is below 1e-4. The model assigns nearly all probability to the observed exposure level for every observation in the fit.
+      i The coefficient estimates may be unstable. Check overlap between exposure levels and use out-of-fold predictions when possible.
 
 # a calibrated score near 0 or 1 without separation is reported as such
 
@@ -203,9 +203,9 @@
       out <- ps_calibrate(scores, exposure, method = "multinomial")
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
-      A calibrated score lies within 1e-8 of 0 or 1.
-      x 10 calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
-      i Check the scores for levels some units are nearly certain not to receive, and check covariate balance on the weighted sample.
+      The calibrated score matrix contains probabilities within 1e-8 of 0 or 1.
+      x 10 rows contain at least one such probability. A near-zero probability for the observed exposure level can produce an extreme inverse probability weight.
+      i Check overlap between exposure levels, inspect the weights, and assess covariate balance after weighting.
 
 # a ps_calib_matrix of six levels prints the range of its isotonic floors
 
@@ -224,10 +224,10 @@
       out <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
-      A calibrated score lies within 1e-8 of 0 or 1.
-      x 10 calibrated rows hold a score this close to an end of the interval, and weights that divide by such a score are extreme.
-      x `nnet::multinom()` stopped after 10 iterations, before its tolerance was met.
-      i Check the scores for levels some units are nearly certain not to receive, and check covariate balance on the weighted sample.
+      The calibrated score matrix contains probabilities within 1e-8 of 0 or 1.
+      x 10 rows contain at least one such probability. A near-zero probability for the observed exposure level can produce an extreme inverse probability weight.
+      x `nnet::multinom()` reached the limit of 10 iterations without converging.
+      i Check overlap between exposure levels, inspect the weights, and assess covariate balance after weighting.
 
 # recalibrating a multinomial fit's own probabilities is announced
 
@@ -235,7 +235,7 @@
       out <- ps_calibrate(fit, .exposure = dat$trt)
     Message
       i Treating `.exposure` as categorical
-      i A model's own in-sample predictions are already calibrated for method "temperature" when the model is an unweighted, unpenalized maximum likelihood fit with an intercept, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
+      i Method "temperature" usually changes in-sample predictions very little for a converged, unweighted, unpenalized multinomial logistic model with an intercept. For calibration, supply out-of-fold predictions when possible.
 
 ---
 
@@ -243,7 +243,7 @@
       out <- ps_calibrate(fit, .exposure = dat$trt, method = "multinomial")
     Message
       i Treating `.exposure` as categorical
-      i A model's own in-sample predictions are already calibrated for method "multinomial" when the model is an unweighted, unpenalized maximum likelihood fit with an intercept, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
+      i Method "multinomial" usually changes in-sample predictions very little for a converged, unweighted, unpenalized multinomial logistic model with an intercept. For calibration, supply out-of-fold predictions when possible.
 
 # a multinomial fit of three or more levels refuses what the matrix path refuses
 

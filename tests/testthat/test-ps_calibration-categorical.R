@@ -1582,7 +1582,7 @@ test_that("a multinomial fit stopped by separation is reported as separation", {
     calib_convergence_message(
       ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
     ),
-    "separate the exposure levels"
+    "indicates separation between exposure levels"
   )
   expect_propensity_warning(
     ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
@@ -1705,7 +1705,7 @@ test_that("a multinomial fit stopped at the iteration limit says so in the warni
     ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
   )
   expect_match(message, "within 1e-8 of 0 or 1", fixed = TRUE)
-  expect_match(message, "stopped after 10 iterations", fixed = TRUE)
+  expect_match(message, "limit of 10 iterations", fixed = TRUE)
   expect_length(
     testthat::capture_warnings(
       ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
@@ -1731,8 +1731,12 @@ test_that("a separated multinomial fit stopped at the iteration limit says so in
   message <- calib_convergence_message(
     check_multinomial_calibration_fit(fit, calibrated, maxit = 1000L)
   )
-  expect_match(message, "separate the exposure levels", fixed = TRUE)
-  expect_match(message, "stopped after 1000 iterations", fixed = TRUE)
+  expect_match(
+    message,
+    "indicates separation between exposure levels",
+    fixed = TRUE
+  )
+  expect_match(message, "limit of 1000 iterations", fixed = TRUE)
   expect_length(
     testthat::capture_warnings(
       check_multinomial_calibration_fit(fit, calibrated, maxit = 1000L)
