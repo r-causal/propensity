@@ -24,7 +24,10 @@
 #'   `.pred_class` column, which a fitted tidymodels classification model
 #'   returns when no prediction type is named, carries predicted levels rather
 #'   than probabilities and is refused with an error of class
-#'   `propensity_df_class_column_error`.
+#'   `propensity_df_class_column_error`. Scores that [ps_trim()] already
+#'   trimmed are truncated as the values they hold, and the result carries
+#'   only the truncation record, which replaces the trim record; a record that
+#'   the scores were calibrated is kept.
 #' @param .exposure An exposure vector. Required for method `"cr"` (binary
 #'   exposure vector) and for categorical exposures (factor or character vector)
 #'   with any method.
@@ -404,8 +407,16 @@ ps_trunc.default <- function(
   # for the class attached to it. What comes back is a bounded score rather
   # than a calibrated one, so the class is dropped and what it recorded is kept
   # in the truncation metadata, where `is_ps_calibrated()` reads it.
-  calibrated <- inherits(.propensity, "ps_calib")
-  if (calibrated) {
+  #
+  # Scores that were calibrated and then trimmed or truncated record the
+  # calibration in their own metadata, and modifying them again keeps that
+  # record, so the predicate is read rather than the class.
+  calibrated <- is_ps_calibrated(.propensity)
+  #
+  # A score that was already trimmed or truncated by the other function is
+  # read the same way: this function truncates the scores it holds, and its own
+  # record replaces the one the class carried.
+  if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
     .propensity <- as.numeric(.propensity)
   }
 

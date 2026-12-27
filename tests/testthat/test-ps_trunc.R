@@ -2249,9 +2249,13 @@ test_that("ipw() refuses weights from scores trimmed and truncated in turn", {
   ps_mod <- glm(z ~ x, family = binomial(), data = dat)
   ps <- fitted(ps_mod)
 
-  dat$w_trimmed <- wt_ate(
-    ps_trim(ps_trunc(ps), lower = 0.15),
-    .exposure = dat$z
+  # Trimmed scores that were never refit are reported as such.
+  expect_warning(
+    dat$w_trimmed <- wt_ate(
+      ps_trim(ps_trunc(ps), lower = 0.15),
+      .exposure = dat$z
+    ),
+    class = "propensity_no_refit_warning"
   )
   dat$w_truncated <- wt_ate(
     ps_trunc(ps_trim(ps, lower = 0.1)),

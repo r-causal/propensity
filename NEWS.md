@@ -251,6 +251,10 @@
 
 ## Minor improvements and fixes
 
+* `ps_trim()` of scores `ps_trunc()` truncated, and `ps_trunc()` of scores
+  `ps_trim()` trimmed, modify the values the scores hold, and the second
+  record replaces the first. 0.1.0 failed with an internal vctrs error.
+
 * Trimming, truncation, calibration, and stabilization records follow the
   values through `[`, `rev()`, `sort()`, `unique()`, `rep()`, `c()`,
   arithmetic, and assignment. Operations that cannot re-index a record, such
