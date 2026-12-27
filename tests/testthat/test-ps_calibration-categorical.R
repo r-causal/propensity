@@ -870,21 +870,20 @@ test_that("a data frame of calibrated weights is not read as calibrated scores",
 # tolerance the calibration documents.
 calib_multinomial_oracle <- function(scores, exposure, fit_rows = NULL) {
   logs <- log(pmax(scores, 1e-12))
-  ratios <- data.frame(
-    z_b = logs[, 2] - logs[, 1],
-    z_c = logs[, 3] - logs[, 1]
-  )
+  ratios <- as.data.frame(logs[, -1, drop = FALSE] - logs[, 1])
+  names(ratios) <- paste0("ratio", seq_len(ncol(ratios)))
   if (is.null(fit_rows)) {
     fit_rows <- !is.na(exposure)
   }
   fit_data <- ratios[fit_rows, , drop = FALSE]
   fit_data$exposure <- exposure[fit_rows]
   fit <- nnet::multinom(
-    exposure ~ z_b + z_c,
+    stats::reformulate(names(ratios), response = "exposure"),
     data = fit_data,
     trace = FALSE,
     maxit = 1000,
-    reltol = 1e-10
+    reltol = 1e-10,
+    MaxNWts = 100000
   )
 
   list(
@@ -938,22 +937,73 @@ test_that("multinomial calibration matches an independent multinom() fit", {
 # The log ratios are taken to the first level, but the span of an intercept and
 # the log ratios to any one level is the same, so the fitted probabilities do
 # not depend on which level comes first, among the columns or in the exposure.
-test_that("multinomial calibration does not depend on the column order or the first level", {
+# Scores for a `k`-level exposure, built as `calib_matrix_data()` builds
+# them, with the slopes of each level after the first drawn at random.
+calib_matrix_data_k <- function(n = 400, k = 4, scale = 1, seed = 20251228) {
+  withr::local_seed(seed)
+  x <- matrix(stats::rnorm(n * 2), n)
+  eta <- cbind(0, x %*% matrix(stats::rnorm(2 * (k - 1), sd = 0.8), 2))
+  truth <- calib_softmax(eta)
+  cumulative <- t(apply(truth, 1, cumsum))
+  level_names <- letters[seq_len(k)]
+  exposure <- factor(
+    level_names[
+      1 + rowSums(stats::runif(n) > cumulative[, -k, drop = FALSE])
+    ],
+    levels = level_names
+  )
+
+  scores <- calib_softmax(eta * scale)
+  colnames(scores) <- level_names
+
+  list(scores = scores, exposure = exposure)
+}
+
+# Named columns are put in level order before anything is fit, so a matrix
+# whose columns arrive in another order is calibrated as the ordered one is.
+test_that("multinomial calibration matches columns to levels by name before the fit", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+
+  expect_identical(
+    ps_calibrate(
+      fx$scores[, c("c", "a", "b")],
+      fx$exposure,
+      method = "multinomial"
+    ),
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
+})
+
+# The model itself is fit here with each level in turn first, among the columns
+# and in the exposure, so the log ratios are taken to a different level each
+# time, and the fitted probabilities agree up to the tolerance of the fit.
+test_that("the multinomial calibration model does not depend on which level is first", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data_k(k = 4, scale = 1.5)
+  all_rows <- rep(TRUE, nrow(fx$scores))
+  level_names <- levels(fx$exposure)
+  fit_with_first <- function(first) {
+    order_levels <- c(first, setdiff(level_names, first))
+    fitted <- calibrate_matrix_multinomial(
+      fx$scores[, order_levels],
+      factor(fx$exposure, levels = order_levels),
+      complete = all_rows,
+      fit_rows = all_rows
+    )
+    fitted$scores[, level_names]
+  }
+
+  reference <- fit_with_first("a")
+  for (first in c("b", "c", "d")) {
+    expect_lt(max(abs(fit_with_first(first) - reference)), 1e-4)
+  }
+})
+
+test_that("multinomial calibration does not depend on the first level of the exposure", {
   skip_if_not_installed("nnet")
   fx <- calib_matrix_data(scale = 1.5)
   calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
-
-  shuffled <- ps_calibrate(
-    fx$scores[, c("c", "a", "b")],
-    fx$exposure,
-    method = "multinomial"
-  )
-  expect_identical(colnames(shuffled), levels(fx$exposure))
-  expect_equal(
-    calib_values(shuffled),
-    calib_values(calibrated),
-    tolerance = 1e-12
-  )
 
   releveled <- factor(fx$exposure, levels = c("c", "a", "b"))
   from_c <- ps_calibrate(
@@ -1323,10 +1373,111 @@ test_that("isotonic calibration refuses an exposure level no fitted unit takes",
   )
   expect_propensity_error(ps_calibrate(scores, exposure, method = "isoreg"))
 
-  exposure[scores[, "a"] > 0] <- NA
-  exposure[1:3] <- c("a", "b", "c")
+  # A level taken only by units whose row of scores is incomplete is in the
+  # exposure but not in the fit.
+  exposure[1:5] <- "d"
+  scores[1:5, ] <- NA
+  expect_true(all(levels(exposure) %in% exposure))
   expect_error(
     ps_calibrate(scores, exposure, method = "isoreg"),
     class = "propensity_categorical_levels_error"
+  )
+})
+
+# Four levels and more ---------------------------------------------------------
+
+test_that("multinomial calibration of four levels matches an independent multinom() fit", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data_k(k = 4, scale = 1.5)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  oracle <- calib_multinomial_oracle(fx$scores, fx$exposure)
+
+  expect_equal(
+    unname(calib_values(calibrated)),
+    unname(oracle$scores),
+    tolerance = 1e-8
+  )
+  expect_identical(
+    dimnames(ps_calib_meta(calibrated)$coefficients),
+    list(c("b", "c", "d"), c("(Intercept)", "b", "c", "d"))
+  )
+  expect_true(all(abs(rowSums(calib_values(calibrated)) - 1) < 1e-6))
+})
+
+test_that("isotonic calibration of four levels matches the reference implementation", {
+  fx <- calib_matrix_data_k(k = 4, scale = 1.5)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+  oracle <- calib_isoreg_oracle(fx$scores, fx$exposure)
+
+  expect_equal(
+    unname(calib_values(calibrated)),
+    unname(oracle$scores),
+    tolerance = 1e-12
+  )
+  expect_identical(names(ps_calib_meta(calibrated)$floors), letters[1:4])
+  expect_true(all(abs(rowSums(calib_values(calibrated)) - 1) < 1e-6))
+})
+
+# The header shows the coefficients of a three-level fit and only their
+# dimensions beyond that, where there are too many to read on one line.
+test_that("a ps_calib_matrix of four levels prints the size of its coefficients", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data_k(k = 4, scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+
+  expect_snapshot(print(calibrated, n = 2))
+})
+
+# `nnet::multinom()` refuses more than 1000 weights by default, which a model
+# of the log ratios reaches at 32 levels.
+test_that("multinomial calibration fits an exposure of many levels", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  withr::local_seed(20251229)
+  k <- 32
+  n <- 3000
+  eta <- cbind(0, matrix(stats::rnorm(n * (k - 1)), n))
+  truth <- calib_softmax(eta)
+  level_names <- sprintf("L%02d", seq_len(k))
+  exposure <- factor(
+    level_names[
+      1 + rowSums(stats::runif(n) > t(apply(truth, 1, cumsum))[, -k])
+    ],
+    levels = level_names
+  )
+  scores <- calib_softmax(eta * 1.2)
+  colnames(scores) <- level_names
+
+  calibrated <- ps_calibrate(scores, exposure, method = "multinomial")
+
+  expect_identical(dim(ps_calib_meta(calibrated)$coefficients), c(31L, 32L))
+  expect_true(all(abs(rowSums(calib_values(calibrated)) - 1) < 1e-6))
+})
+
+# The binary path calibrates one score per observation, and the methods that
+# calibrate a row of scores across three or more levels do not apply to it.
+test_that("the categorical methods are refused for scores of a binary exposure", {
+  ps <- c(0.2, 0.4, 0.6, 0.8, 0.3, 0.7)
+  exposure <- c(0, 1, 0, 1, 1, 0)
+  two_columns <- cbind(control = 1 - ps, treated = ps)
+  inputs <- list(
+    ps,
+    two_columns,
+    matrix(ps, ncol = 1),
+    as.data.frame(two_columns)
+  )
+
+  for (method in c("temperature", "multinomial")) {
+    for (input in inputs) {
+      expect_identical(
+        calib_refusal(ps_calibrate(input, exposure, method = method)),
+        list(class = "propensity_method_error", call = "ps_calibrate")
+      )
+    }
+  }
+  expect_propensity_error(
+    ps_calibrate(two_columns, exposure, method = "temperature")
   )
 })
