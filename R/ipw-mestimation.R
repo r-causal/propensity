@@ -245,7 +245,7 @@ ipw_counterfactual_exposure_values <- function(
       error_class = "propensity_ipw_rows_mismatch_error",
       data_supplied = data_supplied,
       problem = pairing$problem,
-      joint = values_only,
+      route = if (values_only) "joint" else "binary",
       call = call
     )
   }
@@ -339,6 +339,7 @@ ipw_spec_binary <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "binary",
     check_exposure_levels = TRUE,
     numerator_mod = numerator_mod,
     linearization_hint = ipw_linearization_offered(
@@ -861,6 +862,10 @@ check_ipw_categorical_numerator_levels <- function(
 # supplied the design is rebuilt from the model terms so no re-evaluation is
 # needed.
 #
+# `exposure_type` is the route's: `"binary"`, `"categorical"`, or
+# `"continuous"`. The row checks pair a binary or categorical exposure level by
+# level, and compare a continuous one by value, since a dose has no levels.
+#
 # `counterfactual` says whether the caller goes on to rebuild the outcome design
 # at each exposure value. The continuous path does not: it reports a coefficient
 # from the fitted marginal structural model, so it writes no counterfactual
@@ -891,6 +896,7 @@ ipw_extract_ps_design <- function(
   outcome_mod,
   .data,
   exposure_name,
+  exposure_type,
   counterfactual = TRUE,
   check_exposure_levels = FALSE,
   ps_design = TRUE,
@@ -975,6 +981,7 @@ ipw_extract_ps_design <- function(
       ps_mod,
       outcome_mod,
       error_class = "propensity_ipw_rows_mismatch_error",
+      exposure_type = exposure_type,
       wt_frame = ps_extract$frame,
       call = call
     )
@@ -1145,6 +1152,7 @@ ipw_extract_ps_design <- function(
       data = .data,
       outcome = outcome,
       exposure_name = exposure_name,
+      exposure_type = exposure_type,
       exposure = exposure,
       fitted_exposure = outcome_frame[[exposure_name]]
     )
@@ -1249,6 +1257,7 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
     rows_check$fitted_exposure,
     rows_check$exposure_name,
     error_class = "propensity_ipw_rows_mismatch_error",
+    exposure_type = rows_check$exposure_type,
     paired_only = TRUE,
     call = call
   )
@@ -1266,6 +1275,7 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
     rows_check$fitted_exposure,
     rows_check$exposure_name,
     error_class = "propensity_ipw_rows_mismatch_error",
+    exposure_type = rows_check$exposure_type,
     call = call
   )
 }
@@ -2468,6 +2478,7 @@ ipw_spec_categorical <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "categorical",
     numerator_mod = numerator_mod,
     call = call
   )
@@ -2792,6 +2803,7 @@ ipw_spec_continuous <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "continuous",
     counterfactual = FALSE,
     ps_design = stacked,
     ps_X = ps_model$design,
@@ -3440,8 +3452,9 @@ ipw_mestimation <- function(
   # Designs built from placeholder values, which the row checks refuse to let
   # reach this point, would solve to the wrong arms without a sign of it.
   if (isTRUE(attr(spec$outcome$X_counterfactual, "placeholder"))) {
-    cli::cli_abort(
+    abort(
       "The counterfactual designs were built from placeholder values.",
+      error_class = "propensity_internal_error",
       .internal = TRUE,
       call = call
     )

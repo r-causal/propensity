@@ -152,7 +152,7 @@ rows_recoded <- function(x, y) {
 rows_one_to_one <- function(x, y) {
   x <- as.character(x)
   y <- as.character(y)
-  if (length(unique(x)) > length(x) / 2) {
+  if (length(unique(x[!is.na(x)])) > length(x) / 2) {
     return(FALSE)
   }
   pairs <- unique(data.frame(x = x, y = y))
@@ -246,20 +246,24 @@ rows_is_focal_indicator <- function(codes, indicator) {
 # Whether two fits made to the same number of rows hold the same units in the
 # same order, read from the variables both model frames hold, the exposure
 # among them. A covariate may be coded another way in each fit, as
-# `rows_recoded()` describes; the exposure, the weight model's response, only
-# in the ways `rows_same_coding()` describes. A name in parentheses is a column the frame adds itself, such as
-# `(weights)`, rather than a variable either model reads. Fits to different
-# numbers of rows are left to the checks that report the counts, and a fit
-# whose frame cannot be rebuilt to the check that reports that. `wt_frame` is
-# the weight model's frame where the caller already rebuilt it, for a fit that
-# keeps none and would otherwise be evaluated again.
+# `rows_recoded()` describes; the exposure, the weight model's response, is
+# paired level by level as `rows_exposure_pairing()` describes, unless
+# `exposure_type` says the route reads it as a dose. A name in parentheses is
+# a column the frame adds itself, such as `(weights)`, rather than a variable
+# either model reads. Fits to different numbers of rows are left to the checks
+# that report the counts, and a fit whose frame cannot be rebuilt to the check
+# that reports that. `wt_frame` is the weight model's frame where the caller
+# already rebuilt it, for a fit that keeps none and would otherwise be
+# evaluated again.
 check_model_rows <- function(
   wt_mod,
   outcome_mod,
   error_class,
+  exposure_type = c("binary", "categorical", "continuous"),
   wt_frame = NULL,
   call = rlang::caller_env()
 ) {
+  exposure_type <- rlang::arg_match(exposure_type)
   n_wt <- NROW(wt_mod$fitted.values)
   n_out <- NROW(outcome_mod$fitted.values)
   if (!identical(n_wt, n_out)) {
@@ -284,9 +288,15 @@ check_model_rows <- function(
   for (column in shared) {
     x <- frames$wt[[column]]
     y <- frames$outcome[[column]]
+    if (identical(column, exposure)) {
+      x <- rows_as_column(x)
+      y <- rows_as_column(y)
+    }
     # A dose has no levels to pair, so it is the same exposure on its values
-    # alone, as a covariate would be without the recodings.
-    if (identical(column, exposure) && rows_is_dose(x)) {
+    # alone, as a covariate would be without the recodings. Only the
+    # continuous route reads its exposure as a dose; a binary or categorical
+    # exposure coded as numbers is paired level by level whatever its values.
+    if (identical(column, exposure) && identical(exposure_type, "continuous")) {
       differs <- rows_values_differ(x, y)
       if (!any(differs) || rows_same_coding(x, y)) {
         next
@@ -297,6 +307,7 @@ check_model_rows <- function(
         sum(differs),
         is_exposure = TRUE,
         error_class = error_class,
+        route = exposure_type,
         call = call
       )
     }
@@ -312,6 +323,7 @@ check_model_rows <- function(
         is_exposure = TRUE,
         error_class = error_class,
         problem = pairing$problem,
+        route = exposure_type,
         call = call
       )
     }
@@ -342,9 +354,9 @@ check_model_rows <- function(
 # replace, so the remedy is the refit. `problem`, from
 # `rows_exposure_pairing()`, says how the exposure's rows failed to pair,
 # which a count of the rows that differ does not, and is read with `column`
-# in scope. `joint` names the recodings the joint route refuses, which are
-# fewer than the binary route's, since it reads a treatment only through its
-# designs.
+# in scope. `route` names the recodings that route refuses: a dose on the
+# continuous route, and on the joint route fewer than on the binary one, since
+# it reads a treatment only through its designs.
 abort_model_rows_differ <- function(
   column,
   n,
@@ -353,20 +365,10 @@ abort_model_rows_differ <- function(
   error_class,
   data_supplied = FALSE,
   problem = NULL,
-  joint = FALSE,
+  route = c("binary", "categorical", "continuous", "joint"),
   call = rlang::caller_env()
 ) {
-  recoding <- if (joint) {
-    "a treatment recoded in one fit, so that a level holds two values in the \\
-    outcome model or labels stand for other levels in each,"
-  } else if (data_supplied) {
-    "an exposure recoded in one fit, such as 1 and 2 against 0 and 1 or \\
-    labels that stand for other arms in each,"
-  } else {
-    "an exposure recoded in one fit, such as 1 and 2 against 0 and 1, a \\
-    factor whose levels are in another order, or labels that stand for other \\
-    arms in each,"
-  }
+  route <- rlang::arg_match(route)
   differ <- if (n_differ > 0) {
     c(
       x = "Both were fit to {n} observations, but {.val {column}} \\
@@ -376,24 +378,48 @@ abort_model_rows_differ <- function(
   if (!is.null(problem)) {
     differ <- c(differ, x = problem)
   }
+  usual <- "The usual causes are rows sorted differently or a different sample \\
+    of the same size."
+  hint <- if (!is_exposure) {
+    paste(
+      "The two fits must hold the same units in the same order.",
+      usual,
+      "Another is a variable recoded in one fit in a way that is not one to \\
+      one."
+    )
+  } else if (identical(route, "joint")) {
+    paste(
+      "The two fits must hold the same units in the same order, with each \\
+      treatment coded so that each of its levels holds one value of its own \\
+      in the outcome model.",
+      usual,
+      "Another is a treatment recoded in one fit, so that a level holds two \\
+      values in the outcome model or labels stand for other levels in each \\
+      fit."
+    )
+  } else {
+    paste(
+      "The two fits must hold the same units in the same order, with the \\
+      exposure coded the same way.",
+      usual,
+      if (identical(route, "continuous")) {
+        "Another is a dose transformed in one fit, such as a dose centered or \\
+        rescaled."
+      } else if (data_supplied) {
+        "Another is an exposure recoded in one fit, such as 1 and 2 against 0 \\
+        and 1 or labels that stand for other arms in each fit."
+      } else {
+        "Another is an exposure recoded in one fit, such as 1 and 2 against 0 \\
+        and 1, a factor whose levels are in another order, or labels that \\
+        stand for other arms in each fit."
+      }
+    )
+  }
   abort(
     c(
       "{.arg wt_mod} and {.arg outcome_mod} must be fit to the same rows.",
       differ,
-      i = if (is_exposure) {
-        paste(
-          "The two fits must hold the same units in the same order, with the \\
-          exposure coded the same way. Rows sorted differently, a different \\
-          sample of the same size, or",
-          recoding,
-          "are the usual causes."
-        )
-      } else {
-        "The two fits must hold the same units in the same order. Rows \\
-        sorted differently, a different sample of the same size, or a \\
-        variable recoded in one fit in a way that is not one to one are the \\
-        usual causes."
-      },
+      i = hint,
       i = if (data_supplied) {
         "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} and \\
         {.arg .data} code it."
@@ -421,13 +447,16 @@ abort_model_rows_differ <- function(
 # over the outcome model's rows and `y` the one its frame holds.
 # `paired_only` refuses only a pair whose rows do pair level by level, in a
 # coding that is not accepted, and leaves rows that do not pair at all to a
-# later call. A dose, a number with more than two values, has no levels to
-# pair, and the predictions compare it.
+# later call. The exposure on the continuous route is a dose, which has no
+# levels to pair, and the predictions compare it; `exposure_type` is the
+# route's, since a binary or categorical exposure coded as numbers can hold as
+# many values as a dose does.
 check_data_exposure_coding <- function(
   x,
   y,
   column,
   error_class,
+  exposure_type,
   paired_only = FALSE,
   call = rlang::caller_env()
 ) {
@@ -435,7 +464,7 @@ check_data_exposure_coding <- function(
     is.null(x) ||
       is.null(y) ||
       !identical(NROW(x), NROW(y)) ||
-      rows_is_dose(x)
+      identical(exposure_type, "continuous")
   ) {
     return(invisible(TRUE))
   }
@@ -451,14 +480,18 @@ check_data_exposure_coding <- function(
     error_class = error_class,
     data_supplied = TRUE,
     problem = pairing$problem,
+    route = exposure_type,
     call = call
   )
 }
 
-# Whether an exposure is a dose: a number with more than two values, which has
-# no levels to pair.
-rows_is_dose <- function(x) {
-  is.numeric(x) && !is.matrix(x) && length(unique(x)) > 2
+# A one-column matrix, as `scale()` returns, read as the vector it holds.
+# Anything else is returned as it is.
+rows_as_column <- function(x) {
+  if (is.matrix(x) && identical(ncol(x), 1L)) {
+    return(x[, 1, drop = TRUE])
+  }
+  x
 }
 
 # How the exposure `x` the propensity score model reads pairs with the
@@ -497,16 +530,36 @@ rows_exposure_pairing <- function(x, y, by_label = FALSE) {
       problem = problem
     )
   }
-  if (
-    !is.atomic(x) ||
-      !is.atomic(y) ||
-      is.matrix(x) ||
-      is.matrix(y) ||
-      !identical(NROW(x), NROW(y))
-  ) {
-    return(refused(
-      "{.val {column}} is not one column over the same rows in each fit."
-    ))
+  x <- rows_as_column(x)
+  y <- rows_as_column(y)
+  fits <- c("{.arg wt_mod}", "{.arg outcome_mod}")
+  columns <- list(x, y)
+  for (k in 1:2) {
+    if (!is.atomic(columns[[k]])) {
+      return(refused(paste(
+        "{.val {column}} is not an atomic vector in",
+        paste0(fits[[k]], ","),
+        "so its rows hold no values to pair."
+      )))
+    }
+    if (is.matrix(columns[[k]])) {
+      return(refused(paste(
+        "{.val {column}} is a matrix of",
+        ncol(columns[[k]]),
+        "columns in",
+        paste0(fits[[k]], ","),
+        "so its rows hold no single value to pair."
+      )))
+    }
+  }
+  if (!identical(NROW(x), NROW(y))) {
+    return(refused(paste(
+      "{.val {column}} holds",
+      NROW(x),
+      "rows in {.arg wt_mod} and",
+      NROW(y),
+      "in {.arg outcome_mod}."
+    )))
   }
 
   differs <- rows_values_differ(x, y)
@@ -514,11 +567,17 @@ rows_exposure_pairing <- function(x, y, by_label = FALSE) {
     differs <- differs | rows_codes_differ(x, y)
   }
   n_differ <- sum(differs)
-  if (any(xor(is.na(x), is.na(y)))) {
-    return(refused(
-      "{.val {column}} is missing in rows where the other fit holds a value.",
-      n_differ
-    ))
+  missing_x <- any(is.na(x) & !is.na(y))
+  missing_y <- any(is.na(y) & !is.na(x))
+  if (missing_x || missing_y) {
+    lacking <- if (missing_x && missing_y) {
+      "each fit on rows where the other holds a value."
+    } else if (missing_x) {
+      "{.arg wt_mod} on rows where {.arg outcome_mod} holds a value."
+    } else {
+      "{.arg outcome_mod} on rows where {.arg wt_mod} holds a value."
+    }
+    return(refused(paste("{.val {column}} is missing in", lacking), n_differ))
   }
 
   present <- !is.na(x)
@@ -565,7 +624,8 @@ rows_relabeled <- function(x, y) {
 
 # The value a row holds as the comparison in `rows_values_differ()` reads it,
 # exactly: numbers, logicals among them, as doubles, which `match()` compares
-# bit for bit, and anything else as text.
+# by value as `==` does, so that 0 and -0 match and no two other doubles do,
+# and anything else as text. Missing values are dropped before it is called.
 rows_value_key <- function(x) {
   x <- rows_as_number(x)
   if (is.double(x)) x else as.character(x)

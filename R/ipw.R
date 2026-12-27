@@ -1942,6 +1942,7 @@ ipw.glm <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "binary",
     check_exposure_levels = TRUE,
     numerator_mod = num_mod,
     outcome_rows = if (identical(se_method, "linearization")) {
