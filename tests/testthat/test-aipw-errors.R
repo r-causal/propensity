@@ -281,6 +281,57 @@ test_that("aipw() refuses a .data whose rows are not the fitted ones", {
   expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, .data = shuffled))
 })
 
+test_that("aipw() refuses models that read a shared variable as two types", {
+  fx <- aipw_error_fixture()
+  recoded <- fx$dat
+  recoded$x2 <- factor(recoded$x2)
+  out_recoded <- lm(y ~ z + x1 + x2, data = recoded)
+
+  cnd <- expect_error(
+    aipw(fx$ps_mod, out_recoded),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
+  expect_match(conditionMessage(cnd), "numeric")
+  expect_match(conditionMessage(cnd), "factor")
+  expect_no_match(conditionMessage(cnd), "differs between them")
+  expect_propensity_error(aipw(fx$ps_mod, out_recoded))
+})
+
+test_that("aipw() refuses an outcome model whose data is gone", {
+  fx <- aipw_error_fixture()
+  out_gone <- local({
+    d_out <- fx$dat
+    fit <- lm(y ~ z + x1 + x2, data = d_out, model = FALSE)
+    rm(d_out)
+    fit
+  })
+
+  expect_error(
+    aipw(fx$ps_mod, out_gone),
+    class = "propensity_ipw_data_error"
+  )
+  expect_error(
+    aipw(fx$ps_mod, out_gone, .data = fx$dat),
+    class = "propensity_ipw_data_error"
+  )
+  expect_propensity_error(aipw(fx$ps_mod, out_gone, .data = fx$dat))
+})
+
+test_that("aipw() checks .data against an outcome on any scale", {
+  fx <- aipw_error_fixture()
+  dat <- fx$dat
+  dat$y_small <- dat$y * 1e-9
+  out_small <- lm(y_small ~ z + x1 + x2, data = dat)
+  changed <- dat
+  changed$y_small <- rev(changed$y_small)
+
+  expect_no_error(aipw(fx$ps_mod, out_small, .data = dat))
+  expect_error(
+    aipw(fx$ps_mod, out_small, .data = changed),
+    class = "propensity_aipw_data_mismatch_error"
+  )
+})
+
 test_that("aipw() refuses a .data whose outcome is not the fitted one", {
   fx <- aipw_error_fixture()
   changed <- fx$dat
@@ -341,10 +392,12 @@ test_that("the shared data refusals name aipw() when it is the caller", {
   holes <- fx$dat
   holes$x2[5] <- NA
 
-  expect_error(
+  cnd <- expect_error(
     aipw(fx$ps_mod, fx$out_mod, .data = holes),
     class = "propensity_ipw_data_error"
   )
+  # The augmented estimator reads no weights, so the refusal names none.
+  expect_no_match(conditionMessage(cnd), "weights")
   expect_propensity_error(aipw(fx$ps_mod, fx$out_mod, .data = holes))
 
   dat <- fx$dat

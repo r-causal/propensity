@@ -377,6 +377,31 @@ test_that("the same rows under different row names are the same rows", {
   expect_equal(res_data$estimates, res$estimates, tolerance = 1e-10)
 })
 
+test_that("the same rows read back from a CSV file are the same rows", {
+  fx <- aipw_fixture()
+  path <- withr::local_tempfile(fileext = ".csv")
+  utils::write.csv(fx$dat, path, row.names = FALSE)
+  round_trip <- utils::read.csv(path)
+  # Written to 15 significant digits, the covariate comes back a few units in
+  # the last place away from the value the propensity score model was fit to.
+  expect_false(identical(round_trip$x1, fx$dat$x1))
+  expect_lt(max(abs(round_trip$x1 - fx$dat$x1)), 1e-12)
+
+  out_csv <- lm(y ~ z + x1 + I(x1^2) + x2 + x3, data = round_trip)
+  res <- aipw(fx$ps_mod, fx$out_lin)
+
+  expect_equal(
+    aipw(fx$ps_mod, out_csv)$estimates,
+    res$estimates,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    aipw(fx$ps_mod, fx$out_lin, .data = round_trip)$estimates,
+    res$estimates,
+    tolerance = 1e-8
+  )
+})
+
 # ---- undefined ratios ---------------------------------------------------------
 
 # An exposure group with almost no events under a confounder that pushes the
@@ -439,6 +464,50 @@ test_that("the undefined ratios are reported in aipw()'s own terms", {
   expect_length(raised, 1L)
   expect_s3_class(raised[[1]], "propensity_aipw_contrast_warning")
   expect_false(inherits(raised[[1]], "propensity_ipw_contrast_warning"))
+})
+
+test_that("an augmented risk just above 1 is reported as above 1", {
+  # Flipping the outcome carries the unexposed risk from just below 0 to just
+  # above 1, close enough that three significant digits would read as 1.
+  dat <- aipw_negative_risk_data()
+  dat$yb <- 1 - dat$yb
+  ps_mod <- glm(z ~ x, family = binomial(), data = dat)
+  out_mod <- glm(yb ~ z + x, family = binomial(), data = dat)
+  plugin <- aipw_plugin_means(ps_mod, out_mod, dat)
+  expect_gt(plugin[["mu0"]], 1)
+  expect_lt(plugin[["mu0"]], 1.01)
+
+  cnd <- expect_warning(
+    res <- aipw(ps_mod, out_mod),
+    class = "propensity_aipw_contrast_warning"
+  )
+  excess <- format(signif(plugin[["mu0"]] - 1, 3))
+  expect_match(conditionMessage(cnd), excess, fixed = TRUE)
+  expect_identical(is.na(res$estimates$estimate), rep(c(FALSE, TRUE), c(4, 1)))
+  expect_propensity_warning(aipw(ps_mod, out_mod))
+})
+
+test_that("an undefined ratio is announced only once the solve succeeds", {
+  # Every exposed unit has the event and no unexposed unit does, so the
+  # exposed risk is exactly 1 and the solve has no variance to report.
+  dat <- aipw_sim_data()
+  dat$yb <- dat$z
+  ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = dat)
+  out_mod <- suppressWarnings(glm(yb ~ z + x1, family = binomial(), data = dat))
+
+  seen <- new.env(parent = emptyenv())
+  seen$classes <- character()
+  expect_error(
+    withCallingHandlers(
+      aipw(ps_mod, out_mod),
+      warning = function(cnd) {
+        seen$classes <- c(seen$classes, class(cnd)[[1]])
+        invokeRestart("muffleWarning")
+      }
+    ),
+    class = "propensity_ipw_variance_error"
+  )
+  expect_false("propensity_aipw_contrast_warning" %in% seen$classes)
 })
 
 # ---- surfaces -----------------------------------------------------------------
