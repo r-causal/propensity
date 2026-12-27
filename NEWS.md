@@ -252,6 +252,10 @@
 
 ## Minor improvements and fixes
 
+* Isotonic calibration in `ps_calibrate()` is now linear in the number of units
+  once the scores are sorted. It previously took time quadratic in the number
+  of units, several seconds at 20,000 of them.
+
 * Combining calibrated scores, or weights built from them, compares the fitted
   calibration (the temperature, the multinomial coefficients, or the isotonic
   floors) as well as the method and smoothing. `ps_calib` columns of two

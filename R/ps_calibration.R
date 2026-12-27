@@ -1,8 +1,16 @@
 #' Weighted pool-adjacent-violators algorithm (PAVA)
 #'
 #' Implements isotonic regression with optional observation weights. Unlike
-#' [stats::isoreg()], this does not group tied x-values before fitting, so
-#' tied inputs can receive different fitted values.
+#' [stats::isoreg()], this does not group tied x-values before fitting: tied
+#' inputs keep the order they are given in and can receive different fitted
+#' values.
+#'
+#' The fit makes one pass over the data sorted by `x`, keeping a stack of
+#' blocks, each holding its weighted mean, its total weight, and the number of
+#' units it pools. Each unit is pushed as a block of its own, and while the
+#' block below the top has a larger mean the two are merged. Every unit is
+#' pushed once and merged away at most once, so after the sort the fit takes
+#' time linear in the number of units.
 #'
 #' @param x Numeric vector of predictor values.
 #' @param y Numeric vector of response values.
@@ -15,63 +23,38 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
     return(y)
   }
 
-  # Order by x
   ord <- order(x)
   y_ord <- y[ord]
   w_ord <- w[ord]
 
-  # Initialize each observation as its own block
-  # Store value (weighted mean) and weight (sum of weights) per block
-  block_val <- y_ord
-  block_wt <- w_ord
-  # block_end[i] gives the last original index belonging to block i
+  block_mean <- numeric(n)
+  block_wt <- numeric(n)
+  block_size <- integer(n)
+  top <- 0L
 
-  block_end <- seq_len(n)
-  n_blocks <- n
+  for (k in seq_len(n)) {
+    top <- top + 1L
+    block_mean[top] <- y_ord[k]
+    block_wt[top] <- w_ord[k]
+    block_size[top] <- 1L
 
-  i <- 1L
-  while (i < n_blocks) {
-    if (block_val[i] > block_val[i + 1L]) {
-      # Merge blocks i and i+1
-      new_wt <- block_wt[i] + block_wt[i + 1L]
-      new_val <- (block_val[i] *
-        block_wt[i] +
-        block_val[i + 1L] * block_wt[i + 1L]) /
-        new_wt
-      block_val[i] <- new_val
-      block_wt[i] <- new_wt
-      block_end[i] <- block_end[i + 1L]
-
-      # Remove block i+1
-      if (i + 1L < n_blocks) {
-        idx_keep <- seq_len(n_blocks)[-c(i + 1L)]
-        block_val <- block_val[idx_keep]
-        block_wt <- block_wt[idx_keep]
-        block_end <- block_end[idx_keep]
-      } else {
-        block_val <- block_val[seq_len(n_blocks - 1L)]
-        block_wt <- block_wt[seq_len(n_blocks - 1L)]
-        block_end <- block_end[seq_len(n_blocks - 1L)]
-      }
-      n_blocks <- n_blocks - 1L
-
-      # Step back to recheck
-      if (i > 1L) i <- i - 1L
-    } else {
-      i <- i + 1L
+    while (top > 1L && block_mean[top - 1L] > block_mean[top]) {
+      below <- top - 1L
+      merged_wt <- block_wt[below] + block_wt[top]
+      block_mean[below] <- (block_mean[below] *
+        block_wt[below] +
+        block_mean[top] * block_wt[top]) /
+        merged_wt
+      block_wt[below] <- merged_wt
+      block_size[below] <- block_size[below] + block_size[top]
+      top <- below
     }
   }
 
-  # Reconstruct fitted values from blocks
+  blocks <- seq_len(top)
   fitted <- numeric(n)
-  start <- 1L
-  for (j in seq_len(n_blocks)) {
-    fitted[start:block_end[j]] <- block_val[j]
-    start <- block_end[j] + 1L
-  }
-
-  # Return in original order
-  fitted[order(ord)]
+  fitted[ord] <- rep(block_mean[blocks], block_size[blocks])
+  fitted
 }
 
 #' Calibrate propensity scores
