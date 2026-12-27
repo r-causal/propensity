@@ -312,12 +312,6 @@
 * Conditions from the weight functions, `ps_trim()`, and `ps_trunc()` name the
   function the caller wrote rather than an internal helper.
 
-* A binary numerator model supplied to `stabilize` that was fit with
-  `na.action = na.exclude` reads its response at the units it reports fitted
-  probabilities for, so each unit's numerator is its own. Before, the response
-  held only the rows the model kept and was recycled against the padded fitted
-  values, with a warning, giving most units another unit's numerator.
-
 ## Documentation
 
 * New `vignette("effect-modification")` separates effect modification from
