@@ -98,20 +98,22 @@
 #'   in the other is the same covariate when the two codings are a strictly
 #'   monotone function of each other, such as a centered or rescaled number,
 #'   or, where its values repeat, pair one to one, such as a relabeled factor.
-#'   The exposure is held to more, since the counterfactual designs set it to
-#'   the values the propensity score model was fit to: the outcome model's
-#'   exposure has to hold the same values, the same levels under other labels
-#'   in the same order, or, for a factor, character, or logical exposure, the 0
-#'   and 1 that indicate its second level. An exposure coded 1 and 2, or -1 and
-#'   1, against 0 and 1 is refused, with or without `.data`, and so is a factor
-#'   whose levels are in another order in each fit, unless `.data` supplies the
-#'   exposure as the propensity score model codes it, when the levels are read
-#'   by their labels. These codings are the ones M-estimation reads. An
-#'   outcome model that holds the propensity score model's labels on other
-#'   arms, such as factors on `"a"` and `"b"` with the arms swapped, is
-#'   refused on every route. For each exposure level, the counterfactual
-#'   designs write the value the outcome model holds on that level's rows, so
-#'   the contrasts in force when `ipw()` is called do not change the result.
+#'   The exposure is held to more, since each counterfactual design sets it to
+#'   one of its levels and every route has to read that level as the same arm:
+#'   the outcome model's exposure has to hold the same values, the same levels
+#'   under other labels in the same order, or, for a factor, character, or
+#'   logical exposure, the 0 and 1 that indicate its second level. For a
+#'   binary exposure, one coded 1 and 2, or -1 and 1, against 0 and 1 is
+#'   refused, with or without `.data`, and so is a factor whose levels are in
+#'   another order in each fit, unless `.data` supplies the exposure as the
+#'   propensity score model codes it, when the levels are read by their
+#'   labels. These codings are the ones M-estimation reads; the joint route's
+#'   rule is given under **Joint exposures**. An outcome model that holds the
+#'   propensity score model's labels on other arms, such as factors on `"a"`
+#'   and `"b"` with the arms swapped, is refused on every route. For each
+#'   exposure level, the counterfactual designs write the value the outcome
+#'   model holds on that level's rows, so the contrasts in force when `ipw()`
+#'   is called do not change the result.
 #'   The linearization and the robust diagnostic predict from the outcome model
 #'   at the propensity score model's exposure values, so they require the same
 #'   exposure type and the same levels in both fits, and refuse any other
@@ -578,7 +580,11 @@
 #' factorization it really has, \eqn{f(A | L) f(E | A, L)}: one treatment model
 #' per treatment, recorded with [joint_wt_models()], and the product of their
 #' weights, built with [wt_joint()]. Pass the container as `wt_mod` and an
-#' outcome model that reads both treatments as separate columns.
+#' outcome model that reads both treatments as separate columns. The outcome
+#' model may code each treatment in any way that gives each of its levels one
+#' value of its own on that level's rows, such as `1 - a` or a factor on other
+#' labels, and is refused with class `propensity_ipw_rows_mismatch_error`
+#' otherwise, or when it holds a treatment model's labels on other levels.
 #'
 #' The reported surface is the one above, row for row and label for label: the
 #' same cell means, simple effects, and interaction, under the same

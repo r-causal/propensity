@@ -198,7 +198,9 @@ check_ipw_binary_exposure_coding <- function(
 # are compared refuse such a pair then, by the same pairing, so a `.data` with a
 # fault of its own is told about that fault first, and the designs are built in
 # the meantime from the outcome model's own values in level order, which
-# nothing reads. The joint route has no later check and refuses here.
+# nothing reads: the list carries `placeholder = TRUE`, and the solve refuses
+# designs built from it should the later check ever let them through. The
+# joint route has no later check and refuses here.
 #
 # The binary route accepts only the codings its other routes read right as
 # well, since the same check guards them. `values_only` accepts any pair whose
@@ -242,9 +244,12 @@ ipw_counterfactual_exposure_values <- function(
       is_exposure = TRUE,
       error_class = "propensity_ipw_rows_mismatch_error",
       data_supplied = data_supplied,
+      problem = pairing$problem,
+      joint = values_only,
       call = call
     )
   }
+  placeholder <- !paired
   if (is.null(values) || !identical(length(values), length(exposure_values))) {
     own <- if (is.factor(fitted) || is.character(fitted)) {
       sort(unique(as.character(fitted[!is.na(fitted)])))
@@ -255,15 +260,16 @@ ipw_counterfactual_exposure_values <- function(
   }
 
   if (!is.factor(fitted) && !is.character(fitted)) {
-    return(values)
+    return(structure(values, placeholder = placeholder))
   }
   levs <- outcome_mod$xlevels[[exposure_name]]
   if (is.null(levs)) {
     levs <- if (is.factor(fitted)) levels(fitted) else sort(unique(fitted))
   }
-  lapply(values, function(value) {
+  values <- lapply(values, function(value) {
     factor(as.character(value), levels = levs, ordered = is.ordered(fitted))
   })
+  structure(values, placeholder = placeholder)
 }
 
 # Index pair of the first two designs that agree in every entry, or NULL if all
@@ -529,7 +535,10 @@ ipw_spec_binary <- function(
         family = family,
         link = out_link,
         coefs = stats::coef(outcome_mod),
-        X_counterfactual = list(X1 = x1, X0 = x0),
+        X_counterfactual = structure(
+          list(X1 = x1, X0 = x0),
+          placeholder = isTRUE(attr(counterfactual_values, "placeholder"))
+        ),
         weights = as.double(wts)
       ),
       contrasts = contrasts,
@@ -3428,6 +3437,15 @@ ipw_mestimation <- function(
     )
   }
   ipw_run_rows_check(attr(spec, "rows_check"), call = call)
+  # Designs built from placeholder values, which the row checks refuse to let
+  # reach this point, would solve to the wrong arms without a sign of it.
+  if (isTRUE(attr(spec$outcome$X_counterfactual, "placeholder"))) {
+    cli::cli_abort(
+      "The counterfactual designs were built from placeholder values.",
+      .internal = TRUE,
+      call = call
+    )
+  }
 
   solved <- ipw_solve_scaled(build_psi, layout$init)
 

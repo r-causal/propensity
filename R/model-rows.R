@@ -160,14 +160,15 @@ rows_one_to_one <- function(x, y) {
 }
 
 # Whether two columns that differ in value are one exposure, or one outcome,
-# under two codings an estimator reads alike. The counterfactual designs set the
-# exposure to the propensity score model's values, so an outcome model fit to
-# it coded another way, such as 1 and 2 against 0 and 1, would be read at
-# values it never saw, and a relabeling is no recoding here. What is read alike
-# is the same levels under other labels in the same order, such as a factor
-# against a logical, and a two-level factor, character, or logical column
-# against the 0 and 1 that indicate its second level, which is the coding a
-# binary fit gives it. Missing values have to sit in the same rows.
+# under two codings every binary route reads alike. M-estimation writes each
+# level as the outcome model holds it, but the linearization and the robust
+# diagnostic predict at the propensity score model's values, so a coding only
+# the first reads right, such as 1 and 2 against 0 and 1, is no recoding here.
+# What is read alike is the same levels under other labels in the same order,
+# such as a factor against a logical, and a two-level factor, character, or
+# logical column against the 0 and 1 that indicate its second level, which is
+# the coding a binary fit gives it. Missing values have to sit in the same
+# rows.
 rows_same_coding <- function(x, y) {
   if (!is.atomic(x) || !is.atomic(y) || !identical(length(x), length(y))) {
     return(FALSE)
@@ -283,6 +284,22 @@ check_model_rows <- function(
   for (column in shared) {
     x <- frames$wt[[column]]
     y <- frames$outcome[[column]]
+    # A dose has no levels to pair, so it is the same exposure on its values
+    # alone, as a covariate would be without the recodings.
+    if (identical(column, exposure) && rows_is_dose(x)) {
+      differs <- rows_values_differ(x, y)
+      if (!any(differs) || rows_same_coding(x, y)) {
+        next
+      }
+      abort_model_rows_differ(
+        column,
+        n_wt,
+        sum(differs),
+        is_exposure = TRUE,
+        error_class = error_class,
+        call = call
+      )
+    }
     if (identical(column, exposure)) {
       pairing <- rows_exposure_pairing(x, y)
       if (pairing$accepted) {
@@ -294,6 +311,7 @@ check_model_rows <- function(
         pairing$n_differ,
         is_exposure = TRUE,
         error_class = error_class,
+        problem = pairing$problem,
         call = call
       )
     }
@@ -321,7 +339,12 @@ check_model_rows <- function(
 # describes and any other column to those `rows_recoded()` describes.
 # `data_supplied` says the exposure compared is the one `.data` holds as the
 # propensity score model codes it, which the outcome model's frame could not
-# replace, so the remedy is the refit.
+# replace, so the remedy is the refit. `problem`, from
+# `rows_exposure_pairing()`, says how the exposure's rows failed to pair,
+# which a count of the rows that differ does not, and is read with `column`
+# in scope. `joint` names the recodings the joint route refuses, which are
+# fewer than the binary route's, since it reads a treatment only through its
+# designs.
 abort_model_rows_differ <- function(
   column,
   n,
@@ -329,20 +352,42 @@ abort_model_rows_differ <- function(
   is_exposure,
   error_class,
   data_supplied = FALSE,
+  problem = NULL,
+  joint = FALSE,
   call = rlang::caller_env()
 ) {
+  recoding <- if (joint) {
+    "a treatment recoded in one fit, so that a level holds two values in the \\
+    outcome model or labels stand for other levels in each,"
+  } else if (data_supplied) {
+    "an exposure recoded in one fit, such as 1 and 2 against 0 and 1 or \\
+    labels that stand for other arms in each,"
+  } else {
+    "an exposure recoded in one fit, such as 1 and 2 against 0 and 1, a \\
+    factor whose levels are in another order, or labels that stand for other \\
+    arms in each,"
+  }
+  differ <- if (n_differ > 0) {
+    c(
+      x = "Both were fit to {n} observations, but {.val {column}} \\
+      differs between them in {n_differ} of those rows."
+    )
+  }
+  if (!is.null(problem)) {
+    differ <- c(differ, x = problem)
+  }
   abort(
     c(
       "{.arg wt_mod} and {.arg outcome_mod} must be fit to the same rows.",
-      x = "Both were fit to {n} observations, but {.val {column}} \\
-      differs between them in {n_differ} of those rows.",
+      differ,
       i = if (is_exposure) {
-        "The two fits must hold the same units in the same order, with the \\
-        exposure coded the same way. Rows sorted differently, a different \\
-        sample of the same size, or an exposure recoded in one fit, such as \\
-        1 and 2 against 0 and 1 or a factor whose levels are in another \\
-        order, are the usual causes: the counterfactual designs set the \\
-        exposure to the values {.arg wt_mod} was fit to."
+        paste(
+          "The two fits must hold the same units in the same order, with the \\
+          exposure coded the same way. Rows sorted differently, a different \\
+          sample of the same size, or",
+          recoding,
+          "are the usual causes."
+        )
       } else {
         "The two fits must hold the same units in the same order. Rows \\
         sorted differently, a different sample of the same size, or a \\
@@ -390,7 +435,7 @@ check_data_exposure_coding <- function(
     is.null(x) ||
       is.null(y) ||
       !identical(NROW(x), NROW(y)) ||
-      (is.numeric(x) && length(unique(x)) > 2)
+      rows_is_dose(x)
   ) {
     return(invisible(TRUE))
   }
@@ -405,8 +450,15 @@ check_data_exposure_coding <- function(
     is_exposure = TRUE,
     error_class = error_class,
     data_supplied = TRUE,
+    problem = pairing$problem,
     call = call
   )
+}
+
+# Whether an exposure is a dose: a number with more than two values, which has
+# no levels to pair.
+rows_is_dose <- function(x) {
+  is.numeric(x) && !is.matrix(x) && length(unique(x)) > 2
 }
 
 # How the exposure `x` the propensity score model reads pairs with the
@@ -430,15 +482,19 @@ check_data_exposure_coding <- function(
 # propensity score model's coding allows, since the designs are then rebuilt
 # from it against the outcome model's levels by label. Missing values have to
 # sit in the same rows. `values` is `NULL` when the rows do not pair,
-# `relabeled` says whether the two give the same labels to different arms, and
-# `n_differ` counts the rows the refusal reports.
+# `relabeled` says whether the two give the same labels to different arms,
+# `n_differ` counts the rows that differ, and `problem` says how rows that do
+# not pair fail to, for the refusal to report. Each level's rows are found by
+# `match()` against the levels, so the pairing takes time in proportion to the
+# rows.
 rows_exposure_pairing <- function(x, y, by_label = FALSE) {
-  refused <- function(n_differ) {
+  refused <- function(problem, n_differ = 0L) {
     list(
       accepted = FALSE,
       values = NULL,
       relabeled = FALSE,
-      n_differ = max(n_differ, 1L)
+      n_differ = n_differ,
+      problem = problem
     )
   }
   if (
@@ -448,7 +504,9 @@ rows_exposure_pairing <- function(x, y, by_label = FALSE) {
       is.matrix(y) ||
       !identical(NROW(x), NROW(y))
   ) {
-    return(refused(NROW(x)))
+    return(refused(
+      "{.val {column}} is not one column over the same rows in each fit."
+    ))
   }
 
   differs <- rows_values_differ(x, y)
@@ -457,45 +515,60 @@ rows_exposure_pairing <- function(x, y, by_label = FALSE) {
   }
   n_differ <- sum(differs)
   if (any(xor(is.na(x), is.na(y)))) {
-    return(refused(n_differ))
+    return(refused(
+      "{.val {column}} is missing in rows where the other fit holds a value.",
+      n_differ
+    ))
   }
 
   present <- !is.na(x)
   x_present <- x[present]
   y_present <- y[present]
-  y_keys <- rows_value_key(y_present)
   levels_x <- sort(unique(x_present))
-  first <- integer(length(levels_x))
-  for (k in seq_along(levels_x)) {
-    rows <- which(x_present == levels_x[k])
-    if (length(unique(y_keys[rows])) != 1) {
-      return(refused(n_differ))
-    }
-    first[[k]] <- rows[[1]]
+  x_ids <- match(x_present, levels_x)
+  y_keys <- rows_value_key(y_present)
+  y_ids <- match(y_keys, unique(y_keys))
+  first <- match(seq_along(levels_x), x_ids)
+  if (any(y_ids != y_ids[first][x_ids])) {
+    return(refused(
+      "{.val {column}} takes more than one value in {.arg outcome_mod} on \\
+      rows where it takes one value in {.arg wt_mod}.",
+      n_differ
+    ))
   }
-  if (anyDuplicated(y_keys[first])) {
-    return(refused(n_differ))
+  if (anyDuplicated(y_ids[first])) {
+    return(refused(
+      "{.val {column}} takes one value in {.arg outcome_mod} on rows where \\
+      it takes different values in {.arg wt_mod}.",
+      n_differ
+    ))
   }
 
-  x_labels <- as.character(x_present)
-  y_labels <- as.character(y_present)
   relabeled <- rows_is_labeled(x) &&
     rows_is_labeled(y) &&
-    setequal(x_labels, y_labels) &&
-    any(x_labels != y_labels)
+    rows_relabeled(as.character(x_present), as.character(y_present))
   accepted <- n_differ == 0 || (rows_same_coding(x, y) && !relabeled)
   list(
     accepted = accepted,
     values = lapply(first, function(i) y_present[i]),
     relabeled = relabeled,
-    n_differ = n_differ
+    n_differ = n_differ,
+    problem = NULL
   )
 }
 
-# The value a row holds as the comparison in `rows_values_differ()` reads it:
-# numbers, logicals among them, as numbers, and anything else as text.
+# Whether two label columns hold the same labels and give them to different
+# rows.
+rows_relabeled <- function(x, y) {
+  setequal(x, y) && any(x != y)
+}
+
+# The value a row holds as the comparison in `rows_values_differ()` reads it,
+# exactly: numbers, logicals among them, as doubles, which `match()` compares
+# bit for bit, and anything else as text.
 rows_value_key <- function(x) {
-  as.character(rows_as_number(x))
+  x <- rows_as_number(x)
+  if (is.double(x)) x else as.character(x)
 }
 
 # Whether a column names its values by labels: a factor, a character vector,

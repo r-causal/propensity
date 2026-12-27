@@ -6,7 +6,8 @@
       Error in `ipw()`:
       ! `wt_mod` and `outcome_mod` must be fit to the same rows.
       x Both were fit to 400 observations, but "z" differs between them in 198 of those rows.
-      i The two fits must hold the same units in the same order, with the exposure coded the same way. Rows sorted differently, a different sample of the same size, or an exposure recoded in one fit, such as 1 and 2 against 0 and 1 or a factor whose levels are in another order, are the usual causes: the counterfactual designs set the exposure to the values `wt_mod` was fit to.
+      x "z" takes more than one value in `outcome_mod` on rows where it takes one value in `wt_mod`.
+      i The two fits must hold the same units in the same order, with the exposure coded the same way. Rows sorted differently, a different sample of the same size, or an exposure recoded in one fit, such as 1 and 2 against 0 and 1, a factor whose levels are in another order, or labels that stand for other arms in each, are the usual causes.
       i Fit both models to the same data frame, or supply as `.data` the data frame the outcome model was fit to.
 
 ---
@@ -17,7 +18,7 @@
       Error in `ipw()`:
       ! `wt_mod` and `outcome_mod` must be fit to the same rows.
       x Both were fit to 400 observations, but "z" differs between them in 400 of those rows.
-      i The two fits must hold the same units in the same order, with the exposure coded the same way. Rows sorted differently, a different sample of the same size, or an exposure recoded in one fit, such as 1 and 2 against 0 and 1 or a factor whose levels are in another order, are the usual causes: the counterfactual designs set the exposure to the values `wt_mod` was fit to.
+      i The two fits must hold the same units in the same order, with the exposure coded the same way. Rows sorted differently, a different sample of the same size, or an exposure recoded in one fit, such as 1 and 2 against 0 and 1, a factor whose levels are in another order, or labels that stand for other arms in each, are the usual causes.
       i Fit both models to the same data frame, or supply as `.data` the data frame the outcome model was fit to.
 
 ---
