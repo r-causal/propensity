@@ -980,7 +980,7 @@
 #' Data far from zero beside its spread, such as an outcome measured in large
 #' units or a covariate near a million that varies by a few units, puts the
 #' stacked equations on very different scales, and M-estimation solves them on
-#' a balanced scale so that its standard errors follow the data's units. Where
+#' a balanced scale so that its standard errors are in the units of the data. Where
 #' double precision still cannot resolve the derivatives the sandwich is built
 #' from, it refuses with class `propensity_ipw_precision_error` rather than
 #' report standard errors wrong in their leading digits. Centering or rescaling
