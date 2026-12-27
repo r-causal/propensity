@@ -178,6 +178,7 @@ are systematically too high or too low. Unlike \code{\link[=ps_trim]{ps_trim()}}
 calibration reshapes the entire distribution of scores.
 
 \strong{Choosing a method:}
+For a binary exposure:
 \itemize{
 \item Use \code{"logistic"} (the default) as a first choice. It is stable and
 fast, and the \code{smooth = TRUE} option adds flexibility via a spline.
@@ -185,6 +186,30 @@ fast, and the \code{smooth = TRUE} option adds flexibility via a spline.
 between estimated and true probabilities and have a sufficiently large
 sample.
 }
+
+For a matrix of scores for a categorical exposure, the advice below comes
+from a simulation study of three- and five-level exposures, with scores
+from gradient boosting, random forests, and multinomial logits, and ATE and
+ATO estimates from inverse probability weights:
+\itemize{
+\item Use \code{"temperature"} (the default) as a first choice. It had the lowest or
+close to the lowest root mean squared error for the ATE across the
+settings studied.
+\item Use \code{"isoreg"} for the in-sample predictions of a parametric model, such
+as a multinomial logit, where \code{"temperature"} and \code{"multinomial"} change
+almost nothing. There it lowered the root mean squared error for the ATE
+by about a quarter. It is also worth trying in larger samples.
+\item Use \code{"multinomial"} only when diagnostics show miscalibration specific to
+some levels, such as the scores of one arm running high. It fit held-out
+data most closely, but its weighted estimates had the most bias and the
+worst interval coverage of the three methods.
+\item Calibration is not recommended by default for \code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_atm]{wt_atm()}}, or
+\code{\link[=wt_entropy]{wt_entropy()}}, whose weights are bounded already. Overlap weights were
+often most accurate without calibration.
+}
+
+Whatever the method, calibrate out-of-fold predicted probabilities, and
+check covariate balance after weighting.
 
 \strong{Fitted models:}
 \code{.propensity} can be the fitted propensity score model instead of the scores
@@ -208,8 +233,8 @@ maximum likelihood fit. A fit with case weights, a penalty such as \code{decay},
 no intercept, or an early stop need not satisfy those conditions, and its
 calibrated scores can differ from it. Either way, a call with one of these
 methods announces that recalibrating a model's own in-sample predictions
-changes little for such a fit and suggests calibrating out-of-fold predicted
-probabilities instead; \code{options(propensity.quiet = TRUE)} or
+changes little for an unweighted, unpenalized fit with an intercept and
+suggests calibrating out-of-fold predicted probabilities instead; \code{options(propensity.quiet = TRUE)} or
 \code{\link[=suppressMessages]{suppressMessages()}} silences the message. Isotonic calibration of a fitted
 model is not announced.
 

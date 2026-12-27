@@ -171,11 +171,34 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' calibration reshapes the entire distribution of scores.
 #'
 #' **Choosing a method:**
+#' For a binary exposure:
 #' - Use `"logistic"` (the default) as a first choice. It is stable and
 #'   fast, and the `smooth = TRUE` option adds flexibility via a spline.
 #' - Use `"isoreg"` when you suspect a non-smooth or irregular relationship
 #'   between estimated and true probabilities and have a sufficiently large
 #'   sample.
+#'
+#' For a matrix of scores for a categorical exposure, the advice below comes
+#' from a simulation study of three- and five-level exposures, with scores
+#' from gradient boosting, random forests, and multinomial logits, and ATE and
+#' ATO estimates from inverse probability weights:
+#' - Use `"temperature"` (the default) as a first choice. It had the lowest or
+#'   close to the lowest root mean squared error for the ATE across the
+#'   settings studied.
+#' - Use `"isoreg"` for the in-sample predictions of a parametric model, such
+#'   as a multinomial logit, where `"temperature"` and `"multinomial"` change
+#'   almost nothing. There it lowered the root mean squared error for the ATE
+#'   by about a quarter. It is also worth trying in larger samples.
+#' - Use `"multinomial"` only when diagnostics show miscalibration specific to
+#'   some levels, such as the scores of one arm running high. It fit held-out
+#'   data most closely, but its weighted estimates had the most bias and the
+#'   worst interval coverage of the three methods.
+#' - Calibration is not recommended by default for [wt_ato()], [wt_atm()], or
+#'   [wt_entropy()], whose weights are bounded already. Overlap weights were
+#'   often most accurate without calibration.
+#'
+#' Whatever the method, calibrate out-of-fold predicted probabilities, and
+#' check covariate balance after weighting.
 #'
 #' **Fitted models:**
 #' `.propensity` can be the fitted propensity score model instead of the scores
@@ -199,8 +222,8 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' no intercept, or an early stop need not satisfy those conditions, and its
 #' calibrated scores can differ from it. Either way, a call with one of these
 #' methods announces that recalibrating a model's own in-sample predictions
-#' changes little for such a fit and suggests calibrating out-of-fold predicted
-#' probabilities instead; `options(propensity.quiet = TRUE)` or
+#' changes little for an unweighted, unpenalized fit with an intercept and
+#' suggests calibrating out-of-fold predicted probabilities instead; `options(propensity.quiet = TRUE)` or
 #' [suppressMessages()] silences the message. Isotonic calibration of a fitted
 #' model is not announced.
 #'
@@ -1518,9 +1541,9 @@ check_calibrated_matrix <- function(
   abort(
     c(
       "Calibration left {n_rows} row{?s} of propensity scores at 0 or 1.",
-      x = "Method {.val {method}} sharpened scores that were already close to
-           certain until they rounded to the ends of the interval, where no
-           weight can be built from them.",
+      x = "The calibration fit with method {.val {method}} moved scores that
+           were close to certain until they rounded to the ends of the
+           interval, where no weight can be built from them.",
       i = "Check the scores for exposure levels the model separates, and
            calibrate out-of-fold predictions."
     ),
@@ -1734,7 +1757,7 @@ calibrate_from_categorical_model <- function(
 
   if (method %in% c("temperature", "multinomial")) {
     alert_info(
-      "A model's own in-sample predictions are already calibrated for method {.val {method}} when the model is an unweighted, unpenalized maximum likelihood fit, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead."
+      "A model's own in-sample predictions are already calibrated for method {.val {method}} when the model is an unweighted, unpenalized maximum likelihood fit with an intercept, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead."
     )
   }
 

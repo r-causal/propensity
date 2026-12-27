@@ -73,7 +73,7 @@
     Condition <propensity_range_error>
       Error in `ps_calibrate()`:
       ! Calibration left 60 rows of propensity scores at 0 or 1.
-      x Method "temperature" sharpened scores that were already close to certain until they rounded to the ends of the interval, where no weight can be built from them.
+      x The calibration fit with method "temperature" moved scores that were close to certain until they rounded to the ends of the interval, where no weight can be built from them.
       i Check the scores for exposure levels the model separates, and calibrate out-of-fold predictions.
 
 # a matrix with no complete row to fit is refused
@@ -177,6 +177,16 @@
       x The multinomial calibration model's negative log-likelihood fell below nnet's absolute tolerance, 1e-4, which only a fit that classifies every unit to its own level reaches, so its coefficients are not identified.
       i Calibrated scores from such a fit carry no usable information about how the levels overlap. Check the scores for levels the model separates, and calibrate out-of-fold predictions.
 
+# a multinomial calibration that rounds separated scores to 0 or 1 is refused
+
+    Code
+      expr
+    Condition <propensity_range_error>
+      Error in `ps_calibrate()`:
+      ! Calibration left 100 rows of propensity scores at 0 or 1.
+      x The calibration fit with method "multinomial" moved scores that were close to certain until they rounded to the ends of the interval, where no weight can be built from them.
+      i Check the scores for exposure levels the model separates, and calibrate out-of-fold predictions.
+
 # a multinomial fit stopped by separation is reported as separation
 
     Code
@@ -225,7 +235,7 @@
       out <- ps_calibrate(fit, .exposure = dat$trt)
     Message
       i Treating `.exposure` as categorical
-      i A model's own in-sample predictions are already calibrated for method "temperature" when the model is an unweighted, unpenalized maximum likelihood fit, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
+      i A model's own in-sample predictions are already calibrated for method "temperature" when the model is an unweighted, unpenalized maximum likelihood fit with an intercept, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
 
 ---
 
@@ -233,7 +243,7 @@
       out <- ps_calibrate(fit, .exposure = dat$trt, method = "multinomial")
     Message
       i Treating `.exposure` as categorical
-      i A model's own in-sample predictions are already calibrated for method "multinomial" when the model is an unweighted, unpenalized maximum likelihood fit, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
+      i A model's own in-sample predictions are already calibrated for method "multinomial" when the model is an unweighted, unpenalized maximum likelihood fit with an intercept, so recalibrating them changes little. Calibrate out-of-fold predicted probabilities instead.
 
 # a multinomial fit of three or more levels refuses what the matrix path refuses
 
