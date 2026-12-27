@@ -315,12 +315,12 @@
 #' sampling weights. Sampling weights all equal to one give the weights built
 #' without them.
 #'
-#' Survey weights with a large mean, for example 90,000, can make the
-#' iterations of `glm(family = quasibinomial())` diverge, which [ipw()] refuses
-#' with an error of class `propensity_ipw_convergence_error`. Dividing the
-#' sampling weights by their mean before fitting avoids it and changes no
-#' estimate; pass the same rescaled vector to the model's `weights` and to
-#' `.sampling_weights`.
+#' Survey weights with a large mean, for example 1,000 or 90,000, can make the
+#' iterations of `glm(family = quasibinomial())` diverge, even in a fit that
+#' reports `converged = TRUE`, which [ipw()] refuses with an error of class
+#' `propensity_ipw_convergence_error`. Dividing the sampling weights by their
+#' mean before fitting avoids it and changes no estimate; pass the same
+#' rescaled vector to the model's `weights` and to `.sampling_weights`.
 #'
 #' A propensity score model fit with prior weights that are not proportional to
 #' `.sampling_weights` is refused with an error of class

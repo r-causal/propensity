@@ -1592,12 +1592,13 @@ A \code{\link[MASS:rlm]{MASS::rlm()}} fit with case weights under its default
 solve another equation, and it errors with class
 \code{propensity_ipw_ps_weights_error}.
 
-Survey weights with a large mean, for example 90,000, can make the
-iterations of \code{glm(family = quasibinomial())} diverge, and \code{ipw()} refuses
-the fit with an error of class \code{propensity_ipw_convergence_error} that says
-so. Dividing the sampling weights by their mean before fitting avoids it and
-changes no estimate or standard error; pass the same rescaled vector to the
-model's \code{weights} and to \code{.sampling_weights}.
+Survey weights with a large mean, for example 1,000 or 90,000, can make the
+iterations of \code{glm(family = quasibinomial())} diverge, even in a fit that
+reports \code{converged = TRUE}, and \code{ipw()} refuses the fit with an error of
+class \code{propensity_ipw_convergence_error} that says so. Dividing the sampling
+weights by their mean before fitting avoids it and changes no estimate or
+standard error; pass the same rescaled vector to the model's \code{weights} and
+to \code{.sampling_weights}.
 
 The sandwich treats the sampling weights as fixed and known, which is the
 pseudo-likelihood reading of a weighted sample. It does not account for the
@@ -1867,11 +1868,14 @@ continuous exposure has no saturating inverse link and is not checked.
 
 A binary propensity score model whose iterations diverged is refused before
 that check, on every standard error method, with an error of class
-\code{propensity_ipw_convergence_error}. Divergence is read as a fit that reports
-\code{converged = FALSE} with a deviance above its null deviance, so that it fits
-the exposure worse than its intercept alone. A separated fit also reports
-\code{converged = FALSE}, but fits the exposure better than that, and is reported
-as separation; a fit stopped short by a small \code{maxit} is analyzed as before.
+\code{propensity_ipw_convergence_error}. Divergence is read as a deviance above
+the null deviance by more than rounding, so that the fit is worse than its
+intercept alone, which no fit at a maximum of the likelihood can be. Its
+\code{converged} record is not read, since a fit that diverged until every fitted
+value saturated can report \code{converged = TRUE}. A separated fit, which reports
+\code{converged = FALSE}, fits the exposure better than its intercept alone and is
+reported as separation; a fit stopped short by a small \code{maxit} is analyzed as
+before.
 
 The weight functions apply a stricter rule to the propensity scores they are
 handed: a categorical matrix holding an exact 0 or 1 anywhere is refused,

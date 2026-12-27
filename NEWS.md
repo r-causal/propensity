@@ -84,10 +84,10 @@
 ## Minor improvements and fixes
 
 * `ipw()` refuses a binary propensity score model whose iterations diverged,
-  one that reports `converged = FALSE` with a deviance above its null deviance
-  (`propensity_ipw_convergence_error`). 0.2.0 reported such a fit as
-  separation when its rebuilt scores saturated, and analyzed it otherwise.
-  Survey weights with a large mean are the usual cause under
+  one whose deviance exceeds its null deviance, whether or not it reports
+  `converged = TRUE` (`propensity_ipw_convergence_error`). 0.2.0 reported
+  such a fit as separation when its rebuilt scores saturated, and analyzed it
+  otherwise. Survey weights with a large mean are the usual cause under
   `glm(family = quasibinomial())`, and the message then suggests dividing the
   sampling weights by their mean before fitting, which changes no estimate or
   standard error. A separated fit is still reported as separation.

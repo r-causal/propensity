@@ -138,8 +138,19 @@
     Condition <propensity_ipw_convergence_error>
       Error in `ipw()`:
       ! `wt_mod` must be a propensity score model that converged.
-      x `wt_mod` reports `converged = FALSE`, and its deviance exceeds the null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone.
+      x The deviance of `wt_mod` exceeds its null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone. A fit at a maximum of the likelihood never does, even one that reports `converged = TRUE`.
       i `wt_mod` was fit with case weights of mean 90000, and weights that large can make the iterations of `glm()` diverge.
+      i Divide the sampling weights by their mean, refit `wt_mod` with the rescaled weights, and pass the same rescaled vector to `.sampling_weights`. No estimate or standard error changes.
+
+# a diverged fit that reports convergence is reported as divergence
+
+    Code
+      expr
+    Condition <propensity_ipw_convergence_error>
+      Error in `ipw()`:
+      ! `wt_mod` must be a propensity score model that converged.
+      x The deviance of `wt_mod` exceeds its null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone. A fit at a maximum of the likelihood never does, even one that reports `converged = TRUE`.
+      i `wt_mod` was fit with case weights of mean 1000, and weights that large can make the iterations of `glm()` diverge.
       i Divide the sampling weights by their mean, refit `wt_mod` with the rescaled weights, and pass the same rescaled vector to `.sampling_weights`. No estimate or standard error changes.
 
 # linearization and robust errors refuse a weighted propensity model

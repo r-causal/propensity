@@ -81,7 +81,7 @@
     Condition <propensity_ipw_convergence_error>
       Error in `ipw()`:
       ! `wt_mod` must be a propensity score model that converged.
-      x `wt_mod` reports `converged = FALSE`, and its deviance exceeds the null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone.
+      x The deviance of `wt_mod` exceeds its null deviance, so `glm()` stopped at coefficients that fit the exposure worse than an intercept alone. A fit at a maximum of the likelihood never does, even one that reports `converged = TRUE`.
       i Refit `wt_mod` until it converges, for example from starting values supplied through `start`.
 
 # the missing-exposure error names the exposure and directs the user to refit
