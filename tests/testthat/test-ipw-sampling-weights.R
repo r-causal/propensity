@@ -1,0 +1,869 @@
+# Sampling (survey) weights in `ipw()`.
+#
+# The propensity score model is fit with the sampling weights as case weights,
+# the weight function is handed the same vector through `.sampling_weights`,
+# and the outcome model is fit with the weights that returns, which are the
+# balancing weights times the sampling weights. `ipw()` reads the sampling
+# weights back off the propensity score model and multiplies every unit's
+# estimating functions by its sampling weight, which is the pseudo-likelihood
+# sandwich WeightIt computes for `s.weights`.
+
+# ---- data -------------------------------------------------------------------
+
+# A binary and a three-level treatment confounded by the covariates, an outcome
+# that depends on the binary one, and sampling weights that depend on the
+# covariates too, rescaled to a mean of 3 so that a result that silently
+# normalised them would show. The reference numbers below were computed with
+# WeightIt 2.2.0 on exactly this design.
+ipw_sampling_data <- local({
+  withr::local_seed(2026)
+  n <- 500
+  x1 <- rnorm(n)
+  x2 <- rbinom(n, 1, 0.4)
+  x3 <- runif(n)
+  z <- rbinom(n, 1, plogis(-0.3 + 0.8 * x1 - 0.5 * x2 + 0.6 * x3))
+  pr <- cbind(1, exp(0.5 * x1 + 0.3 * x2), exp(-0.4 * x1 + 0.7 * x3))
+  pr <- pr / rowSums(pr)
+  zm <- factor(apply(pr, 1, function(p) sample(c("a", "b", "c"), 1, prob = p)))
+  a <- 1 + 0.7 * x1 - 0.4 * x2 + 0.5 * x3 + rnorm(n, sd = 1.2)
+  y <- 1 + 2 * z + 1.5 * x1 - x2 + 0.5 * x3 + rnorm(n)
+  s <- exp(0.6 * x1 + 0.4 * x2 + rnorm(n, sd = 0.4))
+  s <- s / mean(s) * 3
+  data.frame(
+    x1,
+    x2,
+    x3,
+    z,
+    zm,
+    a,
+    y,
+    s,
+    yb = as.integer(y > stats::median(y)),
+    g = factor(x2, levels = c(0, 1), labels = c("low", "high"))
+  )
+})
+
+# The propensity score model fit with the sampling weights as case weights, the
+# way the documentation asks for. The weights are a column of the data so that
+# the fit can be refit from its own call.
+ipw_sampling_ps <- function(
+  data = ipw_sampling_data,
+  weights = data$s,
+  na.action = stats::na.omit
+) {
+  data$w_fit <- weights
+  stats::glm(
+    z ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    family = stats::quasibinomial(),
+    na.action = na.action,
+    control = stats::glm.control(epsilon = 1e-14, maxit = 100)
+  )
+}
+
+ipw_sampling_multinom <- function(data = ipw_sampling_data, weights = data$s) {
+  data$w_fit <- weights
+  nnet::multinom(
+    zm ~ x1 + x2 + x3,
+    data = data,
+    weights = w_fit,
+    trace = FALSE,
+    reltol = 1e-14,
+    abstol = 1e-14,
+    maxit = 1000
+  )
+}
+
+ipw_sampling_wt_fns <- list(
+  ate = wt_ate,
+  att = wt_att,
+  ato = wt_ato
+)
+
+# The whole chain for one estimand: the weighted propensity score model, the
+# sampling-weighted balancing weights, the outcome model fit with them, and
+# `ipw()` on the pair.
+ipw_sampling_fit <- function(
+  estimand = "ate",
+  data = ipw_sampling_data,
+  weights = data$s,
+  formula = y ~ z,
+  outcome = "linear",
+  ...,
+  se_method = "mestimation"
+) {
+  ps_mod <- ipw_sampling_ps(data = data, weights = weights)
+  data$wts <- ipw_sampling_wt_fns[[estimand]](
+    ps_mod,
+    ...,
+    .sampling_weights = weights
+  )
+  outcome_mod <- if (identical(outcome, "linear")) {
+    stats::lm(formula, data = data, weights = wts)
+  } else {
+    stats::glm(
+      formula,
+      data = data,
+      weights = wts,
+      family = stats::quasibinomial(),
+      control = stats::glm.control(epsilon = 1e-14, maxit = 100)
+    )
+  }
+
+  list(
+    ps_mod = ps_mod,
+    wts = data$wts,
+    outcome_mod = outcome_mod,
+    fit = ipw(ps_mod, outcome_mod, se_method = se_method)
+  )
+}
+
+ipw_sampling_row <- function(fit, effect, contrast = NULL) {
+  est <- fit$estimates
+  keep <- est$effect == effect
+  if (!is.null(contrast)) {
+    keep <- keep & est$contrast == contrast
+  }
+  if ("group" %in% names(est)) {
+    keep <- keep & est$group == "overall"
+  }
+  est[keep, , drop = FALSE]
+}
+
+# ---- agreement with WeightIt ------------------------------------------------
+
+# WeightIt fits the propensity score model with `s.weights` as case weights,
+# fits the outcome model with `$weights * $s.weights`, and multiplies every
+# estimating function of a unit by its sampling weight, so its
+# `vcov = "asympt"` standard error is an independent implementation of the
+# sandwich `ipw()` reports. A hand-built stacked sandwich reproduces WeightIt's
+# to about 1e-9 on this design. `ipw()` reports the difference of the two
+# counterfactual means, which for `y ~ z` is the coefficient of `z`.
+
+test_that("binary sampling-weighted ipw() matches WeightIt's M-estimation", {
+  skip_on_cran()
+  skip_if_not_installed("WeightIt", "2.0.0")
+  dat <- ipw_sampling_data
+
+  reference <- list(
+    ate = c(1.9474116970, 0.1199806821),
+    att = c(1.7842520645, 0.1437332446),
+    ato = c(1.9775209804, 0.1148541690)
+  )
+
+  for (estimand in names(reference)) {
+    ours <- ipw_sampling_fit(estimand)
+    theirs_wt <- WeightIt::weightit(
+      z ~ x1 + x2 + x3,
+      data = dat,
+      method = "glm",
+      s.weights = "s",
+      estimand = toupper(estimand)
+    )
+    theirs <- WeightIt::lm_weightit(
+      y ~ z,
+      data = dat,
+      weightit = theirs_wt,
+      vcov = "asympt"
+    )
+
+    # The premise of the comparison: both packages weight by the same numbers.
+    expect_equal(
+      as.numeric(ours$wts),
+      theirs_wt$weights * theirs_wt$s.weights,
+      tolerance = 1e-8,
+      ignore_attr = TRUE
+    )
+
+    row <- ipw_sampling_row(ours$fit, "diff")
+    expect_equal(
+      row$estimate,
+      unname(coef(theirs)[["z"]]),
+      tolerance = 1e-8
+    )
+    expect_equal(
+      row$std.err,
+      sqrt(vcov(theirs)["z", "z"]),
+      tolerance = 1e-6
+    )
+    expect_equal(row$estimate, reference[[estimand]][[1]], tolerance = 1e-8)
+    expect_equal(row$std.err, reference[[estimand]][[2]], tolerance = 1e-6)
+  }
+})
+
+test_that("a binary outcome's log odds ratio matches WeightIt's", {
+  skip_on_cran()
+  skip_if_not_installed("WeightIt", "2.0.0")
+  dat <- ipw_sampling_data
+
+  ours <- ipw_sampling_fit("ate", formula = yb ~ z, outcome = "binary")
+  theirs_wt <- WeightIt::weightit(
+    z ~ x1 + x2 + x3,
+    data = dat,
+    method = "glm",
+    s.weights = "s",
+    estimand = "ATE"
+  )
+  theirs <- WeightIt::glm_weightit(
+    yb ~ z,
+    data = dat,
+    weightit = theirs_wt,
+    family = stats::binomial(),
+    vcov = "asympt"
+  )
+
+  # With the exposure the outcome model's only term, the contrast of the two
+  # counterfactual means on the logit scale is the coefficient of `z`.
+  row <- ipw_sampling_row(ours$fit, "log(or)")
+  expect_equal(row$estimate, unname(coef(theirs)[["z"]]), tolerance = 1e-8)
+  expect_equal(row$std.err, sqrt(vcov(theirs)["z", "z"]), tolerance = 1e-6)
+  expect_equal(row$estimate, 1.8634367671, tolerance = 1e-8)
+  expect_equal(row$std.err, 0.2305509487, tolerance = 1e-6)
+})
+
+test_that("categorical sampling-weighted ipw() matches WeightIt's M-estimation", {
+  skip_on_cran()
+  skip_if_not_installed("WeightIt", "2.0.0")
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+
+  ps_mod <- ipw_sampling_multinom()
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ zm, data = dat, weights = wts)
+  ours <- ipw(ps_mod, outcome_mod)
+
+  theirs_wt <- WeightIt::weightit(
+    zm ~ x1 + x2 + x3,
+    data = dat,
+    method = "glm",
+    s.weights = "s",
+    estimand = "ATE"
+  )
+  theirs <- WeightIt::lm_weightit(
+    y ~ zm,
+    data = dat,
+    weightit = theirs_wt,
+    vcov = "asympt"
+  )
+
+  # The two packages fit the multinomial model with different optimizers, so
+  # the coefficients, and everything built from them, agree to the precision
+  # those optimizers stop at rather than to floating-point noise.
+  expect_equal(
+    as.numeric(dat$wts),
+    theirs_wt$weights * theirs_wt$s.weights,
+    tolerance = 1e-5,
+    ignore_attr = TRUE
+  )
+  for (level in c("b", "c")) {
+    row <- ipw_sampling_row(ours, "diff", paste(level, "vs a"))
+    term <- paste0("zm", level)
+    expect_equal(row$estimate, unname(coef(theirs)[[term]]), tolerance = 1e-5)
+    expect_equal(row$std.err, sqrt(vcov(theirs)[term, term]), tolerance = 1e-4)
+  }
+})
+
+# ---- invariance -------------------------------------------------------------
+
+test_that("unit sampling weights reproduce the unweighted fit exactly", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ones <- rep(1, nrow(dat))
+
+  for (estimand in names(ipw_sampling_wt_fns)) {
+    with_ones <- ipw_sampling_fit(estimand, weights = ones)
+
+    ps_mod <- glm(
+      z ~ x1 + x2 + x3,
+      data = dat,
+      family = quasibinomial(),
+      control = glm.control(epsilon = 1e-14, maxit = 100)
+    )
+    dat$wts <- ipw_sampling_wt_fns[[estimand]](ps_mod)
+    outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+    without <- ipw(ps_mod, outcome_mod)
+
+    expect_identical(with_ones$fit$estimates, without$estimates)
+  }
+})
+
+test_that("unit sampling weights reproduce the unweighted categorical fit", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ones <- rep(1, nrow(dat))
+
+  ps_ones <- ipw_sampling_multinom(weights = ones)
+  dat$wts_ones <- wt_ate(ps_ones, stabilize = TRUE, .sampling_weights = ones)
+  with_ones <- ipw(ps_ones, lm(y ~ zm, data = dat, weights = wts_ones))
+
+  ps_mod <- nnet::multinom(
+    zm ~ x1 + x2 + x3,
+    data = dat,
+    trace = FALSE,
+    reltol = 1e-14,
+    abstol = 1e-14,
+    maxit = 1000
+  )
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE)
+  without <- ipw(ps_mod, lm(y ~ zm, data = dat, weights = wts))
+
+  expect_identical(with_ones$estimates, without$estimates)
+})
+
+test_that("rescaling the sampling weights leaves estimates and errors alone", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+
+  for (estimand in names(ipw_sampling_wt_fns)) {
+    base <- ipw_sampling_fit(estimand)
+    scaled <- ipw_sampling_fit(estimand, weights = 10 * dat$s)
+
+    expect_equal(
+      scaled$fit$estimates$estimate,
+      base$fit$estimates$estimate,
+      tolerance = 1e-8
+    )
+    expect_equal(
+      scaled$fit$estimates$std.err,
+      base$fit$estimates$std.err,
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("rescaling the sampling weights leaves a categorical fit alone", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+
+  fit_with <- function(s) {
+    ps_mod <- ipw_sampling_multinom(weights = s)
+    dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = s)
+    ipw(ps_mod, lm(y ~ zm + x1, data = dat, weights = wts))
+  }
+  base <- fit_with(dat$s)
+  scaled <- fit_with(10 * dat$s)
+
+  expect_equal(
+    scaled$estimates$estimate,
+    base$estimates$estimate,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    scaled$estimates$std.err,
+    base$estimates$std.err,
+    tolerance = 1e-5
+  )
+})
+
+test_that("a stabilized sampling-weighted ATE estimates the weighted share", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+
+  stabilized <- ipw_sampling_fit("ate", formula = y ~ z + x1, stabilize = TRUE)
+  unstabilized <- ipw_sampling_fit("ate", formula = y ~ z + x1)
+
+  expect_true(is_stabilized(stabilized$wts))
+  expect_true(is_sampling_weighted(stabilized$wts))
+
+  # The stabilizer the system estimates is the sampling-weighted share of the
+  # exposed units, the share the weights were built with.
+  expect_equal(
+    unname(coef(stabilized$fit$fit)[["stab_pi"]]),
+    weighted.mean(dat$z, dat$s),
+    tolerance = 1e-10
+  )
+
+  # The marginal means standardize the counterfactual predictions over the
+  # sampling-weighted sample.
+  beta <- coef(stabilized$outcome_mod)
+  pred1 <- beta[["(Intercept)"]] + beta[["z"]] + beta[["x1"]] * dat$x1
+  pred0 <- beta[["(Intercept)"]] + beta[["x1"]] * dat$x1
+  expect_equal(
+    ipw_sampling_row(stabilized$fit, "mean", "1")$estimate,
+    weighted.mean(pred1, dat$s),
+    tolerance = 1e-8
+  )
+  expect_equal(
+    ipw_sampling_row(stabilized$fit, "mean", "0")$estimate,
+    weighted.mean(pred0, dat$s),
+    tolerance = 1e-8
+  )
+
+  # The exposed and unexposed arms are each scaled by a constant, which the
+  # outcome model's coefficients do not see, so the effect and its error are
+  # the unstabilized ones.
+  expect_equal(
+    ipw_sampling_row(stabilized$fit, "diff")$estimate,
+    ipw_sampling_row(unstabilized$fit, "diff")$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    ipw_sampling_row(stabilized$fit, "diff")$std.err,
+    ipw_sampling_row(unstabilized$fit, "diff")$std.err,
+    tolerance = 1e-6
+  )
+})
+
+test_that("a categorical stabilizer is the sampling-weighted level share", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+
+  ps_mod <- ipw_sampling_multinom()
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$s)
+  fit <- ipw(ps_mod, lm(y ~ zm + x1, data = dat, weights = wts))
+
+  shares <- tapply(dat$s, dat$zm, sum) / sum(dat$s)
+  expect_equal(
+    unname(coef(fit$fit)[c("stab_b", "stab_c")]),
+    unname(as.numeric(shares[c("b", "c")])),
+    tolerance = 1e-10
+  )
+})
+
+# ---- the hand-built sandwich ------------------------------------------------
+
+# A central-difference Jacobian of the summed estimating functions, the way the
+# WeightIt research reproduced its sandwich.
+ipw_sampling_jacobian <- function(fun, x, h = 1e-6) {
+  vapply(
+    seq_along(x),
+    function(j) {
+      e <- replace(numeric(length(x)), j, h)
+      (fun(x + e) - fun(x - e)) / (2 * h)
+    },
+    numeric(length(fun(x)))
+  )
+}
+
+test_that("sampling-weighted .by strata match a hand-built stacked sandwich", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+
+  fits <- ipw_sampling_fit("ate", formula = y ~ z * g + x1)
+  ours <- ipw(fits$ps_mod, fits$outcome_mod, .by = g)
+
+  X <- model.matrix(~ x1 + x2 + x3, dat)
+  out_formula <- ~ z * g + x1
+  Xo <- model.matrix(out_formula, dat)
+  X1 <- model.matrix(out_formula, transform(dat, z = 1))
+  X0 <- model.matrix(out_formula, transform(dat, z = 0))
+  s <- dat$s
+  z <- dat$z
+  y <- dat$y
+  strata <- levels(dat$g)
+  ind <- vapply(strata, function(v) as.numeric(dat$g == v), numeric(nrow(dat)))
+
+  # Every row of a unit times its sampling weight: the propensity score's
+  # binomial score, the outcome model's weighted least-squares score, and the
+  # stratum means of the two counterfactual predictions.
+  psi <- function(theta) {
+    b <- theta[1:4]
+    g <- theta[5:9]
+    m <- theta[10:13]
+    e <- plogis(drop(X %*% b))
+    w <- z / e + (1 - z) / (1 - e)
+    pred1 <- drop(X1 %*% g)
+    pred0 <- drop(X0 %*% g)
+    cbind(
+      s * (z - e) * X,
+      s * w * (y - drop(Xo %*% g)) * Xo,
+      s * ind[, 1] * (pred1 - m[[1]]),
+      s * ind[, 1] * (pred0 - m[[2]]),
+      s * ind[, 2] * (pred1 - m[[3]]),
+      s * ind[, 2] * (pred0 - m[[4]])
+    )
+  }
+
+  beta <- coef(fits$ps_mod)
+  gamma <- coef(fits$outcome_mod)
+  pred1 <- drop(X1 %*% gamma)
+  pred0 <- drop(X0 %*% gamma)
+  means <- c(
+    weighted.mean(pred1, s * ind[, 1]),
+    weighted.mean(pred0, s * ind[, 1]),
+    weighted.mean(pred1, s * ind[, 2]),
+    weighted.mean(pred0, s * ind[, 2])
+  )
+  theta <- c(beta, gamma, means)
+  expect_lt(max(abs(colSums(psi(theta)))), 1e-6)
+
+  bread <- -ipw_sampling_jacobian(function(t) colSums(psi(t)), theta)
+  meat <- crossprod(psi(theta))
+  vcov_hand <- solve(bread) %*% meat %*% t(solve(bread))
+
+  est <- ours$estimates
+  for (v in seq_along(strata)) {
+    group <- paste("g =", strata[[v]])
+    at <- 9 + 2 * (v - 1)
+    contrast <- numeric(length(theta))
+    contrast[at + 1] <- 1
+    contrast[at + 2] <- -1
+
+    row <- est[est$effect == "diff" & est$group == group, , drop = FALSE]
+    expect_equal(row$estimate, means[[2 * v - 1]] - means[[2 * v]])
+    expect_equal(
+      row$std.err,
+      sqrt(drop(t(contrast) %*% vcov_hand %*% contrast)),
+      tolerance = 1e-6
+    )
+
+    mean1 <- est[
+      est$effect == "mean" & est$group == group & est$contrast == "1",
+    ]
+    expect_equal(mean1$estimate, means[[2 * v - 1]], tolerance = 1e-8)
+    expect_equal(
+      mean1$std.err,
+      sqrt(vcov_hand[at + 1, at + 1]),
+      tolerance = 1e-6
+    )
+  }
+
+  # The difference between the strata's effects, read off the same sandwich.
+  em <- numeric(length(theta))
+  em[12:13] <- c(1, -1)
+  em[10:11] <- c(-1, 1)
+  row <- est[est$effect == "diff" & est$group == "g = high vs g = low", ]
+  expect_equal(
+    row$std.err,
+    sqrt(drop(t(em) %*% vcov_hand %*% em)),
+    tolerance = 1e-6
+  )
+})
+
+test_that("an ATT .by request standardizes strata over the sampling-weighted tilt", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+
+  fits <- ipw_sampling_fit("att", formula = y ~ z * g + x1)
+  ours <- ipw(fits$ps_mod, fits$outcome_mod, .by = g)
+
+  gamma <- coef(fits$outcome_mod)
+  out_formula <- ~ z * g + x1
+  pred1 <- drop(model.matrix(out_formula, transform(dat, z = 1)) %*% gamma)
+  pred0 <- drop(model.matrix(out_formula, transform(dat, z = 0)) %*% gamma)
+  e <- as.numeric(fitted(fits$ps_mod))
+
+  est <- ours$estimates
+  for (v in levels(dat$g)) {
+    tilt <- dat$s * e * (dat$g == v)
+    row <- est[est$effect == "diff" & est$group == paste("g =", v), ]
+    expect_equal(
+      row$estimate,
+      weighted.mean(pred1, tilt) - weighted.mean(pred0, tilt),
+      tolerance = 1e-8
+    )
+  }
+})
+
+# ---- units of sampling weight zero ------------------------------------------
+
+test_that("units of sampling weight zero drop out of the fit", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  s <- dat$s
+  s[seq(1, nrow(dat), by = 7)] <- 0
+
+  for (estimand in names(ipw_sampling_wt_fns)) {
+    with_zeros <- ipw_sampling_fit(estimand, weights = s, formula = y ~ z + x1)
+
+    kept <- dat[s > 0, , drop = FALSE]
+    dropped <- ipw_sampling_fit(
+      estimand,
+      data = kept,
+      weights = kept$s,
+      formula = y ~ z + x1
+    )
+
+    expect_equal(
+      as.numeric(with_zeros$wts)[s == 0],
+      rep(0, sum(s == 0))
+    )
+    expect_equal(
+      with_zeros$fit$estimates$estimate,
+      dropped$fit$estimates$estimate,
+      tolerance = 1e-8
+    )
+    expect_equal(
+      with_zeros$fit$estimates$std.err,
+      dropped$fit$estimates$std.err,
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("a stratum whose units all have sampling weight zero is refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  s <- dat$s
+  s[dat$g == "high" & dat$z == 1] <- 0
+
+  fits <- ipw_sampling_fit("ate", weights = s, formula = y ~ z * g + x1)
+
+  expect_propensity_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .by = g)
+  )
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .by = g),
+    class = "propensity_ipw_by_levels_error"
+  )
+})
+
+# ---- rows the fits dropped --------------------------------------------------
+
+test_that("the sampling weights follow a fit's rows under na.exclude", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$y[c(3, 40, 77)] <- NA
+  dat$x3[c(10, 200)] <- NA
+  complete <- dat[stats::complete.cases(dat), , drop = FALSE]
+
+  ps_padded <- ipw_sampling_ps(data = dat, na.action = stats::na.exclude)
+  dat$wts <- wt_ate(ps_padded, .sampling_weights = dat$s)
+  out_padded <- lm(y ~ z + x1, data = dat, weights = wts)
+  padded <- ipw(ps_padded, out_padded, .data = dat)
+
+  ps_complete <- ipw_sampling_ps(data = complete)
+  complete$wts <- wt_ate(ps_complete, .sampling_weights = complete$s)
+  out_complete <- lm(y ~ z + x1, data = complete, weights = wts)
+  reference <- ipw(ps_complete, out_complete)
+
+  expect_equal(padded$estimates, reference$estimates, tolerance = 1e-8)
+})
+
+test_that("a .data whose rows the sampling weights do not cover is refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  short <- dat[-(1:5), , drop = FALSE]
+  outcome_mod <- lm(y ~ z, data = short, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod, .data = short))
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = short),
+    class = "propensity_ipw_data_error"
+  )
+  expect_identical(
+    condition_call_name(ipw(ps_mod, outcome_mod, .data = short)),
+    "ipw"
+  )
+})
+
+# ---- outcome weights that disagree with the propensity score model ----------
+
+test_that("outcome weights built without the sampling weights are diagnosed", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  # The model is weighted, but the weight function was not told so, and it
+  # never reads sampling weights off a model on its own.
+  dat$wts <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+})
+
+test_that("sampling-weighted outcome weights on an unweighted model are diagnosed", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- glm(z ~ x1 + x2 + x3, data = dat, family = quasibinomial())
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+})
+
+test_that("sampling-weighted categorical outcome weights on an unweighted model are diagnosed", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_multinom(weights = rep(1, nrow(dat)))
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ zm, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "sampling weights as case weights",
+    fixed = TRUE
+  )
+})
+
+test_that("sampling weights proportional to the model's case weights are diagnosed", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  # The weight function accepts a model fit with case weights proportional to
+  # the sampling weights, but `ipw()` reads the sampling weights off the model,
+  # so the two have to be the same vector.
+  ps_mod <- ipw_sampling_ps(weights = 2 * dat$s)
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+})
+
+# ---- numerator models -------------------------------------------------------
+
+test_that("a numerator model fit with the same case weights is accepted", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  dat$w_fit <- dat$s
+  num_mod <- glm(
+    z ~ x2,
+    data = dat,
+    weights = w_fit,
+    family = quasibinomial(),
+    control = glm.control(epsilon = 1e-14, maxit = 100)
+  )
+  dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z * x2, data = dat, weights = wts)
+
+  fit <- ipw(ps_mod, outcome_mod)
+
+  # The numerator's coefficients are the root of its own weighted score, so the
+  # system leaves them where the fit put them.
+  expect_equal(
+    unname(coef(fit$fit)[c("stab_(Intercept)", "stab_x2")]),
+    unname(coef(num_mod)),
+    tolerance = 1e-8
+  )
+
+  beta <- coef(outcome_mod)
+  pred1 <- beta[["(Intercept)"]] +
+    beta[["z"]] +
+    (beta[["x2"]] + beta[["z:x2"]]) * dat$x2
+  pred0 <- beta[["(Intercept)"]] + beta[["x2"]] * dat$x2
+  expect_equal(
+    ipw_sampling_row(fit, "diff")$estimate,
+    weighted.mean(pred1, dat$s) - weighted.mean(pred0, dat$s),
+    tolerance = 1e-8
+  )
+})
+
+test_that("a numerator model fit with other case weights is refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  dat$w_fit <- 2 * dat$s
+  num_mod <- glm(z ~ x2, data = dat, weights = w_fit, family = quasibinomial())
+  dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z * x2, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
+test_that("an unweighted numerator model of a weighted fit is refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  num_mod <- glm(z ~ x2, data = dat, family = quasibinomial())
+  dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z * x2, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
+test_that("a categorical numerator model fit with other case weights is refused", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_multinom()
+  dat$w_fit <- 2 * dat$s
+  num_mod <- nnet::multinom(zm ~ x2, data = dat, weights = w_fit, trace = FALSE)
+  dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ zm * x2, data = dat, weights = wts)
+
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
+# ---- standard error methods that refuse case weights ------------------------
+
+test_that("linearization and robust errors refuse a weighted propensity model", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization")
+  )
+  for (se_method in c("linearization", "robust")) {
+    expect_error(
+      ipw(ps_mod, outcome_mod, se_method = se_method),
+      class = "propensity_ipw_ps_weights_error"
+    )
+    expect_identical(
+      condition_call_name(ipw(ps_mod, outcome_mod, se_method = se_method)),
+      "ipw"
+    )
+  }
+})
+
+test_that("linearization refuses a weighted propensity model without sampling weights", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  # Before this refusal the linearization and robust routes accepted any
+  # weighted propensity score model and treated its case weights as absent.
+  ps_mod <- glm(
+    z ~ x1 + x2 + x3,
+    data = dat,
+    family = binomial(),
+    weights = rep(c(1, 2), length.out = nrow(dat))
+  )
+  dat$wts <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod, se_method = "robust"))
+  for (se_method in c("linearization", "robust")) {
+    expect_error(
+      ipw(ps_mod, outcome_mod, se_method = se_method),
+      class = "propensity_ipw_ps_weights_error"
+    )
+  }
+})
+
+test_that("a weighted continuous propensity model is still refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$w_fit <- dat$s
+  ps_mod <- lm(a ~ x1 + x2 + x3, data = dat, weights = w_fit)
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ a, data = dat, weights = wts)
+
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})

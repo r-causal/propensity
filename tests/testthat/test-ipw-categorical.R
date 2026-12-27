@@ -1023,9 +1023,9 @@ test_that("ipw() categorical uses .data when the ps model frame is gone", {
   expect_categorical_estimate_match(res_data$estimates, ref, tolerance = 1e-8)
 })
 
-# ---- guard against a weighted multinom --------------------------------------
+# ---- a weighted multinom ----------------------------------------------------
 
-test_that("ipw() rejects a multinom fit with case weights", {
+test_that("ipw() holds a case-weighted multinom fit to weights carrying them", {
   skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_categorical()
@@ -1037,9 +1037,12 @@ test_that("ipw() rejects a multinom fit with case weights", {
   )
   mods <- fit_categorical_models(dat, "ate")
 
+  # The case weights of the propensity score model are read as sampling
+  # weights, so the outcome model has to be fit with weights from that model
+  # times them. Weights built from an unweighted fit are neither.
   expect_error(
     ipw(ps_mod_wtd, mods$outcome_mod),
-    class = "propensity_ipw_ps_weights_error"
+    class = "propensity_ipw_weights_mismatch_error"
   )
 })
 
