@@ -1578,15 +1578,16 @@ test_that("a multinomial fit stopped by separation is reported as separation", {
   )
 })
 
-# Scores that are the true probabilities of a multinomial logit, with one level
-# nearly impossible for some units, overlap and fit with a large negative
-# log-likelihood, but some calibrated scores come within 1e-8 of 0. That is
+# Scores that are the true probabilities of a multinomial logit overlap and fit
+# with a large negative log-likelihood. Ten units sit far out along the
+# covariate, where one level is all but impossible, and their calibrated scores
+# for it lie many orders of magnitude below 1e-8, while every other unit's lie
+# far above it, so the ten rows reported do not depend on rounding. That is
 # reported as what it is, not as separation.
-test_that("a calibrated score near 0 or 1 without separation is reported as such", {
-  skip_if_not_installed("nnet")
-  withr::local_seed(102)
-  x <- stats::rnorm(300)
-  scores <- calib_softmax(cbind(0, 0.8 * x, -6 + 6 * x))
+calib_near_endpoint_scores <- function() {
+  withr::local_seed(4)
+  x <- c(stats::rnorm(290), stats::rnorm(10, -15, 0.2))
+  scores <- calib_softmax(cbind(0, 0.8 * x, -2 + 2 * x))
   level_names <- c("a", "b", "c")
   colnames(scores) <- level_names
   exposure <- factor(
@@ -1594,12 +1595,23 @@ test_that("a calibrated score near 0 or 1 without separation is reported as such
     levels = level_names
   )
 
+  list(scores = scores, exposure = exposure)
+}
+
+test_that("a calibrated score near 0 or 1 without separation is reported as such", {
+  skip_if_not_installed("nnet")
+  fx <- calib_near_endpoint_scores()
+  scores <- fx$scores
+  exposure <- fx$exposure
+
   calibrated <- suppressWarnings(
     ps_calibrate(scores, exposure, method = "multinomial"),
     classes = "propensity_convergence_warning"
   )
   values <- calib_values(calibrated)
-  expect_true(any(values < 1e-8 | values > 1 - 1e-8))
+  row_distance <- apply(pmin(values, 1 - values), 1, min)
+  expect_identical(sum(row_distance < 1e-8), 10L)
+  expect_true(all(row_distance < 1e-12 | row_distance > 1e-5))
   message <- calib_convergence_message(
     ps_calibrate(scores, exposure, method = "multinomial")
   )
@@ -1629,9 +1641,9 @@ test_that("a fitted binary model refuses the categorical methods", {
 
   # A fit the binary route cannot read at all is reported as such first.
   gaussian_fit <- stats::glm(x ~ z)
-  expect_error(
-    ps_calibrate(gaussian_fit, method = "temperature"),
-    class = "propensity_model_family_error"
+  expect_identical(
+    calib_refusal(ps_calibrate(gaussian_fit, method = "temperature")),
+    list(class = "propensity_model_family_error", call = "ps_calibrate")
   )
 })
 
@@ -1665,4 +1677,42 @@ test_that("a ps_calib_matrix of six levels prints the range of its isotonic floo
   calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
 
   expect_snapshot(print(calibrated, n = 2))
+})
+
+# Thirty units, two of whose levels overlap while the third is ranked apart from
+# both, give a fit that runs to the iteration limit with calibrated scores near
+# 0 or 1. One warning reports both: the scores near the ends of the interval,
+# and that the fit stopped before its tolerance was met. How many rows lie
+# within 1e-8 of an end depends on where the iterations stopped, so the
+# snapshot leaves the count out.
+test_that("a multinomial fit stopped at the iteration limit says so in the warning it raises", {
+  skip_if_not_installed("nnet")
+  withr::local_seed(1)
+  level_names <- c("a", "b", "c")
+  n <- 30
+  exposure <- factor(
+    sample(level_names, n, replace = TRUE),
+    levels = level_names
+  )
+  x <- stats::rnorm(n)
+  eta <- cbind(
+    0,
+    0.5 * x + stats::rnorm(n, sd = 0.5),
+    ifelse(exposure == "c", 0.1, -0.1) + stats::runif(n, -0.1, 0.1)
+  )
+  scores <- calib_softmax(eta)
+  colnames(scores) <- level_names
+
+  message <- calib_convergence_message(
+    ps_calibrate(scores, exposure, method = "multinomial")
+  )
+  expect_match(message, "within 1e-8 of 0 or 1", fixed = TRUE)
+  expect_match(message, "stopped after 1000 iterations", fixed = TRUE)
+  expect_snapshot(
+    out <- ps_calibrate(scores, exposure, method = "multinomial"),
+    cnd_class = TRUE,
+    transform = function(lines) {
+      gsub("[0-9]+ calibrated rows? holds?", "<n> calibrated rows hold", lines)
+    }
+  )
 })
