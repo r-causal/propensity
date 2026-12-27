@@ -2838,83 +2838,52 @@ continuous_numerator_data_fits <- function(
   list(ps_mod = ps_mod, num_mod = num_mod, outcome_mod = outcome_mod)
 }
 
-test_that("a continuous numerator design is restricted to the rows .data keeps", {
+test_that("M-estimation refuses a continuous numerator over a frame the outcome model dropped a row of", {
   skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   fits <- continuous_numerator_data_fits(dat, msm_rhs = c("A", "w"))
   kept <- !is.na(dat$w)
 
-  # Supplying the frame the fits were given and supplying the rows `ipw()`
-  # restricts it to are the same request, so they report the same thing. The
-  # numerator's design is one of the designs that restriction is for.
-  res_given <- muffle_coverage_warning(ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = dat
-  ))
-  res_kept <- muffle_coverage_warning(ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = dat[kept, ]
-  ))
-
-  expect_s3_class(res_given, "ipw")
-  expect_equal(
-    res_given$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-8
+  # The propensity score and numerator models kept the row the outcome model
+  # dropped. Solving their equations again over the rows with an outcome would
+  # estimate other models than the ones the weights came from, so supplying the
+  # frame the fits were given and supplying the rows the outcome model kept are
+  # both refused.
+  expect_error(
+    muffle_coverage_warning(ipw(fits$ps_mod, fits$outcome_mod, .data = dat)),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res_given$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-8
+  expect_error(
+    muffle_coverage_warning(ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = dat[kept, ]
+    )),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res_given$estimates$std.err)))
 })
 
-test_that("a stacked continuous numerator block solves over the rows .data keeps", {
+test_that("M-estimation refuses to solve a continuous numerator block again over the rows .data keeps", {
   skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   fits <- continuous_numerator_data_fits(dat, msm_rhs = c("A", "w"))
   kept <- !is.na(dat$w)
 
-  # The block the numerator contributes is its own least-squares score together
-  # with the second moment of its residuals, and those equations read no
-  # parameter from anywhere else in the stack: the score is linear in the
-  # coefficients and is solved by the normal equations of the design the block
-  # carries, and the moment row is then solved by the mean square of the
-  # residuals those coefficients leave. Both are unique, so the rows the design
-  # carries are the rows the solved block is the fit over. The numerator arrived
-  # fit to the whole frame and the system reads it over the rows the outcome
-  # model kept, so what it solves to is the refit on those rows rather than the
-  # coefficients it came with. The two differ by more than the tolerance, which
-  # is what makes the pin say anything.
-  res <- muffle_coverage_warning(ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = dat
-  ))
+  # The numerator arrived fit to the whole frame. Its block solved over the rows
+  # the outcome model kept would be the refit on those rows, which differs from
+  # the coefficients the weights were built at, so the stacked system refuses
+  # rather than report the estimate of that other model.
   refit <- lm(A ~ v, data = dat[kept, ])
-
-  stab_names <- paste0("stab_", names(coef(refit)))
-  theta <- coef(res$fit)
-
-  expect_true(all(c(stab_names, "sigma2_n") %in% names(theta)))
-  expect_equal(
-    unname(theta[stab_names]),
-    unname(coef(refit)),
-    tolerance = 1e-6
-  )
-  expect_equal(
-    unname(theta[["sigma2_n"]]),
-    mean(residuals(refit)^2),
-    tolerance = 1e-6
-  )
   expect_false(isTRUE(all.equal(
     unname(coef(refit)),
     unname(coef(fits$num_mod)),
     tolerance = 1e-6
   )))
+
+  expect_error(
+    muffle_coverage_warning(ipw(fits$ps_mod, fits$outcome_mod, .data = dat)),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
 })
 
 test_that("a numerator model's spread is stacked at the scale its family asks for", {
@@ -3208,102 +3177,69 @@ sim_continuous_seed_gap <- function(seed = 7731, n = 600) {
   dat
 }
 
-test_that("a marginal numerator passes the preflight over the rows .data keeps", {
+test_that("a marginal numerator over the rows .data keeps reaches the fewer-rows refusal", {
   skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   kept <- !is.na(dat$w)
   fits <- continuous_seed_fits(dat)
 
-  # Nothing here asks for a numerator model: the marginal moments alone are
-  # enough to move the rebuilt weights off the supplied ones once they are read
-  # over other rows, which is the refusal this block is here to see lifted.
-  #
-  # What the call reports is not the outcome model's own slope. `.data` leaves
-  # fewer rows than the fits were made over, so the system solves its blocks
-  # over the rows that remain and reweights slightly away from the weights that
-  # model was fit with. What holds instead is that supplying the frame the fits
-  # were given and supplying the rows `ipw()` restricts it to are the same
-  # request, so the two forms report the same thing. That agreement is the
-  # invariant this block and the three below pin.
-  res <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
-  res_kept <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ])
-
-  expect_s3_class(res, "ipw")
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
+  # The weights rebuilt at the fits' moments are the ones the caller was given,
+  # so the preflight passes, and what is left to refuse is the outcome model fit
+  # to fewer rows than the propensity score model: the marginal moments solved
+  # again over the rows that remain would reweight away from the weights that
+  # model was fit with. Both ways of supplying the frame are refused.
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res$estimates$std.err)))
-  expect_gt(res$estimates$std.err, 0)
 })
 
-test_that("a fixed stabilization score passes the preflight over the rows .data keeps", {
+test_that("a fixed stabilization score over the rows .data keeps reaches the fewer-rows refusal", {
   skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   kept <- !is.na(dat$w)
   fits <- continuous_seed_fits(dat, stab_score = continuous_seed_score)
 
-  # A score the caller fixed leaves no stabilization block at all, so the only
-  # moment this route seeds is the conditional spread. That one is enough on its
-  # own: the numerator is a constant the weights carry, and a denominator read
-  # at another spread divides it by a different density.
-  res <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
-  res_kept <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ])
-
-  expect_s3_class(res, "ipw")
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
+  # A score the caller fixed leaves no stabilization block, so the only moment
+  # this route seeds is the conditional spread. The weights rebuilt at it pass
+  # the preflight, and the propensity score model, fit to the row the outcome
+  # model dropped, is what is refused.
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res$estimates$std.err)))
-  expect_gt(res$estimates$std.err, 0)
 })
 
-test_that("a numerator model passes the preflight over the rows .data keeps", {
+test_that("a numerator model over the rows .data keeps reaches the fewer-rows refusal", {
   skip_on_cran()
   dat <- sim_continuous_numerator_gap()
   kept <- !is.na(dat$w)
   num_mod <- lm(A ~ v, data = dat)
   fits <- continuous_seed_fits(dat, stabilize = num_mod)
 
-  # Both spreads move on this route, the denominator's and the numerator's, and
-  # they move in the same direction, so neither cancels the other.
-  res <- muffle_coverage_warning(ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = dat
-  ))
-  res_kept <- muffle_coverage_warning(ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = dat[kept, ]
-  ))
-
-  expect_s3_class(res, "ipw")
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
+  # Both spreads are seeded at the fits' own moments, so the preflight passes,
+  # and the propensity score and numerator models, fit to the row the outcome
+  # model dropped, are what is refused.
+  expect_error(
+    muffle_coverage_warning(ipw(fits$ps_mod, fits$outcome_mod, .data = dat)),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    muffle_coverage_warning(ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = dat[kept, ]
+    )),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res$estimates$std.err)))
-  expect_gt(res$estimates$std.err, 0)
 })
 
 test_that("the continuous seeds are the fits' moments where every model read the same rows", {
@@ -3395,33 +3331,28 @@ test_that("the continuous seeds stay at the fits' moments where .data drops rows
   )))
 })
 
-test_that("the solved continuous moments are the moments of the rows analyzed", {
+test_that("the continuous moments are not solved again over the rows analyzed", {
   skip_on_cran()
   dat <- sim_continuous_seed_gap()
   kept <- !is.na(dat$w)
   fits <- continuous_seed_fits(dat)
 
-  # Seeding at the fits' moments is a starting value rather than an answer. The
-  # marginal moments have two equations of their own, written over the rows the
-  # spec analyzes, and the pair is solved by the mean and the mean square of the
-  # exposure over exactly those rows. A seed held in place through the solve
-  # would report the fits' moments here instead.
-  res <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
-  theta <- coef(res$fit)
+  # The marginal moments solved over the rows the outcome model kept would be
+  # the mean and the mean square of the exposure over those rows, which are not
+  # the moments the weights were built at, so the stacked system refuses
+  # rather than solve them there.
   a_kept <- dat$A[kept]
   a_ps <- as.double(stats::model.response(stats::model.frame(fits$ps_mod)))
-
-  expect_equal(unname(theta[["mu_a"]]), mean(a_kept), tolerance = 1e-8)
-  expect_equal(
-    unname(theta[["sigma2_a"]]),
-    mean((a_kept - mean(a_kept))^2),
-    tolerance = 1e-8
-  )
   expect_false(isTRUE(all.equal(
     mean(a_kept),
     mean(a_ps),
     tolerance = 1e-6
   )))
+
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
 })
 
 # ---- an additive numerator model rebuilt from `.data` -----------------------
@@ -3477,29 +3408,20 @@ test_that("a gam numerator model is seeded at its own residual moment", {
   ))
   expect_equal(layout$init[["sigma2_n"]], mean(residuals(num_mod)^2))
 
-  res <- muffle_coverage_warning(ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = dat
-  ))
-  res_kept <- muffle_coverage_warning(ipw(
-    fits$ps_mod,
-    fits$outcome_mod,
-    .data = dat[kept, ]
-  ))
-
-  expect_s3_class(res, "ipw")
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
+  # Those rows include the ones the outcome model dropped, so the stacked
+  # system refuses rather than solve the numerator again without them.
+  expect_error(
+    muffle_coverage_warning(ipw(fits$ps_mod, fits$outcome_mod, .data = dat)),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    muffle_coverage_warning(ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = dat[kept, ]
+    )),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res$estimates$std.err)))
 })
 
 # ---- weights whose per-observation stabilization score was dropped ----------
@@ -3552,6 +3474,28 @@ test_that("ipw() refuses weights whose per-observation score was dropped", {
 
   message <- gsub("[[:space:]]+", " ", conditionMessage(cnd))
   expect_match(message, "stabilization_score", fixed = TRUE)
+})
+
+test_that("a gap frame with nothing else wrong reaches the fewer-rows refusal", {
+  skip_on_cran()
+  dat <- sim_continuous_seed_gap()
+  kept <- !is.na(dat$w)
+  fits <- continuous_seed_fits(dat)
+
+  # The refusal above is about the score and comes first. With weights whose
+  # stabilization survived the frame, the default route goes on to the refusal
+  # of an outcome model fit to fewer rows than the propensity score model, which
+  # names `ipw()` and offers both remedies.
+  err <- expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  expect_identical(deparse(conditionCall(err)[[1]]), "ipw")
+  message <- gsub("[[:space:]]+", " ", conditionMessage(err))
+  expect_match(message, as.character(nrow(dat)), fixed = TRUE)
+  expect_match(message, as.character(sum(kept)), fixed = TRUE)
+  expect_match(message, "linearization", fixed = TRUE)
+  expect_match(message, "refit `wt_mod`", fixed = TRUE)
 })
 
 test_that("weights whose per-observation score was dropped raise nothing raw", {
@@ -3646,23 +3590,18 @@ test_that("a scalar stabilization score survives the subset the score cannot", {
 
   # The boundary the refusal above draws. A scalar is one number rather than one
   # per unit, so nothing re-indexes it and nothing drops it: the same frame with
-  # the same gap in it reaches the same estimates it always did, and the two
-  # ways of asking for the restricted rows agree.
+  # the same gap in it raises no score refusal. What it reaches instead is the
+  # refusal of an outcome model fit to fewer rows than the propensity score
+  # model, by either way of asking for the rows.
   fits <- continuous_seed_fits(dat, stab_score = continuous_seed_score)
 
-  res <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
-  res_kept <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ])
-
-  expect_s3_class(res_kept, "ipw")
-  expect_equal(
-    res_kept$estimates$estimate,
-    res$estimates$estimate,
-    tolerance = 1e-10
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res_kept$estimates$std.err,
-    res$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
 })
 
@@ -3730,30 +3669,23 @@ continuous_integrated_fits <- function(dat, msm_rhs = c("A", "w")) {
   list(ps_mod = ps_mod, outcome_mod = outcome_mod, wts = wts)
 }
 
-test_that("an integrated numerator passes the preflight over the rows .data keeps", {
+test_that("an integrated numerator over the rows .data keeps reaches the fewer-rows refusal", {
   skip_on_cran()
   dat <- sim_continuous_seed_gap()
   kept <- !is.na(dat$w)
   fits <- continuous_integrated_fits(dat)
 
-  # Supplying the frame the fits were given and supplying the rows `ipw()`
-  # restricts it to are the same request, so they report the same thing.
-  res <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
-  res_kept <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ])
-
-  expect_s3_class(res, "ipw")
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
+  # The numerator is read over the fit's own rows, so the preflight passes, and
+  # the propensity score model, fit to the rows the outcome model dropped, is
+  # what is refused.
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res$estimates$std.err)))
-  expect_gt(res$estimates$std.err, 0)
 })
 
 test_that("the integrated numerator ipw() rebuilds is the one the weights carry", {

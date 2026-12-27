@@ -316,60 +316,46 @@ binary_numerator_gap_fits <- function(dat) {
   list(ps_mod = ps_mod, num_mod = num_mod, outcome_mod = outcome_mod)
 }
 
-test_that("a binary numerator design is restricted to the rows .data keeps", {
+test_that("M-estimation refuses a binary numerator over a frame the outcome model dropped rows of", {
   dat <- sim_binary_numerator_gap()
   fits <- binary_numerator_gap_fits(dat)
   kept <- !is.na(dat$w)
 
-  # Supplying the frame the fits were given and supplying the rows `ipw()`
-  # restricts it to are the same request, so they report the same thing. The
-  # numerator's design is one of the designs that restriction is for.
-  res_given <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
-  res_kept <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ])
-
-  expect_s3_class(res_given, "ipw")
-  expect_equal(
-    res_given$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-8
+  # The propensity score and numerator models kept the rows the outcome model
+  # dropped. Solving their equations again over the rows with an outcome would
+  # estimate other models than the ones the weights came from, so supplying the
+  # frame the fits were given and supplying the rows the outcome model kept are
+  # both refused.
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res_given$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-8
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res_given$estimates$std.err)))
 })
 
-test_that("a stacked binary numerator block solves over the rows .data keeps", {
+test_that("M-estimation refuses to solve a binary numerator block again over the rows .data keeps", {
   dat <- sim_binary_numerator_gap()
   fits <- binary_numerator_gap_fits(dat)
   kept <- !is.na(dat$w)
 
-  # The block the numerator contributes is its own binomial score, which is
-  # exactly identified, so the rows its design carries are the rows its solved
-  # coefficients are the fit over. The numerator arrived fit to the whole frame
-  # and the system reads it over the rows the outcome model kept, so what it
-  # solves to is the refit on those rows rather than the coefficients it came
-  # with. The two differ by more than the tolerance, which is what makes the pin
-  # say anything.
-  res <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
+  # The numerator arrived fit to the whole frame. Its block solved over the rows
+  # the outcome model kept would be the refit on those rows, which differs from
+  # the coefficients the weights were built at, so the stacked system refuses
+  # rather than report the estimate of that other model.
   refit <- glm(z ~ v, data = dat[kept, ], family = binomial())
-
-  stab_names <- paste0("stab_", names(coef(refit)))
-  theta <- coef(res$fit)
-
-  expect_true(all(stab_names %in% names(theta)))
-  expect_equal(
-    unname(theta[stab_names]),
-    unname(coef(refit)),
-    tolerance = 1e-6
-  )
   expect_false(isTRUE(all.equal(
     unname(coef(refit)),
     unname(coef(fits$num_mod)),
     tolerance = 1e-6
   )))
+
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
 })
 
 # ---- a numerator covariate `.data` supplies as another type ------------------
