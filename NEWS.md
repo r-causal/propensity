@@ -346,14 +346,19 @@
   and a factor, character, or logical exposure against the 0 and 1 that
   indicate its second level, as the same exposure, with or without `.data`; a
   factor whose levels are in another order is refused unless `.data` supplies
-  the propensity score model's coding. Its counterfactual designs write each
-  level in the outcome model's own coding, so an ordered factor against its 0
-  and 1, or a `contrasts` option other than the one the outcome model was fit
-  under, no longer scales or reverses the effect. The linearization and the
-  robust diagnostic require the same exposure type and levels in both fits,
-  and refuse any other coding with `propensity_ipw_exposure_error`. 0.1.0
-  predicted at the propensity model's exposure values and so reported wrong
-  contrasts.
+  the propensity score model's coding, and labels given to other arms in each
+  fit are refused on every route. For each level, its counterfactual designs
+  write the value the outcome model holds on that level's rows, so an ordered
+  factor against its 0 and 1, or a `contrasts` option other than the one the
+  outcome model was fit under, no longer scales or reverses the effect. The
+  joint route, which reads the treatments only through these designs, accepts
+  any coding in which each level of a treatment holds one value of its own,
+  such as 1 - z or -1/1 against 0/1, and refuses any other, as well as labels
+  the two fits give to different arms. The linearization and the robust
+  diagnostic require the same exposure type and levels in both fits, and
+  refuse any other coding with `propensity_ipw_exposure_error`.
+  0.1.0 predicted at the propensity model's exposure values and so reported
+  wrong contrasts.
 
 * Categorical weights are faster to compute.
 

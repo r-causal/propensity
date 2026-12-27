@@ -181,74 +181,88 @@ check_ipw_binary_exposure_coding <- function(
   )
 }
 
-# The values a binary counterfactual design writes for each level of the
-# exposure, in the coding the outcome model holds it under, read in level order
-# from `exposure_values`, the propensity score model's sorted values. The row
-# checks have by then established that the two codings name the same levels in
-# the same order, so a level the outcome model codes under another label is
-# found at its position.
+# The values a counterfactual design writes for each level of an exposure, in
+# the coding the outcome model holds it under, read in level order from
+# `exposure_values`, the sorted values of `exposure`. Each one is the value the
+# outcome model's frame holds on the rows where `exposure` takes that level, as
+# `rows_exposure_pairing()` pairs them, so the value the row checks accepted
+# the pair on is the value written, and no label or position is read to find
+# it. A factor is written on the outcome model's levels, which with the
+# contrasts it recorded reproduces its coding; writing the propensity score
+# model's value instead would hand `model.matrix()` a factor for a numeric
+# term, coded under the contrasts in force at the call.
 #
-# A number is written where the fit read a number: the propensity score
-# model's own value, the number a label spells where the fit holds that
-# number, and otherwise the fit's own value at that position, which for the 0
-# and 1 that indicate the second level is the indicator. A logical is written
-# where the fit read a logical, and a factor on the fit's levels where it read a
-# factor, chosen by label where the label is one of them. Writing the
-# propensity score model's value instead would hand `model.matrix()` a factor
-# for a numeric term, which it codes under the contrasts in force at the call:
-# an ordered factor's polynomial coding scales the effect, and `contr.sum`
-# reverses it. An exposure the outcome model reads only through a call records
-# no class under its name and is written as it is.
+# Rows that do not pair are refused, with `propensity_ipw_rows_mismatch_error`
+# as `check_model_rows()` refuses them. `refuse = FALSE` defers that on the
+# binary route when `.data` was supplied: the row checks made once the weights
+# are compared refuse such a pair then, by the same pairing, so a `.data` with a
+# fault of its own is told about that fault first, and the designs are built in
+# the meantime from the outcome model's own values in level order, which
+# nothing reads. The joint route has no later check and refuses here.
+#
+# The binary route accepts only the codings its other routes read right as
+# well, since the same check guards them. `values_only` accepts any pair whose
+# levels each hold one value of their own in the outcome model's frame, such
+# as 0/1 against -1/1 or against 1 - z, for a route that reads the exposure
+# only through these designs, as the joint route does. Labels both fits hold
+# but give to different arms are refused either way.
+#
+# An exposure the outcome model reads only through a call, such as
+# `factor(z)`, has no column of its own in the frame to pair with; its value
+# is written as it is and the call evaluated at it, which
+# `check_ipw_exposure_rebuild()` vets.
 ipw_counterfactual_exposure_values <- function(
   outcome_mod,
   exposure_name,
-  exposure_values
+  exposure,
+  exposure_values,
+  data_supplied,
+  refuse = !data_supplied,
+  values_only = FALSE,
+  call = rlang::caller_env()
 ) {
-  as_is <- lapply(seq_along(exposure_values), function(k) exposure_values[k])
-  fit_class <- attr(stats::terms(outcome_mod), "dataClasses")[exposure_name]
-  if (is.na(fit_class)) {
-    return(as_is)
-  }
-  fit_class <- fit_class[[1]]
-  labels <- as.character(exposure_values)
-  k <- seq_along(exposure_values)
-
-  if (identical(fit_class, "numeric")) {
-    if (is.numeric(exposure_values)) {
-      return(as_is)
-    }
-    fitted <- sort(unique(stats::model.frame(outcome_mod)[[exposure_name]]))
-    numbers <- suppressWarnings(as.numeric(labels))
-    if (!anyNA(numbers) && all(numbers %in% fitted)) {
-      return(as.list(numbers))
-    }
-    if (!identical(length(fitted), length(exposure_values))) {
-      return(as_is)
-    }
-    return(as.list(as.double(fitted)))
+  fitted <- stats::model.frame(outcome_mod)[[exposure_name]]
+  if (is.null(fitted)) {
+    return(lapply(seq_along(exposure_values), function(k) exposure_values[k]))
   }
 
-  if (identical(fit_class, "logical")) {
-    if (is.logical(exposure_values)) {
-      return(as_is)
+  pairing <- rows_exposure_pairing(exposure, fitted, by_label = data_supplied)
+  values <- pairing$values
+  accepted <- if (values_only) {
+    !is.null(values) && !pairing$relabeled
+  } else {
+    pairing$accepted
+  }
+  paired <- accepted && identical(length(values), length(exposure_values))
+  if (!paired && refuse) {
+    abort_model_rows_differ(
+      exposure_name,
+      NROW(exposure),
+      pairing$n_differ,
+      is_exposure = TRUE,
+      error_class = "propensity_ipw_rows_mismatch_error",
+      data_supplied = data_supplied,
+      call = call
+    )
+  }
+  if (is.null(values) || !identical(length(values), length(exposure_values))) {
+    own <- if (is.factor(fitted) || is.character(fitted)) {
+      sort(unique(as.character(fitted[!is.na(fitted)])))
+    } else {
+      sort(unique(fitted[!is.na(fitted)]))
     }
-    if (all(labels %in% c("FALSE", "TRUE"))) {
-      return(as.list(as.logical(labels)))
-    }
-    return(as.list(c(FALSE, TRUE)[k]))
+    values <- as.list(rep_len(own, length(exposure_values)))
   }
 
+  if (!is.factor(fitted) && !is.character(fitted)) {
+    return(values)
+  }
   levs <- outcome_mod$xlevels[[exposure_name]]
-  if (
-    !fit_class %in% c("factor", "ordered", "character") ||
-      is.null(levs) ||
-      !identical(length(levs), length(exposure_values))
-  ) {
-    return(as_is)
+  if (is.null(levs)) {
+    levs <- if (is.factor(fitted)) levels(fitted) else sort(unique(fitted))
   }
-  chosen <- if (all(labels %in% levs)) labels else levs
-  lapply(chosen, function(level) {
-    factor(level, levels = levs, ordered = identical(fit_class, "ordered"))
+  lapply(values, function(value) {
+    factor(as.character(value), levels = levs, ordered = is.ordered(fitted))
   })
 }
 
@@ -430,7 +444,10 @@ ipw_spec_binary <- function(
   counterfactual_values <- ipw_counterfactual_exposure_values(
     outcome_mod,
     exposure_name,
-    exposure_values
+    exposure,
+    exposure_values,
+    data_supplied = !is.null(.data),
+    call = call
   )
   counterfactual_mm <- function(value) {
     d <- mm_data
@@ -1212,6 +1229,20 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
   if (is.null(rows_check$outcome_mod)) {
     return(invisible(TRUE))
   }
+
+  # An exposure whose rows pair level by level, but in a coding the outcome
+  # model was not fit to, is refused as the coding it is before the predictions
+  # are compared, which would report every row as differing. One whose rows do
+  # not pair at all is more likely a frame in another order, which the
+  # predictions report on those terms, and is refused after them.
+  check_data_exposure_coding(
+    rows_check$exposure,
+    rows_check$fitted_exposure,
+    rows_check$exposure_name,
+    error_class = "propensity_ipw_rows_mismatch_error",
+    paired_only = TRUE,
+    call = call
+  )
 
   check_outcome_data_rows(
     rows_check$outcome_mod,

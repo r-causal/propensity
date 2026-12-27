@@ -170,10 +170,13 @@ and 1 that indicate its second level. An exposure coded 1 and 2, or -1 and
 1, against 0 and 1 is refused, with or without \code{.data}, and so is a factor
 whose levels are in another order in each fit, unless \code{.data} supplies the
 exposure as the propensity score model codes it, when the levels are read
-by their labels. These codings are the ones M-estimation reads. Its
-counterfactual designs write each exposure level in the outcome model's
-own coding, so the contrasts in force when \code{ipw()} is called do not change
-the result. The linearization and the robust diagnostic predict from the outcome model
+by their labels. These codings are the ones M-estimation reads. An
+outcome model that holds the propensity score model's labels on other
+arms, such as factors on \code{"a"} and \code{"b"} with the arms swapped, is
+refused on every route. For each exposure level, the counterfactual
+designs write the value the outcome model holds on that level's rows, so
+the contrasts in force when \code{ipw()} is called do not change the result.
+The linearization and the robust diagnostic predict from the outcome model
 at the propensity score model's exposure values, so they require the same
 exposure type and the same levels in both fits, and refuse any other
 coding with class \code{propensity_ipw_exposure_error}.

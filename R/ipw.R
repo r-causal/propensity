@@ -106,10 +106,13 @@
 #'   1, against 0 and 1 is refused, with or without `.data`, and so is a factor
 #'   whose levels are in another order in each fit, unless `.data` supplies the
 #'   exposure as the propensity score model codes it, when the levels are read
-#'   by their labels. These codings are the ones M-estimation reads. Its
-#'   counterfactual designs write each exposure level in the outcome model's
-#'   own coding, so the contrasts in force when `ipw()` is called do not change
-#'   the result. The linearization and the robust diagnostic predict from the outcome model
+#'   by their labels. These codings are the ones M-estimation reads. An
+#'   outcome model that holds the propensity score model's labels on other
+#'   arms, such as factors on `"a"` and `"b"` with the arms swapped, is
+#'   refused on every route. For each exposure level, the counterfactual
+#'   designs write the value the outcome model holds on that level's rows, so
+#'   the contrasts in force when `ipw()` is called do not change the result.
+#'   The linearization and the robust diagnostic predict from the outcome model
 #'   at the propensity score model's exposure values, so they require the same
 #'   exposure type and the same levels in both fits, and refuse any other
 #'   coding with class `propensity_ipw_exposure_error`.
@@ -1944,7 +1947,13 @@ ipw.glm <- function(
   exposure <- extracted$exposure
   outcome <- extracted$outcome
   weight_matrix <- extracted$ps_X
-  check_ipw_exposure_coding(outcome_mod, exposure, exposure_name, se_method)
+  check_ipw_exposure_coding(
+    outcome_mod,
+    exposure,
+    exposure_name,
+    se_method,
+    data_supplied = !is.null(.data)
+  )
 
   # Every model is read from here on over the rows the exposure, the outcome,
   # and the weights above describe. A supplied `.data` is the frame the
@@ -3454,6 +3463,7 @@ check_ipw_exposure_coding <- function(
   exposure,
   exposure_name,
   se_method,
+  data_supplied = FALSE,
   call = rlang::caller_env()
 ) {
   data_classes <- attr(stats::terms(outcome_mod), "dataClasses")
@@ -3479,10 +3489,11 @@ check_ipw_exposure_coding <- function(
   }
 
   # M-estimation is offered where it reads the pair as one exposure, which the
-  # row check it makes decides: the same values, or a coding
-  # `rows_same_coding()` describes. Fits of different lengths leave no rows to
-  # pair, and a labeled exposure in the propensity score model is then the one
-  # it can read.
+  # row pairing it makes decides, read by label where `.data` was supplied as
+  # it is there. Its counterfactual designs write the values that pairing
+  # finds, so where it accepts the pair it gets each arm right. Fits of
+  # different lengths leave no rows to pair, and a labeled exposure in the
+  # propensity score model is then the one it can read.
   fitted_exposure <- tryCatch(
     stats::model.frame(outcome_mod)[[exposure_name]],
     error = function(e) NULL
@@ -3491,8 +3502,11 @@ check_ipw_exposure_coding <- function(
     !is.null(fitted_exposure) &&
       identical(NROW(fitted_exposure), NROW(exposure))
   ) {
-    !any(rows_values_differ(exposure, fitted_exposure)) ||
-      rows_same_coding(exposure, fitted_exposure)
+    rows_exposure_pairing(
+      exposure,
+      fitted_exposure,
+      by_label = data_supplied
+    )$accepted
   } else {
     !is.numeric(exposure)
   }

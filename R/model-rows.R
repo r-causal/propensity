@@ -283,15 +283,23 @@ check_model_rows <- function(
   for (column in shared) {
     x <- frames$wt[[column]]
     y <- frames$outcome[[column]]
+    if (identical(column, exposure)) {
+      pairing <- rows_exposure_pairing(x, y)
+      if (pairing$accepted) {
+        next
+      }
+      abort_model_rows_differ(
+        column,
+        n_wt,
+        pairing$n_differ,
+        is_exposure = TRUE,
+        error_class = error_class,
+        call = call
+      )
+    }
+
     differs <- rows_values_differ(x, y)
-    is_exposure <- identical(column, exposure)
-    if (is_exposure) {
-      differs <- differs | rows_codes_differ(x, y)
-    }
-    if (!any(differs)) {
-      next
-    }
-    if (if (is_exposure) rows_same_coding(x, y) else rows_recoded(x, y)) {
+    if (!any(differs) || rows_recoded(x, y)) {
       next
     }
 
@@ -299,7 +307,7 @@ check_model_rows <- function(
       column,
       n_wt,
       sum(differs),
-      is_exposure = is_exposure,
+      is_exposure = FALSE,
       error_class = error_class,
       call = call
     )
@@ -354,39 +362,164 @@ abort_model_rows_differ <- function(
   )
 }
 
-# Whether the exposure `.data` supplies, as the propensity score model codes
-# it, is one the outcome model was fit to under a coding the counterfactual
-# designs can write: the same values, or a coding `rows_same_coding()`
-# describes. Without `.data` the comparison is part of `check_model_rows()`;
-# with it the outcome model's frame is compared to `.data` through its
-# predictions, which a type mismatch, such as a logical exposure against a
-# number, leaves with nothing to compare. A factor on the same labels is read by
-# label here, whatever their order in each fit, since the designs are rebuilt
-# from `.data` against the outcome model's levels. `x` is the exposure `.data`
-# holds over the outcome model's rows and `y` the one its frame holds.
+# Refuse an exposure `.data` holds, as the propensity score model codes it,
+# that does not pair row by row with the exposure in the outcome model's frame
+# on the terms `rows_exposure_pairing()` sets: on the rows where `.data` holds
+# each level, the frame has to hold a single value, a different one for each
+# level, and the two columns have to hold the same values or a coding
+# `rows_same_coding()` describes without giving a label to another arm. `.data`
+# is read by label, so a factor on the same labels in another level order in
+# each fit pairs. Without `.data` the comparison is part of
+# `check_model_rows()`; with it, the predictions `check_outcome_data_rows()`
+# compares leave nothing to compare where the exposure is of another type in
+# each, such as a logical against a number. `x` is the exposure `.data` holds
+# over the outcome model's rows and `y` the one its frame holds.
+# `paired_only` refuses only a pair whose rows do pair level by level, in a
+# coding that is not accepted, and leaves rows that do not pair at all to a
+# later call. A dose, a number with more than two values, has no levels to
+# pair, and the predictions compare it.
 check_data_exposure_coding <- function(
   x,
   y,
   column,
   error_class,
+  paired_only = FALSE,
   call = rlang::caller_env()
 ) {
-  if (is.null(x) || is.null(y) || !identical(NROW(x), NROW(y))) {
+  if (
+    is.null(x) ||
+      is.null(y) ||
+      !identical(NROW(x), NROW(y)) ||
+      (is.numeric(x) && length(unique(x)) > 2)
+  ) {
     return(invisible(TRUE))
   }
-  differs <- rows_values_differ(x, y)
-  if (!any(differs) || rows_same_coding(x, y)) {
+  pairing <- rows_exposure_pairing(x, y, by_label = TRUE)
+  if (pairing$accepted || (paired_only && is.null(pairing$values))) {
     return(invisible(TRUE))
   }
   abort_model_rows_differ(
     column,
     NROW(x),
-    sum(differs),
+    pairing$n_differ,
     is_exposure = TRUE,
     error_class = error_class,
     data_supplied = TRUE,
     call = call
   )
+}
+
+# How the exposure `x` the propensity score model reads pairs with the
+# exposure `y` the outcome model reads over the same rows, which decides both
+# whether the pair is one exposure and what the counterfactual designs write
+# for each of its levels.
+#
+# Each level of `x`, in the order `sort(unique())` gives, is paired with the
+# value `y` holds on its rows, which has to be a single value, and a different
+# one for each level. That value is what the designs write for the level, in
+# the outcome model's own coding, so no label or position is read to find it.
+# The pair is then accepted when the two columns hold the same values row by
+# row, or a coding `rows_same_coding()` describes, such as other labels in the
+# same level order or the 0 and 1 that indicate the second level, so long as
+# the two do not hold the same labels and give them to different arms: factors
+# a/b against the labels b/a given to the other arms have codes that agree row
+# by row and labels that do not, and a route that reads the labels, as the
+# linearization does, would reverse the effect.
+#
+# A factor's level order counts unless `by_label`, which a `.data` in the
+# propensity score model's coding allows, since the designs are then rebuilt
+# from it against the outcome model's levels by label. Missing values have to
+# sit in the same rows. `values` is `NULL` when the rows do not pair,
+# `relabeled` says whether the two give the same labels to different arms, and
+# `n_differ` counts the rows the refusal reports.
+rows_exposure_pairing <- function(x, y, by_label = FALSE) {
+  refused <- function(n_differ) {
+    list(
+      accepted = FALSE,
+      values = NULL,
+      relabeled = FALSE,
+      n_differ = max(n_differ, 1L)
+    )
+  }
+  if (
+    !is.atomic(x) ||
+      !is.atomic(y) ||
+      is.matrix(x) ||
+      is.matrix(y) ||
+      !identical(NROW(x), NROW(y))
+  ) {
+    return(refused(NROW(x)))
+  }
+
+  differs <- rows_values_differ(x, y)
+  if (!by_label) {
+    differs <- differs | rows_codes_differ(x, y)
+  }
+  n_differ <- sum(differs)
+  if (any(xor(is.na(x), is.na(y)))) {
+    return(refused(n_differ))
+  }
+
+  present <- !is.na(x)
+  x_present <- x[present]
+  y_present <- y[present]
+  y_keys <- rows_value_key(y_present)
+  levels_x <- sort(unique(x_present))
+  first <- integer(length(levels_x))
+  for (k in seq_along(levels_x)) {
+    rows <- which(x_present == levels_x[k])
+    if (length(unique(y_keys[rows])) != 1) {
+      return(refused(n_differ))
+    }
+    first[[k]] <- rows[[1]]
+  }
+  if (anyDuplicated(y_keys[first])) {
+    return(refused(n_differ))
+  }
+
+  x_labels <- as.character(x_present)
+  y_labels <- as.character(y_present)
+  relabeled <- rows_is_labeled(x) &&
+    rows_is_labeled(y) &&
+    setequal(x_labels, y_labels) &&
+    any(x_labels != y_labels)
+  accepted <- n_differ == 0 || (rows_same_coding(x, y) && !relabeled)
+  list(
+    accepted = accepted,
+    values = lapply(first, function(i) y_present[i]),
+    relabeled = relabeled,
+    n_differ = n_differ
+  )
+}
+
+# The value a row holds as the comparison in `rows_values_differ()` reads it:
+# numbers, logicals among them, as numbers, and anything else as text.
+rows_value_key <- function(x) {
+  as.character(rows_as_number(x))
+}
+
+# Whether a column names its values by labels: a factor, a character vector,
+# or a logical.
+rows_is_labeled <- function(x) {
+  is.factor(x) || is.character(x) || is.logical(x)
+}
+
+# Whether every column of `.data` a model reads holds labels where the model
+# read labels and anything else where it did not. A column of the other kind,
+# which `.data` holds for the exposure when it codes it as the propensity score
+# model does and the outcome model read it another way, leaves no prediction to
+# compare: `predict()` refuses it, or reads it with a warning, and the exposure
+# is compared on its own by `check_data_exposure_coding()`.
+rows_data_reads_as_fit <- function(mod, data) {
+  classes <- attr(stats::terms(mod), "dataClasses")
+  for (name in intersect(names(classes), names(data))) {
+    fit_labeled <- classes[[name]] %in% c("factor", "ordered", "character")
+    column <- data[[name]]
+    if (!identical(fit_labeled, is.factor(column) || is.character(column))) {
+      return(FALSE)
+    }
+  }
+  TRUE
 }
 
 # Whether `.data` holds the rows the outcome model was fit to, in the order it
@@ -411,7 +544,10 @@ check_outcome_data_rows <- function(
   rebuilt <- NULL
   fitted_link <- NULL
   term_scale <- NULL
-  if (!anyNA(stats::coef(outcome_mod))) {
+  if (
+    !anyNA(stats::coef(outcome_mod)) &&
+      rows_data_reads_as_fit(outcome_mod, .data)
+  ) {
     rebuilt <- tryCatch(
       as.vector(stats::predict(
         outcome_mod,

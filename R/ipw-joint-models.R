@@ -1791,10 +1791,17 @@ ipw_joint_models_check_lengths <- function(
 # fastest, and `expand.grid()` varies its first argument fastest too, so the
 # designs come back in that order.
 #
-# The values written are the treatments' own, in level order, rather than the
-# cell label's character halves: a numeric treatment set to `"0"` would be
-# levelled by `model.frame()` into a factor of one level, and a factor treatment
-# has to keep every level it was fit with.
+# The values written are each treatment's levels, in level order, in the coding
+# the outcome model holds that treatment under: the value its frame holds on
+# the rows where the treatment takes the level. The cell label's character
+# halves would not do, since a numeric treatment set to `"0"` would be levelled
+# by `model.frame()` into a factor of one level, and neither would the
+# treatment's own values, which the contrasts in force at the call would code
+# where the outcome model read a number. A treatment is refused here, with or
+# without `.data`, when one of its levels holds more than one value in the
+# outcome model's frame, when two levels hold the same one, or when the two
+# fits give the same labels to different arms. Since this route reads the
+# treatments only through these designs, any other coding is written right.
 ipw_joint_models_designs <- function(
   outcome_mod,
   out_terms,
@@ -1805,14 +1812,16 @@ ipw_joint_models_designs <- function(
   rebuilt,
   call = rlang::caller_env()
 ) {
-  # Each treatment's values are written in the coding the outcome model holds
-  # it under, as on the binary route, so that the contrasts in force at the call
-  # cannot code a treatment the fit read as a number.
   values <- lapply(seq_along(treatments), function(i) {
     ipw_counterfactual_exposure_values(
       outcome_mod,
       names[[i]],
-      ipw_joint_models_level_values(treatments[[i]])
+      treatments[[i]],
+      ipw_joint_models_level_values(treatments[[i]]),
+      data_supplied = rebuilt,
+      refuse = TRUE,
+      values_only = TRUE,
+      call = call
     )
   })
   grid <- expand.grid(
