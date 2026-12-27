@@ -527,6 +527,248 @@ test_that("linearization and robust refuse an exposure of another type or on oth
   }
 })
 
+# The frame the propensity score model was fit to under a coding, as `.data`.
+model_rows_ps_frame <- function(dat, coding) {
+  ps_dat <- dat
+  ps_dat$z <- model_rows_exposure_codings[[coding]](dat$z)
+  if (is.character(ps_dat$z)) {
+    ps_dat$z <- factor(ps_dat$z)
+  }
+  ps_dat
+}
+
+test_that("M-estimation with .data refuses an exposure coded another way in the outcome model", {
+  dat <- model_rows_coding_data()
+
+  # `.data` holds the exposure as the propensity score model codes it, and the
+  # outcome model was fit to it coded another way. The counterfactual designs
+  # are rebuilt in the outcome model's coding, so each of these would be read
+  # at values that model never saw: the difference reversed, halved, or
+  # reported beside means at the wrong exposure values.
+  for (ps_coding in c("logical", "factor a/b")) {
+    ps_dat <- model_rows_ps_frame(dat, ps_coding)
+    for (outcome_coding in c("reversed 0/1", "-1/1", "1/2")) {
+      fx <- model_rows_coded_fit(dat, ps_coding, outcome_coding)
+      label <- paste(ps_coding, "against", outcome_coding)
+      err <- expect_error(
+        ipw(fx$ps_mod, fx$outcome_mod, .data = ps_dat),
+        class = "propensity_ipw_rows_mismatch_error",
+        label = label
+      )
+      expect_match(
+        gsub("[[:space:]]+", " ", conditionMessage(err)),
+        "exposure recoded in one fit",
+        fixed = TRUE,
+        label = label
+      )
+    }
+  }
+
+  # The same holds for a binary outcome.
+  ps_dat <- model_rows_ps_frame(dat, "logical")
+  fx <- model_rows_coded_fit(dat, "logical", "1/2")
+  outcome_dat <- dat
+  outcome_dat$z <- dat$z + 1
+  outcome_dat$w <- wt_ate(fx$ps_mod)
+  outcome_dat$yb <- as.integer(dat$y > 0.5)
+  expect_error(
+    ipw(
+      fx$ps_mod,
+      glm(yb ~ z, data = outcome_dat, weights = w, family = quasibinomial()),
+      .data = ps_dat
+    ),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+
+  # The codings M-estimation reads as one exposure are read with `.data` as
+  # they are without it.
+  reference <- model_rows_coded_fit(dat, "0/1", "0/1")
+  expected <- ipw(reference$ps_mod, reference$outcome_mod)$estimates$estimate
+  accepted <- list(
+    c("logical", "0/1"),
+    c("factor a/b", "0/1"),
+    c("factor a/b", "logical"),
+    c("factor 0/1", "factor a/b")
+  )
+  for (pair in accepted) {
+    fx <- model_rows_coded_fit(dat, pair[[1]], pair[[2]])
+    res <- ipw(
+      fx$ps_mod,
+      fx$outcome_mod,
+      .data = model_rows_ps_frame(dat, pair[[1]])
+    )
+    expect_equal(
+      res$estimates$estimate,
+      expected,
+      tolerance = 1e-8,
+      label = paste(pair, collapse = " against ")
+    )
+  }
+
+  # A factor whose levels are in another order in each fit is read by its
+  # labels when `.data` holds the propensity score model's coding, since the
+  # designs are rebuilt from it against the outcome model's levels.
+  labels <- c("ctl", "trt")[dat$z + 1]
+  ps_dat <- dat
+  ps_dat$z <- factor(labels, levels = c("trt", "ctl"))
+  ps_mod <- glm(z ~ x + v, data = ps_dat, family = binomial())
+  outcome_dat <- dat
+  outcome_dat$w <- wt_ate(ps_mod)
+  outcome_dat$z <- ps_dat$z
+  same_order <- ipw(ps_mod, lm(y ~ z, data = outcome_dat, weights = w))
+  outcome_dat$z <- factor(labels, levels = c("ctl", "trt"))
+  res <- ipw(
+    ps_mod,
+    lm(y ~ z, data = outcome_dat, weights = w),
+    .data = ps_dat
+  )
+  expect_equal(
+    res$estimates$estimate,
+    same_order$estimates$estimate,
+    tolerance = 1e-8
+  )
+})
+
+test_that("the counterfactual designs follow the outcome model's coding of the exposure", {
+  dat <- model_rows_coding_data()
+  reference <- model_rows_coded_fit(dat, "0/1", "0/1")
+  expected <- ipw(reference$ps_mod, reference$outcome_mod)$estimates$estimate
+
+  # An ordered factor in the propensity score model against its 0 and 1 in
+  # the outcome model. The designs write the outcome model's 0 and 1 rather
+  # than the ordered value, whose polynomial coding would scale the
+  # difference by the square root of two.
+  ps_dat <- dat
+  ps_dat$z <- factor(c("a", "b")[dat$z + 1], ordered = TRUE)
+  ps_ord <- glm(z ~ x + v, data = ps_dat, family = binomial())
+  outcome_dat <- dat
+  outcome_dat$w <- wt_ate(ps_ord)
+  ord_mod <- lm(y ~ z, data = outcome_dat, weights = w)
+  for (supplied in list(NULL, ps_dat)) {
+    expect_equal(
+      ipw(ps_ord, ord_mod, .data = supplied)$estimates$estimate,
+      expected,
+      tolerance = 1e-8
+    )
+  }
+
+  # A 0 and 1 in the propensity score model against a labeled exposure in the
+  # outcome model is read in the outcome model's coding too.
+  for (outcome_coding in c("logical", "factor a/b")) {
+    fx <- model_rows_coded_fit(dat, "0/1", outcome_coding)
+    expect_equal(
+      ipw(fx$ps_mod, fx$outcome_mod)$estimates$estimate,
+      expected,
+      tolerance = 1e-8,
+      label = outcome_coding
+    )
+  }
+
+  # The contrasts option in force when `ipw()` is called is not the one the
+  # outcome model was fit under, and does not reach the designs.
+  numeric_fit <- model_rows_coded_fit(dat, "factor a/b", "0/1")
+  factor_fit <- model_rows_coded_fit(dat, "factor a/b", "factor a/b")
+  ps_dat <- model_rows_ps_frame(dat, "factor a/b")
+  for (contrast in c("contr.sum", "contr.SAS", "contr.helmert")) {
+    withr::with_options(list(contrasts = c(contrast, "contr.poly")), {
+      for (supplied in list(NULL, ps_dat)) {
+        expect_equal(
+          ipw(
+            numeric_fit$ps_mod,
+            numeric_fit$outcome_mod,
+            .data = supplied
+          )$estimates$estimate,
+          expected,
+          tolerance = 1e-8,
+          label = paste(contrast, "against 0/1")
+        )
+        expect_equal(
+          ipw(
+            factor_fit$ps_mod,
+            factor_fit$outcome_mod,
+            .data = supplied
+          )$estimates$estimate,
+          expected,
+          tolerance = 1e-8,
+          label = paste(contrast, "against a factor")
+        )
+      }
+      expect_equal(
+        ipw(
+          factor_fit$ps_mod,
+          factor_fit$outcome_mod,
+          se_method = "linearization"
+        )$estimates$estimate,
+        expected,
+        tolerance = 1e-8,
+        label = paste(contrast, "linearization")
+      )
+    })
+  }
+})
+
+test_that("a character .data exposure against a numeric outcome exposure is read or refused by its coding", {
+  dat <- model_rows_coding_data()
+  reference <- model_rows_coded_fit(dat, "0/1", "0/1")
+  expected <- ipw(reference$ps_mod, reference$outcome_mod)$estimates$estimate
+  chr_dat <- dat
+  chr_dat$z <- c("a", "b")[dat$z + 1]
+
+  # The rebuild writes the outcome model's own numeric coding, so a character
+  # column in `.data` no longer reaches `model.matrix()` as a factor of one
+  # level.
+  fx <- model_rows_coded_fit(dat, "factor a/b", "0/1")
+  res <- expect_no_warning(ipw(fx$ps_mod, fx$outcome_mod, .data = chr_dat))
+  expect_equal(res$estimates$estimate, expected, tolerance = 1e-8)
+
+  fx <- model_rows_coded_fit(dat, "factor a/b", "1/2")
+  err <- expect_error(
+    ipw(fx$ps_mod, fx$outcome_mod, .data = chr_dat),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  expect_no_match(
+    conditionMessage(err),
+    "contrasts can be applied",
+    fixed = TRUE
+  )
+})
+
+test_that("the exposure-coding refusal offers M-estimation only where it reads the pair", {
+  dat <- model_rows_coding_data()
+  refusal <- function(fx, ...) {
+    err <- expect_error(
+      ipw(fx$ps_mod, fx$outcome_mod, se_method = "linearization", ...),
+      class = "propensity_ipw_exposure_error"
+    )
+    gsub("[[:space:]]+", " ", conditionMessage(err))
+  }
+
+  # Pairs M-estimation reads as one exposure, which it then runs.
+  for (pair in list(c("factor a/b", "logical"), c("0/1", "logical"))) {
+    fx <- model_rows_coded_fit(dat, pair[[1]], pair[[2]])
+    expect_match(
+      refusal(fx),
+      "se_method = \"mestimation\"",
+      fixed = TRUE,
+      label = paste(pair, collapse = " against ")
+    )
+    expect_no_error(ipw(fx$ps_mod, fx$outcome_mod))
+  }
+
+  # A pair it refuses as well is not sent there.
+  fx <- model_rows_coded_fit(dat, "factor a/b", "1/2")
+  message <- refusal(fx, .data = model_rows_ps_frame(dat, "factor a/b"))
+  expect_no_match(message, "mestimation", fixed = TRUE)
+  expect_error(
+    ipw(
+      fx$ps_mod,
+      fx$outcome_mod,
+      .data = model_rows_ps_frame(dat, "factor a/b")
+    ),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+})
+
 test_that("ipw() reads a covariate coded another way in each fit as the same covariate", {
   dat <- model_rows_coding_data()
   ps_mod <- glm(z ~ x + v, data = dat, family = binomial())
@@ -671,6 +913,8 @@ test_that("linearization refuses an outcome model fit to more rows than the prop
     fixed = TRUE
   )
   expect_match(message, "`wt_mod` was fit to 400 observations", fixed = TRUE)
+  expect_match(message, "too small", fixed = TRUE)
+  expect_no_match(message, "estimate another model", fixed = TRUE)
 
   # The other direction, an outcome model fit to fewer rows because some
   # outcomes are missing, is the one linearization reads, over every row the
