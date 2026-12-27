@@ -1466,7 +1466,9 @@ ipw_sampling_dose_fit <- function(
 # "weightit"` writes the equation of the conditional spread the way WeightIt
 # does, `s r^2 - sigma^2` with `s` normalized to a mean of one, in place of
 # `s (r^2 - sigma^2)`. The two share their root, so they differ in the meat
-# alone.
+# alone. `numerator = "none"` and `"score"` read no numerator parameters, the
+# second dividing by the fixed `score`, and a `sigma` holds the conditional
+# spread fixed, with no equation for it.
 ipw_sampling_hand <- function(
   a,
   X,
@@ -1478,9 +1480,11 @@ ipw_sampling_hand <- function(
   penalty = NULL,
   family = c("normal", "t", "laplace"),
   df = NULL,
-  numerator = c("marginal", "integrated", "model"),
+  numerator = c("marginal", "integrated", "model", "none", "score"),
   V = NULL,
   gamma = NULL,
+  score = NULL,
+  sigma = NULL,
   var_form = c("conventional", "weightit")
 ) {
   family <- match.arg(family)
@@ -1513,9 +1517,14 @@ ipw_sampling_hand <- function(
     )$root
   }
 
+  fixed <- !is.null(sigma)
+
   unpack <- function(theta) {
-    k <- p + 1L
-    parts <- list(beta = theta[seq_len(p)], sigma = theta[[k]])
+    k <- if (fixed) p else p + 1L
+    parts <- list(
+      beta = theta[seq_len(p)],
+      sigma = if (fixed) sigma else theta[[k]]
+    )
     if (identical(numerator, "marginal")) {
       parts$mu_a <- theta[[k + 1L]]
       parts$sigma_a <- theta[[k + 2L]]
@@ -1539,6 +1548,8 @@ ipw_sampling_hand <- function(
         mu_n <- drop(V %*% parts$gamma)
         g((a - mu_n) / parts$sigma_n) / parts$sigma_n
       },
+      none = 1,
+      score = score,
       integrated = {
         grid <- seq(min(a), max(a), length.out = 50)
         on_grid <- vapply(
@@ -1567,7 +1578,9 @@ ipw_sampling_hand <- function(
         drop(penalty %*% parts$beta) / sum(sampled)
       )
     }
-    scale_rows <- if (identical(var_form, "weightit")) {
+    scale_rows <- if (fixed) {
+      NULL
+    } else if (identical(var_form, "weightit")) {
       (s / mean(s)) * r^2 - parts$sigma^2
     } else {
       s * scale_eq(r, parts$sigma)
@@ -1582,7 +1595,7 @@ ipw_sampling_hand <- function(
         r_n <- a - drop(V %*% parts$gamma)
         cbind(s * r_n * V, s * scale_eq(r_n, parts$sigma_n))
       },
-      integrated = NULL
+      NULL
     )
     w <- weights_at(parts)
     out_rows <- s * w * drop(y - Xo %*% parts$coefs) * Xo
@@ -1590,7 +1603,7 @@ ipw_sampling_hand <- function(
   }
 
   r <- a - drop(X %*% beta)
-  theta <- c(beta, solve_scale(r))
+  theta <- c(beta, if (!fixed) solve_scale(r))
   if (identical(numerator, "marginal")) {
     mu_a <- sum(s * a) / sum(s)
     theta <- c(theta, mu_a, solve_scale(a - mu_a))
@@ -1749,6 +1762,49 @@ test_that("a sampling-weighted dose matches the hand sandwich for each family an
         label = label
       )
     }
+  }
+})
+
+test_that("a sampling-weighted dose matches the hand sandwich without an estimated numerator", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_dose("lm")
+  score <- seq(0.2, 0.4, length.out = nrow(dat))
+
+  settings <- list(
+    list(ours = list(stabilize = FALSE), hand = list(numerator = "none")),
+    list(
+      ours = list(stabilization_score = score),
+      hand = list(numerator = "score", score = score)
+    ),
+    list(
+      ours = list(.sigma = 1.3),
+      hand = list(numerator = "marginal", sigma = 1.3)
+    )
+  )
+  for (setting in settings) {
+    fits <- rlang::exec(ipw_sampling_dose_fit, ps_mod, !!!setting$ours)
+    hand <- rlang::exec(ipw_sampling_dose_hand, ps_mod, !!!setting$hand)
+    label <- setting$hand$numerator
+
+    expect_equal(
+      as.numeric(fits$wts),
+      hand$weights * dat$s,
+      tolerance = 1e-10,
+      label = label
+    )
+    expect_equal(
+      fits$fit$estimates$estimate,
+      hand$coefs[[2]],
+      tolerance = 1e-8,
+      label = label
+    )
+    expect_equal(
+      fits$fit$estimates$std.err,
+      hand$se[[2]],
+      tolerance = 1e-6,
+      label = label
+    )
   }
 })
 
