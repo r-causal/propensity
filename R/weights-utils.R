@@ -2058,7 +2058,15 @@ check_model_sampling_weights <- function(
 # refused here too rather than accepted by the weight function and refused only
 # once the weights reach `ipw()`. Weights of one are no weights at all, and the
 # two readings of them agree.
-check_model_rlm_case_weights <- function(model, call = rlang::caller_env()) {
+#
+# A numerator model supplied to `stabilize` is read with the sampling weights
+# the way the propensity score model is, so it is held to the same reading, and
+# its refusal also carries the class every other numerator refusal carries.
+check_model_rlm_case_weights <- function(
+  model,
+  numerator = FALSE,
+  call = rlang::caller_env()
+) {
   if (!inherits(model, "rlm")) {
     return(invisible(NULL))
   }
@@ -2081,14 +2089,24 @@ check_model_rlm_case_weights <- function(model, call = rlang::caller_env()) {
      which reads them as inverse variances rather than as case weights."
   }
 
+  headline <- if (numerator) {
+    "A {.cls rlm} model supplied to {.arg stabilize} and fit with
+     {.arg .sampling_weights} must read them as case weights."
+  } else {
+    "A {.cls rlm} propensity score model fit with {.arg .sampling_weights}
+     must read them as case weights."
+  }
+
   abort(
     c(
-      "A {.cls rlm} propensity score model fit with {.arg .sampling_weights}
-       must read them as case weights.",
+      headline,
       x = found,
       i = "Refit the model with {.code wt.method = \"case\"}."
     ),
-    error_class = "propensity_sampling_weights_model_error",
+    error_class = c(
+      "propensity_sampling_weights_model_error",
+      if (numerator) "propensity_numerator_error"
+    ),
     call = call
   )
 }

@@ -891,14 +891,15 @@ A propensity score model fit with prior weights that are not proportional to
 \code{.sampling_weights} is refused with an error of class
 \code{propensity_sampling_weights_model_error}, and so is such a numerator model,
 whose error also carries the class \code{propensity_numerator_error}. A model fit
-without case weights is accepted. A \code{\link[MASS:rlm]{MASS::rlm()}} propensity score model fit
-with case weights has to read them as case weights, with
+without case weights is accepted. A \code{\link[MASS:rlm]{MASS::rlm()}} propensity score model or
+numerator model fit with case weights has to read them as case weights, with
 \code{wt.method = "case"}; under its default, \code{wt.method = "inv.var"}, it reads
 them as inverse variances and solves another equation, and it is refused with
-an error of class \code{propensity_sampling_weights_model_error}. A model's prior weights are never read as
-sampling weights on their own: a binomial model's weights can count trials,
-and weights built without \code{.sampling_weights} are built for the sample as
-before.
+an error of class \code{propensity_sampling_weights_model_error}, which for a
+numerator model also carries the class \code{propensity_numerator_error}. A
+model's prior weights are never read as sampling weights on their own: a
+binomial model's weights can count trials, and weights built without
+\code{.sampling_weights} are built for the sample as before.
 
 \code{\link[=ipw]{ipw()}} does read them, for a binary, categorical, or continuous exposure:
 it takes the case weights of the propensity score model as the sampling

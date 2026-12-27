@@ -632,7 +632,9 @@ check_numerator_model <- function(
   # fit is accepted as well, the same way an unweighted propensity score model
   # is. Any other case weights describe some third population and are refused.
   # They are read only after the length check above, so a fit to other rows is
-  # reported as that rather than as case weights that disagree.
+  # reported as that rather than as case weights that disagree. A robust fit
+  # whose weights are the sampling weights must also have read them as case
+  # weights, as a robust propensity score model must.
   if (!is.null(sampling_weights)) {
     if (!model_prior_weights_match(numerator_model, sampling_weights)) {
       abort(
@@ -653,6 +655,8 @@ check_numerator_model <- function(
         call = call
       )
     }
+
+    check_model_rlm_case_weights(numerator_model, numerator = TRUE, call = call)
   }
 
   invisible(NULL)
