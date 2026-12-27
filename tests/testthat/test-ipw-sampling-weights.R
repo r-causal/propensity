@@ -1412,6 +1412,104 @@ test_that("a diverged fit that reports convergence is reported as divergence", {
   )
 })
 
+# ---- standard error methods and sampling-weighted outcome weights -----------
+
+test_that("linearization and robust errors refuse sampling-weighted outcome weights", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  # The outcome weights are the balancing weights times the case weights, so
+  # the case weights are sampling weights, which neither route has influence
+  # functions for. M-estimation takes the same fit.
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization")
+  )
+  for (se_method in c("linearization", "robust")) {
+    cnd <- expect_error(
+      ipw(ps_mod, outcome_mod, se_method = se_method),
+      class = "propensity_ipw_ps_weights_error"
+    )
+    expect_s3_class(cnd, "propensity_ipw_se_method_unavailable_error")
+    expect_identical(
+      condition_call_name(ipw(ps_mod, outcome_mod, se_method = se_method)),
+      "ipw"
+    )
+  }
+  expect_s3_class(ipw(ps_mod, outcome_mod), "ipw")
+
+  # Weights that record sampling weights are refused whatever the propensity
+  # score model was fit with.
+  ps_plain <- ipw_sampling_ps(weights = rep(1, nrow(dat)))
+  dat$wts_plain <- wt_ate(ps_plain, .sampling_weights = dat$s)
+  outcome_plain <- lm(y ~ z, data = dat, weights = wts_plain)
+  for (se_method in c("linearization", "robust")) {
+    expect_error(
+      ipw(ps_plain, outcome_plain, se_method = se_method),
+      class = "propensity_ipw_ps_weights_error"
+    )
+  }
+})
+
+test_that("linearization and robust errors refuse plain outcome weights that multiply in the case weights", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$w_fit <- dat$s
+  ps_mod <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = dat,
+    weights = w_fit,
+    family = stats::quasibinomial(),
+    control = stats::glm.control(epsilon = 1e-14, maxit = 100)
+  )
+
+  # Plain numbers that record nothing about sampling weights: the balancing
+  # weights times the case weights, and the same product times a constant,
+  # which sampling weights proportional to the case weights give.
+  dat$wts <- as.numeric(wt_ate(ps_mod)) * dat$s
+  dat$wts_scaled <- 4 * dat$wts
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  outcome_scaled <- lm(y ~ z, data = dat, weights = wts_scaled)
+
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, estimand = "ate", se_method = "robust")
+  )
+  for (se_method in c("linearization", "robust")) {
+    for (fit in list(outcome_mod, outcome_scaled)) {
+      expect_error(
+        ipw(ps_mod, fit, estimand = "ate", se_method = se_method),
+        class = "propensity_ipw_ps_weights_error"
+      )
+      # With `.data` the case weights are read from its rows.
+      expect_error(
+        ipw(ps_mod, fit, .data = dat, estimand = "ate", se_method = se_method),
+        class = "propensity_ipw_ps_weights_error"
+      )
+    }
+  }
+})
+
+test_that("linearization and robust errors read the balancing weights alone as the unweighted sample", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  dat$wts <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  # Outcome weights without the case weights describe the unweighted sample,
+  # which both routes take and M-estimation, reading the case weights as
+  # sampling weights, refuses.
+  for (se_method in c("linearization", "robust")) {
+    expect_s3_class(ipw(ps_mod, outcome_mod, se_method = se_method), "ipw")
+  }
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+})
+
 # ---- continuous exposures ---------------------------------------------------
 
 # The dose `a` of the data above modeled on the covariates with the sampling
