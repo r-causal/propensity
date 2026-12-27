@@ -681,7 +681,7 @@ glance.ipw_pooled <- function(x, ...) {
 #' put it, whatever it is named.
 #'
 #' A column is an answer per observation only while the fit it is read from and
-#' the frame it is carried on describe the same observations, so three things are
+#' the frame it is carried on describe the same observations, so four things are
 #' refused rather than reported. A result whose propensity score model and
 #' outcome model were fit to different rows is refused, because the propensity
 #' score of one observation would arrive beside the fitted value of another. Two
@@ -704,7 +704,12 @@ glance.ipw_pooled <- function(x, ...) {
 #' gone.
 #' Which names are in the way depends on the fit and the frame, `.resid` being
 #' among them only for a frame it would be added to and the propensity columns
-#' being the ones the propensity score model produced. Last, a result whose
+#' being the ones the propensity score model produced. A supplied frame that
+#' holds the outcome is refused when that column differs from the outcome the
+#' model was fit to, allowing for rounding, since a frame with the right number
+#' of rows in another order would otherwise give each observation the residual
+#' of a different one; a frame without the outcome has nothing to compare and no
+#' residual to give. Last, a result whose
 #' outcome model was fit without weights is refused under the class [ipw()]
 #' refuses the same fact with: `.weights` has nothing to report for such a fit.
 #'
@@ -793,6 +798,13 @@ augment.ipw <- function(x, data = NULL, ...) {
     attr(stats::terms(x$outcome_mod), "response")
   ]]
   resid <- response %in% names(data)
+  if (supplied && resid) {
+    check_augment_response(
+      data[[response]],
+      outcome_frame[[response]],
+      response
+    )
+  }
 
   # Which columns this call adds is a question about this fit and this frame:
   # the propensity columns are the ones the propensity score model produced, and
@@ -858,7 +870,9 @@ augment.ipw <- function(x, data = NULL, ...) {
 #' method's, less the one that refuses an outcome model fit without weights,
 #' which an augmented estimator's outcome model always is: the two models must
 #' describe the same observations, a supplied frame must have a row for each of
-#' them, and a frame that already holds a column this call adds is refused.
+#' them and, where it holds the outcome, an outcome matching the one the model
+#' was fit to, and a frame that already holds a column this call adds is
+#' refused.
 #'
 #' @param x An `aipw` object, as returned by [aipw()].
 #' @param data A data frame with one row for each observation the fit used, or
@@ -951,6 +965,13 @@ augment.aipw <- function(x, data = NULL, ...) {
     attr(stats::terms(x$outcome_mod), "response")
   ]]
   resid <- response %in% names(data)
+  if (supplied && resid) {
+    check_augment_response(
+      data[[response]],
+      outcome_frame[[response]],
+      response
+    )
+  }
 
   check_augment_columns(
     data,
@@ -1254,6 +1275,53 @@ check_augment_rows <- function(
       x = "{.arg {arg}} has {nrow(data)} row{?s}, but the fit used \\
       {n_obs} observation{?s}.",
       i = "{.arg {arg}} names the data the fit was produced from. Leave it as \\
+      {.code NULL} to use the outcome model's own frame."
+    ),
+    error_class = "propensity_augment_data_error",
+    call = call
+  )
+}
+
+# A supplied frame with one row per observation can still hold them in another
+# order, and a residual taken against it would then difference one
+# observation's outcome with another's fitted value. Where the frame holds the
+# outcome, that column is compared with the one the outcome model was fit to,
+# position by position, on the 0/1 scale a factor outcome is differenced on.
+# The comparison allows for rounding, so an outcome read back from a file
+# compares equal, and it is made only where both columns read as numbers: an
+# outcome recorded in an encoding the conversion cannot read proves nothing
+# either way, and the residual it would give is no business of this check.
+check_augment_response <- function(
+  observed,
+  fitted_to,
+  response,
+  arg = "data",
+  call = rlang::caller_env()
+) {
+  x <- suppressWarnings(ipw_outcome_numeric(observed))
+  y <- suppressWarnings(ipw_outcome_numeric(fitted_to))
+  if (length(x) != length(y) || any(is.na(x) & !is.na(observed))) {
+    return(invisible(observed))
+  }
+
+  tolerance <- sqrt(.Machine$double.eps)
+  differs <- (is.na(x) != is.na(y)) |
+    (!is.na(x) & !is.na(y) & abs(x - y) > tolerance * pmax(abs(y), 1))
+  if (!any(differs)) {
+    return(invisible(observed))
+  }
+
+  n_differ <- sum(differs)
+  first <- which(differs)[[1L]]
+
+  abort(
+    c(
+      "{.arg {arg}} must hold the observations the fit used, in the order it \
+      used them.",
+      x = "The outcome {.field {response}} in {.arg {arg}} differs from the \
+      one the outcome model was fit to in {n_differ} row{?s}, the first of \
+      them row {first}.",
+      i = "{.arg {arg}} names the data the fit was produced from. Leave it as \
       {.code NULL} to use the outcome model's own frame."
     ),
     error_class = "propensity_augment_data_error",

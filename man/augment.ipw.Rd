@@ -65,7 +65,7 @@ and is carried as it arrives, so a weight column they hold stays where they
 put it, whatever it is named.
 
 A column is an answer per observation only while the fit it is read from and
-the frame it is carried on describe the same observations, so three things are
+the frame it is carried on describe the same observations, so four things are
 refused rather than reported. A result whose propensity score model and
 outcome model were fit to different rows is refused, because the propensity
 score of one observation would arrive beside the fitted value of another. Two
@@ -88,7 +88,12 @@ would be told apart by nothing, and written over it, the frame's data would be
 gone.
 Which names are in the way depends on the fit and the frame, \code{.resid} being
 among them only for a frame it would be added to and the propensity columns
-being the ones the propensity score model produced. Last, a result whose
+being the ones the propensity score model produced. A supplied frame that
+holds the outcome is refused when that column differs from the outcome the
+model was fit to, allowing for rounding, since a frame with the right number
+of rows in another order would otherwise give each observation the residual
+of a different one; a frame without the outcome has nothing to compare and no
+residual to give. Last, a result whose
 outcome model was fit without weights is refused under the class \code{\link[=ipw]{ipw()}}
 refuses the same fact with: \code{.weights} has nothing to report for such a fit.
 }

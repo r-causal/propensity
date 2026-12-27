@@ -68,7 +68,9 @@ frame to carry them on, as it does for an \code{\link[=ipw]{ipw()}} result. The 
 method's, less the one that refuses an outcome model fit without weights,
 which an augmented estimator's outcome model always is: the two models must
 describe the same observations, a supplied frame must have a row for each of
-them, and a frame that already holds a column this call adds is refused.
+them and, where it holds the outcome, an outcome matching the one the model
+was fit to, and a frame that already holds a column this call adds is
+refused.
 }
 \examples{
 set.seed(1)

@@ -1,3 +1,13 @@
+# augment(data = ) rejects the same rows in another order
+
+    Code
+      augment(res, data = shuffled)
+    Condition
+      Error in `augment()`:
+      ! `data` must hold the observations the fit used, in the order it used them.
+      x The outcome y in `data` differs from the one the outcome model was fit to in 326 rows, the first of them row 2.
+      i `data` names the data the fit was produced from. Leave it as `NULL` to use the outcome model's own frame.
+
 # augment(data = ) rejects data holding a column augment adds
 
     Code
