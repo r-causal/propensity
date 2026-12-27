@@ -2218,3 +2218,48 @@ test_that("ps_trunc() bounds a binomial additive fit like the equivalent glm", {
     0
   )
 })
+
+# Truncating scores that were already trimmed --------------------------------
+
+# Trimmed scores are truncated as the values they hold. The result is a
+# truncation and nothing else: the trim record is replaced rather than carried
+# alongside, and no calibration is recorded for scores that were never
+# calibrated.
+test_that("ps_trunc() truncates trimmed scores as the values they hold", {
+  withr::local_seed(41)
+  ps <- runif(50, 0.05, 0.95)
+  trimmed <- ps_trim(ps, lower = 0.1)
+
+  truncated <- ps_trunc(trimmed)
+
+  expect_s3_class(truncated, "ps_trunc")
+  expect_false(is_ps_trimmed(truncated))
+  expect_null(ps_trunc_meta(truncated)$calibrated)
+  expect_identical(truncated, ps_trunc(as.numeric(trimmed)))
+})
+
+test_that("ps_trunc() truncates a trimmed score matrix without its trim record", {
+  withr::local_seed(42)
+  exposure <- factor(sample(c("a", "b", "c"), 60, replace = TRUE))
+  scores <- matrix(runif(180, 0.05, 1), ncol = 3)
+  scores <- scores / rowSums(scores)
+  colnames(scores) <- levels(exposure)
+  trimmed <- ps_trim(scores, lower = 0.1, .exposure = exposure)
+
+  truncated <- ps_trunc(trimmed, lower = 0.15, .exposure = exposure)
+
+  expect_s3_class(
+    truncated,
+    c("ps_trunc_matrix", "ps_trunc", "matrix"),
+    exact = TRUE
+  )
+  expect_null(attr(truncated, "ps_trim_meta"))
+  expect_false(is_ps_trimmed(truncated))
+  expect_null(ps_trunc_meta(truncated)$calibrated)
+  plain <- unclass(trimmed)
+  attr(plain, "ps_trim_meta") <- NULL
+  expect_identical(
+    truncated,
+    ps_trunc(plain, lower = 0.15, .exposure = exposure)
+  )
+})

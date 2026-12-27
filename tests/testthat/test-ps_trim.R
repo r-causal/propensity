@@ -3769,3 +3769,48 @@ test_that("ps_trim() hands its own call to exposure-type detection", {
 
   expect_identical(seen$detection_call, quote(outer_caller()))
 })
+
+# Trimming scores that were already truncated --------------------------------
+
+# Truncated scores are trimmed as the values they hold. The result is a trim
+# and nothing else: the truncation record is replaced rather than carried
+# alongside, and no calibration is recorded for scores that were never
+# calibrated.
+test_that("ps_trim() trims truncated scores as the values they hold", {
+  withr::local_seed(43)
+  ps <- runif(50, 0.05, 0.95)
+  truncated <- ps_trunc(ps)
+
+  trimmed <- ps_trim(truncated, lower = 0.15)
+
+  expect_s3_class(trimmed, "ps_trim")
+  expect_false(is_ps_truncated(trimmed))
+  expect_null(ps_trim_meta(trimmed)$calibrated)
+  expect_identical(trimmed, ps_trim(as.numeric(truncated), lower = 0.15))
+})
+
+test_that("ps_trim() trims a truncated score matrix without its truncation record", {
+  withr::local_seed(44)
+  exposure <- factor(sample(c("a", "b", "c"), 60, replace = TRUE))
+  scores <- matrix(runif(180, 0.05, 1), ncol = 3)
+  scores <- scores / rowSums(scores)
+  colnames(scores) <- levels(exposure)
+  truncated <- ps_trunc(scores, lower = 0.1, .exposure = exposure)
+
+  trimmed <- ps_trim(truncated, lower = 0.12, .exposure = exposure)
+
+  expect_s3_class(
+    trimmed,
+    c("ps_trim_matrix", "ps_trim", "matrix"),
+    exact = TRUE
+  )
+  expect_null(attr(trimmed, "ps_trunc_meta"))
+  expect_false(is_ps_truncated(trimmed))
+  expect_null(ps_trim_meta(trimmed)$calibrated)
+  plain <- unclass(truncated)
+  attr(plain, "ps_trunc_meta") <- NULL
+  expect_identical(
+    trimmed,
+    ps_trim(plain, lower = 0.12, .exposure = exposure)
+  )
+})

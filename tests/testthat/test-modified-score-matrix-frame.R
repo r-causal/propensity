@@ -307,3 +307,25 @@ test_that("weights refuse the data frame of an unnamed matrix", {
     class = "propensity_matrix_names_error"
   )
 })
+
+# A plain first column has no record to read, so the frame is refused for its
+# disagreeing columns rather than for the record it lacks.
+test_that("a frame whose first column is plain is refused as disagreeing", {
+  fx <- frame_scores_data()
+  calibrated <- ps_calibrate(fx$p, fx$dat$z)
+  frames <- list(
+    trimmed = as.data.frame(frame_trimmed(fx)),
+    truncated = as.data.frame(frame_truncated(fx)),
+    calibrated = as.data.frame(calibrated)
+  )
+
+  for (label in names(frames)) {
+    frame <- frames[[label]]
+    frame$a <- as.numeric(frame$a)
+    expect_error(
+      wt_ate(frame, .exposure = fx$dat$z),
+      class = "propensity_matrix_type_error",
+      info = label
+    )
+  }
+})

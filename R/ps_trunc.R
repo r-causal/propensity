@@ -24,7 +24,10 @@
 #'   `.pred_class` column, which a fitted tidymodels classification model
 #'   returns when no prediction type is named, carries predicted levels rather
 #'   than probabilities and is refused with an error of class
-#'   `propensity_df_class_column_error`.
+#'   `propensity_df_class_column_error`. Scores that [ps_trim()] already
+#'   trimmed are truncated as the values they hold, and the result carries
+#'   only the truncation record, which replaces the trim record; a record that
+#'   the scores were calibrated is kept.
 #' @param .exposure An exposure vector. Required for method `"cr"` (binary
 #'   exposure vector) and for categorical exposures (factor or character vector)
 #'   with any method.
@@ -404,8 +407,16 @@ ps_trunc.default <- function(
   # for the class attached to it. What comes back is a bounded score rather
   # than a calibrated one, so the class is dropped and what it recorded is kept
   # in the truncation metadata, where `is_ps_calibrated()` reads it.
-  calibrated <- inherits(.propensity, "ps_calib")
-  if (calibrated) {
+  #
+  # Scores that were calibrated and then trimmed or truncated record the
+  # calibration in their own metadata, and modifying them again keeps that
+  # record, so the predicate is read rather than the class.
+  calibrated <- is_ps_calibrated(.propensity)
+  #
+  # A score that was already trimmed or truncated by the other function is
+  # read the same way: this function truncates the scores it holds, and its own
+  # record replaces the one the class carried.
+  if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
     .propensity <- as.numeric(.propensity)
   }
 
@@ -549,6 +560,23 @@ ps_trunc.matrix <- function(
   check_call_arg(call)
   rlang::check_dots_empty(call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
+
+  # A calibrated score matrix is a matrix of propensity scores, so this reads
+  # the scores it holds, as the vector path reads a calibrated vector. What
+  # comes back is bounded rather than calibrated, so the class is dropped and
+  # the calibration is recorded in the truncation metadata, where
+  # `is_ps_calibrated()` reads it.
+  #
+  # A trimmed or truncated matrix that was calibrated first records that in its
+  # own metadata, and is read the same way, so the record survives a second
+  # modification. A matrix the other function already modified is read as the
+  # scores it holds too, whether or not it was calibrated: what comes back is
+  # truncated, and its record replaces the one the class carried rather than
+  # travelling alongside it.
+  calibrated <- is_ps_calibrated(.propensity)
+  if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
+    .propensity <- plain_score_matrix(.propensity)
+  }
 
   # The generic offers every method, so match against that full set and then
   # reject the ones the categorical path does not define.
@@ -734,6 +762,10 @@ ps_trunc.matrix <- function(
     meta$upper_pctl <- upper
   }
 
+  if (calibrated) {
+    meta$calibrated <- TRUE
+  }
+
   new_ps_trunc(bounded, meta)
 }
 
@@ -813,7 +845,7 @@ ps_trunc.data.frame <- function(
       call = call
     )
     if (exposure_type == "categorical") {
-      ps_matrix <- as.matrix(.propensity)
+      ps_matrix <- frame_as_score_matrix(.propensity, call = call)
       # The focal arguments travel on so that the matrix method refuses them.
       # Dropping them here would leave the caller believing the truncation
       # honored a coding the categorical path never reads.

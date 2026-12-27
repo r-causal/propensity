@@ -84,15 +84,15 @@
     Message
       i 4 distinct propensity scores are too few to place the knots of a spline, so calibration falls back to logistic regression without one.
 
-# ps_calibrate reports a matrix of propensity scores informatively
+# ps_calibrate reports an array of propensity scores informatively
 
     Code
       expr
     Condition <propensity_type_error>
       Error in `ps_calibrate()`:
-      ! `.propensity` must be a numeric vector.
-      x It is <matrix> with 2 dimensions.
-      i Calibration reads one propensity score per observation. Calibrate the columns of a matrix of scores one at a time.
+      ! `.propensity` must be a numeric vector or a matrix.
+      x It is <array> with 3 dimensions.
+      i Calibration reads one propensity score per observation, or a matrix with one column of scores per exposure level.
 
 # ps_calibrate() names the class of a fit it has no reading for
 
@@ -110,7 +110,7 @@
       Error in `ps_calibrate()`:
       ! Calibration reads one propensity score for each unit.
       x `.propensity` was fit to 3 levels ("a", "b", and "c"), so it fits one probability for each level rather than one for each unit.
-      i Calibrate the columns of `fitted(fit)` one at a time against the indicator for each level.
+      i Calibrate a matrix of out-of-fold predicted probabilities, one column per level, against the exposure instead.
 
 # ps_calibrate() names the exposure it was not given
 

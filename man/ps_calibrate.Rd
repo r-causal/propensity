@@ -7,7 +7,7 @@
 ps_calibrate(
   .propensity,
   .exposure,
-  method = c("logistic", "isoreg"),
+  method = c("logistic", "isoreg", "temperature", "multinomial"),
   smooth = TRUE,
   .focal_level = NULL,
   .reference_level = NULL,
@@ -32,12 +32,27 @@ the second column of a pair, or the only column of a frame that has one.
 The column read is announced. A frame holding a \code{.pred_class} column, which
 a fitted tidymodels classification model returns when no prediction type is
 named, carries predicted levels rather than probabilities and is refused
-with an error of class \code{propensity_df_class_column_error}.}
+with an error of class \code{propensity_df_class_column_error}.
 
-\item{.exposure}{A binary vector of observed treatment assignments, the same
-length as \code{.propensity}.}
+For a categorical exposure, \code{.propensity} is a matrix or data frame of
+scores in \verb{[0, 1]} with one column per exposure level and rows that sum to
+\enumerate{
+\item Columns are matched to the levels of \code{.exposure} by name, with or
+without a \code{.pred_} prefix, and the result holds them in level order. A
+matrix of one or two columns for a binary exposure is read on the binary
+path, the way a data frame of the same columns is.
+}}
 
-\item{method}{Calibration method. One of:
+\item{.exposure}{A vector of observed treatment assignments, the same length
+as \code{.propensity} (or its number of rows): binary for a vector of scores,
+and binary or categorical for a matrix or data frame of them.}
+
+\item{method}{Calibration method. For a binary exposure, \code{"logistic"} (the
+default) or \code{"isoreg"}. For a matrix of scores for a categorical
+exposure, \code{"temperature"} (the default) is available now, and
+\code{"multinomial"} and \code{"isoreg"} are accepted by the argument check but
+not yet computed. \code{"logistic"} is refused for a matrix of scores.
+The binary methods:
 \describe{
 \item{\code{"logistic"}}{(Default) Logistic calibration. Fits a binomial
 model of \code{.exposure} on \code{.propensity}. With the default
@@ -50,6 +65,13 @@ scaling, which works well with small samples and when the bias in
 monotone step function. More flexible than logistic calibration
 because it makes no distributional assumption, but needs larger
 samples for stable estimates.}
+}
+The categorical method:
+\describe{
+\item{\code{"temperature"}}{(Default for a matrix) Temperature scaling.
+Divides the log scores of every row by one temperature \code{T} and maps
+the row back onto the simplex with a softmax, so each calibrated row
+is \code{softmax(log(p) / T)}. See \strong{Categorical exposures} below.}
 }}
 
 \item{smooth}{Logical. When \code{method = "logistic"}, controls the form of the
@@ -60,7 +82,9 @@ needs enough distinct scores to place its knots, so with fewer than 10
 distinct values of \code{.propensity} among the observations the fit reads,
 those with both a score and an exposure recorded, the fit falls back to
 logistic regression without a spline. The fallback is announced and
-recorded in the returned metadata.}
+recorded in the returned metadata. Applies to the binary path only;
+supplying it with a matrix of scores for a categorical exposure is an
+error of class \code{propensity_unsupported_arg_error}.}
 
 \item{.focal_level}{The value of \code{.exposure} representing the focal group
 (typically the treated group). Every binary coding honors it: 0/1 numeric,
@@ -71,7 +95,8 @@ which is \code{1} for a 0/1 exposure, \code{TRUE} for a logical one, and the sec
 of the two levels a factor or character exposure takes. Levels a factor
 declares but never takes are not candidates. Naming any other level
 reverses the coding, so \code{.propensity} must then hold the probability of
-the named level.}
+the named level. Not supported for a categorical exposure, which has no
+focal level.}
 
 \item{.reference_level}{The value of \code{.exposure} representing the reference
 group (typically the control group). Naming it makes the exposure's other
@@ -89,15 +114,30 @@ call that names \code{ps} must name the arguments after it as well, since a
 positional argument binds to \code{.propensity}.}
 }
 \value{
-A \code{ps_calib} vector the same length as \code{.propensity}. The attribute
-\code{ps_calib_meta} stores calibration metadata (method and whether
-smoothing was applied). Use \code{\link[=is_ps_calibrated]{is_ps_calibrated()}} to test whether an
-object has been calibrated.
+For a binary exposure, a \code{ps_calib} vector the same length as
+\code{.propensity}. The attribute \code{ps_calib_meta} stores calibration metadata
+(method and whether smoothing was applied).
+
+For a categorical exposure, a \code{ps_calib_matrix}, a matrix of the same
+dimensions as \code{.propensity} with columns in the order of the exposure
+levels. Its \code{ps_calib_meta} attribute holds the method, the fitted
+parameters (\code{temperature} for temperature scaling), \code{is_matrix = TRUE},
+and \code{n_obs}, the number of rows. A subset of its rows keeps the class;
+\code{\link[=as.data.frame]{as.data.frame()}} and \code{tibble::as_tibble()} return one \code{ps_calib} column
+per level, carrying the same metadata, which the weight functions read as
+they read the matrix. \code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_trim]{ps_trim()}} accept it and record
+that the scores were calibrated.
+
+Use \code{\link[=is_ps_calibrated]{is_ps_calibrated()}} to test whether an object has been calibrated.
 }
 \description{
 \code{ps_calibrate()} adjusts estimated propensity scores so they better reflect
 true treatment probabilities. This can improve the accuracy of inverse
 probability weights derived from a misspecified propensity score model.
+
+For a binary exposure it calibrates one score per observation. For a
+categorical exposure it calibrates a matrix of scores, one column per
+exposure level, so that each row is still a probability vector afterwards.
 }
 \details{
 Calibration is useful when the propensity score model is correctly
@@ -121,10 +161,9 @@ it reports, and the exposure is then read off the model as well unless
 \code{.exposure} is supplied. The variable read is announced;
 \code{options(propensity.quiet = TRUE)} silences the announcement. A binomial
 \code{\link[stats:glm]{stats::glm()}} and a two-level \code{nnet::multinom()} report the one score per
-unit calibration reads. A \code{nnet::multinom()} of three or more levels reports
-one column per level and no single score to calibrate, so it is refused with
-an error of class \code{propensity_model_family_error}; calibrate the columns one
-at a time against the exposure indicator each of them belongs to.
+unit calibration reads. A \code{nnet::multinom()} of three or more levels is
+refused with an error of class \code{propensity_model_family_error}; pass a
+matrix of its out-of-fold predicted probabilities instead.
 
 \strong{Missing values:}
 A unit with a missing exposure tells the calibration model nothing, so it is
@@ -140,6 +179,42 @@ missing propensity score yields a missing calibrated score.
 The calibrated scores are returned as a \code{ps_calib} object, which can be
 passed directly to weight functions such as \code{\link[=wt_ate]{wt_ate()}}.
 
+\strong{Categorical exposures:}
+A matrix (or data frame) of scores for an exposure of three or more levels
+is calibrated as a whole. With \code{method = "temperature"}, the temperature \code{T}
+is the maximum likelihood fit of the multinomial model that reads each
+unit's observed level off its rescaled row, found with \code{\link[stats:optimize]{stats::optimize()}}
+over \code{T} from 0.02 to 50. A fit at either end of that interval is reported
+with a warning of class \code{propensity_convergence_warning}. Scores are floored
+at \code{1e-12} before their logarithm is taken, so cells of exactly 0 and 1 are
+read rather than refused on the way in. A temperature above 1 softens
+overconfident scores, and one below 1 sharpens scores that are too timid.
+Every calibrated row sums to 1 and every cell lies strictly inside
+\verb{(0, 1)}. A small fitted temperature can sharpen a row until a cell rounds
+back to 0 or 1, which is most likely when the input already holds such
+cells, and that result is refused with an error of class
+\code{propensity_range_error}.
+
+Temperature scaling rescales every log ratio of scores by the same factor,
+so it corrects scores that are uniformly too confident or too timid. It
+cannot correct miscalibration specific to one level, such as the scores of
+one arm running high.
+
+Calibration conditions on the score, not on the covariates. The calibrated
+score estimates the probability of each level given the estimated score,
+which is smoother than the probability given the covariates, so calibration
+trades variance for bias in the weights, as truncation does, rather than
+repairing a misspecified model. Calibrate scores the calibration was not fit
+to, such as out-of-fold predictions: the in-sample fit of a multinomial
+model is already the one its own likelihood prefers, and temperature
+scaling returns it nearly unchanged, with \code{T} close to 1. Check covariate balance on the
+weighted sample afterwards, for example with \code{halfmoon::check_balance()}.
+
+A row with a missing score comes back missing and takes no part in the fit.
+A complete row whose exposure is missing is left out of the fit and is still
+rescaled by the fitted temperature. Arguments that name a focal level, and
+\code{smooth}, are refused for a categorical exposure.
+
 \strong{Arithmetic behavior:}
 Arithmetic operations on \code{ps_calib} objects return plain numeric vectors,
 since transformed propensity scores (e.g., \code{1/ps}) are no longer propensity
@@ -147,7 +222,8 @@ scores. The exception is arithmetic with a matrix or array, including one of
 type logical, in either order: the result is exactly what base R gives for
 the same operation on \code{as.numeric()} of the scores, a plain matrix or array
 that keeps the matrix's dimensions and attributes and recycles and warns as
-base R does.
+base R does. Arithmetic, comparisons, and math on a \code{ps_calib_matrix}
+likewise return base R's result for the plain values, a plain matrix.
 }
 \examples{
 # Simulate data
@@ -181,8 +257,23 @@ if (rlang::is_installed("nnet")) {
   ps_calibrate(multinomial_fit, smooth = FALSE)
 }
 
+# Temperature scaling of a matrix of scores for a three-level exposure
+scores <- matrix(runif(600), ncol = 3)
+scores <- scores / rowSums(scores)
+colnames(scores) <- c("a", "b", "c")
+arm <- factor(apply(scores, 1, function(p) {
+  sample(colnames(scores), 1, prob = p)
+}))
+cal_matrix <- ps_calibrate(scores, arm)
+cal_matrix
+wt_ate(cal_matrix, arm)
+
 }
 \references{
+Guo, C., Pleiss, G., Sun, Y., & Weinberger, K. Q. (2017). On calibration of
+modern neural networks. \emph{Proceedings of Machine Learning Research}, 70,
+1321--1330.
+
 Platt, J. (1999). Probabilistic outputs for support vector machines and
 comparisons to regularized likelihood methods. \emph{Advances in Large Margin
 Classifiers}, 61--74.

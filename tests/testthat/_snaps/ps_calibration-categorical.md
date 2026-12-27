@@ -1,0 +1,105 @@
+# the matrix path reports its refusals informatively
+
+    Code
+      expr
+    Condition <propensity_method_error>
+      Error in `ps_calibrate()`:
+      ! Method "logistic" calibrates one propensity score per observation.
+      x `.propensity` holds one column of scores for each level of a categorical exposure.
+      i Use "temperature", "multinomial", or "isoreg" for a matrix of scores.
+
+---
+
+    Code
+      expr
+    Condition <propensity_unsupported_arg_error>
+      Error in `ps_calibrate()`:
+      ! `smooth` does not apply to a matrix of propensity scores.
+      x It shapes the logistic calibration curve for one score per observation, and a matrix of scores for a categorical exposure is calibrated with method "temperature".
+      i Drop `smooth`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_not_implemented_error>
+      Error in `ps_calibrate()`:
+      ! Method "multinomial" is not yet available for a matrix of propensity scores.
+      i Use "temperature".
+
+# a ps_calib_matrix prints its method and temperature
+
+    Code
+      print(calibrated)
+    Output
+      <ps_calib_matrix[8 x 3]; method=temperature; T=0.252>
+                      a          b           c
+      [1,] 0.9661667166 0.02989842 0.003934858
+      [2,] 0.0227266220 0.86361511 0.113658270
+      [3,] 0.0007649121 0.05994309 0.939291996
+      [4,] 0.1948082810 0.61038344 0.194808281
+      [5,] 0.7098690166 0.26174879 0.028382191
+      [6,] 0.0565939646 0.05659396 0.886812071
+      [7,] 0.8636151084 0.11365827 0.022726622
+      [8,] 0.0124430744 0.01244307 0.975113851
+
+---
+
+    Code
+      print(calibrated, n = 3)
+    Output
+      <ps_calib_matrix[8 x 3]; method=temperature; T=0.252>
+                      a          b           c
+      [1,] 0.9661667166 0.02989842 0.003934858
+      [2,] 0.0227266220 0.86361511 0.113658270
+      [3,] 0.0007649121 0.05994309 0.939291996
+      # ... with 5 more rows
+
+# three or more columns of scores for a binary exposure are refused
+
+    Code
+      expr
+    Condition <propensity_matrix_dims_error>
+      Error in `ps_calibrate()`:
+      ! The number of columns of `.propensity` must match the number of levels `.exposure` takes.
+      x `.propensity` has 3 columns, and `.exposure` takes 2 distinct values.
+      i Supply one or two columns of scores for a binary exposure, or one column per level for a categorical exposure. A factor is read by the levels it takes, not the levels it declares.
+
+# a temperature at the edge of its search interval is reported
+
+    Code
+      out <- ps_calibrate(misranked, fx$exposure)
+    Condition <propensity_convergence_warning>
+      Warning in `ps_calibrate()`:
+      The fitted temperature reached the edge of the interval it is searched over.
+      x It is 50, and the search runs from 0.02 to 50.
+      i A temperature this extreme means the scores carry almost no information about the exposure, or separate its levels almost perfectly. Check the scores before calibrating them.
+
+# a calibration that rounds scores to 0 or 1 is refused
+
+    Code
+      expr
+    Condition <propensity_range_error>
+      Error in `ps_calibrate()`:
+      ! Calibration left 60 rows of propensity scores at 0 or 1.
+      x Method "temperature" sharpened scores that were already close to certain until they rounded to the ends of the interval, where no weight can be built from them.
+      i Check the scores for exposure levels the model separates, and calibrate out-of-fold predictions.
+
+# a matrix with no complete row to fit is refused
+
+    Code
+      expr
+    Condition <propensity_no_data_error>
+      Error in `ps_calibrate()`:
+      ! Calibration needs a unit with a complete row of scores and an observed exposure.
+      x Every row of `.propensity` has a missing score or a missing exposure.
+
+# a matrix or data frame with no columns of scores is refused
+
+    Code
+      expr
+    Condition <propensity_matrix_dims_error>
+      Error in `ps_calibrate()`:
+      ! `.propensity` must hold at least one column of scores.
+      x It has no columns.
+

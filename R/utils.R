@@ -294,6 +294,16 @@ merged_units_agree <- function(values, status) {
   vctrs::vec_unique_count(pairs) == attr(groups, "n")
 }
 
+# The scores a matrix holds, without the class or the record of a trimmed,
+# truncated, or calibrated score matrix. A plain matrix comes back as it is.
+plain_score_matrix <- function(x) {
+  values <- unclass(x)
+  attr(values, "ps_trim_meta") <- NULL
+  attr(values, "ps_trunc_meta") <- NULL
+  attr(values, "ps_calib_meta") <- NULL
+  values
+}
+
 # A modified score matrix as a data frame. A row of the matrix is a unit, and so
 # is a row of the frame, so every column is a score vector of the matrix's class
 # carrying the matrix's record unchanged: its positions name rows, which are the
@@ -333,6 +343,8 @@ frame_as_modified_score_matrix <- function(frame, call = rlang::caller_env()) {
         "trim"
       } else if (inherits(column, "ps_trunc")) {
         "trunc"
+      } else if (inherits(column, "ps_calib")) {
+        "calib"
       } else {
         "plain"
       }
@@ -344,12 +356,16 @@ frame_as_modified_score_matrix <- function(frame, call = rlang::caller_env()) {
     return(NULL)
   }
 
-  kind <- kinds[[1]]
-  record_attr <- if (identical(kind, "trim")) {
-    "ps_trim_meta"
-  } else {
-    "ps_trunc_meta"
-  }
+  # The record is read from the modified columns. The first column can be a
+  # plain one, which has no record to read, and the frame is refused below
+  # because its columns disagree.
+  kind <- kinds[kinds != "plain"][[1]]
+  record_attr <- switch(
+    kind,
+    trim = "ps_trim_meta",
+    trunc = "ps_trunc_meta",
+    calib = "ps_calib_meta"
+  )
   records <- lapply(columns, attr, record_attr)
   agree <- all(kinds == kind) &&
     all(vapply(records, identical, logical(1), records[[1]]))
@@ -358,11 +374,12 @@ frame_as_modified_score_matrix <- function(frame, call = rlang::caller_env()) {
     abort(
       c(
         "The columns of {.arg .propensity} must be modified alike.",
-        x = "Some columns are trimmed or truncated propensity scores and the
-             others are not, or their records differ, so the columns do not
-             describe one set of units.",
-        i = "Build the data frame from a single trimmed or truncated score
-             matrix with {.fn as.data.frame}, or pass the matrix itself."
+        x = "Some columns are trimmed, truncated, or calibrated propensity
+             scores and the others are not, or their records differ, so the
+             columns do not describe one set of units.",
+        i = "Build the data frame from a single trimmed, truncated, or
+             calibrated score matrix with {.fn as.data.frame}, or pass the
+             matrix itself."
       ),
       error_class = "propensity_matrix_type_error",
       call = call
@@ -373,17 +390,39 @@ frame_as_modified_score_matrix <- function(frame, call = rlang::caller_env()) {
   row_names <- if (.row_names_info(frame) > 0) rownames(frame)
   dimnames(values) <- list(row_names, names(frame))
 
-  if (identical(kind, "trim")) {
-    list(
-      scores = new_trimmed_ps(values, ps_trim_meta = records[[1]]),
-      modification_type = "trim"
-    )
-  } else {
-    list(
-      scores = new_ps_trunc(values, records[[1]]),
-      modification_type = "trunc"
-    )
+  scores <- switch(
+    kind,
+    trim = new_trimmed_ps(values, ps_trim_meta = records[[1]]),
+    trunc = new_ps_trunc(values, records[[1]]),
+    calib = new_ps_calib(values, ps_calib_meta = records[[1]])
+  )
+
+  list(scores = scores, modification_type = kind)
+}
+
+# The score matrix a data frame of scores for a categorical exposure holds. A
+# frame of calibrated score columns, as `as.data.frame()` leaves a calibrated
+# score matrix, is that matrix with its record, and so is a frame of trimmed or
+# truncated columns whose record says the scores were calibrated first. Both
+# are rebuilt so that whatever reads them next knows the scores were
+# calibrated. Any other frame is its plain values.
+frame_as_score_matrix <- function(frame, call = rlang::caller_env()) {
+  # Only score columns are read for a record. Weights answer
+  # `is_ps_calibrated()` too, and a frame of them is no score matrix, which
+  # the matrix route refuses on its own terms.
+  calibrated <- vapply(
+    unclass(frame),
+    function(column) {
+      inherits(column, c("ps_calib", "ps_trim", "ps_trunc")) &&
+        is_ps_calibrated(column)
+    },
+    logical(1)
+  )
+  if (any(calibrated)) {
+    return(frame_as_modified_score_matrix(frame, call = call)$scores)
   }
+
+  as.matrix(frame)
 }
 
 # The units a modified score holds, one per element or, for a matrix, one per

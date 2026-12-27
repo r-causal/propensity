@@ -1895,3 +1895,51 @@ test_that("the deprecated .treated on a fit is attributed to ps_calibrate()", {
   expect_match(messages[[1]], "ps_calibrate()", fixed = TRUE)
   expect_false(deprecation_misattributed(messages))
 })
+
+# Calibration survives a second modification --------------------------------
+
+# Trimming and truncation record the calibration of the scores they modify, and
+# a score trimmed or truncated after calibration still carries that record in
+# its own metadata. Modifying it again reads the record rather than the class,
+# so weights built from the result are still known to come from calibrated
+# scores.
+test_that("trimming and truncating calibrated scores twice keeps the calibration", {
+  set.seed(31)
+  n <- 300
+  x <- rnorm(n)
+  z <- rbinom(n, 1, plogis(x))
+  y <- rnorm(n) + z
+  calibrated <- ps_calibrate(plogis(0.8 * x), z, smooth = FALSE)
+
+  trim_of_trunc <- ps_trim(ps_trunc(calibrated), lower = 0.05)
+  trunc_of_trim <- ps_trunc(ps_trim(calibrated, lower = 0.05))
+
+  expect_true(ps_trim_meta(trim_of_trunc)$calibrated)
+  expect_true(ps_trunc_meta(trunc_of_trim)$calibrated)
+  expect_equal(
+    as.numeric(trim_of_trunc),
+    as.numeric(ps_trim(as.numeric(ps_trunc(calibrated)), lower = 0.05))
+  )
+
+  ps_mod <- glm(z ~ x, family = binomial())
+  dat <- data.frame(x = x, z = z, y = y)
+  # `ipw()` reads the trim or truncation record before the calibration, so the
+  # weights are refused for whichever modification came last.
+  cases <- list(
+    list(scores = trim_of_trunc, class = "propensity_ipw_trimmed_error"),
+    list(scores = trunc_of_trim, class = "propensity_ipw_truncated_error")
+  )
+  for (case in cases) {
+    scores <- case$scores
+    dat$wts <- suppressWarnings(
+      wt_ate(scores, .exposure = z, exposure_type = "binary", .focal_level = 1),
+      classes = "propensity_no_refit_warning"
+    )
+    expect_true(is_ps_calibrated(dat$wts))
+    expect_match(estimand(dat$wts), "; calibrated$")
+    expect_error(
+      ipw(ps_mod, lm(y ~ z, data = dat, weights = wts), .data = dat),
+      class = case$class
+    )
+  }
+})

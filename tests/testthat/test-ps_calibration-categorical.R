@@ -346,24 +346,36 @@ test_that("the multinomial and isotonic matrix methods are not yet available", {
   )
 })
 
+# The refusal is caught by class as well as by the call it names, so a refusal
+# raised elsewhere, under another class, does not pass for it.
+calib_refusal <- function(expr) {
+  cnd <- rlang::catch_cnd(expr, classes = "error")
+  list(
+    class = if (is.null(cnd)) NA_character_ else class(cnd)[[1]],
+    call = if (is.null(cnd) || is.null(conditionCall(cnd))) {
+      NA_character_
+    } else {
+      paste(deparse(conditionCall(cnd)[[1]]), collapse = " ")
+    }
+  )
+}
+
 test_that("refusals on the matrix path name ps_calibrate()", {
   fx <- calib_matrix_data()
 
   expect_identical(
-    condition_call_name(
-      ps_calibrate(fx$scores, fx$exposure, method = "logistic")
-    ),
-    "ps_calibrate"
+    calib_refusal(ps_calibrate(fx$scores, fx$exposure, method = "logistic")),
+    list(class = "propensity_method_error", call = "ps_calibrate")
   )
   expect_identical(
-    condition_call_name(
+    calib_refusal(
       ps_calibrate(as.data.frame(fx$scores), fx$exposure, smooth = TRUE)
     ),
-    "ps_calibrate"
+    list(class = "propensity_unsupported_arg_error", call = "ps_calibrate")
   )
   expect_identical(
-    condition_call_name(ps_calibrate(fx$scores[, 1:2], fx$exposure)),
-    "ps_calibrate"
+    calib_refusal(ps_calibrate(fx$scores[, 1:2], fx$exposure)),
+    list(class = "propensity_matrix_dims_error", call = "ps_calibrate")
   )
 })
 
@@ -423,8 +435,22 @@ test_that("subsetting rows keeps the class and the calibration record", {
   )
   expect_identical(ps_calib_meta(rows)$n_obs, 4L)
 
-  reordered <- calibrated[, c("c", "a", "b")]
-  expect_s3_class(reordered, "ps_calib_matrix")
+  all_columns <- calibrated[2:5, c("a", "b", "c")]
+  expect_s3_class(all_columns, "ps_calib_matrix")
+  expect_identical(calib_values(all_columns), calib_values(rows))
+})
+
+# The columns of a calibrated score matrix are the exposure levels in order, so
+# a subset that moves or repeats them is no longer that matrix, even when it
+# has as many columns.
+test_that("subsets that move or repeat columns are plain values", {
+  fx <- calib_small_matrix()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  values <- calib_values(calibrated)
+
+  expect_identical(calibrated[, c("c", "a", "b")], values[, c("c", "a", "b")])
+  expect_identical(calibrated[, c(1, 1, 2)], values[, c(1, 1, 2)])
+  expect_identical(calibrated[1:3, c(3, 2, 1)], values[1:3, c(3, 2, 1)])
 })
 
 test_that("subsets that are no longer score matrices are plain values", {
@@ -611,4 +637,231 @@ test_that("ps_trim() trims a calibrated score matrix and records the calibration
     ps_trim_meta(oracle)$trimmed_idx
   )
   expect_equal(unclass(trimmed)[,], unclass(oracle)[,], tolerance = 1e-12)
+})
+
+test_that("ps_trunc() and ps_trim() keep the calibration of a data frame of calibrated scores", {
+  fx <- calib_matrix_data(scale = 2)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  frame <- as.data.frame(calibrated)
+
+  truncated <- ps_trunc(frame, lower = 0.05, .exposure = fx$exposure)
+  expect_true(is_ps_calibrated(truncated))
+  expect_identical(
+    truncated,
+    ps_trunc(calibrated, lower = 0.05, .exposure = fx$exposure)
+  )
+
+  trimmed <- ps_trim(frame, lower = 0.05, .exposure = fx$exposure)
+  expect_true(is_ps_calibrated(trimmed))
+  expect_identical(
+    trimmed,
+    ps_trim(calibrated, lower = 0.05, .exposure = fx$exposure)
+  )
+})
+
+# More refusals and reports on the matrix path ------------------------------
+
+test_that("a data frame of calibrated scores is not calibrated again", {
+  fx <- calib_matrix_data()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  expect_error(
+    ps_calibrate(as.data.frame(calibrated), fx$exposure),
+    class = "propensity_already_calibrated_error"
+  )
+})
+
+test_that("a misspelled argument on the matrix path is refused", {
+  fx <- calib_matrix_data()
+
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, mehtod = "isoreg"),
+    class = "rlib_error_dots_nonempty"
+  )
+})
+
+# A factor that declares three levels but takes two is a binary exposure, and
+# a third column of scores belongs to a level it never takes.
+test_that("three or more columns of scores for a binary exposure are refused", {
+  fx <- calib_matrix_data()
+  binary <- factor(
+    ifelse(fx$exposure == "a", "a", "b"),
+    levels = c("a", "b", "c")
+  )
+
+  expect_error(
+    ps_calibrate(fx$scores, binary),
+    class = "propensity_matrix_dims_error"
+  )
+  expect_error(
+    ps_calibrate(as.data.frame(fx$scores), binary),
+    class = "propensity_matrix_dims_error"
+  )
+  expect_propensity_error(ps_calibrate(fx$scores, binary))
+})
+
+# Scores that rank the observed level highest for every unit want a temperature
+# near 0, and scores that rank it lowest for every unit want one without bound.
+calib_ranked_scores <- function(observed_score = 0.9) {
+  exposure <- factor(rep(c("a", "b", "c"), 20))
+  scores <- matrix(
+    (1 - observed_score) / 2,
+    nrow = 60,
+    ncol = 3,
+    dimnames = list(NULL, c("a", "b", "c"))
+  )
+  scores[cbind(1:60, as.integer(exposure))] <- observed_score
+
+  list(scores = scores, exposure = exposure)
+}
+
+test_that("a temperature at the edge of its search interval is reported", {
+  fx <- calib_ranked_scores()
+  misranked <- fx$scores[, c(2, 3, 1)]
+  colnames(misranked) <- c("a", "b", "c")
+
+  expect_warning(
+    ps_calibrate(misranked, fx$exposure),
+    class = "propensity_convergence_warning"
+  )
+  calibrated <- expect_propensity_warning(ps_calibrate(misranked, fx$exposure))
+  expect_equal(ps_calib_meta(calibrated)$temperature, 50, tolerance = 1e-3)
+})
+
+test_that("a calibration that rounds scores to 0 or 1 is refused", {
+  fx <- calib_ranked_scores(observed_score = 1)
+
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure),
+    class = "propensity_range_error"
+  )
+  expect_propensity_error(ps_calibrate(fx$scores, fx$exposure))
+})
+
+test_that("a matrix with no complete row to fit is refused", {
+  fx <- calib_matrix_data()
+
+  expect_error(
+    ps_calibrate(fx$scores * NA, fx$exposure),
+    class = "propensity_no_data_error"
+  )
+  expect_propensity_error(ps_calibrate(fx$scores * NA, fx$exposure))
+})
+
+# A calibrated score matrix that was then trimmed or truncated records the
+# calibration in its own metadata, and a data frame of its columns carries that
+# record, so it is refused as already calibrated as the matrix itself is.
+test_that("a data frame of trimmed or truncated calibrated scores is not calibrated again", {
+  fx <- calib_matrix_data(scale = 2)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  truncated <- ps_trunc(calibrated, lower = 0.05, .exposure = fx$exposure)
+  trimmed <- ps_trim(calibrated, lower = 0.05, .exposure = fx$exposure)
+
+  expect_error(
+    ps_calibrate(as.data.frame(truncated), fx$exposure),
+    class = "propensity_already_calibrated_error"
+  )
+  expect_error(
+    ps_calibrate(as.data.frame(trimmed), fx$exposure),
+    class = "propensity_already_calibrated_error"
+  )
+  expect_true(is_ps_calibrated(
+    ps_trunc(as.data.frame(truncated), lower = 0.05, .exposure = fx$exposure)
+  ))
+})
+
+# The calibration is recorded whenever the scores modified were calibrated,
+# not only when they still carry the calibrated class, so it survives a
+# truncation followed by a trim and the other way round.
+test_that("trimming and truncating a calibrated score matrix twice keeps the calibration", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 2)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+
+  trim_of_trunc <- ps_trim(
+    ps_trunc(calibrated, lower = 0.05, .exposure = fx$exposure),
+    lower = 0.05,
+    .exposure = fx$exposure
+  )
+  trunc_of_trim <- ps_trunc(
+    ps_trim(calibrated, lower = 0.05, .exposure = fx$exposure),
+    lower = 0.05,
+    .exposure = fx$exposure
+  )
+  expect_true(ps_trim_meta(trim_of_trunc)$calibrated)
+  expect_true(ps_trunc_meta(trunc_of_trim)$calibrated)
+
+  dat <- data.frame(
+    z = fx$exposure,
+    x = log(fx$scores[, "b"] / fx$scores[, "a"]),
+    w = log(fx$scores[, "c"] / fx$scores[, "a"])
+  )
+  dat$y <- stats::rnorm(nrow(dat)) + as.integer(dat$z)
+  fit <- nnet::multinom(z ~ x + w, data = dat, trace = FALSE)
+
+  # `ipw()` reads the trim or truncation record before the calibration, so the
+  # weights are refused for whichever modification came last.
+  cases <- list(
+    list(scores = trim_of_trunc, class = "propensity_ipw_trimmed_error"),
+    list(scores = trunc_of_trim, class = "propensity_ipw_truncated_error")
+  )
+  for (case in cases) {
+    scores <- case$scores
+    dat$wts <- suppressWarnings(
+      wt_ate(scores, .exposure = dat$z),
+      classes = "propensity_no_refit_warning"
+    )
+    expect_true(is_ps_calibrated(dat$wts))
+    expect_match(estimand(dat$wts), "; calibrated$")
+    expect_error(
+      ipw(fit, lm(y ~ z, data = dat, weights = wts)),
+      class = case$class
+    )
+  }
+})
+
+# The column count is checked against a binary exposure only. An exposure the
+# binary path cannot read at all is refused there, as it always was.
+test_that("three columns of scores with a continuous exposure keep the binary refusal", {
+  fx <- calib_matrix_data()
+  dose <- stats::rnorm(nrow(fx$scores))
+
+  expect_error(
+    ps_calibrate(fx$scores, dose),
+    class = "propensity_binary_transform_error"
+  )
+  expect_error(
+    ps_calibrate(as.data.frame(fx$scores), dose),
+    class = "propensity_binary_transform_error"
+  )
+})
+
+test_that("a matrix or data frame with no columns of scores is refused", {
+  exposure <- c(0, 1, 0, 1)
+  empty <- matrix(numeric(0), nrow = 4, ncol = 0)
+
+  expect_error(
+    ps_calibrate(empty, exposure),
+    class = "propensity_matrix_dims_error"
+  )
+  expect_error(
+    ps_calibrate(as.data.frame(empty), exposure),
+    class = "propensity_matrix_dims_error"
+  )
+  expect_propensity_error(ps_calibrate(empty, exposure))
+})
+
+# Weights answer `is_ps_calibrated()` too, but a frame of them holds no scores,
+# so it is refused as the matrix route refuses any frame it cannot read rather
+# than read for a calibration record.
+test_that("a data frame of calibrated weights is not read as calibrated scores", {
+  fx <- calib_matrix_data()
+  calibrated <- ps_calibrate(fx$scores, fx$exposure)
+  weights <- wt_ate(calibrated, .exposure = fx$exposure)
+  frame <- data.frame(a = weights, b = weights, c = weights)
+
+  expect_identical(
+    frame_as_score_matrix(frame),
+    as.matrix(frame)
+  )
 })

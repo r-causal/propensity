@@ -160,6 +160,14 @@
 * `ps_trunc()` accepts a categorical score matrix with cells of exactly 0 or 1,
   as a separated `nnet::multinom()` fit produces.
 
+* `ps_calibrate()` calibrates a matrix or data frame of scores for a
+  categorical exposure with `method = "temperature"`, temperature scaling
+  fit by maximum likelihood, and returns a `ps_calib_matrix` whose rows still
+  sum to 1. The weight functions, `ps_trunc()`, and `ps_trim()` accept it, and
+  `ipw()` refuses weights built from it as it refuses other calibrated
+  weights. A matrix of scores for a binary exposure is read on the binary
+  path.
+
 ### Joint treatments
 
 * New `wt_joint()` and `joint_wt_models()` build the weight for a joint
@@ -190,8 +198,13 @@
 * New `ps_tilt()` returns the tilting function that defines an estimand's
   target population.
 
-* `ps_trim()` and `ps_trunc()` accept calibrated scores, and `ps_calibrate()`
-  gains a data frame method.
+* `ps_trim()` and `ps_trunc()` accept calibrated scores, including calibrated
+  scores the other one already modified, and keep the record of the
+  calibration. `ps_calibrate()` gains a data frame method.
+
+* `ps_trim()` trims truncated scores, and `ps_trunc()` truncates trimmed
+  scores, where both previously failed. The result carries only the last
+  modification's record.
 
 ### `ipw()` and inference
 

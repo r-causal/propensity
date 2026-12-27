@@ -81,6 +81,10 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' true treatment probabilities. This can improve the accuracy of inverse
 #' probability weights derived from a misspecified propensity score model.
 #'
+#' For a binary exposure it calibrates one score per observation. For a
+#' categorical exposure it calibrates a matrix of scores, one column per
+#' exposure level, so that each row is still a probability vector afterwards.
+#'
 #' @param .propensity A numeric vector of propensity scores in `[0, 1]`. Unlike
 #'   the rest of the package, calibration accepts scores of exactly 0 and
 #'   exactly 1, since repairing scores a model pushed to the ends of the
@@ -96,9 +100,22 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   a fitted tidymodels classification model returns when no prediction type is
 #'   named, carries predicted levels rather than probabilities and is refused
 #'   with an error of class `propensity_df_class_column_error`.
-#' @param .exposure A binary vector of observed treatment assignments, the same
-#'   length as `.propensity`.
-#' @param method Calibration method. One of:
+#'
+#'   For a categorical exposure, `.propensity` is a matrix or data frame of
+#'   scores in `[0, 1]` with one column per exposure level and rows that sum to
+#'   1. Columns are matched to the levels of `.exposure` by name, with or
+#'   without a `.pred_` prefix, and the result holds them in level order. A
+#'   matrix of one or two columns for a binary exposure is read on the binary
+#'   path, the way a data frame of the same columns is.
+#' @param .exposure A vector of observed treatment assignments, the same length
+#'   as `.propensity` (or its number of rows): binary for a vector of scores,
+#'   and binary or categorical for a matrix or data frame of them.
+#' @param method Calibration method. For a binary exposure, `"logistic"` (the
+#'   default) or `"isoreg"`. For a matrix of scores for a categorical
+#'   exposure, `"temperature"` (the default) is available now, and
+#'   `"multinomial"` and `"isoreg"` are accepted by the argument check but
+#'   not yet computed. `"logistic"` is refused for a matrix of scores.
+#'   The binary methods:
 #'   \describe{
 #'     \item{`"logistic"`}{(Default) Logistic calibration. Fits a binomial
 #'       model of `.exposure` on `.propensity`. With the default
@@ -112,6 +129,13 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'       because it makes no distributional assumption, but needs larger
 #'       samples for stable estimates.}
 #'   }
+#'   The categorical method:
+#'   \describe{
+#'     \item{`"temperature"`}{(Default for a matrix) Temperature scaling.
+#'       Divides the log scores of every row by one temperature `T` and maps
+#'       the row back onto the simplex with a softmax, so each calibrated row
+#'       is `softmax(log(p) / T)`. See **Categorical exposures** below.}
+#'   }
 #' @param smooth Logical. When `method = "logistic"`, controls the form of the
 #'   calibration model. If `TRUE` (default), fits a GAM with a spline on
 #'   `.propensity` via [mgcv::gam()]; if `FALSE`, fits a simple logistic
@@ -120,7 +144,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   distinct values of `.propensity` among the observations the fit reads,
 #'   those with both a score and an exposure recorded, the fit falls back to
 #'   logistic regression without a spline. The fallback is announced and
-#'   recorded in the returned metadata.
+#'   recorded in the returned metadata. Applies to the binary path only;
+#'   supplying it with a matrix of scores for a categorical exposure is an
+#'   error of class `propensity_unsupported_arg_error`.
 #' @param .focal_level The value of `.exposure` representing the focal group
 #'   (typically the treated group). Every binary coding honors it: 0/1 numeric,
 #'   logical, two-level factor, and two-level character exposures are all coded
@@ -130,7 +156,8 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   of the two levels a factor or character exposure takes. Levels a factor
 #'   declares but never takes are not candidates. Naming any other level
 #'   reverses the coding, so `.propensity` must then hold the probability of
-#'   the named level.
+#'   the named level. Not supported for a categorical exposure, which has no
+#'   focal level.
 #' @param .reference_level The value of `.exposure` representing the reference
 #'   group (typically the control group). Naming it makes the exposure's other
 #'   level focal, with the same consequence for `.propensity`, and a level the
@@ -162,10 +189,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' `.exposure` is supplied. The variable read is announced;
 #' `options(propensity.quiet = TRUE)` silences the announcement. A binomial
 #' [stats::glm()] and a two-level `nnet::multinom()` report the one score per
-#' unit calibration reads. A `nnet::multinom()` of three or more levels reports
-#' one column per level and no single score to calibrate, so it is refused with
-#' an error of class `propensity_model_family_error`; calibrate the columns one
-#' at a time against the exposure indicator each of them belongs to.
+#' unit calibration reads. A `nnet::multinom()` of three or more levels is
+#' refused with an error of class `propensity_model_family_error`; pass a
+#' matrix of its out-of-fold predicted probabilities instead.
 #'
 #' **Missing values:**
 #' A unit with a missing exposure tells the calibration model nothing, so it is
@@ -181,6 +207,42 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' The calibrated scores are returned as a `ps_calib` object, which can be
 #' passed directly to weight functions such as [wt_ate()].
 #'
+#' **Categorical exposures:**
+#' A matrix (or data frame) of scores for an exposure of three or more levels
+#' is calibrated as a whole. With `method = "temperature"`, the temperature `T`
+#' is the maximum likelihood fit of the multinomial model that reads each
+#' unit's observed level off its rescaled row, found with [stats::optimize()]
+#' over `T` from 0.02 to 50. A fit at either end of that interval is reported
+#' with a warning of class `propensity_convergence_warning`. Scores are floored
+#' at `1e-12` before their logarithm is taken, so cells of exactly 0 and 1 are
+#' read rather than refused on the way in. A temperature above 1 softens
+#' overconfident scores, and one below 1 sharpens scores that are too timid.
+#' Every calibrated row sums to 1 and every cell lies strictly inside
+#' `(0, 1)`. A small fitted temperature can sharpen a row until a cell rounds
+#' back to 0 or 1, which is most likely when the input already holds such
+#' cells, and that result is refused with an error of class
+#' `propensity_range_error`.
+#'
+#' Temperature scaling rescales every log ratio of scores by the same factor,
+#' so it corrects scores that are uniformly too confident or too timid. It
+#' cannot correct miscalibration specific to one level, such as the scores of
+#' one arm running high.
+#'
+#' Calibration conditions on the score, not on the covariates. The calibrated
+#' score estimates the probability of each level given the estimated score,
+#' which is smoother than the probability given the covariates, so calibration
+#' trades variance for bias in the weights, as truncation does, rather than
+#' repairing a misspecified model. Calibrate scores the calibration was not fit
+#' to, such as out-of-fold predictions: the in-sample fit of a multinomial
+#' model is already the one its own likelihood prefers, and temperature
+#' scaling returns it nearly unchanged, with `T` close to 1. Check covariate balance on the
+#' weighted sample afterwards, for example with `halfmoon::check_balance()`.
+#'
+#' A row with a missing score comes back missing and takes no part in the fit.
+#' A complete row whose exposure is missing is left out of the fit and is still
+#' rescaled by the fitted temperature. Arguments that name a focal level, and
+#' `smooth`, are refused for a categorical exposure.
+#'
 #' **Arithmetic behavior:**
 #' Arithmetic operations on `ps_calib` objects return plain numeric vectors,
 #' since transformed propensity scores (e.g., `1/ps`) are no longer propensity
@@ -188,14 +250,30 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' type logical, in either order: the result is exactly what base R gives for
 #' the same operation on `as.numeric()` of the scores, a plain matrix or array
 #' that keeps the matrix's dimensions and attributes and recycles and warns as
-#' base R does.
+#' base R does. Arithmetic, comparisons, and math on a `ps_calib_matrix`
+#' likewise return base R's result for the plain values, a plain matrix.
 #'
-#' @return A `ps_calib` vector the same length as `.propensity`. The attribute
-#'   `ps_calib_meta` stores calibration metadata (method and whether
-#'   smoothing was applied). Use [is_ps_calibrated()] to test whether an
-#'   object has been calibrated.
+#' @return For a binary exposure, a `ps_calib` vector the same length as
+#'   `.propensity`. The attribute `ps_calib_meta` stores calibration metadata
+#'   (method and whether smoothing was applied).
+#'
+#'   For a categorical exposure, a `ps_calib_matrix`, a matrix of the same
+#'   dimensions as `.propensity` with columns in the order of the exposure
+#'   levels. Its `ps_calib_meta` attribute holds the method, the fitted
+#'   parameters (`temperature` for temperature scaling), `is_matrix = TRUE`,
+#'   and `n_obs`, the number of rows. A subset of its rows keeps the class;
+#'   [as.data.frame()] and `tibble::as_tibble()` return one `ps_calib` column
+#'   per level, carrying the same metadata, which the weight functions read as
+#'   they read the matrix. [ps_trunc()] and [ps_trim()] accept it and record
+#'   that the scores were calibrated.
+#'
+#'   Use [is_ps_calibrated()] to test whether an object has been calibrated.
 #'
 #' @references
+#' Guo, C., Pleiss, G., Sun, Y., & Weinberger, K. Q. (2017). On calibration of
+#' modern neural networks. *Proceedings of Machine Learning Research*, 70,
+#' 1321--1330.
+#'
 #' Platt, J. (1999). Probabilistic outputs for support vector machines and
 #' comparisons to regularized likelihood methods. *Advances in Large Margin
 #' Classifiers*, 61--74.
@@ -242,12 +320,23 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   ps_calibrate(multinomial_fit, smooth = FALSE)
 #' }
 #'
+#' # Temperature scaling of a matrix of scores for a three-level exposure
+#' scores <- matrix(runif(600), ncol = 3)
+#' scores <- scores / rowSums(scores)
+#' colnames(scores) <- c("a", "b", "c")
+#' arm <- factor(apply(scores, 1, function(p) {
+#'   sample(colnames(scores), 1, prob = p)
+#' }))
+#' cal_matrix <- ps_calibrate(scores, arm)
+#' cal_matrix
+#' wt_ate(cal_matrix, arm)
+#'
 #' @importFrom stats glm binomial predict
 #' @export
 ps_calibrate <- function(
   .propensity,
   .exposure,
-  method = c("logistic", "isoreg"),
+  method = c("logistic", "isoreg", "temperature", "multinomial"),
   smooth = TRUE,
   .focal_level = NULL,
   .reference_level = NULL,
@@ -323,14 +412,17 @@ ps_calibrate.default <- function(
     dim(.propensity) <- NULL
   }
 
+  # A matrix has a method of its own, so what reaches this point with a `dim`
+  # is an array of three or more dimensions, which is neither one score per
+  # observation nor one column of scores per exposure level.
   if (!is.null(dim(.propensity))) {
     abort(
       c(
-        "{.arg .propensity} must be a numeric vector.",
+        "{.arg .propensity} must be a numeric vector or a matrix.",
         x = "It is {.cls {class(.propensity)[[1]]}} with \\
         {length(dim(.propensity))} dimension{?s}.",
-        i = "Calibration reads one propensity score per observation. Calibrate
-             the columns of a matrix of scores one at a time."
+        i = "Calibration reads one propensity score per observation, or a
+             matrix with one column of scores per exposure level."
       ),
       error_class = "propensity_type_error",
       call = call
@@ -502,10 +594,13 @@ ps_calibrate.default <- function(
   )
 }
 
-# A frame of predicted probabilities holds one column per exposure level, and
-# calibration reads one score per unit. The column is chosen the way trimming
-# and truncation choose it, so the same frame reaches the same score whichever
-# of the three it is handed to.
+# A frame of predicted probabilities holds one column per exposure level. For a
+# categorical exposure it is read as the matrix it holds. For a binary exposure
+# calibration reads one score per unit, from a frame of one or two columns, and
+# the column is chosen the way trimming and truncation choose it, so such a
+# frame reaches the same score whichever of the three it is handed to. A frame
+# of three or more columns is refused for a binary exposure here, where
+# trimming and truncation read its first column.
 #' @export
 ps_calibrate.data.frame <- function(
   .propensity,
@@ -524,6 +619,55 @@ ps_calibrate.data.frame <- function(
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_predicted_class_column(.propensity, call = call)
 
+  # A frame of scores for a categorical exposure is the matrix it holds, and is
+  # read on the matrix path. The type is detected quietly here because the
+  # matrix method detects it again and announces it there, and a frame of
+  # scores for a binary exposure has never had its type announced.
+  exposure_type <- if (!rlang::is_missing(.exposure)) {
+    causalgenerics::detect_exposure_type(
+      .exposure,
+      announce = FALSE,
+      call = call
+    )
+  }
+  if (identical(exposure_type, "categorical")) {
+    # Which method the caller asked for, and whether they asked for smoothing,
+    # decide what the matrix method does with its defaults, so the arguments
+    # travel on only when they were supplied. The focal arguments travel on so
+    # that the matrix method refuses them.
+    #
+    # The matrix method is reached here by a call rather than by dispatch, so it
+    # is handed a frame to report against. Left to its own, a refusal on this
+    # route would name the method the caller never wrote.
+    supplied <- list()
+    if (!missing(method)) {
+      supplied$method <- method
+    }
+    if (!missing(smooth)) {
+      supplied$smooth <- smooth
+    }
+
+    return(rlang::exec(
+      ps_calibrate.matrix,
+      .propensity = frame_as_score_matrix(.propensity, call = call),
+      .exposure = .exposure,
+      !!!supplied,
+      .focal_level = .focal_level,
+      .reference_level = .reference_level,
+      ...,
+      .treated = .treated,
+      .untreated = .untreated,
+      user_env = rlang::caller_env(),
+      call = call
+    ))
+  }
+
+  check_binary_score_columns(
+    .propensity,
+    rlang::maybe_missing(.exposure, NULL),
+    exposure_type = exposure_type,
+    call = call
+  )
   ps_vec <- binary_ps_column(.propensity, "ps_calibrate")
 
   # The default method is reached here by a call rather than by dispatch, so it
@@ -540,6 +684,389 @@ ps_calibrate.data.frame <- function(
     .treated = .treated,
     .untreated = .untreated,
     user_env = rlang::caller_env(),
+    call = call
+  )
+}
+
+# A matrix of scores holds one column per exposure level. For a categorical
+# exposure it is calibrated as a whole, so that every row is still a probability
+# vector afterwards. For a binary exposure it holds the scores a data frame of
+# the same columns holds, and it is read the way the data frame method reads
+# them: the second column of two, or the only column of one, on the binary path
+# under the binary defaults.
+#' @export
+ps_calibrate.matrix <- function(
+  .propensity,
+  .exposure,
+  method = c("temperature", "multinomial", "isoreg"),
+  smooth = TRUE,
+  .focal_level = NULL,
+  .reference_level = NULL,
+  ...,
+  .treated = NULL,
+  .untreated = NULL,
+  ps = lifecycle::deprecated(),
+  user_env = rlang::caller_env(),
+  call = rlang::current_env()
+) {
+  check_call_arg(call)
+  # A misspelled argument, such as `mehtod`, would otherwise be swallowed by
+  # the dots and the calibration run under the default it meant to replace.
+  rlang::check_dots_empty(call = call)
+  .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
+
+  if (is_ps_calibrated(.propensity)) {
+    abort(
+      "{.arg .propensity} is already calibrated. Cannot calibrate already calibrated propensity scores.",
+      error_class = "propensity_already_calibrated_error",
+      call = call
+    )
+  }
+
+  if (rlang::is_missing(.exposure)) {
+    abort(
+      c(
+        "{.arg .exposure} must be supplied.",
+        i = "Calibration reads the propensity scores against the exposure
+             they are the probability of."
+      ),
+      error_class = "propensity_missing_arg_error",
+      call = call
+    )
+  }
+
+  # Which method the caller asked for, and whether they asked for smoothing,
+  # decide which defaults apply, and the binary and categorical paths have
+  # different ones. The arguments therefore travel on only when they were
+  # supplied, and a method left unnamed is the default of the path it reaches.
+  method_supplied <- !missing(method)
+  smooth_supplied <- !missing(smooth)
+
+  # Calibration reads values, and a trimmed or truncated record describes a
+  # modification that calibration replaces rather than keeps.
+  values <- plain_score_matrix(.propensity)
+
+  exposure_type <- causalgenerics::detect_exposure_type(
+    .exposure,
+    announce = FALSE,
+    call = call
+  )
+  if (!identical(exposure_type, "categorical")) {
+    supplied <- list()
+    if (method_supplied) {
+      supplied$method <- method
+    }
+    if (smooth_supplied) {
+      supplied$smooth <- smooth
+    }
+
+    check_binary_score_columns(
+      values,
+      .exposure,
+      exposure_type = exposure_type,
+      call = call
+    )
+    ps_vec <- binary_ps_column(as.data.frame(values), "ps_calibrate")
+
+    # The default method is reached here by a call rather than by dispatch, so
+    # it is handed a frame to report against. Left to its own, a refusal on
+    # this route would name the method the caller never wrote.
+    return(rlang::exec(
+      ps_calibrate.default,
+      .propensity = ps_vec,
+      .exposure = .exposure,
+      !!!supplied,
+      .focal_level = .focal_level,
+      .reference_level = .reference_level,
+      ...,
+      .treated = .treated,
+      .untreated = .untreated,
+      user_env = user_env,
+      call = call
+    ))
+  }
+
+  # Reading the exposure as categorical is a choice the package made for the
+  # caller, so it is announced, as the other categorical routes announce it.
+  causalgenerics::detect_exposure_type(
+    .exposure,
+    announce = !be_quiet(),
+    call = call
+  )
+
+  matrix_methods <- c("temperature", "multinomial", "isoreg")
+  if (!method_supplied) {
+    method <- "temperature"
+  } else if (identical(method, "logistic")) {
+    abort(
+      c(
+        "Method {.val logistic} calibrates one propensity score per
+         observation.",
+        x = "{.arg .propensity} holds one column of scores for each level of a
+             categorical exposure.",
+        i = "Use {.or {.val {matrix_methods}}} for a matrix of scores."
+      ),
+      error_class = "propensity_method_error",
+      call = call
+    )
+  } else {
+    method <- rlang::arg_match(
+      method,
+      values = matrix_methods,
+      error_call = call
+    )
+  }
+
+  if (smooth_supplied) {
+    abort(
+      c(
+        "{.arg smooth} does not apply to a matrix of propensity scores.",
+        x = "It shapes the logistic calibration curve for one score per
+             observation, and a matrix of scores for a categorical exposure is
+             calibrated with method {.val {method}}.",
+        i = "Drop {.arg smooth}."
+      ),
+      error_class = "propensity_unsupported_arg_error",
+      call = call
+    )
+  }
+
+  check_no_focal_levels(
+    .focal_level,
+    .reference_level,
+    .treated,
+    .untreated,
+    call = call
+  )
+
+  .exposure <- transform_exposure_categorical(.exposure, call = call)
+
+  # Calibration reads the closed interval, as the binary path does, since
+  # repairing scores a model pushed to 0 or 1 is part of what it is for. The
+  # columns come back in the order of the exposure levels, matched by name.
+  values <- check_ps_matrix(values, .exposure, closed = TRUE, call = call)
+
+  # A row with a missing cell has no probability vector to calibrate, so it
+  # comes back missing and takes no part in the fit. A complete row whose
+  # exposure is missing tells the fit nothing about the exposure, so it is left
+  # out of the fit, and is still mapped by the calibration the fit chose.
+  complete <- rowSums(is.na(values)) == 0
+  fit_rows <- complete & !is.na(.exposure)
+
+  if (!any(fit_rows)) {
+    abort(
+      c(
+        "Calibration needs a unit with a complete row of scores and an
+         observed exposure.",
+        x = "Every row of {.arg .propensity} has a missing score or a missing
+             exposure."
+      ),
+      error_class = "propensity_no_data_error",
+      call = call
+    )
+  }
+
+  fitted <- switch(
+    method,
+    temperature = calibrate_matrix_temperature(
+      values,
+      .exposure,
+      complete = complete,
+      fit_rows = fit_rows,
+      call = call
+    ),
+    abort_calibrate_matrix_pending(method, call = call)
+  )
+
+  check_calibrated_matrix(fitted$scores, method = method, call = call)
+
+  new_ps_calib(
+    fitted$scores,
+    ps_calib_meta = c(
+      list(method = method),
+      fitted$parameters,
+      list(is_matrix = TRUE, n_obs = nrow(values))
+    )
+  )
+}
+
+# A binary exposure is read from one column of scores, or from the second of
+# two. Three or more columns belong to an exposure of as many levels, and
+# reading one of them against a binary exposure, which is what a factor with a
+# level it never takes looks like, would calibrate a column that is not the
+# probability of either level the exposure takes. An exposure of any other type
+# is left to the binary path, which refuses it as it always has. No columns at
+# all hold no score to read, whatever the exposure is.
+check_binary_score_columns <- function(
+  scores,
+  .exposure,
+  exposure_type,
+  call = rlang::caller_env()
+) {
+  n_columns <- ncol(scores)
+  if (n_columns == 0) {
+    abort(
+      c(
+        "{.arg .propensity} must hold at least one column of scores.",
+        x = "It has no columns."
+      ),
+      error_class = "propensity_matrix_dims_error",
+      call = call
+    )
+  }
+
+  if (n_columns <= 2 || !identical(exposure_type, "binary")) {
+    return(invisible(scores))
+  }
+
+  n_levels <- length(unique(.exposure[!is.na(.exposure)]))
+  abort(
+    c(
+      "The number of columns of {.arg .propensity} must match the number of
+       levels {.arg .exposure} takes.",
+      x = "{.arg .propensity} has {n_columns} columns, and {.arg .exposure}
+           takes {n_levels} distinct value{?s}.",
+      i = "Supply one or two columns of scores for a binary exposure, or one
+           column per level for a categorical exposure. A factor is read by
+           the levels it takes, not the levels it declares."
+    ),
+    error_class = "propensity_matrix_dims_error",
+    call = call
+  )
+}
+
+# Scores are floored here before their logarithm is taken. A score of exactly 0
+# has no logarithm, and flooring reads it as a very small probability rather
+# than an impossible one, which is what lets a unit whose observed level was
+# scored 0 enter a likelihood at all.
+calibration_score_floor <- 1e-12
+
+# The interval the temperature is searched over. A fit at either end says the
+# scores carry almost no information about the exposure, or that they separate
+# its levels almost perfectly, rather than giving a temperature to report.
+calibration_temperature_bounds <- c(0.02, 50)
+
+# Temperature scaling (Guo et al. 2017) divides the log scores of every row by
+# one parameter, the temperature T, and maps the row back onto the simplex with
+# a softmax. A temperature above 1 softens overconfident scores and one below 1
+# sharpens timid ones. T is the maximum likelihood fit of the multinomial model
+# that reads each unit's observed level off its rescaled row. As a function of
+# 1/T the negative log-likelihood is a sum of log-sum-exp terms, which are
+# convex, less a linear term, so it has a single minimum and `optimize()` finds
+# it on the log scale.
+#
+# Every method returns the calibrated matrix with the rows it could not
+# calibrate missing, and the fitted parameters that go into the record.
+calibrate_matrix_temperature <- function(
+  scores,
+  .exposure,
+  complete,
+  fit_rows,
+  call = rlang::caller_env()
+) {
+  log_scores <- log(pmax(scores, calibration_score_floor))
+  fit_logs <- log_scores[fit_rows, , drop = FALSE]
+  observed <- fit_logs[cbind(
+    seq_len(nrow(fit_logs)),
+    as.integer(.exposure[fit_rows])
+  )]
+
+  negative_log_likelihood <- function(log_temperature) {
+    temperature <- exp(log_temperature)
+    sum(row_log_sum_exp(fit_logs / temperature)) - sum(observed) / temperature
+  }
+
+  bounds <- log(calibration_temperature_bounds)
+  fit <- stats::optimize(
+    negative_log_likelihood,
+    interval = bounds,
+    tol = 1e-8
+  )
+  temperature <- exp(fit$minimum)
+
+  if (any(abs(fit$minimum - bounds) < 1e-4)) {
+    warn(
+      c(
+        "The fitted temperature reached the edge of the interval it is
+         searched over.",
+        x = "It is {format(temperature, digits = 3)}, and the search runs from
+             {calibration_temperature_bounds[[1]]} to
+             {calibration_temperature_bounds[[2]]}.",
+        i = "A temperature this extreme means the scores carry almost no
+             information about the exposure, or separate its levels almost
+             perfectly. Check the scores before calibrating them."
+      ),
+      warning_class = "propensity_convergence_warning",
+      call = call
+    )
+  }
+
+  calibrated <- scores
+  calibrated[] <- NA_real_
+  calibrated[complete, ] <- row_softmax(
+    log_scores[complete, , drop = FALSE] / temperature
+  )
+
+  list(scores = calibrated, parameters = list(temperature = temperature))
+}
+
+row_max <- function(z) {
+  z[cbind(seq_len(nrow(z)), max.col(z, ties.method = "first"))]
+}
+
+# Both subtract the largest value of each row before exponentiating, so that no
+# row overflows. `z - m` recycles `m` down the columns, one value per row.
+row_log_sum_exp <- function(z) {
+  m <- row_max(z)
+  m + log(rowSums(exp(z - m)))
+}
+
+row_softmax <- function(z) {
+  e <- exp(z - row_max(z))
+  e / rowSums(e)
+}
+
+# These methods are accepted by the argument check and not yet computed.
+abort_calibrate_matrix_pending <- function(method, call = rlang::caller_env()) {
+  abort(
+    c(
+      "Method {.val {method}} is not yet available for a matrix of propensity
+       scores.",
+      i = "Use {.val temperature}."
+    ),
+    error_class = "propensity_not_implemented_error",
+    call = call
+  )
+}
+
+# What calibration returns has to be a score matrix the weight functions read:
+# rows that sum to one, and every cell inside the open interval. A softmax is
+# strictly positive in exact arithmetic, but a small enough temperature sharpens
+# a row until its largest cell rounds to 1 and the rest round to 0, and a row
+# like that has no weight to give. It is refused here rather than returned.
+check_calibrated_matrix <- function(
+  scores,
+  method,
+  call = rlang::caller_env()
+) {
+  check_ps_matrix_rowsums(scores, call = call)
+
+  at_endpoint <- !is.na(scores) & (scores <= 0 | scores >= 1)
+  if (!any(at_endpoint)) {
+    return(invisible(scores))
+  }
+
+  n_rows <- sum(rowSums(at_endpoint) > 0)
+  abort(
+    c(
+      "Calibration left {n_rows} row{?s} of propensity scores at 0 or 1.",
+      x = "Method {.val {method}} sharpened scores that were already close to
+           certain until they rounded to the ends of the interval, where no
+           weight can be built from them.",
+      i = "Check the scores for exposure levels the model separates, and
+           calibrate out-of-fold predictions."
+    ),
+    error_class = "propensity_range_error",
     call = call
   )
 }
@@ -668,9 +1195,9 @@ calibrate_from_model <- function(
 }
 
 # A fit of three or more levels holds one probability for each level and no
-# single score to calibrate. The remedy is calibration's own: each column is the
-# probability of one level, and calibrating it against the indicator for that
-# level is the reading the model has to offer.
+# single score to calibrate. A matrix of those probabilities has a calibration
+# of its own, and out-of-fold predictions are the ones worth calibrating, since
+# a model's in-sample fit is already the one its own likelihood prefers.
 abort_calibrate_levels <- function(model, call = rlang::caller_env()) {
   fit_levels <- model_levels(model)
   n_levels <- length(fit_levels)
@@ -681,8 +1208,8 @@ abort_calibrate_levels <- function(model, call = rlang::caller_env()) {
       x = "{.arg .propensity} was fit to {n_levels} levels
            ({.val {fit_levels}}), so it fits one probability for each level rather
            than one for each unit.",
-      i = "Calibrate the columns of {.code fitted(fit)} one at a time against
-           the indicator for each level."
+      i = "Calibrate a matrix of out-of-fold predicted probabilities, one
+           column per level, against the exposure instead."
     ),
     error_class = "propensity_model_family_error",
     call = call
@@ -692,6 +1219,17 @@ abort_calibrate_levels <- function(model, call = rlang::caller_env()) {
 #' Constructor for ps_calib objects
 #' @noRd
 new_ps_calib <- function(x, ps_calib_meta = list()) {
+  if (is.matrix(x)) {
+    # A matrix of calibrated scores is not a vctrs vector, as the trimmed and
+    # truncated score matrices are not. It inherits the vector class so that
+    # the weight functions and `is_ps_calibrated()` reach it by inheritance.
+    return(structure(
+      x,
+      ps_calib_meta = ps_calib_meta,
+      class = c("ps_calib_matrix", "ps_calib", "matrix")
+    ))
+  }
+
   vec_assert(x, ptype = double())
   new_vctr(
     x,
@@ -1119,6 +1657,137 @@ print.ps_calib <- function(x, ..., n = NULL) {
     if (n_vals > n_show) {
       cat("# ... with", n_vals - n_show, "more values\n")
     }
+  }
+
+  invisible(x)
+}
+
+# Methods for ps_calib_matrix
+
+# Each column of the frame is a `ps_calib` vector carrying the matrix's record,
+# so the weight functions read the frame as they read the matrix.
+#' @export
+as.data.frame.ps_calib_matrix <- function(
+  x,
+  row.names = NULL,
+  optional = FALSE,
+  ...
+) {
+  modified_score_matrix_frame(
+    x,
+    row.names = row.names,
+    optional = optional,
+    record_attr = "ps_calib_meta",
+    build_column = function(values, meta) new_ps_calib(values, meta),
+    ...
+  )
+}
+
+#' @exportS3Method tibble::as_tibble
+as_tibble.ps_calib_matrix <- function(x, ...) {
+  tibble::as_tibble(as.data.frame(x), ...)
+}
+
+# A subset of the rows that keeps every column in its place is still a
+# calibrated score matrix, and keeps the class and the record, with the count of
+# units it now holds. Anything else, a column dropped, repeated, or moved, a row
+# taken as a vector, a single cell, or the matrix indexed as one long vector, is
+# no longer the matrix calibration returned, whose columns are the exposure
+# levels in order, and comes back as the plain values. A calibration record
+# names no positions, so there is nothing to re-index.
+#' @export
+`[.ps_calib_matrix` <- function(x, i, j, ..., drop = TRUE) {
+  values <- plain_score_matrix(x)
+
+  if (nargs() == 2) {
+    return(values[i])
+  }
+
+  result <- values[i, j, ..., drop = drop]
+  if (!is.matrix(result)) {
+    return(result)
+  }
+
+  if (!missing(j)) {
+    columns <- seq_len(ncol(values))
+    names(columns) <- colnames(values)
+    if (!identical(unname(columns[j]), seq_len(ncol(values)))) {
+      return(result)
+    }
+  }
+
+  meta <- ps_calib_meta(x)
+  meta$n_obs <- nrow(result)
+  new_ps_calib(result, ps_calib_meta = meta)
+}
+
+# Transformed scores are no longer propensity scores, so arithmetic,
+# comparisons, and math on a calibrated score matrix return what base R returns
+# for the plain values, as they do on the vector class. A method of the matrix
+# class is found before the comparison methods of `ps_calib`, which read
+# vectors.
+#' @export
+Ops.ps_calib_matrix <- function(e1, e2) {
+  if (inherits(e1, "ps_calib_matrix")) {
+    e1 <- plain_score_matrix(e1)
+  }
+  if (nargs() == 1) {
+    return(get(.Generic)(e1))
+  }
+  if (inherits(e2, "ps_calib_matrix")) {
+    e2 <- plain_score_matrix(e2)
+  }
+
+  get(.Generic)(e1, e2)
+}
+
+#' @export
+Math.ps_calib_matrix <- function(x, ...) {
+  get(.Generic)(plain_score_matrix(x), ...)
+}
+
+#' @export
+as.double.ps_calib_matrix <- function(x, ...) {
+  as.double(plain_score_matrix(x))
+}
+
+# The fitted parameters a method reports in the header, after its name.
+calib_matrix_parameter_text <- function(meta) {
+  switch(
+    meta$method,
+    temperature = paste0("; T=", format(meta$temperature, digits = 3)),
+    ""
+  )
+}
+
+#' @export
+print.ps_calib_matrix <- function(x, ..., n = NULL) {
+  meta <- ps_calib_meta(x)
+  n_rows <- nrow(x)
+
+  cat(sprintf(
+    "<ps_calib_matrix[%d x %d]; method=%s%s>\n",
+    n_rows,
+    ncol(x),
+    meta$method,
+    calib_matrix_parameter_text(meta)
+  ))
+
+  if (is.null(n)) {
+    n_print <- getOption("propensity.print_max", default = 10)
+  } else {
+    n_print <- n
+  }
+
+  # The header summarizes the record, and the scores are what is left to show.
+  x_print <- plain_score_matrix(x)
+
+  if (is.infinite(n_print) || n_print >= n_rows) {
+    print(x_print)
+  } else {
+    n_show <- min(n_print, n_rows)
+    print(x_print[seq_len(n_show), , drop = FALSE])
+    cat("# ... with", n_rows - n_show, "more rows\n")
   }
 
   invisible(x)
