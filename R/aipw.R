@@ -54,7 +54,8 @@
 #' [ipw()], and that of the `"atu"` the first; relevel the exposure and refit
 #' both models to target the other group. Some software uses the tilt
 #' \eqn{h_i = e_i} for the `"att"` instead, which standardizes to the same
-#' population in expectation but gives a different estimate in a given sample.
+#' population in expectation but can give a different estimate in a given
+#' sample.
 #'
 #' The `"ate"`, `"att"`, and `"atu"` estimates are consistent when either model
 #' is correctly specified. The target population of the `"ato"`, `"atm"`, and
@@ -1125,6 +1126,12 @@ aipw_mestimation <- function(
 
 # Report the ratio contrasts an augmented risk outside (0, 1) leaves undefined.
 # `mu` holds the two augmented means, exposed first.
+#
+# A risk within a few units in the last place of 0 or 1 is reported as on the
+# bound. Such a risk is a mean of outcomes that are all events, or none, as the
+# focal arm of the att or atu is whenever its outcome never varies, computed as
+# a ratio of sums that can land a rounding error past the bound; the cause is
+# then the outcomes, not the augmentation.
 warn_aipw_undefined_contrasts <- function(
   spec,
   mu,
@@ -1133,25 +1140,44 @@ warn_aipw_undefined_contrasts <- function(
 ) {
   levels <- spec$exposure_levels[c(2L, 1L)]
   risk <- unname(mu)
+  bound_tolerance <- 8 * .Machine$double.eps
+  bound <- ifelse(abs(risk - 1) <= bound_tolerance, 1, NA_real_)
+  bound[abs(risk) <= bound_tolerance] <- 0
   excess <- as.character(signif(risk - 1, 3))
   value <- as.character(signif(risk, 3))
   outside <- !(risk > 0 & risk < 1)
   where <- vapply(
     which(outside),
-    function(i) aipw_risk_outside(i, risk[[i]]),
+    function(i) aipw_risk_outside(i, risk[[i]], bound[[i]]),
     character(1)
   )
   names(where) <- rep("x", length(where))
+
+  on_bound <- outside & !is.na(bound)
+  causes <- c(
+    if (any(on_bound)) {
+      c(
+        i = "A risk of 0 or 1 is that of an exposure level at which every \\
+        unit the mean is taken over had the event, or none did."
+      )
+    },
+    if (any(outside & is.na(bound))) {
+      c(
+        i = "An augmented risk is the outcome model's mean prediction plus a \\
+        weighted mean of its residuals, and that sum is not bounded to \\
+        (0, 1), so a ratio of risks taken from it can be undefined. An \\
+        exposure level with few events, or extreme propensity scores, is the \\
+        usual cause."
+      )
+    }
+  )
 
   warn(
     c(
       "The {.val {forms}} effect{?s} {?is/are} undefined for this fit and \\
       {?is/are} reported as missing.",
       where,
-      i = "An augmented risk is the outcome model's mean prediction plus a \\
-      weighted mean of its residuals, and that sum is not bounded to (0, 1), \\
-      so a ratio of risks taken from it can be undefined. An exposure level \\
-      with few events, or extreme propensity scores, is the usual cause.",
+      causes,
       i = "The other effects are reported with their standard errors."
     ),
     warning_class = "propensity_aipw_contrast_warning",
@@ -1161,21 +1187,25 @@ warn_aipw_undefined_contrasts <- function(
 
 # Where the `i`th augmented risk lies outside (0, 1), as a line of the warning
 # that reads `levels`, `excess`, and `value` from the warning's own frame. A
-# risk above 1 is reported by how far it exceeds 1, since a value such as
-# 1.00117 rounds to 1 at the precision a message reports.
-aipw_risk_outside <- function(i, risk) {
+# risk on a bound, `bound` being 0 or 1 or else missing, is reported as that
+# bound. A risk above 1 is reported by how far it exceeds 1, since a value such
+# as 1.00117 rounds to 1 at the precision a message reports.
+aipw_risk_outside <- function(i, risk, bound) {
   at <- paste0(
     "The augmented risk at exposure level {.val {levels[[",
     i,
     "]]}}"
   )
+  if (!is.na(bound)) {
+    return(paste0(at, " is ", bound, ", on the boundary of (0, 1)."))
+  }
   if (risk > 1) {
     return(paste0(at, " exceeds 1 by {excess[[", i, "]]}, outside (0, 1)."))
   }
   if (risk < 0) {
     return(paste0(at, " is {value[[", i, "]]}, below 0 and outside (0, 1)."))
   }
-  paste0(at, " is exactly {value[[", i, "]]}, on the boundary of (0, 1).")
+  paste0(at, " is {value[[", i, "]]}, on the boundary of (0, 1).")
 }
 
 # Put the contrasts the solve left out back into the estimates table as rows

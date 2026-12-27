@@ -125,7 +125,8 @@ The focal group of the \code{"att"} is the second level of the exposure, as in
 \code{\link[=ipw]{ipw()}}, and that of the \code{"atu"} the first; relevel the exposure and refit
 both models to target the other group. Some software uses the tilt
 \eqn{h_i = e_i} for the \code{"att"} instead, which standardizes to the same
-population in expectation but gives a different estimate in a given sample.
+population in expectation but can give a different estimate in a given
+sample.
 
 The \code{"ate"}, \code{"att"}, and \code{"atu"} estimates are consistent when either model
 is correctly specified. The target population of the \code{"ato"}, \code{"atm"}, and
