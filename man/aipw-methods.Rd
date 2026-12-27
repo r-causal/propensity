@@ -124,7 +124,9 @@ outcome model dropped a row with a missing outcome that the propensity score
 model kept, or that the two were fit to different samples or to the same
 rows in a different order; models that read a variable they share as two
 types, such as a number in one and a factor in the other, error with the
-same class. An outcome model whose data can no longer be reached errors with
+same class. A propensity score model fit with an offset errors with class
+\code{propensity_ipw_offset_error}. An outcome model whose data can no longer be
+reached errors with
 class \code{propensity_ipw_data_error}. A \code{.data} whose rows are not the ones the models
 were fit to errors with class \code{propensity_aipw_data_mismatch_error}. An
 estimand other than \code{"ate"} errors with class

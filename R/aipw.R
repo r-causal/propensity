@@ -86,7 +86,9 @@
 #' model kept, or that the two were fit to different samples or to the same
 #' rows in a different order; models that read a variable they share as two
 #' types, such as a number in one and a factor in the other, error with the
-#' same class. An outcome model whose data can no longer be reached errors with
+#' same class. A propensity score model fit with an offset errors with class
+#' `propensity_ipw_offset_error`. An outcome model whose data can no longer be
+#' reached errors with
 #' class `propensity_ipw_data_error`. A `.data` whose rows are not the ones the models
 #' were fit to errors with class `propensity_aipw_data_mismatch_error`. An
 #' estimand other than `"ate"` errors with class
@@ -150,6 +152,7 @@ aipw.glm <- function(
   # extraction below would otherwise meet a row mismatch as some other failure.
   # A matrix response is refused first, since the rows of such a fit are not
   # the units the row check counts.
+  check_aipw_ps_offset(wt_mod)
   check_aipw_outcome_frame(outcome_mod)
   check_ipw_outcome_response(outcome_mod, fn = "aipw")
   check_aipw_unweighted_outcome(outcome_mod)
@@ -318,6 +321,33 @@ check_aipw_ps_family <- function(wt_mod, call = rlang::caller_env()) {
   )
 }
 
+# Reject a propensity score model fit with an offset. The stacked score and the
+# rebuilt propensity scores are both written as the design times the
+# coefficients, so an offset would be dropped from each and the fit estimated
+# as one made without it. Both spellings are read off the fit itself rather
+# than its model frame, which a fit refit from `.data` may no longer reach: an
+# `offset()` term is recorded in the terms, and an `offset` argument in the
+# offset the fit keeps.
+check_aipw_ps_offset <- function(wt_mod, call = rlang::caller_env()) {
+  has_offset <- !is.null(attr(stats::terms(wt_mod), "offset")) ||
+    !is.null(wt_mod[["offset"]])
+
+  if (!has_offset) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.arg wt_mod} was fit with an offset term.",
+      x = "{.fun aipw} does not support offset terms in the propensity score \\
+      model; the stacked estimating equations do not thread an offset.",
+      i = "Refit {.arg wt_mod} without the offset."
+    ),
+    error_class = "propensity_ipw_offset_error",
+    call = call
+  )
+}
+
 # Both models are stacked at the unpenalized score of a glm or lm. An additive
 # fit's coefficients are the root of a penalized score instead, so the solver
 # would move them to a fit the caller never made and report on that one.
@@ -413,9 +443,9 @@ check_aipw_outcome_frame <- function(outcome_mod, call = rlang::caller_env()) {
 # two ways can hold the same rows under different names, and a tibble names
 # every row by its position, so names neither prove nor disprove a match.
 #
-# Numbers are compared to the relative tolerance `.data` is held to, so a frame
-# read back from a text file, a few units in the last place away from the one
-# the other model was fit to, holds the same rows. A variable one fit reads as
+# Numbers are compared to a relative tolerance, so a frame read back from a
+# text file, a few units in the last place away from the one the other model
+# was fit to, holds the same rows. A variable one fit reads as
 # numbers and the other as text is reported as that, since every row then
 # differs and the count would not say why.
 check_aipw_rows <- function(wt_mod, outcome_mod, call = rlang::caller_env()) {
@@ -549,14 +579,23 @@ aipw_column_kind <- function(x) {
 # matrix column, such as a `poly()` term, disagrees in a row where any of its
 # entries does. Numbers are compared to a relative tolerance, text exactly, and
 # two missing values agree.
-aipw_rows_differ <- function(a, b) {
+#
+# The tolerance is 1e-12, far tighter than the one a rebuilt design is held to,
+# because both frames compute each column by the same expression from the same
+# values rather than by a different route. The same rows then agree to about
+# the precision a text file keeps, near 5e-15, while a covariate near 1e9 that
+# moves by one between rows changes by 1e-9.
+aipw_rows_differ <- function(a, b, tolerance = 1e-12) {
   if (is.character(a)) {
     agree <- (a == b) | (is.na(a) & is.na(b))
     agree[is.na(agree)] <- FALSE
     return(rowSums(!agree) > 0)
   }
 
-  differs <- matrix(aipw_values_differ(a, b), nrow = nrow(a))
+  differs <- matrix(
+    aipw_values_differ(a, b, tolerance = tolerance),
+    nrow = nrow(a)
+  )
   rowSums(differs) > 0
 }
 

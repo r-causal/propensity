@@ -123,6 +123,16 @@
       x The propensity score model was fit with non-unit `weights`.
       i Refit the propensity score model without `weights`.
 
+# aipw() refuses a propensity score model fit with an offset
+
+    Code
+      expr
+    Condition <propensity_ipw_offset_error>
+      Error in `aipw()`:
+      ! `wt_mod` was fit with an offset term.
+      x `aipw()` does not support offset terms in the propensity score model; the stacked estimating equations do not thread an offset.
+      i Refit `wt_mod` without the offset.
+
 # aipw() refuses a matrix outcome response in its own terms
 
     Code
