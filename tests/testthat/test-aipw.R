@@ -425,14 +425,20 @@ test_that("the undefined ratios are reported in aipw()'s own terms", {
   ps_mod <- glm(z ~ x, family = binomial(), data = dat)
   out_mod <- glm(yb ~ z + x, family = binomial(), data = dat)
 
-  expect_warning(
+  seen <- new.env(parent = emptyenv())
+  seen$raised <- list()
+  withCallingHandlers(
     aipw(ps_mod, out_mod),
-    class = "propensity_aipw_contrast_warning"
+    warning = function(cnd) {
+      seen$raised <- c(seen$raised, list(cnd))
+      invokeRestart("muffleWarning")
+    }
   )
-  expect_no_warning(
-    aipw(ps_mod, out_mod),
-    class = "propensity_ipw_contrast_warning"
-  )
+  raised <- seen$raised
+
+  expect_length(raised, 1L)
+  expect_s3_class(raised[[1]], "propensity_aipw_contrast_warning")
+  expect_false(inherits(raised[[1]], "propensity_ipw_contrast_warning"))
 })
 
 # ---- surfaces -----------------------------------------------------------------
