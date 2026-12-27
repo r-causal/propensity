@@ -1981,10 +1981,10 @@ test_that("units of sampling weight zero are not held to the density checks", {
     tolerance = 1e-12
   )
 
-  # Without sampling weights the same units are refused as before, since there
-  # they stand for units of the sample.
+  # Without sampling weights the same units read at the same spread are
+  # refused as before, since there they stand for units of the sample.
   expect_error(
-    wt_ate(fit),
+    wt_ate(mu, d$a, .sigma = sw_rms(d$a - mu, d$s), stabilize = FALSE),
     class = "propensity_density_error"
   )
 })
@@ -2061,7 +2061,9 @@ test_that("a spread of zero among the units with positive sampling weight is ref
   # Every unit with a positive sampling weight takes the same exposure, so the
   # marginal numerator has no spread among them.
   a_flat <- c(3, 3, 3, 3, 9)
-  expect_propensity_error(wt_ate(mu, a_flat, .sampling_weights = s))
+  expect_propensity_error(
+    wt_ate(mu, a_flat, exposure_type = "continuous", .sampling_weights = s)
+  )
 
   # Every unit with a positive sampling weight is fit exactly by the numerator
   # model, which leaves the numerator no spread.
@@ -2069,7 +2071,13 @@ test_that("a spread of zero among the units with positive sampling weight is ref
   num <- stats::lm(a ~ x, data = d, weights = s)
   mu_off <- c(1.5, 1.8, 2.2, 2.6, 5)
   expect_propensity_error(
-    wt_ate(mu_off, d$a, stabilize = num, .sampling_weights = s)
+    wt_ate(
+      mu_off,
+      d$a,
+      exposure_type = "continuous",
+      stabilize = num,
+      .sampling_weights = s
+    )
   )
 
   # A spread supplied to `.sigma` is the caller's, and the units it spreads
@@ -2142,7 +2150,7 @@ test_that("the integrated numerator of a trimmed dose reads the units kept", {
   mu <- as.numeric(trimmed)
   kept <- !is.na(mu)
   sigma <- attr(trimmed, "ps_trim_meta")$sigma
-  expect_true(any(!kept))
+  expect_false(all(kept))
 
   w <- muffle_no_refit(
     wt_ate(trimmed, a, numerator = "integrated", .sampling_weights = s)

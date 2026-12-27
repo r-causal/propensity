@@ -81,8 +81,10 @@
 #' `.exposure` for a binary or categorical exposure, and for a continuous
 #' exposure the marginal density in the family `.density` names, evaluated at
 #' the sample mean of `.exposure` over the rows the propensity model kept and at
-#' the scale the same estimator gives for it. Stabilization is supported for ATE
-#' and censoring weights (`wt_ate()` and `wt_cens()`) alone.
+#' the scale the same estimator gives for it. With `.sampling_weights` the mean,
+#' the scale, and the share of each level are the sampling-weighted ones; see
+#' **Sampling weights**. Stabilization is supported for ATE and censoring
+#' weights (`wt_ate()` and `wt_cens()`) alone.
 #'
 #' Whether it is applied is read from the exposure type unless `stabilize` says
 #' so outright. A continuous exposure is stabilized, since the unstabilized
@@ -282,7 +284,23 @@
 #' density trim records: [ps_trim()] reads it from the residuals without
 #' sampling weights, and [ps_refit()] estimates it again the same way from the
 #' refit model. The marginal and integrated numerators of trimmed weights are
-#' still read with the sampling weights of the units kept. A kernel density,
+#' still read with the sampling weights of the units kept.
+#'
+#' A unit of sampling weight zero takes no part in any of these, and its weight
+#' is exactly zero: neither density is evaluated at its exposure, so nothing
+#' there can refuse the call, even a conditional density of exactly zero far
+#' out in a tail. The grid of the integrated numerator still spans its
+#' exposure, as the grid WeightIt builds does, and WeightIt reaches the same
+#' zero by setting the infinite weight it computes there to zero, with a
+#' warning. A unit with no exposure or no fitted mean has a missing weight
+#' whatever its sampling weight. A spread that is zero among the units with a
+#' positive sampling weight while a unit of sampling weight zero would have
+#' widened it, such as residuals of exactly zero at every unit with a positive
+#' sampling weight, is refused with an error of class
+#' `propensity_sampling_weights_error` that also carries
+#' `propensity_density_error`, and so is a numerator model with no residual at
+#' any unit with a positive sampling weight, with an error of class
+#' `propensity_sampling_weights_error`. A kernel density,
 #' [dens_kernel()], is fit to the residuals of the sample and is refused with
 #' sampling weights, with an error of class
 #' `propensity_sampling_weights_density_error` that also carries
@@ -415,7 +433,9 @@
 #'   model kept and \eqn{s_A} is the scale the same estimator gives for the
 #'   deviations from it: the root mean square deviation of `.exposure` from
 #'   \eqn{\bar{A}} (the standard deviation with divisor \eqn{n} rather than
-#'   \eqn{n - 1}), unless the family estimates a scale of its own.
+#'   \eqn{n - 1}), unless the family estimates a scale of its own. With
+#'   `.sampling_weights` the mean, the deviations' scale, and \eqn{\sigma} are
+#'   the sampling-weighted ones; see **Sampling weights**.
 #'
 #' Both moments are read over those rows whether the conditional scale was
 #' estimated from the model's own residuals or supplied through `.sigma`, so
@@ -728,7 +748,8 @@
 #'   other input, including a vector of another length or a matrix of more than
 #'   one column, is refused with an error of class
 #'   `propensity_sampling_weights_error`. A zero is allowed and gives that unit
-#'   a weight of zero and no part in any population quantity the weights read.
+#'   a weight of zero and no part in any population quantity the weights read;
+#'   for a continuous exposure no density is evaluated at that unit.
 #'   For a continuous exposure they also may not all be zero among the units
 #'   with both an exposure and a fitted mean, and a kernel density refuses them
 #'   with an error of class `propensity_sampling_weights_density_error`.
@@ -1145,11 +1166,12 @@ wt_ate.numeric <- function(
     call = call
   )
 
-  # Checked as soon as the exposure type is known, since every type reads them
-  # against the number of units.
+  # Checked against the number of units before anything reads them. Every
+  # exposure type reads them the same way, so the check does not depend on the
+  # type; it follows the type's resolution only so that an exposure no type can
+  # be read from is reported as that first.
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
-    exposure_type,
     .exposure = .exposure,
     call = call
   )
@@ -1608,6 +1630,15 @@ ate_continuous <- function(
     weights = sampling_weights,
     call = call
   )
+  if (is.null(.sigma)) {
+    check_sampling_weighted_spread(
+      sigma_i,
+      .exposure[kept] - .propensity[kept],
+      sampling_weights[kept],
+      kind = "conditional",
+      call = call
+    )
+  }
 
   # What divides the conditional density: nothing at all when the weights are
   # not stabilized, a score the caller supplied when there is one, the density a
@@ -1630,6 +1661,11 @@ ate_continuous <- function(
   mu_n <- NULL
   sigma_n <- NULL
   if (identical(numerator, "model")) {
+    check_numerator_sampling_weights(
+      sampling_weights,
+      numerator_model,
+      call = call
+    )
     moments <- numerator_model_moments(
       numerator_model,
       .density,
@@ -1638,6 +1674,13 @@ ate_continuous <- function(
     )
     mu_n <- moments$mu
     sigma_n <- moments$sigma
+    check_sampling_weighted_spread(
+      sigma_n,
+      as.numeric(stats::residuals(numerator_model, type = "response")),
+      sampling_weights,
+      kind = "model",
+      call = call
+    )
   }
 
   # The marginal density f_A(A_i) is read at the exposure's moments over the
@@ -1663,6 +1706,13 @@ ate_continuous <- function(
     )
     mu_a <- moments$mu
     sigma_a <- moments$sigma
+    check_sampling_weighted_spread(
+      sigma_a,
+      .exposure[kept] - mu_a,
+      sampling_weights[kept],
+      kind = "marginal",
+      call = call
+    )
   }
 
   # Whether the weights this call is about to build have a finite second moment.
@@ -1689,6 +1739,10 @@ ate_continuous <- function(
     sigma_n = sigma_n,
     score = stabilization_score,
     avg_weights = sampling_weights,
+    # A unit of sampling weight zero stands for no one, so its weight is zero
+    # whatever the densities are at its exposure, and nothing they are there
+    # is held against the call.
+    idle = if (!is.null(sampling_weights)) sampling_weights == 0,
     call = call
   )
 
@@ -1796,7 +1850,6 @@ wt_att.numeric <- function(
 
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
-    exposure_type,
     .exposure = .exposure,
     call = call
   )
@@ -2064,7 +2117,6 @@ wt_atu.numeric <- function(
 
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
-    exposure_type,
     .exposure = .exposure,
     call = call
   )
@@ -2328,7 +2380,6 @@ wt_atm.numeric <- function(
 
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
-    exposure_type,
     .exposure = .exposure,
     call = call
   )
@@ -2585,7 +2636,6 @@ wt_ato.numeric <- function(
 
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
-    exposure_type,
     .exposure = .exposure,
     call = call
   )
@@ -2841,7 +2891,6 @@ wt_entropy.numeric <- function(
 
   .sampling_weights <- check_sampling_weights(
     .sampling_weights,
-    exposure_type,
     .exposure = .exposure,
     call = call
   )

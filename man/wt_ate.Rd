@@ -445,7 +445,8 @@ Among the units with an observed exposure they may not all be zero. Any
 other input, including a vector of another length or a matrix of more than
 one column, is refused with an error of class
 \code{propensity_sampling_weights_error}. A zero is allowed and gives that unit
-a weight of zero and no part in any population quantity the weights read.
+a weight of zero and no part in any population quantity the weights read;
+for a continuous exposure no density is evaluated at that unit.
 For a continuous exposure they also may not all be zero among the units
 with both an exposure and a fitted mean, and a kernel density refuses them
 with an error of class \code{propensity_sampling_weights_density_error}.
@@ -647,8 +648,10 @@ the estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. Wh
 \code{.exposure} for a binary or categorical exposure, and for a continuous
 exposure the marginal density in the family \code{.density} names, evaluated at
 the sample mean of \code{.exposure} over the rows the propensity model kept and at
-the scale the same estimator gives for it. Stabilization is supported for ATE
-and censoring weights (\code{wt_ate()} and \code{wt_cens()}) alone.
+the scale the same estimator gives for it. With \code{.sampling_weights} the mean,
+the scale, and the share of each level are the sampling-weighted ones; see
+\strong{Sampling weights}. Stabilization is supported for ATE and censoring
+weights (\code{wt_ate()} and \code{wt_cens()}) alone.
 
 Whether it is applied is read from the exposure type unless \code{stabilize} says
 so outright. A continuous exposure is stabilized, since the unstabilized
@@ -847,7 +850,23 @@ A spread supplied to \code{.sigma} is used as given, and so is the spread a
 density trim records: \code{\link[=ps_trim]{ps_trim()}} reads it from the residuals without
 sampling weights, and \code{\link[=ps_refit]{ps_refit()}} estimates it again the same way from the
 refit model. The marginal and integrated numerators of trimmed weights are
-still read with the sampling weights of the units kept. A kernel density,
+still read with the sampling weights of the units kept.
+
+A unit of sampling weight zero takes no part in any of these, and its weight
+is exactly zero: neither density is evaluated at its exposure, so nothing
+there can refuse the call, even a conditional density of exactly zero far
+out in a tail. The grid of the integrated numerator still spans its
+exposure, as the grid WeightIt builds does, and WeightIt reaches the same
+zero by setting the infinite weight it computes there to zero, with a
+warning. A unit with no exposure or no fitted mean has a missing weight
+whatever its sampling weight. A spread that is zero among the units with a
+positive sampling weight while a unit of sampling weight zero would have
+widened it, such as residuals of exactly zero at every unit with a positive
+sampling weight, is refused with an error of class
+\code{propensity_sampling_weights_error} that also carries
+\code{propensity_density_error}, and so is a numerator model with no residual at
+any unit with a positive sampling weight, with an error of class
+\code{propensity_sampling_weights_error}. A kernel density,
 \code{\link[=dens_kernel]{dens_kernel()}}, is fit to the residuals of the sample and is refused with
 sampling weights, with an error of class
 \code{propensity_sampling_weights_density_error} that also carries
@@ -985,7 +1004,9 @@ The two densities are evaluated at different standardized values:
 model kept and \eqn{s_A} is the scale the same estimator gives for the
 deviations from it: the root mean square deviation of \code{.exposure} from
 \eqn{\bar{A}} (the standard deviation with divisor \eqn{n} rather than
-\eqn{n - 1}), unless the family estimates a scale of its own.
+\eqn{n - 1}), unless the family estimates a scale of its own. With
+\code{.sampling_weights} the mean, the deviations' scale, and \eqn{\sigma} are
+the sampling-weighted ones; see \strong{Sampling weights}.
 }
 
 Both moments are read over those rows whether the conditional scale was

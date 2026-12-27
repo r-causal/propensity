@@ -101,6 +101,16 @@
       x 3 of the 5 residuals of the model of the exposure are exactly zero and hold 88% of the sampling weight, and with 4 degrees of freedom that leaves the likelihood no maximum at a positive scale.
       i Use `sigma_method = "rms"`, or supply a spread with `.sigma`.
 
+---
+
+    Code
+      t_sigma_mle(c(r, 50), df = 4, weights = c(5, 5, 5, 1, 1, 0))
+    Condition
+      Error:
+      ! The scale of a "t" density cannot be estimated by maximum likelihood from these residuals.
+      x 3 of the 5 residuals of the model of the exposure are exactly zero and hold 88% of the sampling weight, and with 4 degrees of freedom that leaves the likelihood no maximum at a positive scale.
+      i Use `sigma_method = "rms"`, or supply a spread with `.sigma`.
+
 # a kernel density refuses sampling weights
 
     Code
@@ -119,6 +129,46 @@
       Error in `wt_ate()`:
       ! `.sampling_weights` must not all be zero.
       x Every unit with an observed exposure and a fitted conditional mean has a sampling weight of zero, so the weights would describe no population.
+
+# a spread of zero among the units with positive sampling weight is refused
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_ate()`:
+      ! The spread of the conditional density must not be zero among the units with a positive sampling weight.
+      x Every unit with a positive sampling weight has a residual of exactly zero, and only 1 unit of sampling weight zero has one.
+      i A unit of sampling weight zero takes no part in the spread, and a density of no width leaves every weight undefined. Check the sampling weights, or supply a spread with `.sigma`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_ate()`:
+      ! The spread of the marginal density must not be zero among the units with a positive sampling weight.
+      x Every unit with a positive sampling weight has the same exposure, and only 1 unit of sampling weight zero differs from it.
+      i A unit of sampling weight zero takes no part in the spread, and a density of no width leaves every weight undefined. Check the sampling weights, or use `stabilize = FALSE`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_ate()`:
+      ! The spread of the numerator model's residuals must not be zero among the units with a positive sampling weight.
+      x Every unit with a positive sampling weight has a residual of exactly zero from the model supplied to `stabilize`, and only 1 unit of sampling weight zero has one.
+      i A unit of sampling weight zero takes no part in the spread, and a density of no width leaves every weight undefined. Check the sampling weights, or stabilize on a model that does not reproduce the exposure.
+
+# a numerator model with no residual at a positive sampling weight is refused
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_ate()`:
+      ! `.sampling_weights` must not all be zero.
+      x Every unit with a residual from the model supplied to `stabilize` has a sampling weight of zero, so the spread of its residuals would describe no population.
+      i A model fit under `na.action = na.exclude` has no residual at the rows it dropped. Fit the numerator model on rows that hold sampling weight.
 
 # weight truncation refuses sampling-weighted weights
 

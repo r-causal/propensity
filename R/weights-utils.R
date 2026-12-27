@@ -1673,7 +1673,6 @@ record_exposure_attrs <- function(psw_obj, wts, exposure_type) {
 # shares are read over, and a population of none of them is no population.
 check_sampling_weights <- function(
   .sampling_weights,
-  exposure_type,
   .exposure,
   call = rlang::caller_env()
 ) {
@@ -1814,6 +1813,126 @@ check_continuous_sampling_weights <- function(
            population."
     ),
     error_class = "propensity_sampling_weights_error",
+    call = call
+  )
+}
+
+# The same refusal for a numerator model supplied to `stabilize`, whose spread
+# is read over the units it has a residual for. Under `na.exclude` those can be
+# fewer than the units the propensity score model kept, and sampling weights
+# that are zero at every one of them leave the numerator's spread a ratio of
+# nothing to nothing, which would reach every weight as a missing value rather
+# than as a refusal. A model with no residual at all is left to the checks that
+# read it without sampling weights.
+check_numerator_sampling_weights <- function(
+  sampling_weights,
+  numerator_model,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights)) {
+    return(invisible(NULL))
+  }
+
+  residuals <- as.numeric(stats::residuals(numerator_model, type = "response"))
+  has_residual <- !is.na(residuals)
+  if (!any(has_residual) || any(sampling_weights[has_residual] > 0)) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.arg .sampling_weights} must not all be zero.",
+      x = "Every unit with a residual from the model supplied to
+           {.arg stabilize} has a sampling weight of zero, so the spread of
+           its residuals would describe no population.",
+      i = "A model fit under {.code na.action = na.exclude} has no residual at
+           the rows it dropped. Fit the numerator model on rows that hold
+           sampling weight."
+    ),
+    error_class = "propensity_sampling_weights_error",
+    call = call
+  )
+}
+
+# A spread read in the sampling-weighted population is zero when every unit with
+# a positive sampling weight sits exactly where the spread is measured from, and
+# a density of no width leaves every weight built from it undefined. Without
+# sampling weights that is a property of the data and is left as it always
+# was. With them it can also be a property of the sampling weights alone: a
+# unit of sampling weight zero takes no part in the spread, so one that does
+# not sit there cannot widen it. That case is refused here, in terms of the
+# sampling weights that caused it, rather than as a density that is zero
+# everywhere, which is how it would otherwise reach the caller.
+#
+# `deviations` are what the spread was read from, lined up with
+# `sampling_weights`: the residuals of the model of the exposure for the
+# conditional density, the deviations of the exposure from its mean for the
+# marginal density, and the residuals of the numerator model for a numerator
+# model.
+check_sampling_weighted_spread <- function(
+  sigma,
+  deviations,
+  sampling_weights,
+  kind = c("conditional", "marginal", "model"),
+  call = rlang::caller_env()
+) {
+  if (
+    is.null(sampling_weights) ||
+      length(sigma) != 1L ||
+      is.na(sigma) ||
+      sigma != 0
+  ) {
+    return(invisible(NULL))
+  }
+
+  away <- sampling_weights == 0 & !is.na(deviations) & deviations != 0
+  if (!any(away)) {
+    return(invisible(NULL))
+  }
+
+  n_away <- sum(away)
+  kind <- rlang::arg_match(kind)
+  message <- switch(
+    kind,
+    conditional = c(
+      "The spread of the conditional density must not be zero among the units
+       with a positive sampling weight.",
+      x = "Every unit with a positive sampling weight has a residual of exactly
+           zero, and only {n_away} unit{?s} of sampling weight zero
+           {?has/have} one.",
+      i = "A unit of sampling weight zero takes no part in the spread, and a
+           density of no width leaves every weight undefined. Check the
+           sampling weights, or supply a spread with {.arg .sigma}."
+    ),
+    marginal = c(
+      "The spread of the marginal density must not be zero among the units
+       with a positive sampling weight.",
+      x = "Every unit with a positive sampling weight has the same exposure,
+           and only {n_away} unit{?s} of sampling weight zero
+           {?differs/differ} from it.",
+      i = "A unit of sampling weight zero takes no part in the spread, and a
+           density of no width leaves every weight undefined. Check the
+           sampling weights, or use {.code stabilize = FALSE}."
+    ),
+    model = c(
+      "The spread of the numerator model's residuals must not be zero among
+       the units with a positive sampling weight.",
+      x = "Every unit with a positive sampling weight has a residual of exactly
+           zero from the model supplied to {.arg stabilize}, and only
+           {n_away} unit{?s} of sampling weight zero {?has/have} one.",
+      i = "A unit of sampling weight zero takes no part in the spread, and a
+           density of no width leaves every weight undefined. Check the
+           sampling weights, or stabilize on a model that does not reproduce
+           the exposure."
+    )
+  )
+
+  abort(
+    message,
+    error_class = c(
+      "propensity_sampling_weights_error",
+      "propensity_density_error"
+    ),
     call = call
   )
 }
@@ -2517,7 +2636,6 @@ prepare_model_weight_args <- function(
   # which under `na.exclude` include the rows it dropped.
   sampling_weights <- check_sampling_weights(
     .sampling_weights,
-    exposure_type,
     .exposure = .exposure,
     call = call
   )

@@ -23,9 +23,13 @@
   the marginal numerator, the spread of a numerator model's residuals, and the
   average over units that `numerator = "integrated"` takes, so integrated
   weights agree with `W$weights * W$s.weights` from WeightIt. A `.sigma` you
-  supply and the spread a density trim records are used as given. A kernel
-  density refuses sampling weights
-  (`propensity_sampling_weights_density_error`).
+  supply and the spread a density trim records are used as given. A unit of
+  sampling weight zero gets a weight of exactly zero and no density is
+  evaluated at it, so a unit far out in a tail does not refuse the call. A
+  spread that is zero among the units with a positive sampling weight, and a
+  numerator model with no residual at any of them, are refused
+  (`propensity_sampling_weights_error`). A kernel density refuses sampling
+  weights (`propensity_sampling_weights_density_error`).
 
 * `psw()` and `new_psw()` gain `sampling_weighted`, read back with the new
   `is_sampling_weighted()`. Weights with and without sampling weights combine

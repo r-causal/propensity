@@ -1125,6 +1125,17 @@ check_sigma_method <- function(.sigma, density, call = rlang::caller_env()) {
 # weights the integrated numerator averages with, lined up with `mu_avg` when
 # it is supplied and with the weighted units otherwise, and `NULL` for a plain
 # average.
+#
+# `idle` marks the units of sampling weight zero, one flag per unit, and is
+# `NULL` without sampling weights. Such a unit stands for no one: its weight is
+# the balancing weight times a sampling weight of zero, which is zero whatever
+# the densities are at its exposure. So neither density is read there, nothing
+# found there can refuse the call, and a ratio of zero is returned for it,
+# since a density of exactly zero far out in a tail would otherwise make the
+# product zero over zero. A unit with no residual is missing, as it is under
+# any other reading. The grid an integrated numerator is interpolated from is
+# still built from every exposure with a residual, the idle units' included, so
+# it is the grid it would be if they were read, and the one WeightIt builds.
 continuous_density_ratio <- function(
   exposure,
   mu,
@@ -1139,9 +1150,49 @@ continuous_density_ratio <- function(
   grid = NULL,
   mu_avg = NULL,
   avg_weights = NULL,
+  idle = NULL,
   call = rlang::caller_env()
 ) {
   numerator <- rlang::arg_match(numerator, error_call = call)
+
+  if (!is.null(idle)) {
+    has_residual <- !is.na((exposure - mu) / sigma)
+    idle <- idle & has_residual
+  }
+
+  if (any(idle)) {
+    if (identical(numerator, "integrated") && is.null(grid)) {
+      grid <- continuous_grid(exposure[has_residual])
+    }
+
+    # The idle units are read the way a unit with no residual is read, with
+    # their fitted means set aside, and are then given the ratio of zero they
+    # stand for.
+    mu[idle] <- NA_real_
+    if (!is.null(mu_n)) {
+      mu_n[idle] <- NA_real_
+    }
+
+    wt <- continuous_density_ratio(
+      exposure = exposure,
+      mu = mu,
+      sigma = sigma,
+      density = density,
+      numerator = numerator,
+      mu_a = mu_a,
+      sigma_a = sigma_a,
+      mu_n = mu_n,
+      sigma_n = sigma_n,
+      score = score,
+      grid = grid,
+      mu_avg = mu_avg,
+      avg_weights = avg_weights,
+      call = call
+    )
+    wt[idle] <- 0
+
+    return(wt)
+  }
 
   if (identical(numerator, "integrated")) {
     return(continuous_integrated_ratio(
@@ -1198,6 +1249,12 @@ continuous_density_ratio <- function(
 # heavy-tailed cell, and changed nothing else it measured.
 continuous_grid_n <- 50L
 
+# The grid an integrated numerator averages the conditional density over: that
+# many points spanning the exposures it is built from.
+continuous_grid <- function(exposure) {
+  seq(min(exposure), max(exposure), length.out = continuous_grid_n)
+}
+
 # Whether a vector holds one number, to within the arithmetic that produced it.
 # Fitted values that ought to be identical seldom are: an intercept-only model
 # reaches each of them through a decomposition, and the last few bits differ, so
@@ -1241,10 +1298,11 @@ is_constant <- function(x, scale) {
 # up with `mu_avg` when it is supplied and with the weighted units when it is
 # not, and are dropped with the same units the means are. With them the
 # numerator is the conditional density averaged over the population the sample
-# stands for. The grid still spans every exposure with a fitted mean, since it
-# is where the average is interpolated from rather than a quantity of the
-# population, so a unit of sampling weight zero still has a numerator read at
-# its own exposure.
+# stands for. A unit of sampling weight zero never reaches here: the caller
+# sets it aside and gives it a ratio of zero, and supplies the grid it would
+# have reached, since the grid is where the average is interpolated from
+# rather than a quantity of the population, and spans every exposure with a
+# fitted mean.
 continuous_integrated_ratio <- function(
   exposure,
   mu,
@@ -1294,7 +1352,7 @@ continuous_integrated_ratio <- function(
   }
 
   if (is.null(grid)) {
-    grid <- seq(min(exposure), max(exposure), length.out = continuous_grid_n)
+    grid <- continuous_grid(exposure)
   }
 
   # An exposure that takes one value leaves the grid no width, and the
