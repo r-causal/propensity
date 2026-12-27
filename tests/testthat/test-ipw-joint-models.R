@@ -1743,3 +1743,88 @@ test_that("the joint designs follow the outcome model's coding of each treatment
     })
   }
 })
+
+test_that("the joint route reads each treatment's values from its rows and refuses a coding it cannot", {
+  withr::local_seed(5)
+  n <- 600
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  z <- rbinom(n, 1, plogis(0.4 * d$x))
+  z2 <- rbinom(n, 1, plogis(0.3 * z - 0.3 * d$x))
+  d$y <- rnorm(n, z + 0.5 * z2 + d$x)
+  numeric_d <- transform(d, z = z, z2 = z2)
+  pa <- glm(z ~ x + v, data = numeric_d, family = binomial())
+  pz <- glm(z2 ~ z + x, data = numeric_d, family = binomial())
+  numeric_d$w <- wt_joint(wt_ate(pa), wt_ate(pz))
+  mods <- joint_wt_models(z = pa, z2 = pz)
+  expected <- ipw(
+    mods,
+    lm(y ~ z * z2, data = numeric_d, weights = w)
+  )$estimates$estimate
+  outcome_on <- function(coding) {
+    do <- numeric_d
+    do$z <- coding
+    lm(y ~ z * z2, data = do, weights = w)
+  }
+
+  # Codings of `z` that pair with the treatment model's 0 and 1 arm by arm.
+  for (coding in list(z == 1, factor(c("a", "b")[z + 1]), as.character(z))) {
+    expect_equal(
+      ipw(mods, outcome_on(coding))$estimates$estimate,
+      expected,
+      tolerance = 1e-8
+    )
+  }
+
+  # Codings that do not: the arms reversed, or the indicator of the first
+  # level. These used to be refused, and the counterfactual values must not
+  # make them read.
+  refused <- list(
+    "levels b,a" = factor(c("a", "b")[z + 1], levels = c("b", "a")),
+    "reversed logical" = z == 0,
+    "factor(1 - z)" = factor(1 - z),
+    "reversed 0/1" = 1 - z,
+    "1/2" = z + 1
+  )
+  for (label in names(refused)) {
+    for (supplied in list(NULL, numeric_d)) {
+      expect_error(
+        ipw(mods, outcome_on(refused[[label]]), .data = supplied),
+        class = "propensity_ipw_rows_mismatch_error",
+        label = label
+      )
+    }
+  }
+
+  # Treatment models of labels: an outcome factor on the same labels in
+  # another level order is read by label from a `.data` in the treatment
+  # models' coding, and an outcome model that gives the labels to the
+  # opposite arms is refused.
+  labeled <- transform(
+    d,
+    z = factor(c("a", "b")[z + 1]),
+    z2 = factor(c("p", "q")[z2 + 1])
+  )
+  pa2 <- glm(z ~ x + v, data = labeled, family = binomial())
+  pz2 <- glm(z2 ~ z + x, data = labeled, family = binomial())
+  numeric_d$w <- wt_joint(wt_ate(pa2), wt_ate(pz2))
+  labeled$w <- numeric_d$w
+  mods2 <- joint_wt_models(z = pa2, z2 = pz2)
+  expected2 <- ipw(mods2, outcome_on(z))$estimates$estimate
+  expect_equal(
+    ipw(
+      mods2,
+      outcome_on(factor(c("a", "b")[z + 1], levels = c("b", "a"))),
+      .data = labeled
+    )$estimates$estimate,
+    expected2,
+    tolerance = 1e-8
+  )
+  for (coding in list(factor(c("a", "b")[2 - z]), c("a", "b")[2 - z])) {
+    for (supplied in list(NULL, labeled)) {
+      expect_error(
+        ipw(mods2, outcome_on(coding), .data = supplied),
+        class = "propensity_ipw_rows_mismatch_error"
+      )
+    }
+  }
+})

@@ -1104,3 +1104,155 @@ test_that("the row refusals read as they are written", {
     error = TRUE
   )
 })
+
+# ---- the counterfactual values read from the paired rows --------------------
+
+# A propensity score model of `z` coded by `ps_coding`, an outcome model of `y`
+# on `z` coded by `outcome_coding`, both functions of the 0/1 `z`, and the
+# weighted means of `y` in the arm `z == 0` and the arm `z == 1`, which is what
+# each arm's counterfactual mean is whatever either fit calls it.
+model_rows_paired_fit <- function(dat, ps_coding, outcome_coding) {
+  ps_dat <- dat
+  ps_dat$z <- ps_coding(dat$z)
+  ps_mod <- glm(z ~ x + v, data = ps_dat, family = binomial())
+  w <- wt_ate(ps_mod)
+  outcome_dat <- dat
+  outcome_dat$z <- outcome_coding(dat$z)
+  outcome_dat$w <- w
+  w <- as.double(w)
+  list(
+    ps_mod = ps_mod,
+    ps_dat = ps_dat,
+    outcome_mod = lm(y ~ z, data = outcome_dat, weights = w),
+    labels = as.character(ps_coding(c(0, 1))),
+    truth = c(
+      weighted.mean(dat$y[dat$z == 0], w[dat$z == 0]),
+      weighted.mean(dat$y[dat$z == 1], w[dat$z == 1])
+    )
+  )
+}
+
+# Each mean reported under the label of the arm it belongs to, and the
+# difference between them.
+expect_means_by_label <- function(res, fx, label) {
+  est <- res$estimates
+  means <- est[est$effect == "mean", ]
+  expect_setequal(means$contrast, fx$labels)
+  expect_equal(
+    means$estimate,
+    fx$truth[match(means$contrast, fx$labels)],
+    tolerance = 1e-6,
+    label = label
+  )
+  diff <- est[est$effect == "diff", ]
+  arms <- strsplit(diff$contrast, " vs ", fixed = TRUE)[[1]]
+  expect_equal(
+    diff$estimate,
+    fx$truth[match(arms[[1]], fx$labels)] -
+      fx$truth[match(arms[[2]], fx$labels)],
+    tolerance = 1e-6,
+    label = label
+  )
+}
+
+test_that("M-estimation writes each arm's value as the outcome model holds it on that arm's rows", {
+  dat <- model_rows_coding_data()
+
+  # Pairs whose labels name the arms in ways a label alone would read the
+  # other way round. Each arm's value in the outcome model is the one its rows
+  # carry there. The last two hold the levels of a factor in the other order
+  # from the logical's, which only a `.data` in the propensity score model's
+  # coding lets the rows be read by.
+  read <- list(
+    "factor on levels 1,0 against the indicator of its second level" = list(
+      function(z) factor(z, levels = c("1", "0")),
+      function(z) 1 - z,
+      c("none", "propensity frame")
+    ),
+    "0/1 against factor(1 - z) on levels 1,0" = list(
+      function(z) z,
+      function(z) factor(1 - z, levels = c("1", "0")),
+      c("none", "propensity frame")
+    ),
+    "logical against factor(z) on levels 1,0" = list(
+      function(z) z == 1,
+      function(z) factor(z, levels = c("1", "0")),
+      "propensity frame"
+    ),
+    "factor(z) on levels 1,0 against logical" = list(
+      function(z) factor(z, levels = c("1", "0")),
+      function(z) z == 1,
+      "propensity frame"
+    )
+  )
+  for (label in names(read)) {
+    fx <- model_rows_paired_fit(dat, read[[label]][[1]], read[[label]][[2]])
+    for (supplied in read[[label]][[3]]) {
+      res <- expect_no_warning(ipw(
+        fx$ps_mod,
+        fx$outcome_mod,
+        .data = if (identical(supplied, "propensity frame")) fx$ps_dat
+      ))
+      expect_means_by_label(res, fx, paste(label, supplied))
+    }
+  }
+})
+
+test_that("an exposure whose labels the two fits give to opposite arms is refused on every route", {
+  dat <- model_rows_coding_data()
+
+  # Factor a/b with "b" exposed, against an outcome factor on levels b,a with
+  # "b" the unexposed arm. The level codes agree row by row, but the labels
+  # name opposite arms, and linearization predicts at the labels.
+  fx <- model_rows_paired_fit(
+    dat,
+    function(z) factor(c("a", "b")[z + 1]),
+    function(z) factor(c("b", "a")[z + 1], levels = c("b", "a"))
+  )
+  for (se_method in c("mestimation", "linearization", "robust")) {
+    for (supplied in c("none", "propensity frame")) {
+      expect_error(
+        ipw(
+          fx$ps_mod,
+          fx$outcome_mod,
+          .data = if (identical(supplied, "propensity frame")) fx$ps_dat,
+          se_method = se_method
+        ),
+        class = "propensity_ipw_rows_mismatch_error",
+        label = paste(se_method, supplied)
+      )
+    }
+  }
+})
+
+test_that("the exposure-coding refusal offers M-estimation only where it gives the right answer", {
+  dat <- model_rows_coding_data()
+  refusal <- function(fx) {
+    err <- expect_error(
+      ipw(fx$ps_mod, fx$outcome_mod, se_method = "linearization"),
+      class = "propensity_ipw_exposure_error"
+    )
+    gsub("[[:space:]]+", " ", conditionMessage(err))
+  }
+
+  # M-estimation reads this pair from its rows, and gets each arm right.
+  fx <- model_rows_paired_fit(
+    dat,
+    function(z) z,
+    function(z) factor(1 - z, levels = c("1", "0"))
+  )
+  expect_match(refusal(fx), "se_method = \"mestimation\"", fixed = TRUE)
+  expect_means_by_label(ipw(fx$ps_mod, fx$outcome_mod), fx, "0/1 against 1 - z")
+
+  # It refuses this one, so the refusal does not send the call there.
+  fx <- model_rows_paired_fit(
+    dat,
+    function(z) z,
+    function(z) factor(c("a", "b")[z + 1], levels = c("b", "a"))
+  )
+  expect_no_match(refusal(fx), "mestimation", fixed = TRUE)
+  expect_error(
+    ipw(fx$ps_mod, fx$outcome_mod),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+})
