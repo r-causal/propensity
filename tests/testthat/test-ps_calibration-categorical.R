@@ -934,9 +934,6 @@ test_that("multinomial calibration matches an independent multinom() fit", {
   )
 })
 
-# The log ratios are taken to the first level, but the span of an intercept and
-# the log ratios to any one level is the same, so the fitted probabilities do
-# not depend on which level comes first, among the columns or in the exposure.
 # Scores for a `k`-level exposure, built as `calib_matrix_data()` builds
 # them, with the slopes of each level after the first drawn at random.
 calib_matrix_data_k <- function(n = 400, k = 4, scale = 1, seed = 20251228) {
@@ -975,8 +972,10 @@ test_that("multinomial calibration matches columns to levels by name before the 
   )
 })
 
-# The model itself is fit here with each level in turn first, among the columns
-# and in the exposure, so the log ratios are taken to a different level each
+# The log ratios are taken to the first level, but the span of an intercept and
+# the log ratios to any one level is the same, so the fitted probabilities do
+# not depend on which level comes first. The model itself is fit here with
+# each level in turn first, among the columns and in the exposure, so the log ratios are taken to a different level each
 # time, and the fitted probabilities agree up to the tolerance of the fit.
 test_that("the multinomial calibration model does not depend on which level is first", {
   skip_if_not_installed("nnet")
@@ -1480,4 +1479,101 @@ test_that("the categorical methods are refused for scores of a binary exposure",
   expect_propensity_error(
     ps_calibrate(two_columns, exposure, method = "temperature")
   )
+})
+
+# Scores that rank each unit's observed level highest, by a margin `bump` on the
+# log scale, separate the levels, and the multinomial fit runs its coefficients
+# toward infinity until nnet's absolute tolerance stops it.
+calib_separated_scores <- function(bump, seed = 2, n = 100) {
+  withr::local_seed(seed)
+  level_names <- c("a", "b", "c")
+  exposure <- factor(
+    sample(level_names, n, replace = TRUE),
+    levels = level_names
+  )
+  eta <- matrix(stats::runif(n * 3, -0.1, 0.1), n)
+  observed <- cbind(seq_len(n), as.integer(exposure))
+  eta[observed] <- eta[observed] + bump
+  scores <- calib_softmax(eta)
+  colnames(scores) <- level_names
+
+  list(scores = scores, exposure = exposure)
+}
+
+test_that("a multinomial calibration of nearly separated scores is reported", {
+  skip_if_not_installed("nnet")
+  fx <- calib_separated_scores(bump = 0.5)
+
+  expect_warning(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+    class = "propensity_convergence_warning"
+  )
+  calibrated <- suppressWarnings(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+    classes = "propensity_convergence_warning"
+  )
+  expect_s3_class(calibrated, "ps_calib_matrix")
+  values <- calib_values(calibrated)
+  expect_true(any(values < 1e-8 | values > 1 - 1e-8))
+  expect_propensity_warning(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
+})
+
+test_that("a multinomial calibration that rounds separated scores to 0 or 1 is refused", {
+  skip_if_not_installed("nnet")
+  fx <- calib_separated_scores(bump = 2)
+
+  expect_error(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+    class = "propensity_range_error"
+  )
+})
+
+test_that("a fitted binary model refuses the categorical methods", {
+  withr::local_seed(20251230)
+  x <- stats::rnorm(100)
+  z <- stats::rbinom(100, 1, stats::plogis(x))
+  fit <- stats::glm(z ~ x, family = stats::binomial())
+
+  expect_identical(
+    calib_refusal(ps_calibrate(fit, method = "temperature")),
+    list(class = "propensity_method_error", call = "ps_calibrate")
+  )
+  expect_identical(
+    calib_refusal(ps_calibrate(fit, method = "multinomial")),
+    list(class = "propensity_method_error", call = "ps_calibrate")
+  )
+})
+
+# A refused call has nothing to announce, so the column or the exposure a route
+# would have read is not announced before the refusal.
+test_that("a categorical method refused for binary scores announces nothing first", {
+  withr::local_options(propensity.quiet = FALSE)
+  withr::local_seed(20251231)
+  x <- stats::rnorm(60)
+  z <- stats::rbinom(60, 1, stats::plogis(x))
+  ps <- stats::plogis(x)
+  fit <- stats::glm(z ~ x, family = stats::binomial())
+  expect_refused_silently <- function(expr) {
+    expect_no_message(
+      expect_error(expr, class = "propensity_method_error")
+    )
+  }
+
+  two_columns <- cbind(control = 1 - ps, treated = ps)
+  expect_refused_silently(
+    ps_calibrate(two_columns, z, method = "temperature")
+  )
+  expect_refused_silently(
+    ps_calibrate(as.data.frame(two_columns), z, method = "multinomial")
+  )
+  expect_refused_silently(ps_calibrate(fit, method = "temperature"))
+})
+
+test_that("a ps_calib_matrix of six levels prints the range of its isotonic floors", {
+  fx <- calib_matrix_data_k(n = 600, k = 6, scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "isoreg")
+
+  expect_snapshot(print(calibrated, n = 2))
 })

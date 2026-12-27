@@ -50,7 +50,9 @@ and binary or categorical for a matrix or data frame of them.}
 \item{method}{Calibration method. For a binary exposure, \code{"logistic"} (the
 default) or \code{"isoreg"}. For a matrix of scores for a categorical
 exposure, \code{"temperature"} (the default), \code{"multinomial"}, or
-\code{"isoreg"}. \code{"logistic"} is refused for a matrix of scores.
+\code{"isoreg"}. \code{"logistic"} is refused for a matrix of scores, and
+\code{"temperature"} and \code{"multinomial"} are refused for a binary exposure with
+an error of class \code{propensity_method_error}.
 The binary methods:
 \describe{
 \item{\code{"logistic"}}{(Default) Logistic calibration. Fits a binomial
@@ -223,9 +225,13 @@ parameters for an exposure of \code{K} levels. The model is fit by
 \code{nnet::multinom()} with at most 1000 iterations and a relative tolerance of
 \code{1e-10}, and a fit that stops at the iteration limit is reported with a
 warning of class \code{propensity_convergence_warning}. Scores that separate the
-exposure levels almost perfectly have no finite fit: the fitted
-probabilities round to 0 or 1, and the result is refused with an error of
-class \code{propensity_range_error}. Scores are floored at \code{1e-12} before their
+exposure levels almost perfectly have no finite fit, and its fitted
+probabilities approach 0 and 1. When the fit's deviance falls below the
+absolute tolerance at which \code{nnet::multinom()} stops, \code{1e-4}, or a
+calibrated score lies within \code{1e-8} of 0 or 1, the result is returned with
+a warning of class \code{propensity_convergence_warning}; when a calibrated
+score rounds to 0 or 1, the result is refused with an error of class
+\code{propensity_range_error}. Scores are floored at \code{1e-12} before their
 logarithm is taken, as for temperature scaling. The fitted probabilities do
 not depend on which level is first, among the columns or in the exposure,
 since the log ratios to any level span the same model. Each level must be
@@ -241,12 +247,13 @@ smallest value its step function takes among the units in the fit that
 received its level, which is always positive, and each row is then divided
 by its sum. A level taken by few units can have a large floor, since its
 step function may have few blocks and a high lowest value among those
-units, and the floor then lifts that column for every unit. Renormalizing drops the guarantee that each level's calibrated
-score is monotone in that level's input score, since a row's sum depends on
-its other columns. Unlike \code{"isoreg"} for a binary exposure, which reads each
-unit from the fit for its own exposure group, the matrix method returns a
-full row for every unit with a complete row of scores. As for
-\code{"multinomial"}, each level must be taken by at least one unit in the fit.
+units, and the floor then lifts that column for every unit. Renormalizing
+drops the guarantee that each level's calibrated score is monotone in that
+level's input score, since a row's sum depends on its other columns.
+Unlike \code{"isoreg"} for a binary exposure, which reads each unit from the fit
+for its own exposure group, the matrix method returns a full row for every
+unit with a complete row of scores. As for \code{"multinomial"}, each level must
+be taken by at least one unit in the fit.
 
 Calibration conditions on the score, not on the covariates. The calibrated
 score estimates the probability of each level given the estimated score,
@@ -257,8 +264,9 @@ to, such as out-of-fold predictions: the in-sample fit of a multinomial
 model is already the one its own likelihood prefers, so temperature scaling
 returns it nearly unchanged, with \code{T} close to 1, and multinomial
 calibration of the in-sample fit of a multinomial logit with an intercept
-returns it unchanged up to the tolerance of the fit. Check covariate balance on the weighted
-sample afterwards, for example with \code{halfmoon::check_balance()}.
+returns it unchanged up to the tolerance of the fit. Check covariate balance
+on the weighted sample afterwards, for example with
+\code{halfmoon::check_balance()}.
 
 A row with a missing score comes back missing and takes no part in the fit.
 A complete row whose exposure is missing is left out of the fit and is still

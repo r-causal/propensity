@@ -112,8 +112,8 @@
     Condition <propensity_convergence_warning>
       Warning in `ps_calibrate()`:
       The multinomial calibration model did not converge.
-      x `nnet::multinom()` stopped after 1 iteration.
-      i Scores that separate the exposure levels almost perfectly have no finite fit. Check the scores before calibrating them.
+      x `nnet::multinom()` stopped after 1 iteration, before its tolerance was met.
+      i The calibrated scores come from the last iteration and may be far from the maximum likelihood fit.
 
 # multinomial calibration refuses an exposure level no fitted unit takes
 
@@ -166,4 +166,25 @@
       ! Method "temperature" calibrates a matrix of scores for a categorical exposure.
       x `.propensity` is read as one propensity score per observation.
       i Use "logistic" or "isoreg" for a binary exposure.
+
+# a multinomial calibration of nearly separated scores is reported
+
+    Code
+      out <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+    Condition <propensity_convergence_warning>
+      Warning in `ps_calibrate()`:
+      The scores nearly separate the exposure levels.
+      x The multinomial calibration model has no finite coefficients, and the calibrated scores are near 0 or 1.
+      i Weights built from scores this close to 0 or 1 are extreme. Check the scores for levels the model separates, and calibrate out-of-fold predictions.
+
+# a ps_calib_matrix of six levels prints the range of its isotonic floors
+
+    Code
+      print(calibrated, n = 2)
+    Output
+      <ps_calib_matrix[600 x 6]; method=isoreg; floors in [0.0154, 0.0533]>
+                   a         b          c         d         e         f
+      [1,] 0.1034619 0.1938605 0.03692581 0.1138833 0.4738812 0.0779873
+      [2,] 0.1538194 0.1511461 0.18447785 0.1943306 0.1064723 0.2097537
+      # ... with 598 more rows
 

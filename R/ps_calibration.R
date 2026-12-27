@@ -113,7 +113,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' @param method Calibration method. For a binary exposure, `"logistic"` (the
 #'   default) or `"isoreg"`. For a matrix of scores for a categorical
 #'   exposure, `"temperature"` (the default), `"multinomial"`, or
-#'   `"isoreg"`. `"logistic"` is refused for a matrix of scores.
+#'   `"isoreg"`. `"logistic"` is refused for a matrix of scores, and
+#'   `"temperature"` and `"multinomial"` are refused for a binary exposure with
+#'   an error of class `propensity_method_error`.
 #'   The binary methods:
 #'   \describe{
 #'     \item{`"logistic"`}{(Default) Logistic calibration. Fits a binomial
@@ -247,9 +249,13 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' `nnet::multinom()` with at most 1000 iterations and a relative tolerance of
 #' `1e-10`, and a fit that stops at the iteration limit is reported with a
 #' warning of class `propensity_convergence_warning`. Scores that separate the
-#' exposure levels almost perfectly have no finite fit: the fitted
-#' probabilities round to 0 or 1, and the result is refused with an error of
-#' class `propensity_range_error`. Scores are floored at `1e-12` before their
+#' exposure levels almost perfectly have no finite fit, and its fitted
+#' probabilities approach 0 and 1. When the fit's deviance falls below the
+#' absolute tolerance at which `nnet::multinom()` stops, `1e-4`, or a
+#' calibrated score lies within `1e-8` of 0 or 1, the result is returned with
+#' a warning of class `propensity_convergence_warning`; when a calibrated
+#' score rounds to 0 or 1, the result is refused with an error of class
+#' `propensity_range_error`. Scores are floored at `1e-12` before their
 #' logarithm is taken, as for temperature scaling. The fitted probabilities do
 #' not depend on which level is first, among the columns or in the exposure,
 #' since the log ratios to any level span the same model. Each level must be
@@ -265,12 +271,13 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' received its level, which is always positive, and each row is then divided
 #' by its sum. A level taken by few units can have a large floor, since its
 #' step function may have few blocks and a high lowest value among those
-#' units, and the floor then lifts that column for every unit. Renormalizing drops the guarantee that each level's calibrated
-#' score is monotone in that level's input score, since a row's sum depends on
-#' its other columns. Unlike `"isoreg"` for a binary exposure, which reads each
-#' unit from the fit for its own exposure group, the matrix method returns a
-#' full row for every unit with a complete row of scores. As for
-#' `"multinomial"`, each level must be taken by at least one unit in the fit.
+#' units, and the floor then lifts that column for every unit. Renormalizing
+#' drops the guarantee that each level's calibrated score is monotone in that
+#' level's input score, since a row's sum depends on its other columns.
+#' Unlike `"isoreg"` for a binary exposure, which reads each unit from the fit
+#' for its own exposure group, the matrix method returns a full row for every
+#' unit with a complete row of scores. As for `"multinomial"`, each level must
+#' be taken by at least one unit in the fit.
 #'
 #' Calibration conditions on the score, not on the covariates. The calibrated
 #' score estimates the probability of each level given the estimated score,
@@ -281,8 +288,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' model is already the one its own likelihood prefers, so temperature scaling
 #' returns it nearly unchanged, with `T` close to 1, and multinomial
 #' calibration of the in-sample fit of a multinomial logit with an intercept
-#' returns it unchanged up to the tolerance of the fit. Check covariate balance on the weighted
-#' sample afterwards, for example with `halfmoon::check_balance()`.
+#' returns it unchanged up to the tolerance of the fit. Check covariate balance
+#' on the weighted sample afterwards, for example with
+#' `halfmoon::check_balance()`.
 #'
 #' A row with a missing score comes back missing and takes no part in the fit.
 #' A complete row whose exposure is missing is left out of the fit and is still
@@ -733,6 +741,9 @@ ps_calibrate.data.frame <- function(
     ))
   }
 
+  # The method is checked before the column read is announced, so that a
+  # refused call announces nothing.
+  check_binary_calibration_method(method, call = call)
   check_binary_score_columns(
     .propensity,
     rlang::maybe_missing(.exposure, NULL),
@@ -831,6 +842,11 @@ ps_calibrate.matrix <- function(
       supplied$smooth <- smooth
     }
 
+    # The method is checked before the column read is announced, so that a
+    # refused call announces nothing.
+    if (method_supplied) {
+      check_binary_calibration_method(method, call = call)
+    }
     check_binary_score_columns(
       values,
       .exposure,
@@ -986,9 +1002,10 @@ ps_calibrate.matrix <- function(
 
 # The matrix methods calibrate a row of scores across the levels of a
 # categorical exposure. Every route that reads one score per observation ends
-# here, a vector, a matrix or data frame of one or two columns for a binary
-# exposure, or a fitted binary model, so the refusal names the binary methods
-# rather than leaving `arg_match()` to list them without saying why.
+# in the default method, a vector, a matrix or data frame of one or two columns
+# for a binary exposure, or a fitted binary model, so the refusal names the
+# binary methods rather than leaving `arg_match()` to list them without saying
+# why. The routes that announce a column or an exposure check it first.
 check_binary_calibration_method <- function(
   method,
   call = rlang::caller_env()
@@ -1141,6 +1158,14 @@ calibration_multinom_control <- function() {
   list(maxit = 1000L, reltol = 1e-10)
 }
 
+# `nnet::multinom()` also stops, reporting convergence, once its fitting
+# criterion falls below an absolute tolerance. That happens when the scores
+# separate the exposure levels, whose fit has no finite coefficients and only
+# approaches a deviance of 0, so a fit that stops there is reported, as is a
+# calibrated score within `calibration_separation_margin` of 0 or 1.
+calibration_multinom_abstol <- 1e-4
+calibration_separation_margin <- 1e-8
+
 # Multinomial calibration (Van Hoorde et al. 2014) fits a multinomial logit of
 # the exposure on the log ratios of every level's score to the first level's,
 # z_k = log p_k - log p_1, and returns the model's fitted probabilities. Each
@@ -1185,25 +1210,12 @@ calibrate_matrix_multinomial <- function(
     trace = FALSE,
     maxit = control$maxit,
     reltol = control$reltol,
+    abstol = calibration_multinom_abstol,
     # `nnet::multinom()` refuses more than 1000 weights by default, and a model
     # of K levels on an intercept and K - 1 log ratios has K + 1 weights per
     # level, counting the bias nnet adds, which passes 1000 at 32 levels.
     MaxNWts = max(1000L, (nlevels(.exposure) + 1L) * nlevels(.exposure))
   )
-
-  if (!identical(as.integer(fit$convergence), 0L)) {
-    warn(
-      c(
-        "The multinomial calibration model did not converge.",
-        x = "{.fun nnet::multinom} stopped after {control$maxit}
-             iteration{?s}.",
-        i = "Scores that separate the exposure levels almost perfectly have no
-             finite fit. Check the scores before calibrating them."
-      ),
-      warning_class = "propensity_convergence_warning",
-      call = call
-    )
-  }
 
   # The coefficients define the map from scores to calibrated scores, so the
   # calibrated rows are read off them directly, for every complete row
@@ -1220,7 +1232,63 @@ calibrate_matrix_multinomial <- function(
   calibrated[] <- NA_real_
   calibrated[complete, ] <- row_softmax(cbind(0, linear))
 
+  check_multinomial_calibration_fit(
+    fit,
+    calibrated[complete, , drop = FALSE],
+    maxit = control$maxit,
+    call = call
+  )
+
   list(scores = calibrated, parameters = list(coefficients = coefficients))
+}
+
+# A fit that separates the exposure levels stops on nnet's absolute tolerance
+# and reports convergence, so separation is read from the criterion and from
+# the calibrated scores rather than from the convergence code. Scores that
+# round all the way to 0 or 1 are left to the refusal that follows, which says
+# the same thing and stops. A fit that reaches the iteration limit is reported
+# on its own.
+check_multinomial_calibration_fit <- function(
+  fit,
+  calibrated,
+  maxit,
+  call = rlang::caller_env()
+) {
+  at_endpoint <- calibrated <= 0 | calibrated >= 1
+  if (any(at_endpoint)) {
+    return(invisible(fit))
+  }
+
+  near_endpoint <- calibrated < calibration_separation_margin |
+    calibrated > 1 - calibration_separation_margin
+  if (fit$value < calibration_multinom_abstol || any(near_endpoint)) {
+    warn(
+      c(
+        "The scores nearly separate the exposure levels.",
+        x = "The multinomial calibration model has no finite coefficients,
+             and the calibrated scores are near 0 or 1.",
+        i = "Weights built from scores this close to 0 or 1 are extreme.
+             Check the scores for levels the model separates, and calibrate
+             out-of-fold predictions."
+      ),
+      warning_class = "propensity_convergence_warning",
+      call = call
+    )
+  } else if (!identical(as.integer(fit$convergence), 0L)) {
+    warn(
+      c(
+        "The multinomial calibration model did not converge.",
+        x = "{.fun nnet::multinom} stopped after {maxit} iteration{?s}, before
+             its tolerance was met.",
+        i = "The calibrated scores come from the last iteration and may be
+             far from the maximum likelihood fit."
+      ),
+      warning_class = "propensity_convergence_warning",
+      call = call
+    )
+  }
+
+  invisible(fit)
 }
 
 # Isotonic calibration of a score matrix fits each column on its own: the
@@ -1459,6 +1527,9 @@ calibrate_from_model <- function(
   if (model_fits_levels(model)) {
     abort_calibrate_levels(model, call = call)
   }
+  # The method is checked before the exposure read off the model is
+  # announced, so that a refused call announces nothing.
+  check_binary_calibration_method(method, call = call)
 
   args <- prepare_model_ps(
     model,
@@ -2069,21 +2140,37 @@ calib_coefficient_text <- function(coefficients) {
   )
 }
 
+# The floors of an isotonic calibration, one per level, named up to five
+# levels and summarized by their range beyond that.
+calib_floor_text <- function(floors) {
+  if (length(floors) > 5) {
+    return(paste0(
+      "; floors in [",
+      format(min(floors), digits = 3),
+      ", ",
+      format(max(floors), digits = 3),
+      "]"
+    ))
+  }
+
+  paste0(
+    "; floors ",
+    paste0(
+      names(floors),
+      "=",
+      vapply(floors, format, "", digits = 3),
+      collapse = ", "
+    )
+  )
+}
+
 # The fitted parameters a method reports in the header, after its name.
 calib_matrix_parameter_text <- function(meta) {
   switch(
     meta$method,
     temperature = paste0("; T=", format(meta$temperature, digits = 3)),
     multinomial = calib_coefficient_text(meta$coefficients),
-    isoreg = paste0(
-      "; floors ",
-      paste0(
-        names(meta$floors),
-        "=",
-        vapply(meta$floors, format, "", digits = 3),
-        collapse = ", "
-      )
-    ),
+    isoreg = calib_floor_text(meta$floors),
     ""
   )
 }
