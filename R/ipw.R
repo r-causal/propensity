@@ -1486,14 +1486,19 @@
 #' weight functions rather than for this one. See **Propensity scores at 0 and
 #' 1** in [wt_ate()] for the remedy.
 #'
-#' The propensity score model must also be fit without case weights, since the
-#' stacked propensity score equations are unweighted and a weighted fit would not
-#' sit at the score root; that requirement applies to `se_method = "mestimation"`
-#' alone, because neither the linearization path nor the robust one restacks the
-#' propensity score model. Linearization still corrects for the uncertainty of
-#' estimating the propensity scores; it does so through the influence functions
-#' rather than through a stacked score. The robust diagnostic drops that
-#' correction, which is what makes it a diagnostic.
+#' For `se_method = "mestimation"` the propensity score model must also be fit
+#' without case weights, since the stacked propensity score equations are
+#' unweighted and a weighted fit would not sit at their root. The linearization
+#' route accepts a fit with case weights: it corrects for the uncertainty of
+#' estimating the propensity scores through the influence functions rather than
+#' a stacked score, and that correction carries each unit's case weight into the
+#' propensity score model's score and information, so its standard errors are
+#' those of the stacked sandwich of the weighted fit. The case weights are the
+#' fit's own, so they must describe the rows the analysis uses; weights over
+#' other rows, as when the outcome model drops rows the propensity score model
+#' kept, are refused with an error of class `propensity_ipw_ps_weights_error`.
+#' The robust diagnostic drops the correction, and with it any use of the case
+#' weights, which is what makes it a diagnostic.
 #'
 #' @references
 #' Stefanski LA, Boos DD. The calculus of M-estimation. *The American
@@ -2019,7 +2024,11 @@ ipw.glm <- function(
       weight_matrix = weight_matrix,
       marginal_means = marginal_means,
       uncorrected_lin_vars = uncorrected_lin_vars,
-      ps_link = ps_link
+      ps_link = ps_link,
+      prior_weights = ipw_linearization_prior_weights(
+        wt_mod,
+        length(exposure_binary)
+      )
     )
   }
 
@@ -3850,6 +3859,40 @@ linearize_variables_for_wts <- function(Z, Y, wts, marginal_means) {
 }
 
 
+# The prior case weights the propensity score model was fit with, one per row
+# the influence functions are computed over. A fit with case weights solves the
+# weighted score, so each unit's contribution to that score and to its
+# information is its unweighted contribution times its weight, and the
+# correction for having estimated the scores has to carry them: left out, the
+# correction is the one for a model that was not fit, and on a fit whose weights
+# track the exposure the standard errors come out far too small.
+#
+# The weights are the fit's own, over the rows it kept, so they line up with the
+# rows here only when the two describe the same units. Weights over other rows
+# cannot be placed and are refused rather than recycled. Unit weights, and a fit
+# that records none, change nothing and need no such check.
+ipw_linearization_prior_weights <- function(wt_mod, n) {
+  prior_weights <- ipw_model_prior_weights(wt_mod)
+  if (is.null(prior_weights) || all(prior_weights == 1)) {
+    return(rep(1, n))
+  }
+
+  if (!identical(length(prior_weights), as.integer(n))) {
+    n_weights <- length(prior_weights)
+    abort(
+      c(
+        "{.fun ipw} can't place the case weights {.arg wt_mod} was fit with.",
+        x = "{.arg wt_mod} records {n_weights} case weights; the analysis has \
+        {n} rows.",
+        i = "Fit the propensity score and outcome models to the same rows."
+      ),
+      error_class = "propensity_ipw_ps_weights_error"
+    )
+  }
+
+  unname(as.double(prior_weights))
+}
+
 # additionally adds variability for the estimation of the PS
 linearize_variables_for_ps <- function(
   exposure,
@@ -3860,7 +3903,8 @@ linearize_variables_for_ps <- function(
   weight_matrix,
   marginal_means,
   uncorrected_lin_vars,
-  ps_link
+  ps_link,
+  prior_weights = rep(1, length(exposure))
 ) {
   n <- length(exposure)
   score_factor_f <- derive_score_factor(ps_link)
@@ -3882,7 +3926,8 @@ linearize_variables_for_ps <- function(
     weight_matrix = weight_matrix,
     ps = ps,
     ps_link = ps_link,
-    n = n
+    n = n,
+    prior_weights = prior_weights
   )
 
   l1 <- uncorrected_lin_vars$l1 +
@@ -3896,6 +3941,7 @@ linearize_variables_for_ps <- function(
       weight_derivatives = weight_derivatives,
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
+      prior_weights = prior_weights,
       n = n
     )
 
@@ -3911,13 +3957,22 @@ linearize_variables_for_ps <- function(
       weight_derivatives = weight_derivatives,
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
+      prior_weights = prior_weights,
       n = n
     )
 
   list(l1 = l1, l0 = l0)
 }
 
-compute_ps_correction_matrix_inv <- function(weight_matrix, ps, ps_link, n) {
+# The information of the propensity score model, each unit's contribution scaled
+# by the case weight it was fit with.
+compute_ps_correction_matrix_inv <- function(
+  weight_matrix,
+  ps,
+  ps_link,
+  n,
+  prior_weights = rep(1, length(ps))
+) {
   deriv_link_f <- derive_link(ps_link)
 
   # row-by-row x_i x_i^T
@@ -3925,7 +3980,10 @@ compute_ps_correction_matrix_inv <- function(weight_matrix, ps, ps_link, n) {
 
   # build the correction matrix
   correction_mat <- matrix(
-    colSums(crossprods / (ps * (1 - ps) * (deriv_link_f(ps)^2))) / n,
+    colSums(
+      crossprods * prior_weights / (ps * (1 - ps) * (deriv_link_f(ps)^2))
+    ) /
+      n,
     ncol(weight_matrix),
     ncol(weight_matrix)
   )
@@ -3956,6 +4014,7 @@ correct_for_ps <- function(
   weight_derivatives,
   correction_mat,
   score_factor_f,
+  prior_weights = rep(1, length(ps)),
   n
 ) {
   # first, compute partial-derivative sums over subjects (averaged by n)
@@ -3967,9 +4026,11 @@ correct_for_ps <- function(
   # then build the transformation matrix for correction. The score of a binomial
   # GLM with link g is x_i (Z_i - p_i) / (p_i (1 - p_i) g'(p_i)); the score factor
   # 1 / (p (1 - p) g'(p)) generalizes the correction to any link. It is exactly 1
-  # for the canonical logit, leaving the logit influence values unchanged.
+  # for the canonical logit, leaving the logit influence values unchanged. A fit
+  # with case weights solves the weighted score, so each unit's score carries
+  # its weight.
   transformation_mat <- correction_mat %*%
-    t((exposure - ps) * score_factor_f(ps) * weight_matrix)
+    t(prior_weights * (exposure - ps) * score_factor_f(ps) * weight_matrix)
 
   # and then apply the partial-derivative sums to that transformation
   correction_contrib <- rbind(partial_derivative_sums) %*% transformation_mat

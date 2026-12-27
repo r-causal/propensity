@@ -54,9 +54,9 @@
 * `ipw()` refuses inputs that 0.1.0 accepted and estimated incorrectly: an
   outcome model with an offset, an outcome family or link it cannot stack (such
   as `poisson()`), an outcome model that omits the exposure or has no baseline
-  at some level (such as `y ~ z - 1`), a propensity score model fit with case
-  weights or that separates the exposure, and a `.data` whose row count
-  disagrees with the models.
+  at some level (such as `y ~ z - 1`), a propensity score model that separates
+  the exposure or, under `se_method = "mestimation"`, one fit with case
+  weights, and a `.data` whose row count disagrees with the models.
 
 * `ipw()` now rebuilds the weights from `wt_mod` and refuses outcome weights
   that differ from them, such as `w * 2`, `w / mean(w)`, or numeric weights
@@ -299,6 +299,13 @@
   `.data`, and refuses matrix responses, rank-deficient designs, and
   unsupported families or links with classed errors. `ps_link` is deprecated,
   since the link is always read from `wt_mod`.
+
+* `ipw(se_method = "linearization")` now carries the case weights a
+  propensity score model was fit with into its correction for estimating the
+  scores, so its standard errors match the stacked sandwich of the weighted
+  fit. 0.1.0 applied the correction for an unweighted fit, which can make the
+  standard errors far too small. Case weights over rows the analysis does not
+  use are refused.
 
 * Categorical weights are faster to compute.
 

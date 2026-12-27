@@ -1770,14 +1770,19 @@ propensity score or a truncated weight, so a separated fit is repaired for the
 weight functions rather than for this one. See \strong{Propensity scores at 0 and
 1} in \code{\link[=wt_ate]{wt_ate()}} for the remedy.
 
-The propensity score model must also be fit without case weights, since the
-stacked propensity score equations are unweighted and a weighted fit would not
-sit at the score root; that requirement applies to \code{se_method = "mestimation"}
-alone, because neither the linearization path nor the robust one restacks the
-propensity score model. Linearization still corrects for the uncertainty of
-estimating the propensity scores; it does so through the influence functions
-rather than through a stacked score. The robust diagnostic drops that
-correction, which is what makes it a diagnostic.
+For \code{se_method = "mestimation"} the propensity score model must also be fit
+without case weights, since the stacked propensity score equations are
+unweighted and a weighted fit would not sit at their root. The linearization
+route accepts a fit with case weights: it corrects for the uncertainty of
+estimating the propensity scores through the influence functions rather than
+a stacked score, and that correction carries each unit's case weight into the
+propensity score model's score and information, so its standard errors are
+those of the stacked sandwich of the weighted fit. The case weights are the
+fit's own, so they must describe the rows the analysis uses; weights over
+other rows, as when the outcome model drops rows the propensity score model
+kept, are refused with an error of class \code{propensity_ipw_ps_weights_error}.
+The robust diagnostic drops the correction, and with it any use of the case
+weights, which is what makes it a diagnostic.
 }
 
 \examples{
