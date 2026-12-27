@@ -146,3 +146,24 @@
       x No unit with a complete row of scores takes level "d".
       i Drop levels the exposure never takes, or use "temperature", which fits one parameter for every level.
 
+# a ps_calib_matrix of four levels prints the size of its coefficients
+
+    Code
+      print(calibrated, n = 2)
+    Output
+      <ps_calib_matrix[400 x 4]; method=multinomial; coef[3 x 4]>
+                   a         b         c         d
+      [1,] 0.1484503 0.3980169 0.3220661 0.1314668
+      [2,] 0.2001275 0.2936252 0.3581410 0.1481063
+      # ... with 398 more rows
+
+# the categorical methods are refused for scores of a binary exposure
+
+    Code
+      expr
+    Condition <propensity_method_error>
+      Error in `ps_calibrate()`:
+      ! Method "temperature" calibrates a matrix of scores for a categorical exposure.
+      x `.propensity` is read as one propensity score per observation.
+      i Use "logistic" or "isoreg" for a binary exposure.
+

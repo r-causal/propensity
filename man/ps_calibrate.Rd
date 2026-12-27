@@ -71,8 +71,8 @@ The categorical methods:
 Divides the log scores of every row by one temperature \code{T} and maps
 the row back onto the simplex with a softmax, so each calibrated row
 is \code{softmax(log(p) / T)}. See \strong{Categorical exposures} below.}
-\item{\code{"multinomial"}}{Multinomial logistic calibration, the Dirichlet
-calibration of Kull et al. (2019). Fits a multinomial logit of
+\item{\code{"multinomial"}}{Multinomial logistic recalibration on the log
+score ratios (Van Hoorde et al. 2014). Fits a multinomial logit of
 \code{.exposure} on the log ratios \code{log(p_k / p_1)} of every level's score
 to the first level's with \code{nnet::multinom()}, and returns its fitted
 probabilities. Requires the \code{nnet} package. See \strong{Categorical
@@ -215,16 +215,22 @@ one arm running high.
 
 With \code{method = "multinomial"}, every level after the first has an intercept
 and a coefficient on each log ratio, so the calibration can shift and
-rescale the scores of each level separately. The model is fit by
+rescale the scores of each level separately. It is a constrained form of
+the Dirichlet calibration of Kull et al. (2019), which gives every level an
+unconstrained coefficient on every level's log score; here each level's
+coefficients on the log scores sum to zero, which leaves \code{K - 1} fewer
+parameters for an exposure of \code{K} levels. The model is fit by
 \code{nnet::multinom()} with at most 1000 iterations and a relative tolerance of
 \code{1e-10}, and a fit that stops at the iteration limit is reported with a
-warning of class \code{propensity_convergence_warning}. Scores are floored at
-\code{1e-12} before their logarithm is taken, as for temperature scaling. The
-fitted probabilities do not depend on which level is first, among the
-columns or in the exposure, since the log ratios to any level span the same
-model. Each level must be taken by at least one unit in the fit, or the
-calibration is refused with an error of class
-\code{propensity_categorical_levels_error}.
+warning of class \code{propensity_convergence_warning}. Scores that separate the
+exposure levels almost perfectly have no finite fit: the fitted
+probabilities round to 0 or 1, and the result is refused with an error of
+class \code{propensity_range_error}. Scores are floored at \code{1e-12} before their
+logarithm is taken, as for temperature scaling. The fitted probabilities do
+not depend on which level is first, among the columns or in the exposure,
+since the log ratios to any level span the same model. Each level must be
+taken by at least one unit in the fit, or the calibration is refused with an
+error of class \code{propensity_categorical_levels_error}.
 
 With \code{method = "isoreg"}, each column is fit on its own: the isotonic
 regression of the indicator of the column's level on the column's scores,
@@ -233,7 +239,9 @@ the same value. A column's lowest block is 0 when the lowest scores in the
 column belong to units of other levels, so each column is floored at the
 smallest value its step function takes among the units in the fit that
 received its level, which is always positive, and each row is then divided
-by its sum. Renormalizing drops the guarantee that each level's calibrated
+by its sum. A level taken by few units can have a large floor, since its
+step function may have few blocks and a high lowest value among those
+units, and the floor then lifts that column for every unit. Renormalizing drops the guarantee that each level's calibrated
 score is monotone in that level's input score, since a row's sum depends on
 its other columns. Unlike \code{"isoreg"} for a binary exposure, which reads each
 unit from the fit for its own exposure group, the matrix method returns a
@@ -248,8 +256,8 @@ repairing a misspecified model. Calibrate scores the calibration was not fit
 to, such as out-of-fold predictions: the in-sample fit of a multinomial
 model is already the one its own likelihood prefers, so temperature scaling
 returns it nearly unchanged, with \code{T} close to 1, and multinomial
-calibration of the in-sample fit of a multinomial logit linear in the
-covariates returns it unchanged. Check covariate balance on the weighted
+calibration of the in-sample fit of a multinomial logit with an intercept
+returns it unchanged up to the tolerance of the fit. Check covariate balance on the weighted
 sample afterwards, for example with \code{halfmoon::check_balance()}.
 
 A row with a missing score comes back missing and takes no part in the fit.
@@ -334,6 +342,11 @@ Information Processing Systems}, 32.
 Platt, J. (1999). Probabilistic outputs for support vector machines and
 comparisons to regularized likelihood methods. \emph{Advances in Large Margin
 Classifiers}, 61--74.
+
+Van Hoorde, K., Vergouwe, Y., Timmerman, D., Van Huffel, S., Steyerberg,
+E. W., & Van Calster, B. (2014). Assessing calibration of multinomial risk
+prediction models. \emph{Statistics in Medicine}, 33(15), 2585--2596.
+\doi{10.1002/sim.6114}
 
 Zadrozny, B., & Elkan, C. (2002). Transforming classifier scores into
 accurate multiclass probability estimates. \emph{Proceedings of the Eighth ACM

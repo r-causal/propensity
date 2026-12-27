@@ -134,8 +134,8 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'       Divides the log scores of every row by one temperature `T` and maps
 #'       the row back onto the simplex with a softmax, so each calibrated row
 #'       is `softmax(log(p) / T)`. See **Categorical exposures** below.}
-#'     \item{`"multinomial"`}{Multinomial logistic calibration, the Dirichlet
-#'       calibration of Kull et al. (2019). Fits a multinomial logit of
+#'     \item{`"multinomial"`}{Multinomial logistic recalibration on the log
+#'       score ratios (Van Hoorde et al. 2014). Fits a multinomial logit of
 #'       `.exposure` on the log ratios `log(p_k / p_1)` of every level's score
 #'       to the first level's with `nnet::multinom()`, and returns its fitted
 #'       probabilities. Requires the `nnet` package. See **Categorical
@@ -239,16 +239,22 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'
 #' With `method = "multinomial"`, every level after the first has an intercept
 #' and a coefficient on each log ratio, so the calibration can shift and
-#' rescale the scores of each level separately. The model is fit by
+#' rescale the scores of each level separately. It is a constrained form of
+#' the Dirichlet calibration of Kull et al. (2019), which gives every level an
+#' unconstrained coefficient on every level's log score; here each level's
+#' coefficients on the log scores sum to zero, which leaves `K - 1` fewer
+#' parameters for an exposure of `K` levels. The model is fit by
 #' `nnet::multinom()` with at most 1000 iterations and a relative tolerance of
 #' `1e-10`, and a fit that stops at the iteration limit is reported with a
-#' warning of class `propensity_convergence_warning`. Scores are floored at
-#' `1e-12` before their logarithm is taken, as for temperature scaling. The
-#' fitted probabilities do not depend on which level is first, among the
-#' columns or in the exposure, since the log ratios to any level span the same
-#' model. Each level must be taken by at least one unit in the fit, or the
-#' calibration is refused with an error of class
-#' `propensity_categorical_levels_error`.
+#' warning of class `propensity_convergence_warning`. Scores that separate the
+#' exposure levels almost perfectly have no finite fit: the fitted
+#' probabilities round to 0 or 1, and the result is refused with an error of
+#' class `propensity_range_error`. Scores are floored at `1e-12` before their
+#' logarithm is taken, as for temperature scaling. The fitted probabilities do
+#' not depend on which level is first, among the columns or in the exposure,
+#' since the log ratios to any level span the same model. Each level must be
+#' taken by at least one unit in the fit, or the calibration is refused with an
+#' error of class `propensity_categorical_levels_error`.
 #'
 #' With `method = "isoreg"`, each column is fit on its own: the isotonic
 #' regression of the indicator of the column's level on the column's scores,
@@ -257,7 +263,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' column belong to units of other levels, so each column is floored at the
 #' smallest value its step function takes among the units in the fit that
 #' received its level, which is always positive, and each row is then divided
-#' by its sum. Renormalizing drops the guarantee that each level's calibrated
+#' by its sum. A level taken by few units can have a large floor, since its
+#' step function may have few blocks and a high lowest value among those
+#' units, and the floor then lifts that column for every unit. Renormalizing drops the guarantee that each level's calibrated
 #' score is monotone in that level's input score, since a row's sum depends on
 #' its other columns. Unlike `"isoreg"` for a binary exposure, which reads each
 #' unit from the fit for its own exposure group, the matrix method returns a
@@ -272,8 +280,8 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' to, such as out-of-fold predictions: the in-sample fit of a multinomial
 #' model is already the one its own likelihood prefers, so temperature scaling
 #' returns it nearly unchanged, with `T` close to 1, and multinomial
-#' calibration of the in-sample fit of a multinomial logit linear in the
-#' covariates returns it unchanged. Check covariate balance on the weighted
+#' calibration of the in-sample fit of a multinomial logit with an intercept
+#' returns it unchanged up to the tolerance of the fit. Check covariate balance on the weighted
 #' sample afterwards, for example with `halfmoon::check_balance()`.
 #'
 #' A row with a missing score comes back missing and takes no part in the fit.
@@ -326,6 +334,11 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' Platt, J. (1999). Probabilistic outputs for support vector machines and
 #' comparisons to regularized likelihood methods. *Advances in Large Margin
 #' Classifiers*, 61--74.
+#'
+#' Van Hoorde, K., Vergouwe, Y., Timmerman, D., Van Huffel, S., Steyerberg,
+#' E. W., & Van Calster, B. (2014). Assessing calibration of multinomial risk
+#' prediction models. *Statistics in Medicine*, 33(15), 2585--2596.
+#' \doi{10.1002/sim.6114}
 #'
 #' Zadrozny, B., & Elkan, C. (2002). Transforming classifier scores into
 #' accurate multiclass probability estimates. *Proceedings of the Eighth ACM
@@ -435,6 +448,7 @@ ps_calibrate.default <- function(
   check_call_arg(call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_ps_method(.propensity, call = call)
+  check_binary_calibration_method(method, call = call)
   method <- rlang::arg_match(method, error_call = call)
 
   if (rlang::is_missing(.exposure)) {
@@ -970,6 +984,33 @@ ps_calibrate.matrix <- function(
   )
 }
 
+# The matrix methods calibrate a row of scores across the levels of a
+# categorical exposure. Every route that reads one score per observation ends
+# here, a vector, a matrix or data frame of one or two columns for a binary
+# exposure, or a fitted binary model, so the refusal names the binary methods
+# rather than leaving `arg_match()` to list them without saying why.
+check_binary_calibration_method <- function(
+  method,
+  call = rlang::caller_env()
+) {
+  matrix_only <- c("temperature", "multinomial")
+  if (!rlang::is_string(method) || !method %in% matrix_only) {
+    return(invisible(method))
+  }
+
+  abort(
+    c(
+      "Method {.val {method}} calibrates a matrix of scores for a categorical
+       exposure.",
+      x = "{.arg .propensity} is read as one propensity score per
+           observation.",
+      i = "Use {.val logistic} or {.val isoreg} for a binary exposure."
+    ),
+    error_class = "propensity_method_error",
+    call = call
+  )
+}
+
 # A binary exposure is read from one column of scores, or from the second of
 # two. Three or more columns belong to an exposure of as many levels, and
 # reading one of them against a binary exposure, which is what a factor with a
@@ -1100,17 +1141,21 @@ calibration_multinom_control <- function() {
   list(maxit = 1000L, reltol = 1e-10)
 }
 
-# Multinomial calibration (Kull et al. 2019, whose Dirichlet calibration this
-# is; Van Hoorde et al. 2014) fits a multinomial logit of the exposure on the
-# log ratios of every level's score to the first level's, z_k = log p_k -
-# log p_1, and returns the model's fitted probabilities. Each level after the
-# first has an intercept and a coefficient on every log ratio, so unlike
-# temperature scaling it can correct one level's scores running high or low.
+# Multinomial calibration (Van Hoorde et al. 2014) fits a multinomial logit of
+# the exposure on the log ratios of every level's score to the first level's,
+# z_k = log p_k - log p_1, and returns the model's fitted probabilities. Each
+# level after the first has an intercept and a coefficient on every log ratio,
+# so unlike temperature scaling it can correct one level's scores running high
+# or low. It is the Dirichlet calibration of Kull et al. (2019), softmax(W log
+# p + b), restricted to coefficients on the log scores that sum to zero for
+# each level, which is what makes the model a function of the log ratios.
 # The fitted probabilities do not depend on which level the ratios are taken
 # to: the log ratios to any other level are an invertible linear map of these,
 # with the intercept, and span the same model. Scores that are already the
-# in-sample fit of a multinomial logit come back unchanged for the same reason,
-# since the model they came from is the one the calibration fits.
+# in-sample fit of a multinomial logit with an intercept come back unchanged,
+# up to the tolerance of the fit, for the same reason: their log ratios lie in
+# the span the calibration searches, and they are its maximum likelihood fit
+# over a larger model.
 calibrate_matrix_multinomial <- function(
   scores,
   .exposure,
@@ -1139,7 +1184,11 @@ calibrate_matrix_multinomial <- function(
     data = fit_data,
     trace = FALSE,
     maxit = control$maxit,
-    reltol = control$reltol
+    reltol = control$reltol,
+    # `nnet::multinom()` refuses more than 1000 weights by default, and a model
+    # of K levels on an intercept and K - 1 log ratios has K + 1 weights per
+    # level, counting the bias nnet adds, which passes 1000 at 32 levels.
+    MaxNWts = max(1000L, (nlevels(.exposure) + 1L) * nlevels(.exposure))
   )
 
   if (!identical(as.integer(fit$convergence), 0L)) {
@@ -1993,23 +2042,39 @@ as.double.ps_calib_matrix <- function(x, ...) {
   as.double(plain_score_matrix(x))
 }
 
+# The coefficients of a three-level multinomial calibration fit on one line,
+# six numbers in all. A fit of more levels has (K - 1) x K of them, too many to
+# read in a header, so it reports their dimensions, and `ps_calib_meta()` holds
+# the matrix.
+calib_coefficient_text <- function(coefficients) {
+  if (nrow(coefficients) > 2) {
+    return(sprintf(
+      "; coef[%d x %d]",
+      nrow(coefficients),
+      ncol(coefficients)
+    ))
+  }
+
+  paste0(
+    "; coef ",
+    paste0(
+      rownames(coefficients),
+      "=(",
+      apply(coefficients, 1, function(row) {
+        paste(vapply(row, format, "", digits = 3), collapse = ", ")
+      }),
+      ")",
+      collapse = ", "
+    )
+  )
+}
+
 # The fitted parameters a method reports in the header, after its name.
 calib_matrix_parameter_text <- function(meta) {
   switch(
     meta$method,
     temperature = paste0("; T=", format(meta$temperature, digits = 3)),
-    multinomial = paste0(
-      "; coef ",
-      paste0(
-        rownames(meta$coefficients),
-        "=(",
-        apply(meta$coefficients, 1, function(row) {
-          paste(vapply(row, format, "", digits = 3), collapse = ", ")
-        }),
-        ")",
-        collapse = ", "
-      )
-    ),
+    multinomial = calib_coefficient_text(meta$coefficients),
     isoreg = paste0(
       "; floors ",
       paste0(

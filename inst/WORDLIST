@@ -12,6 +12,7 @@ Branson
 Brumback
 CMD
 CRC
+Calster
 Codecov
 Crump
 Cui
@@ -35,8 +36,10 @@ Hajage
 Hajek
 Hernán
 Hirano
+Hoorde
 Hotz
 Hudgens
+Huffel
 IPTW
 IPW
 Imbens
@@ -71,11 +74,14 @@ Rosenbaum
 SIGKDD
 Shu
 Stefanski
+Steyerberg
 Subassignment
 Tidiers
+Timmerman
 Toh
 Unstabilized
 VanderWeele
+Vergouwe
 Wal
 Wasserman
 WeightIt
@@ -138,6 +144,7 @@ randomised
 rebuilder
 recalibrate
 recalibrates
+recalibration
 recentered
 recentering
 redescend
