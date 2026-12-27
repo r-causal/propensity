@@ -67,9 +67,9 @@ with \code{estimates} holding the counterfactual mean at each exposure level
 followed by the contrasts. The accessors that work on an \code{\link[=ipw]{ipw()}} result,
 such as \code{coef()}, \code{vcov()}, \code{confint()}, \code{tidy()}, and \code{glance()}, work on
 it too, and \code{\link[=pool_ipw]{pool_ipw()}} pools a list of \code{aipw()} results into an
-\code{aipw_pooled} result. \code{\link[=augment.aipw]{augment()}} reports the propensity score, the
-tilt, the arm weight, and the outcome model's predictions under each
-exposure level for every unit.
+\code{aipw_pooled} result. \code{\link[=augment.aipw]{augment()}} reports the propensity
+score, the tilt, the arm weight, and the outcome model's predictions under
+each exposure level for every unit.
 }
 \description{
 \code{aipw()} is a bring-your-own-model augmented inverse probability weighted
@@ -123,13 +123,13 @@ balancing-weight estimators of Mao, Li, and Greene (2019).
 
 The arm weights are the weights \code{\link[=wt_ate]{wt_ate()}}, \code{\link[=wt_att]{wt_att()}}, \code{\link[=wt_atu]{wt_atu()}},
 \code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_atm]{wt_atm()}}, and \code{\link[=wt_entropy]{wt_entropy()}} build, split by exposure level.
-Each of the two terms is divided by the sum of its own weights rather than
-by the sample size, so each is a weighted mean (the Hajek form). For the
+Each of the two terms is divided by the sum of its own weights rather than by
+the sample size, so each is a weighted mean (the Hajek form). For the
 \code{"ate"}, the augmented estimator Lunceford and Davidian (2004) study divides
 by the sample size instead; the two can differ in a given sample but agree
-asymptotically when either model is correctly specified. The means are reported with their contrasts: the risk difference and both log
-ratios for a binary outcome, and the difference in means for a continuous
-one.
+asymptotically when either model is correctly specified. The means are
+reported with their contrasts: the risk difference and both log ratios for a
+binary outcome, and the difference in means for a continuous one.
 \code{\link[=augment.aipw]{augment()}} reports \eqn{e_i}, \eqn{h_i}, the arm weight,
 and both predictions for every unit, from which the means can be rebuilt.
 
@@ -160,13 +160,13 @@ model:\tabular{lll}{
 The target population of the \code{"ato"}, \code{"atm"}, and \code{"entropy"} is itself
 defined by the propensity score, so their robustness is weaker. With a
 correct propensity score model the estimate is consistent for the estimand.
-With only the outcome model correct, the residual term converges to zero,
-and the estimate converges to the effect averaged over the tilt of the
-fitted propensity scores: a well-defined population, but the one the
-misspecified model defines rather than the overlap, matching, or entropy
-population itself (Mao, Li, and Greene, 2019). The \code{"att"} and \code{"atu"} escape this because their sample form
-tilts by the observed exposure, which does not depend on the propensity
-score model.
+With only the outcome model correct, the residual term converges to zero, and
+the estimate converges to the effect averaged over the tilt of the fitted
+propensity scores: a well-defined population, but the one the misspecified
+model defines rather than the overlap, matching, or entropy population itself
+(Mao, Li, and Greene, 2019). The \code{"att"} and \code{"atu"} escape this because
+their sample form tilts by the observed exposure, which does not depend on
+the propensity score model.
 
 Kang and Schafer (2007) show that double robustness offers no protection
 when both models are misspecified, and that an augmented estimate with some
@@ -203,23 +203,28 @@ outcome model enters:\tabular{lll}{
 
 \section{Standard errors}{
 The standard errors come from the empirical sandwich variance of the stacked
-estimating equations, which deli solves together: the score equations of
-both models and the estimating equations of the augmented means and the
-contrasts. There is no \code{se_method} argument; M-estimation is the only
-method. The propensity score model's score equation uses the link the model
-was fit with: logit, probit, or cloglog. The tilt and the arm weights are recomputed from the
-propensity score model's coefficients in every evaluation, so the variance
-accounts for the estimated target population as well as the estimated
-weights. The \code{"atm"} tilt \eqn{\min(e, 1 - e)} is not differentiable at a
-propensity score of 0.5; as in \code{\link[=ipw]{ipw()}}, deli's central finite difference
-straddles the kink there and averages the one-sided slopes, which matters
-only when many observations sit at exactly 0.5.
+estimating equations, which deli solves together: the score equations of both
+models and the estimating equations of the augmented means and the contrasts.
+There is no \code{se_method} argument; M-estimation is the only method. The
+propensity score model's score equation uses the link the model was fit with:
+logit, probit, or cloglog. The tilt and the arm weights are recomputed from
+the propensity score model's coefficients in every evaluation, so the
+variance accounts for the estimated target population as well as the
+estimated weights. The \code{"atm"} tilt \eqn{\min(e, 1 - e)} is not
+differentiable at a propensity score of 0.5; as in \code{\link[=ipw]{ipw()}}, deli's central
+finite difference straddles the kink there and averages the one-sided slopes,
+which matters only when many observations sit at exactly 0.5.
 
 The conditional reading reports the outcome model's coefficients with the
 block of the same variance that belongs to them. The outcome model is fit
 without weights, so its score equations do not involve the propensity score
 model's coefficients, and that block is the outcome model's own robust
-(HC0) sandwich variance. It carries no uncertainty from the propensity score
+sandwich variance. With a canonical link (the identity link for a gaussian
+model, the logit link for a binomial or quasibinomial one), it equals the HC0
+estimator that \code{sandwich::vcovHC(outcome_mod, type = "HC0")} computes. With
+another link the two differ: the block's bread is the derivative of the score
+equations, the observed information, where HC0 uses the expected information.
+Under every link, the block carries no uncertainty from the propensity score
 model; the augmented effects of the marginal reading do.
 }
 
@@ -258,11 +263,11 @@ as different samples or the same rows in a different order, error with class
 \code{propensity_aipw_rows_mismatch_error}. The usual cause is a missing outcome:
 the outcome model drops that row, and the propensity score model keeps it.
 Models that read a variable they share as two types, such as a number in one
-and a factor in the other, error with the same class. A propensity score model fit with an offset errors with class
-\code{propensity_ipw_offset_error}. An outcome model whose data can no longer be
-reached errors with class \code{propensity_ipw_data_error}. A \code{.data} whose rows
-are not the ones the models were fit to errors with class
-\code{propensity_aipw_data_mismatch_error}. An
+and a factor in the other, error with the same class. A propensity score
+model fit with an offset errors with class \code{propensity_ipw_offset_error}. An
+outcome model whose data can no longer be reached errors with class
+\code{propensity_ipw_data_error}. A \code{.data} whose rows are not the ones the models
+were fit to errors with class \code{propensity_aipw_data_mismatch_error}. An
 \code{estimand} that names none of the supported estimands errors with class
 \code{propensity_aipw_estimand_error}, and a \code{conf_level} that is not a single
 number strictly between 0 and 1 with class
@@ -272,13 +277,15 @@ number strictly between 0 and 1 with class
 \section{Undefined ratios}{
 
 An augmented risk adds a weighted mean of the outcome model's residuals to
-its mean prediction, and the sum is not bounded to (0, 1). A risk at or
-below 0 leaves both the log risk ratio and the log odds ratio built from it
-undefined, and a risk at or above 1 leaves the log odds ratio undefined.
-The undefined rows are then reported with a missing estimate and standard
-error, the means and the risk difference are
-reported as usual, and a warning of class
-\code{propensity_aipw_contrast_warning} says which ratios are missing and why.
+its mean prediction, and the sum is not bounded to (0, 1). A risk at or below
+0 leaves both the log risk ratio and the log odds ratio built from it
+undefined, and a risk at or above 1 leaves the log odds ratio undefined. A
+risk within \code{4 * n * .Machine$double.eps} of 0 or 1, for \code{n} observations,
+counts as on that bound, since rounding error alone can account for a
+distance that small. The undefined rows are then reported with a missing
+estimate and standard error, the means and the risk difference are reported
+as usual, and a warning of class \code{propensity_aipw_contrast_warning} says
+which ratios are missing and why.
 }
 
 \examples{

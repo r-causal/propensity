@@ -3,9 +3,12 @@
 ## New features
 
 * New `aipw()` method for a fitted binary propensity score model: an augmented
-  inverse probability weighted, doubly robust estimator that takes an outcome
-  model fit without weights and builds the weights from the propensity score
-  model itself.
+  inverse probability weighted estimator that takes an outcome model fit
+  without weights and builds the weights from the propensity score model
+  itself. It is doubly robust for the `"ate"`, `"att"`, and `"atu"`. For the
+  `"ato"`, `"atm"`, and `"entropy"`, it is consistent for the estimand when
+  the propensity score model is correctly specified and, when only the outcome
+  model is, for the population the fitted propensity score model defines.
   * It estimates the `"ate"`, `"att"`, `"atu"`, `"ato"`, `"atm"`, and
     `"entropy"`, the last three as the augmented balancing-weight estimators of
     Mao, Li, and Greene (2019), and the `"att"` and `"atu"` in their sample
