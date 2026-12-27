@@ -219,6 +219,7 @@ test_that("the default stabilizer seed reads sampling weights when given", {
 })
 
 test_that("the categorical ATE stabilizer is the sampling-weighted share", {
+  skip_if_not_installed("nnet")
   ps <- stats::predict(sampling_multinom(), type = "probs")
   zm <- sampling_data$zm
   s <- sampling_data$s
@@ -336,6 +337,7 @@ test_that("the tilted estimands are the balancing weights times s", {
     )
   }
 
+  skip_if_not_installed("nnet")
   ps <- stats::predict(sampling_multinom(), type = "probs")
   zm <- sampling_data$zm
   expect_equal(
@@ -393,6 +395,7 @@ test_that("sampling weights of one give the weights built without them", {
     without_sampling_flag(without)
   )
 
+  skip_if_not_installed("nnet")
   ps <- stats::predict(
     sampling_multinom(weights = rep(1, nrow(sampling_data))),
     type = "probs"
@@ -428,6 +431,7 @@ test_that("constant sampling weights scale the weights by that constant", {
     tolerance = 1e-12
   )
 
+  skip_if_not_installed("nnet")
   ps <- stats::predict(
     sampling_multinom(weights = rep(1, nrow(sampling_data))),
     type = "probs"
@@ -524,6 +528,173 @@ test_that("every route to the weights accepts sampling weights", {
   expect_true(is_ps_calibrated(wt_ate(calibrated, z, .sampling_weights = s)))
 })
 
+# A smaller sample for the route table, kept at file level because
+# `ps_refit()` refits a model from its own call, which names the data it was fit
+# to.
+sampling_route_data <- sampling_data[seq_len(150), ]
+
+# A trimmed score that was not refit warns at every weight function it reaches,
+# which is true of the fixture and beside the point of the table.
+muffle_no_refit <- function(expr) {
+  withCallingHandlers(
+    expr,
+    propensity_no_refit_warning = function(cnd) {
+      invokeRestart("muffleWarning")
+    }
+  )
+}
+
+# Every route into every weight function, read with and without sampling
+# weights. Each route is a list of the arguments a weight function is called
+# with, so a route that forwards nothing would hand the numeric method weights
+# built for the sample alone, and the product would not hold.
+sampling_routes <- function() {
+  d <- sampling_route_data
+  s <- d$s
+  fit <- stats::glm(
+    z ~ x1 + x2 + x3,
+    data = sampling_route_data,
+    weights = s,
+    family = stats::quasibinomial()
+  )
+  e <- unname(fitted(fit))
+  z <- d$z
+
+  binary <- list(
+    numeric = list(e, z),
+    glm = list(fit),
+    data_frame = list(data.frame(control = 1 - e, treated = e), z),
+    modified_column = list(
+      data.frame(
+        control = 1 - e,
+        treated = ps_trunc(e, lower = 0.1, upper = 0.9)
+      ),
+      z
+    ),
+    ps_trim_refit = list(
+      ps_refit(ps_trim(fit, lower = 0.1, upper = 0.9), fit),
+      z
+    ),
+    ps_trim = list(ps_trim(e, lower = 0.1, upper = 0.9), z),
+    ps_trunc = list(ps_trunc(e, lower = 0.1, upper = 0.9), z),
+    ps_calib = list(ps_calibrate(e, z, smooth = FALSE), z)
+  )
+
+  categorical <- list()
+  if (rlang::is_installed("nnet")) {
+    mfit <- nnet::multinom(
+      zm ~ x1 + x2 + x3,
+      data = sampling_route_data,
+      weights = s,
+      trace = FALSE
+    )
+    ps <- stats::predict(mfit, type = "probs")
+    zm <- d$zm
+    categorical <- list(
+      numeric = list(ps, zm),
+      multinom = list(mfit),
+      data_frame = list(as.data.frame(ps), zm),
+      ps_trim_matrix = list(
+        ps_trim(ps, .exposure = zm, method = "ps", lower = 0.05),
+        zm
+      ),
+      ps_trunc_matrix = list(
+        ps_trunc(ps, .exposure = zm, method = "ps", lower = 0.05),
+        zm
+      )
+    )
+  }
+
+  list(s = s, binary = binary, categorical = categorical)
+}
+
+test_that("every route of every weight function multiplies by s", {
+  routes <- sampling_routes()
+  s <- routes$s
+
+  # The ATE and censoring weights unstabilized, which have no population
+  # quantity of their own, so the product is exactly the weights times s.
+  binary_fns <- list(
+    wt_ate = function(...) wt_ate(..., stabilize = FALSE),
+    wt_att = wt_att,
+    wt_atu = wt_atu,
+    wt_atc = wt_atc,
+    wt_atm = wt_atm,
+    wt_ato = wt_ato,
+    wt_entropy = wt_entropy,
+    wt_cens = function(...) wt_cens(..., stabilize = FALSE)
+  )
+
+  check_route <- function(fn, args, label) {
+    without <- muffle_no_refit(rlang::exec(fn, !!!args))
+    with_s <- muffle_no_refit(rlang::exec(fn, !!!args, .sampling_weights = s))
+    expect_equal(
+      as.numeric(with_s),
+      as.numeric(without) * s,
+      tolerance = 1e-12,
+      ignore_attr = "names",
+      label = label
+    )
+    expect_true(is_sampling_weighted(with_s), label = label)
+    expect_false(is_sampling_weighted(without), label = label)
+    expect_identical(estimand(with_s), estimand(without), label = label)
+  }
+
+  for (route in names(routes$binary)) {
+    for (fn in names(binary_fns)) {
+      check_route(
+        binary_fns[[fn]],
+        routes$binary[[route]],
+        paste(fn, "on the binary", route, "route")
+      )
+    }
+  }
+
+  skip_if_not_installed("nnet")
+
+  categorical_fns <- list(
+    wt_ate = function(...) wt_ate(..., stabilize = FALSE),
+    wt_att = function(...) wt_att(..., .focal_level = "b"),
+    wt_atu = function(...) wt_atu(..., .focal_level = "b"),
+    wt_atc = function(...) wt_atc(..., .focal_level = "b"),
+    wt_atm = wt_atm,
+    wt_ato = wt_ato,
+    wt_entropy = wt_entropy
+  )
+
+  for (route in names(routes$categorical)) {
+    for (fn in names(categorical_fns)) {
+      check_route(
+        categorical_fns[[fn]],
+        routes$categorical[[route]],
+        paste(fn, "on the categorical", route, "route")
+      )
+    }
+  }
+})
+
+test_that("a stabilization score is used as given with sampling weights", {
+  e <- c(0.3, 0.6, 0.4, 0.7)
+  z <- c(1, 0, 0, 1)
+  s <- c(2, 1, 0.5, 3)
+  score <- c(0.4, 0.8, 0.6, 0.5)
+
+  w <- wt_ate(
+    e,
+    z,
+    stabilize = TRUE,
+    stabilization_score = score,
+    .sampling_weights = s
+  )
+  expect_equal(
+    as.numeric(w),
+    s * score * (z / e + (1 - z) / (1 - e))
+  )
+  expect_identical(stabilization_score(w), score)
+  expect_true(is_stabilized(w))
+  expect_true(is_sampling_weighted(w))
+})
+
 test_that("zero sampling weights are allowed and give zero weights", {
   e <- fitted(sampling_glm())
   z <- sampling_data$z
@@ -607,20 +778,59 @@ test_that("sampling weights are validated", {
   )
 })
 
+test_that("sampling weights held only by units with no exposure are refused", {
+  e <- c(0.3, 0.6, 0.4, 0.7)
+  z <- c(1, 0, NA, 1)
+  s <- c(0, 0, 5, 0)
+
+  # Every share a stabilized weight reads would be 0 / 0, so the weights would
+  # describe no population whether or not they are stabilized.
+  expect_propensity_error(
+    wt_ate(e, z, stabilize = TRUE, .sampling_weights = s)
+  )
+  for (fn in sampling_binary_fns) {
+    expect_error(
+      fn(e, z, .sampling_weights = s),
+      class = "propensity_sampling_weights_error"
+    )
+  }
+
+  lv <- factor(c("a", "b", NA, "c"), levels = c("a", "b", "c"))
+  ps <- matrix(
+    c(0.2, 0.5, 0.3, 0.3, 0.3, 0.4, 0.4, 0.4, 0.2, 0.5, 0.2, 0.3),
+    ncol = 3,
+    byrow = TRUE,
+    dimnames = list(NULL, c("a", "b", "c"))
+  )
+  expect_error(
+    wt_ate(ps, lv, stabilize = TRUE, .sampling_weights = s),
+    class = "propensity_sampling_weights_error"
+  )
+})
+
 test_that("a sampling weight refusal names the function the user called", {
   e <- c(0.3, 0.6, 0.4, 0.7)
   z <- c(1, 0, 0, 1)
 
   expect_identical(
-    condition_call_name(wt_att(e, z, .sampling_weights = c(1, -1, 1, 1))),
+    condition_call_name(
+      wt_att(e, z, .sampling_weights = c(1, -1, 1, 1)),
+      classes = "propensity_sampling_weights_error"
+    ),
     "wt_att"
   )
   expect_identical(
-    condition_call_name(wt_cens(e, z, .sampling_weights = c(1, 1))),
+    condition_call_name(
+      wt_cens(e, z, .sampling_weights = c(1, 1)),
+      classes = "propensity_sampling_weights_error"
+    ),
     "wt_cens"
   )
   expect_identical(
-    condition_call_name(wt_ate(sampling_glm(), .sampling_weights = 1)),
+    condition_call_name(
+      wt_ate(sampling_glm(), .sampling_weights = 1),
+      classes = "propensity_sampling_weights_error"
+    ),
     "wt_ate"
   )
 })
@@ -750,6 +960,19 @@ test_that("a numerator model may be unweighted or weighted by s", {
   expect_error(
     wt_ate(fit, stabilize = num_other, .sampling_weights = s),
     class = "propensity_numerator_error"
+  )
+
+  # A numerator model fit to other rows is reported as the wrong length before
+  # its case weights are read against the sampling weights.
+  num_short <- stats::glm(
+    z ~ x2,
+    data = data[1:200, ],
+    weights = w_fit,
+    family = stats::quasibinomial()
+  )
+  expect_error(
+    wt_ate(fit, stabilize = num_short, .sampling_weights = s),
+    class = "propensity_length_error"
   )
 
   # Without sampling weights a weighted numerator model is refused as before.
