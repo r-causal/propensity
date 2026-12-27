@@ -1,0 +1,107 @@
+# a stratum whose units all have sampling weight zero is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_by_levels_error>
+      Error in `ipw()`:
+      ! `.by` must name a modifier whose subgroups each hold every exposure level.
+      x "g = high" holds no unit of positive sampling weight with "z" set to "1".
+      i An effect within a subgroup contrasts the exposure levels inside it, so a subgroup missing one of them has no contrast to report there.
+      i Use a coarser modifier, one whose subgroups each hold every exposure level. Refitting either model does not help: the data hold no comparison there.
+
+# a .data whose rows the sampling weights do not cover is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_data_error>
+      Error in `ipw()`:
+      ! The case weights of `wt_mod` must cover the rows of `.data`.
+      x `wt_mod` was fit with 500 case weights, read as sampling weights, and `.data` has 495 rows.
+      i Supply the data the models were fit to, or omit `.data`.
+
+# outcome weights built without the sampling weights are diagnosed
+
+    Code
+      expr
+    Condition <propensity_ipw_weights_mismatch_error>
+      Error in `ipw()`:
+      ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
+      i The estimand or the focal level the weights were built for may differ from the ones `ipw()` resolved.
+      i `wt_mod` was fit with case weights, which `ipw()` reads as sampling weights, but the weights supplied to `outcome_mod` are the balancing weights without them. Pass the same sampling weights to the weight function through `.sampling_weights`, which multiplies them in.
+      i A non-default `.focal_level` or `.reference_level` in the weights is one cause: `ipw()` treats the second sorted level of a binary exposure as focal.
+      i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
+      i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
+      i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
+
+# sampling-weighted outcome weights on an unweighted model are diagnosed
+
+    Code
+      expr
+    Condition <propensity_ipw_weights_mismatch_error>
+      Error in `ipw()`:
+      ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
+      i The estimand or the focal level the weights were built for may differ from the ones `ipw()` resolved.
+      i The weights supplied to `outcome_mod` carry sampling weights, but `wt_mod` was fit without case weights, and `ipw()` reads the sampling weights off the propensity score model. Fit the propensity score model with the sampling weights as case weights, as in `glm(..., weights = s)`, and build the weights from that fit.
+      i A non-default `.focal_level` or `.reference_level` in the weights is one cause: `ipw()` treats the second sorted level of a binary exposure as focal.
+      i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
+      i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
+      i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
+
+# sampling weights proportional to the model's case weights are diagnosed
+
+    Code
+      expr
+    Condition <propensity_ipw_weights_mismatch_error>
+      Error in `ipw()`:
+      ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
+      i The estimand or the focal level the weights were built for may differ from the ones `ipw()` resolved.
+      i The weights supplied to `outcome_mod` are a constant multiple of the ones rebuilt here. Sampling weights proportional to the case weights of `wt_mod` are one cause: `ipw()` reads the case weights themselves as the sampling weights, so pass the same vector to the model and to `.sampling_weights`.
+      i A non-default `.focal_level` or `.reference_level` in the weights is one cause: `ipw()` treats the second sorted level of a binary exposure as focal.
+      i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
+      i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
+      i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
+
+# a numerator model fit with other case weights is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! A numerator model must be fit with the case weights of the propensity score model.
+      x `stabilize` was fit with case weights that differ from those of `wt_mod`.
+      i `ipw()` reads the case weights of `wt_mod` as sampling weights and multiplies every estimating function by them, the numerator model's score among them.
+      i Refit `stabilize` with `weights` set to the sampling weights `wt_mod` was fit with, and rebuild the weights from it.
+
+# an unweighted numerator model of a weighted fit is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! A numerator model must be fit with the case weights of the propensity score model.
+      x `stabilize` was fit without case weights.
+      i `ipw()` reads the case weights of `wt_mod` as sampling weights and multiplies every estimating function by them, the numerator model's score among them.
+      i Refit `stabilize` with `weights` set to the sampling weights `wt_mod` was fit with, and rebuild the weights from it.
+
+# linearization and robust errors refuse a weighted propensity model
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "linearization" standard errors for a propensity score model fit with case weights.
+      x `wt_mod` was fit with non-unit `weights`.
+      i `ipw()` reads the case weights of a propensity score model as sampling weights, and only `se_method = "mestimation"` carries them into the variance.
+      i Use `se_method = "mestimation"`.
+
+# linearization refuses a weighted propensity model without sampling weights
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "robust" standard errors for a propensity score model fit with case weights.
+      x `wt_mod` was fit with non-unit `weights`.
+      i `ipw()` reads the case weights of a propensity score model as sampling weights, and only `se_method = "mestimation"` carries them into the variance.
+      i Use `se_method = "mestimation"`.
+

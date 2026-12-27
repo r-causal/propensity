@@ -890,6 +890,13 @@ sampling weights on their own: a binomial model's weights can count trials,
 and weights built without \code{.sampling_weights} are built for the sample as
 before.
 
+\code{\link[=ipw]{ipw()}} does read them, for a binary or categorical exposure: it takes the
+case weights of the propensity score model as the sampling weights and
+holds the outcome model's weights to the weights it rebuilds times them, so
+a model headed there has to be fit with the vector passed to
+\code{.sampling_weights} itself rather than a multiple of it. See \strong{Sampling
+weights} in \code{\link[=ipw]{ipw()}}.
+
 The modifiers of the propensity scores take no sampling weights. The bounds
 \code{\link[=ps_trim]{ps_trim()}} and \code{\link[=ps_trunc]{ps_trunc()}} compute from quantiles or from an adaptive rule,
 and the calibration \code{\link[=ps_calibrate]{ps_calibrate()}} fits, are read in the sample, and

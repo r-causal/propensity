@@ -324,6 +324,13 @@
 #' and weights built without `.sampling_weights` are built for the sample as
 #' before.
 #'
+#' [ipw()] does read them, for a binary or categorical exposure: it takes the
+#' case weights of the propensity score model as the sampling weights and
+#' holds the outcome model's weights to the weights it rebuilds times them, so
+#' a model headed there has to be fit with the vector passed to
+#' `.sampling_weights` itself rather than a multiple of it. See **Sampling
+#' weights** in [ipw()].
+#'
 #' The modifiers of the propensity scores take no sampling weights. The bounds
 #' [ps_trim()] and [ps_trunc()] compute from quantiles or from an adaptive rule,
 #' and the calibration [ps_calibrate()] fits, are read in the sample, and

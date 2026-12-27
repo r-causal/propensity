@@ -499,7 +499,9 @@ ipw_init_binary <- function(spec, call = rlang::caller_env()) {
     # stabilizer estimates the one marginal proportion instead.
     model <- spec$stab$model
     stab_block <- if (is.null(model)) {
-      c(stab_pi = ipw_default_stab_seed(spec$exposure))
+      c(
+        stab_pi = ipw_default_stab_seed(spec$exposure, spec$sampling_weights)
+      )
     } else {
       stats::setNames(model$coefs, paste0("stab_", colnames(model$X)))
     }
@@ -513,8 +515,13 @@ ipw_init_binary <- function(spec, call = rlang::caller_env()) {
   pred0 <- inv_out(as.vector(spec$outcome$X_counterfactual$X0 %*% beta))
   # Seed the marginal means at the tilt-standardized weighted mean so the init
   # is the exact root of the standardized mu rows. ate keeps the ordinary mean
-  # so its seed, and therefore its solve, is unchanged.
-  h <- ipw_binary_seed_tilt(spec, call = call)
+  # so its seed, and therefore its solve, is unchanged. Sampling weights
+  # multiply the tilt, which makes each mean the one in the population the
+  # sample stands for.
+  h <- ipw_population_weight(
+    ipw_binary_seed_tilt(spec, call = call),
+    spec$sampling_weights
+  )
   if (is.null(h)) {
     mu1 <- mean(pred1)
     mu0 <- mean(pred0)
@@ -588,6 +595,18 @@ ipw_name_categorical_ps <- function(spec) {
   stats::setNames(spec$ps$coefs, nm)
 }
 
+# The marginal level shares the default categorical stabilizer estimates, in
+# the column order of the reference-first indicator matrix. With sampling
+# weights each share is the sampling weight its level holds over the sampling
+# weight of every unit, which is the share `wt_ate()` builds the weights with.
+ipw_categorical_stab_seed <- function(exposure, weights = NULL) {
+  if (is.null(weights)) {
+    return(colMeans(exposure))
+  }
+
+  colSums(exposure * weights) / sum(weights)
+}
+
 ipw_init_categorical <- function(spec, call = rlang::caller_env()) {
   ps_block <- ipw_name_categorical_ps(spec)
 
@@ -601,7 +620,7 @@ ipw_init_categorical <- function(spec, call = rlang::caller_env()) {
     # proportions instead.
     model <- spec$stab$model
     stab_block <- if (is.null(model)) {
-      props <- colMeans(spec$exposure)
+      props <- ipw_categorical_stab_seed(spec$exposure, spec$sampling_weights)
       stats::setNames(props[-1], paste0("stab_", levs[-1]))
     } else {
       stats::setNames(
@@ -618,8 +637,12 @@ ipw_init_categorical <- function(spec, call = rlang::caller_env()) {
   k <- spec$ps$k
   # Seed each level's marginal mean at the tilt-standardized weighted mean, the
   # exact root of the standardized mu rows. ate keeps the ordinary mean so its
-  # seed, and therefore its solve, is unchanged.
-  h <- ipw_categorical_seed_tilt(spec, levs)
+  # seed, and therefore its solve, is unchanged. Sampling weights multiply the
+  # tilt, as they do on the binary route.
+  h <- ipw_population_weight(
+    ipw_categorical_seed_tilt(spec, levs),
+    spec$sampling_weights
+  )
   weight_mu <- if (is.null(h)) {
     function(pred) mean(pred)
   } else {
@@ -916,6 +939,10 @@ ipw_psi_binary <- function(
   # effect-modification rows are differences of the stratum contrast parameters
   # and have no domain of their own, so they need none.
   by_reporters <- ipw_by_reporters(by, NULL)
+  # Every unit's estimating functions are multiplied by its sampling weight,
+  # which is `NULL` for a propensity score model fit without them and leaves
+  # every block below as it was written before sampling weights existed.
+  sw <- spec$sampling_weights
 
   function(theta) {
     th_ps <- theta[idx$ps]
@@ -924,12 +951,16 @@ ipw_psi_binary <- function(
     th_mu <- theta[idx$mu]
     th_con <- theta[idx$contrast]
 
-    ps_rows <- deli::ee_glm(
-      th_ps,
-      X = x_ps,
-      y = z,
-      distribution = "binomial",
-      link = ps_link
+    ps_rows <- ipw_sampled_rows(
+      deli::ee_glm(
+        th_ps,
+        X = x_ps,
+        y = z,
+        distribution = "binomial",
+        link = ps_link,
+        weights = sw
+      ),
+      sw
     )
     e <- inv_ps(as.vector(x_ps %*% th_ps))
 
@@ -940,7 +971,19 @@ ipw_psi_binary <- function(
     h <- if (tilted) ps_tilt_binary(e, estimand) else NULL
     w <- weight_fn(e, z, list(stab_prob = stab_prob, score = score, tilt = h))
 
-    out_rows <- ipw_outcome_rows(th_out, x_out, y, family, out_link, w)
+    # The outcome model was fit with the balancing weights times the sampling
+    # weights, so its coefficients are the root of the score weighted by both.
+    out_rows <- ipw_sampled_rows(
+      ipw_outcome_rows(
+        th_out,
+        x_out,
+        y,
+        family,
+        out_link,
+        ipw_sampling_product(w, sw)
+      ),
+      sw
+    )
 
     # The numerator's own equations: the binomial score its coefficients solve,
     # written over the exposure the weights divide. The default stabilizer
@@ -949,15 +992,19 @@ ipw_psi_binary <- function(
     stab_rows <- if (!length(th_stab)) {
       NULL
     } else if (!is.null(spec$stab$model)) {
-      deli::ee_glm(
-        th_stab,
-        X = spec$stab$model$X,
-        y = z,
-        distribution = "binomial",
-        link = spec$stab$model$link
+      ipw_sampled_rows(
+        deli::ee_glm(
+          th_stab,
+          X = spec$stab$model$X,
+          y = z,
+          distribution = "binomial",
+          link = spec$stab$model$link,
+          weights = sw
+        ),
+        sw
       )
     } else {
-      matrix(z - th_stab[[1]], nrow = 1)
+      ipw_sampling_rows(matrix(z - th_stab[[1]], nrow = 1), sw)
     }
 
     mu1 <- th_mu[[1]]
@@ -971,10 +1018,13 @@ ipw_psi_binary <- function(
     pred0 <- inv_out(as.vector(x0 %*% th_out))
     resid1 <- pred1 - mu1
     resid0 <- pred0 - mu0
-    mu_rows <- if (tilted) {
-      rbind(h * resid1, h * resid0)
-    } else {
+    # Sampling weights multiply the tilt, so the root is the mean in the
+    # population the sample stands for.
+    pw <- ipw_population_weight(h, sw)
+    mu_rows <- if (is.null(pw)) {
       rbind(resid1, resid0)
+    } else {
+      ipw_sampled_rows(rbind(pw * resid1, pw * resid0), sw)
     }
 
     con_rows <- ipw_contrast_rows(
@@ -994,14 +1044,14 @@ ipw_psi_binary <- function(
         preds = list(pred1, pred0),
         reference = 2L,
         comparisons = 1L,
-        tilt = h,
+        tilt = pw,
         indicators = by$indicators,
         forms = by$contrasts,
         th_mu = theta[idx$by_mu],
         th_con = theta[idx$by_contrast],
         reporters = by_reporters
       )
-      by_mu_rows <- by_rows$mu
+      by_mu_rows <- ipw_sampled_rows(by_rows$mu, sw)
       by_con_rows <- by_rows$contrast
     }
 
@@ -1104,6 +1154,9 @@ ipw_psi_categorical <- function(
   by_reporters <- ipw_by_reporters(by, contrast_labels)
   joint <- spec$joint
   joint_reporters <- ipw_joint_reporters(joint)
+  # Every unit's estimating functions are multiplied by its sampling weight, on
+  # the terms the binary route multiplies them.
+  sw <- spec$sampling_weights
 
   function(theta) {
     th_ps <- theta[idx$ps]
@@ -1112,7 +1165,10 @@ ipw_psi_categorical <- function(
     th_mu <- theta[idx$mu]
     th_con <- theta[idx$contrast]
 
-    ps_rows <- deli::ee_mlogit(th_ps, X = x_ps, y = z_ind)
+    ps_rows <- ipw_sampled_rows(
+      deli::ee_mlogit(th_ps, X = x_ps, y = z_ind, weights = sw),
+      sw
+    )
     ps_mat <- ipw_categorical_ps(x_ps, th_ps, k)
 
     stab_probs <- ipw_categorical_stab_probs(stab, th_stab, k)
@@ -1133,7 +1189,17 @@ ipw_psi_categorical <- function(
       )
     )
 
-    out_rows <- ipw_outcome_rows(th_out, x_out, y, family, out_link, w)
+    out_rows <- ipw_sampled_rows(
+      ipw_outcome_rows(
+        th_out,
+        x_out,
+        y,
+        family,
+        out_link,
+        ipw_sampling_product(w, sw)
+      ),
+      sw
+    )
 
     stab_rows <- if (!length(th_stab)) {
       NULL
@@ -1141,13 +1207,19 @@ ipw_psi_categorical <- function(
       # The numerator model's own score, which is the multinomial score the
       # denominator's block solves, written over the numerator's design and the
       # same reference-first indicator matrix.
-      deli::ee_mlogit(th_stab, X = stab$model$X, y = z_ind)
+      ipw_sampled_rows(
+        deli::ee_mlogit(th_stab, X = stab$model$X, y = z_ind, weights = sw),
+        sw
+      )
     } else {
-      do.call(
-        rbind,
-        lapply(seq_len(k - 1), function(j) {
-          matrix(z_ind[, j + 1] - th_stab[[j]], nrow = 1)
-        })
+      ipw_sampling_rows(
+        do.call(
+          rbind,
+          lapply(seq_len(k - 1), function(j) {
+            matrix(z_ind[, j + 1] - th_stab[[j]], nrow = 1)
+          })
+        ),
+        sw
       )
     }
 
@@ -1160,14 +1232,18 @@ ipw_psi_categorical <- function(
       seq_len(k),
       function(j) inv_out(as.vector(x_cf[[j]] %*% th_out))
     )
-    mu_rows <- t(vapply(
-      seq_len(k),
-      function(j) {
-        resid <- preds[[j]] - th_mu[[j]]
-        if (tilted) h * resid else resid
-      },
-      numeric(n)
-    ))
+    pw <- ipw_population_weight(h, sw)
+    mu_rows <- ipw_sampled_rows(
+      t(vapply(
+        seq_len(k),
+        function(j) {
+          resid <- preds[[j]] - th_mu[[j]]
+          if (is.null(pw)) resid else pw * resid
+        },
+        numeric(n)
+      )),
+      sw
+    )
 
     con_rows <- if (!is.null(joint)) {
       ipw_joint_psi_rows(
@@ -1207,14 +1283,14 @@ ipw_psi_categorical <- function(
         preds = preds,
         reference = 1L,
         comparisons = seq_len(k)[-1],
-        tilt = h,
+        tilt = pw,
         indicators = by$indicators,
         forms = by$contrasts,
         th_mu = theta[idx$by_mu],
         th_con = theta[idx$by_contrast],
         reporters = by_reporters
       )
-      by_mu_rows <- by_rows$mu
+      by_mu_rows <- ipw_sampled_rows(by_rows$mu, sw)
       by_con_rows <- by_rows$contrast
     }
 

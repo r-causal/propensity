@@ -123,8 +123,8 @@ ipw_resolve_by <- function(
     ncol = length(levels),
     dimnames = list(NULL, levels)
   )
-  for (s in seq_along(levels)) {
-    indicators[, s] <- as.numeric(values == levels[[s]])
+  for (stratum in seq_along(levels)) {
+    indicators[, stratum] <- as.numeric(values == levels[[stratum]])
   }
 
   check_ipw_by_levels(
@@ -268,12 +268,18 @@ ipw_class_article <- function(x) {
 # `first_identical_design_pair()` reports the first offending pair: every fix is
 # a coarser modifier, after which the check runs again over the new strata.
 # Neither model can be refit to supply a comparison the data do not hold.
+#
+# `sampled` says the units passed are the ones of positive sampling weight,
+# which are the only units the population a sampling-weighted fit describes
+# holds. A stratum whose units at some level all have sampling weight zero is
+# missing that level from the population as surely as one with no such unit.
 check_ipw_by_levels <- function(
   indicators,
   exposure,
   exposure_levels,
   exposure_name,
   labels,
+  sampled = FALSE,
   call = rlang::caller_env()
 ) {
   exposure <- as.character(exposure)
@@ -281,7 +287,9 @@ check_ipw_by_levels <- function(
 
   absent <- lapply(
     seq_along(labels),
-    function(s) setdiff(exposure_levels, exposure[indicators[, s] == 1])
+    function(stratum) {
+      setdiff(exposure_levels, exposure[indicators[, stratum] == 1])
+    }
   )
   incomplete <- lengths(absent) > 0L
 
@@ -292,13 +300,14 @@ check_ipw_by_levels <- function(
   first <- which(incomplete)[[1L]]
   stratum <- labels[[first]]
   missing_levels <- absent[[first]]
+  unit <- if (sampled) "unit of positive sampling weight" else "unit"
 
   abort(
     c(
       "{.arg .by} must name a modifier whose subgroups each hold every \\
       exposure level.",
-      x = "{.val {stratum}} holds no unit with {.val {exposure_name}} set to \\
-      {.val {missing_levels}}.",
+      x = "{.val {stratum}} holds no {unit} with {.val {exposure_name}} set \\
+      to {.val {missing_levels}}.",
       i = "An effect within a subgroup contrasts the exposure levels inside \\
       it, so a subgroup missing one of them has no contrast to report there.",
       i = "Use a coarser modifier, one whose subgroups each hold every \\
@@ -306,6 +315,34 @@ check_ipw_by_levels <- function(
       comparison there."
     ),
     error_class = "propensity_ipw_by_levels_error",
+    call = call
+  )
+}
+
+# The same requirement read over the units of positive sampling weight, for a
+# fit whose propensity score model was fit with sampling weights. A unit of
+# sampling weight zero takes no part in any stratum's mean, so the levels a
+# stratum holds are the ones its other units took.
+check_ipw_by_sampled_levels <- function(
+  by,
+  exposure,
+  exposure_levels,
+  exposure_name,
+  sampling_weights,
+  call = rlang::caller_env()
+) {
+  if (is.null(by) || is.null(sampling_weights)) {
+    return(invisible(TRUE))
+  }
+
+  kept <- sampling_weights > 0
+  check_ipw_by_levels(
+    by$indicators[kept, , drop = FALSE],
+    exposure[kept],
+    exposure_levels,
+    exposure_name,
+    by$labels,
+    sampled = TRUE,
     call = call
   )
 }
@@ -484,11 +521,14 @@ numerator_model_variables <- function(model) {
 
 # The weights one stratum's marginal means standardize over: the estimand's tilt
 # restricted to that stratum. `tilt` is NULL for ate, whose tilt is the constant
-# one, leaving the stratum indicator on its own. The seed and the psi rows both
-# read it from here, because a seed that weighted the predictions differently
-# from the row it seeds would not sit at that row's root.
-ipw_by_stratum_weight <- function(indicators, s, tilt) {
-  if (is.null(tilt)) indicators[, s] else tilt * indicators[, s]
+# one, leaving the stratum indicator on its own. For a sampling-weighted fit it
+# is the tilt times the sampling weights, which is all it takes for the stratum
+# means to be the ones in the population the sample stands for. The seed and
+# the psi rows both read it from here, because a seed that weighted the
+# predictions differently from the row it seeds would not sit at that row's
+# root.
+ipw_by_stratum_weight <- function(indicators, stratum, tilt) {
+  if (is.null(tilt)) indicators[, stratum] else tilt * indicators[, stratum]
 }
 
 # The stratum blocks are written against an exposure of any arity. `preds` is
@@ -537,8 +577,8 @@ ipw_init_by <- function(
   # One mean per exposure level per stratum, stratum-major, so the pair or the
   # tuple belonging to one stratum sits together, which is the order the psi
   # rows and the layout index read them in.
-  mu <- lapply(seq_along(by$labels), function(s) {
-    w <- ipw_by_stratum_weight(by$indicators, s, tilt)
+  mu <- lapply(seq_along(by$labels), function(i) {
+    w <- ipw_by_stratum_weight(by$indicators, i, tilt)
     vapply(preds, function(pred) stats::weighted.mean(pred, w), numeric(1))
   })
 
@@ -547,13 +587,13 @@ ipw_init_by <- function(
     unlist(lapply(by$labels, function(label) paste0(mu_names, "_", label)))
   )
 
-  stratum <- lapply(seq_along(by$labels), function(s) {
-    suffixes <- ipw_by_contrast_suffixes(contrast_labels, by$labels[[s]])
+  stratum <- lapply(seq_along(by$labels), function(i) {
+    suffixes <- ipw_by_contrast_suffixes(contrast_labels, by$labels[[i]])
     unlist(lapply(seq_along(comparisons), function(j) {
       ipw_init_contrasts(
         by$contrasts,
-        mu[[s]][[comparisons[[j]]]],
-        mu[[s]][[reference]],
+        mu[[i]][[comparisons[[j]]]],
+        mu[[i]][[reference]],
         suffix = suffixes[[j]]
       )
     }))
@@ -563,7 +603,9 @@ ipw_init_by <- function(
     suffixes <- ipw_by_contrast_suffixes(contrast_labels, by$em_labels[[m]])
     stats::setNames(
       stratum[[m + 1L]] - stratum[[1L]],
-      unlist(lapply(suffixes, function(s) paste0(by$contrasts, "_", s)))
+      unlist(lapply(suffixes, function(suffix) {
+        paste0(by$contrasts, "_", suffix)
+      }))
     )
   })
 
@@ -623,9 +665,9 @@ ipw_by_psi_rows <- function(
   mu_rows <- matrix(0, nrow = n_levels * n_strata, ncol = n)
   con_rows <- matrix(0, nrow = length(th_con), ncol = n)
 
-  for (s in seq_len(n_strata)) {
-    w <- ipw_by_stratum_weight(indicators, s, tilt)
-    mu_at <- (s - 1L) * n_levels
+  for (stratum in seq_len(n_strata)) {
+    w <- ipw_by_stratum_weight(indicators, stratum, tilt)
+    mu_at <- (stratum - 1L) * n_levels
 
     for (level in seq_len(n_levels)) {
       mu_rows[mu_at + level, ] <- w * (preds[[level]] - th_mu[[mu_at + level]])
@@ -634,10 +676,10 @@ ipw_by_psi_rows <- function(
     for (j in seq_len(n_comparisons)) {
       mu_hi <- th_mu[[mu_at + comparisons[[j]]]]
       mu_lo <- th_mu[[mu_at + reference]]
-      reporter <- reporters[[(s - 1L) * n_comparisons + j]]
+      reporter <- reporters[[(stratum - 1L) * n_comparisons + j]]
 
       for (f in seq_len(n_forms)) {
-        row <- (s - 1L) * block + (j - 1L) * n_forms + f
+        row <- (stratum - 1L) * block + (j - 1L) * n_forms + f
         value <- ipw_contrast_value(
           forms[[f]],
           mu_hi,

@@ -965,13 +965,14 @@
 #' parameterization rather than a permutation of this one. Such a fit is refused
 #' with an error of class `propensity_ipw_numerator_error`, which is also what a
 #' model of a response other than the exposure, or one fit to a different number
-#' of observations, errors with. One fit with case weights errors with class
-#' `propensity_ipw_ps_weights_error`, for the reason a weighted propensity score
-#' model does. [nnet::multinom()] keeps no model frame, so the design its
-#' coefficients were fit over is recovered by re-evaluating the fitting call; a
-#' fit whose call can no longer be evaluated, such as one made inside a function
-#' whose frame is gone, errors with class `propensity_ipw_data_error`, and the
-#' remedy is to supply `.data`, which the numerator's design is rebuilt from.
+#' of observations, errors with. One fit with case weights other than the
+#' propensity score model's errors with class `propensity_ipw_ps_weights_error`,
+#' as **Sampling weights** below describes. [nnet::multinom()] keeps no model
+#' frame, so the design its coefficients were fit over is recovered by
+#' re-evaluating the fitting call; a fit whose call can no longer be evaluated,
+#' such as one made inside a function whose frame is gone, errors with class
+#' `propensity_ipw_data_error`, and the remedy is to supply `.data`, which the
+#' numerator's design is rebuilt from.
 #'
 #' A categorical exposure reports M-estimation standard errors alone, so a
 #' multinomial numerator model meets neither of the other two methods. The
@@ -1239,6 +1240,69 @@
 #' of results rather than a result, and what says its standard errors are the
 #' diagnostic ones is the method it records, `se_method = "robust"`.
 #'
+#' # Sampling weights
+#'
+#' Sampling (survey) weights reach `ipw()` through the propensity score model.
+#' Fit that model with the sampling weights as its case weights, as in
+#' `glm(z ~ x, family = quasibinomial(), weights = s)` or
+#' `nnet::multinom(z ~ x, weights = s)`; pass the same vector to the weight
+#' function as `.sampling_weights`, which returns the balancing weights times
+#' the sampling weights; and fit the outcome model with the weights it returns.
+#' `ipw()` reads the sampling weights back off the propensity score model as its
+#' prior weights, and holds the outcome model's weights to the weights it
+#' rebuilds from that model times them. A propensity score model whose prior
+#' weights are all one is read as one fit without sampling weights.
+#'
+#' Weights that do not match error with class
+#' `propensity_ipw_weights_mismatch_error`, and the message says which of three
+#' common slips it looks like: weights built without `.sampling_weights` from a
+#' model fit with case weights, weights built with sampling weights proportional
+#' to the model's case weights rather than equal to them, which the weight
+#' functions accept but `ipw()` cannot read back, and weights built with
+#' `.sampling_weights` from a propensity score model fit without them.
+#'
+#' Sampling weights are supported with `se_method = "mestimation"` for a binary
+#' exposure, whose propensity score model is a [stats::glm()], and for a
+#' categorical exposure, whose propensity score model is a [nnet::multinom()].
+#' Every estimating function of a unit is multiplied by its sampling weight: the
+#' propensity score model's score, the stabilizer, a numerator model's score,
+#' the outcome model's weighted score, and the marginal means, including the
+#' means within each stratum of `.by`. Each quantity is then estimated in the
+#' population the sample stands for. The default stabilizer is the
+#' sampling-weighted share of each exposure level, as it is in [wt_ate()], and
+#' the marginal means standardize the counterfactual predictions over the
+#' sampling-weighted sample. A unit of sampling weight zero contributes nothing
+#' to either side of the sandwich. Multiplying the sampling weights by a
+#' constant leaves the estimates and the standard errors unchanged. The
+#' estimates and standard errors agree with the ones WeightIt reports for
+#' weights fit with `s.weights`, through `lm_weightit()` or `glm_weightit()`
+#' with `vcov = "asympt"`.
+#'
+#' The sandwich treats the sampling weights as fixed and known, which is the
+#' pseudo-likelihood reading of a weighted sample. It does not account for the
+#' strata, clusters, or finite-population corrections of a survey design; the
+#' survey package is the tool for a design-based variance.
+#'
+#' A numerator model given to [wt_ate()]'s `stabilize` must be fit with the
+#' same case weights as the propensity score model, value for value. One fit
+#' without them, or with other case weights, proportional ones included, errors
+#' with class `propensity_ipw_ps_weights_error`. A stratum of `.by` whose units
+#' at some exposure level all have sampling weight zero holds no such unit in
+#' the population the fit describes, and errors with class
+#' `propensity_ipw_by_levels_error`. With `.data`, the sampling weights are
+#' read over the rows the propensity score model analyzed, padded under
+#' `na.action = na.exclude` the way its scores are, and restricted to the rows
+#' of `.data` the models were fit to; case weights that cover other rows error
+#' with class `propensity_ipw_data_error`.
+#'
+#' `se_method = "linearization"` and `se_method = "robust"` refuse a propensity
+#' score model fit with case weights, with an error of class
+#' `propensity_ipw_ps_weights_error`: the linearization's influence functions
+#' are the unweighted ones, and the diagnostic reads the weights as known
+#' constants. A continuous exposure's propensity score model fit with case
+#' weights is refused with the same class for now, and so are the treatment
+#' models of a joint exposure.
+#'
 #' # Multiple imputation
 #'
 #' With missing data, fit the whole analysis once per imputed dataset and pool
@@ -1483,14 +1547,12 @@
 #' weight functions rather than for this one. See **Propensity scores at 0 and
 #' 1** in [wt_ate()] for the remedy.
 #'
-#' The propensity score model must also be fit without case weights, since the
-#' stacked propensity score equations are unweighted and a weighted fit would not
-#' sit at the score root; that requirement applies to `se_method = "mestimation"`
-#' alone, because neither the linearization path nor the robust one restacks the
-#' propensity score model. Linearization still corrects for the uncertainty of
-#' estimating the propensity scores; it does so through the influence functions
-#' rather than through a stacked score. The robust diagnostic drops that
-#' correction, which is what makes it a diagnostic.
+#' The case weights of the propensity score model are read as sampling weights,
+#' as **Sampling weights** above describes, and only the stacked system carries
+#' them. A propensity score model fit with case weights is refused on the
+#' linearization and robust paths, whose influence functions are unweighted,
+#' and, for now, on the continuous and joint treatment routes, each with an
+#' error of class `propensity_ipw_ps_weights_error`.
 #'
 #' @references
 #' Stefanski LA, Boos DD. The calculus of M-estimation. *The American
@@ -1751,6 +1813,10 @@ ipw.glm <- function(
   # rather than any one method's. The continuous route writes the penalized
   # score; this one does not.
   check_ipw_binary_gam(wt_mod)
+
+  # Case weights on the propensity score model are read as sampling weights,
+  # which only the stacked system carries into the variance.
+  check_ipw_ps_weights_method(wt_mod, se_method)
 
   # Both standard error methods accept only the link `wt_mod` was fit with, so
   # the one value `ps_link` can carry without changing the result is the value
@@ -2367,6 +2433,46 @@ ipw_model_prior_weights <- function(fit) {
   }
 
   fit$weights
+}
+
+# Refuse a propensity score model fit with case weights on a standard error
+# method other than M-estimation. The stacked system reads the case weights as
+# sampling weights and multiplies every estimating function by them. The
+# linearization has no such reading: its influence function is the unweighted
+# one, with unweighted information, means, and group sizes, so a case-weighted
+# fit would be linearized as though its weights were absent. Before this guard
+# those routes did exactly that, without a word. The robust method treats the
+# weights as fixed and reports the outcome model's own sandwich, which is the
+# one variance here that ignores the propensity score model altogether, and
+# it is refused too, so that a sampling-weighted analysis reaches a single
+# variance whichever method is named.
+check_ipw_ps_weights_method <- function(
+  wt_mod,
+  se_method,
+  call = rlang::caller_env()
+) {
+  if (identical(se_method, "mestimation")) {
+    return(invisible(TRUE))
+  }
+
+  weights <- ipw_model_prior_weights(wt_mod)
+  if (is.null(weights) || all(weights == 1)) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.fun ipw} does not support {.val {se_method}} standard errors for a \\
+      propensity score model fit with case weights.",
+      x = "{.arg wt_mod} was fit with non-unit {.arg weights}.",
+      i = "{.fun ipw} reads the case weights of a propensity score model as \\
+      sampling weights, and only {.code se_method = \"mestimation\"} carries \\
+      them into the variance.",
+      i = "Use {.code se_method = \"mestimation\"}."
+    ),
+    error_class = "propensity_ipw_ps_weights_error",
+    call = call
+  )
 }
 
 # Guard the weights that fit the outcome model. ipw() cannot yet account for

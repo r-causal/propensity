@@ -37,6 +37,30 @@
   only as numbers, with a warning (`propensity_coercion_warning`), and the
   printed type says `sampling-weighted`.
 
+* `ipw()` accepts sampling weights for a binary exposure fit with `glm()` and
+  a categorical exposure fit with `nnet::multinom()`, with
+  `se_method = "mestimation"`. Fit the propensity score model with the
+  sampling weights as case weights, pass the same vector to the weight
+  function as `.sampling_weights`, and fit the outcome model with the weights
+  it returns. `ipw()` reads the sampling weights off the propensity score
+  model and multiplies every estimating function by them, so the estimates and
+  standard errors agree with `lm_weightit()` and `glm_weightit()` from WeightIt
+  with `vcov = "asympt"`; the sandwich treats the sampling weights as fixed and
+  ignores strata, clusters, and finite-population corrections. Outcome weights
+  that leave the sampling weights out, or that carry them while the propensity
+  score model does not, are refused with a hint saying so
+  (`propensity_ipw_weights_mismatch_error`), and a numerator model must be fit
+  with the same case weights as the propensity score model
+  (`propensity_ipw_ps_weights_error`). 0.2.0 refused a propensity score model
+  fit with case weights on this route.
+
+## Minor improvements and fixes
+
+* `ipw()` with `se_method = "linearization"` or `se_method = "robust"` refuses
+  a propensity score model fit with case weights
+  (`propensity_ipw_ps_weights_error`). 0.2.0 accepted such a model and
+  computed its standard errors as though its case weights were absent.
+
 # propensity 0.2.0
 
 ## Breaking changes

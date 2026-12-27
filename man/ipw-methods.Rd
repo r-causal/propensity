@@ -1245,13 +1245,14 @@ are contrasted with, so a fit made under another order is a different
 parameterization rather than a permutation of this one. Such a fit is refused
 with an error of class \code{propensity_ipw_numerator_error}, which is also what a
 model of a response other than the exposure, or one fit to a different number
-of observations, errors with. One fit with case weights errors with class
-\code{propensity_ipw_ps_weights_error}, for the reason a weighted propensity score
-model does. \code{\link[nnet:multinom]{nnet::multinom()}} keeps no model frame, so the design its
-coefficients were fit over is recovered by re-evaluating the fitting call; a
-fit whose call can no longer be evaluated, such as one made inside a function
-whose frame is gone, errors with class \code{propensity_ipw_data_error}, and the
-remedy is to supply \code{.data}, which the numerator's design is rebuilt from.
+of observations, errors with. One fit with case weights other than the
+propensity score model's errors with class \code{propensity_ipw_ps_weights_error},
+as \strong{Sampling weights} below describes. \code{\link[nnet:multinom]{nnet::multinom()}} keeps no model
+frame, so the design its coefficients were fit over is recovered by
+re-evaluating the fitting call; a fit whose call can no longer be evaluated,
+such as one made inside a function whose frame is gone, errors with class
+\code{propensity_ipw_data_error}, and the remedy is to supply \code{.data}, which the
+numerator's design is rebuilt from.
 
 A categorical exposure reports M-estimation standard errors alone, so a
 multinomial numerator model meets neither of the other two methods. The
@@ -1525,6 +1526,69 @@ diagnostic ones is the method it records, \code{se_method = "robust"}.
 }
 }
 
+\section{Sampling weights}{
+Sampling (survey) weights reach \code{ipw()} through the propensity score model.
+Fit that model with the sampling weights as its case weights, as in
+\code{glm(z ~ x, family = quasibinomial(), weights = s)} or
+\code{nnet::multinom(z ~ x, weights = s)}; pass the same vector to the weight
+function as \code{.sampling_weights}, which returns the balancing weights times
+the sampling weights; and fit the outcome model with the weights it returns.
+\code{ipw()} reads the sampling weights back off the propensity score model as its
+prior weights, and holds the outcome model's weights to the weights it
+rebuilds from that model times them. A propensity score model whose prior
+weights are all one is read as one fit without sampling weights.
+
+Weights that do not match error with class
+\code{propensity_ipw_weights_mismatch_error}, and the message says which of three
+common slips it looks like: weights built without \code{.sampling_weights} from a
+model fit with case weights, weights built with sampling weights proportional
+to the model's case weights rather than equal to them, which the weight
+functions accept but \code{ipw()} cannot read back, and weights built with
+\code{.sampling_weights} from a propensity score model fit without them.
+
+Sampling weights are supported with \code{se_method = "mestimation"} for a binary
+exposure, whose propensity score model is a \code{\link[stats:glm]{stats::glm()}}, and for a
+categorical exposure, whose propensity score model is a \code{\link[nnet:multinom]{nnet::multinom()}}.
+Every estimating function of a unit is multiplied by its sampling weight: the
+propensity score model's score, the stabilizer, a numerator model's score,
+the outcome model's weighted score, and the marginal means, including the
+means within each stratum of \code{.by}. Each quantity is then estimated in the
+population the sample stands for. The default stabilizer is the
+sampling-weighted share of each exposure level, as it is in \code{\link[=wt_ate]{wt_ate()}}, and
+the marginal means standardize the counterfactual predictions over the
+sampling-weighted sample. A unit of sampling weight zero contributes nothing
+to either side of the sandwich. Multiplying the sampling weights by a
+constant leaves the estimates and the standard errors unchanged. The
+estimates and standard errors agree with the ones WeightIt reports for
+weights fit with \code{s.weights}, through \code{lm_weightit()} or \code{glm_weightit()}
+with \code{vcov = "asympt"}.
+
+The sandwich treats the sampling weights as fixed and known, which is the
+pseudo-likelihood reading of a weighted sample. It does not account for the
+strata, clusters, or finite-population corrections of a survey design; the
+survey package is the tool for a design-based variance.
+
+A numerator model given to \code{\link[=wt_ate]{wt_ate()}}'s \code{stabilize} must be fit with the
+same case weights as the propensity score model, value for value. One fit
+without them, or with other case weights, proportional ones included, errors
+with class \code{propensity_ipw_ps_weights_error}. A stratum of \code{.by} whose units
+at some exposure level all have sampling weight zero holds no such unit in
+the population the fit describes, and errors with class
+\code{propensity_ipw_by_levels_error}. With \code{.data}, the sampling weights are
+read over the rows the propensity score model analyzed, padded under
+\code{na.action = na.exclude} the way its scores are, and restricted to the rows
+of \code{.data} the models were fit to; case weights that cover other rows error
+with class \code{propensity_ipw_data_error}.
+
+\code{se_method = "linearization"} and \code{se_method = "robust"} refuse a propensity
+score model fit with case weights, with an error of class
+\code{propensity_ipw_ps_weights_error}: the linearization's influence functions
+are the unweighted ones, and the diagnostic reads the weights as known
+constants. A continuous exposure's propensity score model fit with case
+weights is refused with the same class for now, and so are the treatment
+models of a joint exposure.
+}
+
 \section{Multiple imputation}{
 With missing data, fit the whole analysis once per imputed dataset and pool
 the results. Everything the analysis needs is rebuilt inside a single
@@ -1767,14 +1831,12 @@ propensity score or a truncated weight, so a separated fit is repaired for the
 weight functions rather than for this one. See \strong{Propensity scores at 0 and
 1} in \code{\link[=wt_ate]{wt_ate()}} for the remedy.
 
-The propensity score model must also be fit without case weights, since the
-stacked propensity score equations are unweighted and a weighted fit would not
-sit at the score root; that requirement applies to \code{se_method = "mestimation"}
-alone, because neither the linearization path nor the robust one restacks the
-propensity score model. Linearization still corrects for the uncertainty of
-estimating the propensity scores; it does so through the influence functions
-rather than through a stacked score. The robust diagnostic drops that
-correction, which is what makes it a diagnostic.
+The case weights of the propensity score model are read as sampling weights,
+as \strong{Sampling weights} above describes, and only the stacked system carries
+them. A propensity score model fit with case weights is refused on the
+linearization and robust paths, whose influence functions are unweighted,
+and, for now, on the continuous and joint treatment routes, each with an
+error of class \code{propensity_ipw_ps_weights_error}.
 }
 
 \examples{

@@ -1136,13 +1136,21 @@ ipw_integrated_fit_design <- function(
   recovered
 }
 
-# The numerator model's prior case weights, refused for the reason the
-# propensity score routes refuse their own: the block written here is the
-# model's unweighted score, so a fit made under weights is not at that block's
-# root and the solve would move it, reporting a numerator nobody fit. The
-# refusal names `stabilize`, since that is the argument the model arrived in
-# and a reader told to refit the propensity score model would be told to refit
-# the wrong thing.
+# The numerator model's prior case weights. Without sampling weights they are
+# refused for the reason the routes that stack no sampling weights refuse the
+# propensity score model's own: the block written here is the model's
+# unweighted score, so a fit made under weights is not at that block's root and
+# the solve would move it, reporting a numerator nobody fit. The refusal names
+# `stabilize`, since that is the argument the model arrived in and a reader told
+# to refit the propensity score model would be told to refit the wrong thing.
+#
+# `ps_weights` are the propensity score model's prior weights, which a binary or
+# categorical route reads as sampling weights. Every row of the stack is then
+# multiplied by them, the numerator's score among them, so the numerator model
+# has to be fit with exactly those weights. A model fit with weights
+# proportional to them estimates the same coefficients, but the weights it is
+# held to are compared value for value, and asking for the one vector keeps
+# that comparison from depending on which multiple was used.
 #
 # `component` names the component the numerator was built for where there is
 # one to name, which is what the joint route has and the single-treatment routes
@@ -1150,11 +1158,53 @@ ipw_integrated_fit_design <- function(
 check_ipw_numerator_model_weights <- function(
   numerator_model,
   component = NULL,
+  ps_weights = NULL,
   call = rlang::caller_env()
 ) {
   weights <- ipw_model_prior_weights(numerator_model)
+  unweighted <- is.null(weights) || all(weights == 1)
+  sampled <- !is.null(ps_weights) && !all(ps_weights == 1)
 
-  if (is.null(weights) || all(weights == 1)) {
+  if (sampled) {
+    same <- !unweighted &&
+      length(weights) == length(ps_weights) &&
+      isTRUE(all.equal(
+        as.double(weights),
+        as.double(ps_weights),
+        check.attributes = FALSE
+      ))
+    if (same) {
+      return(invisible(TRUE))
+    }
+
+    labels <- ipw_numerator_labels(component)
+    found <- if (unweighted) {
+      " was fit without case weights."
+    } else {
+      " was fit with case weights that differ from those of {.arg wt_mod}."
+    }
+
+    abort(
+      c(
+        "A numerator model must be fit with the case weights of the \\
+        propensity score model.",
+        x = paste0(labels$numerator, found),
+        i = "{.fun ipw} reads the case weights of {.arg wt_mod} as sampling \\
+        weights and multiplies every estimating function by them, the \\
+        numerator model's score among them.",
+        i = paste0(
+          "Refit ",
+          labels$numerator,
+          " with {.arg weights} set to the sampling weights {.arg wt_mod} was \\
+          fit with, and rebuild the weights from it."
+        )
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  if (unweighted) {
     return(invisible(TRUE))
   }
 

@@ -363,7 +363,6 @@ test_that("a stabilized sampling-weighted ATE estimates the weighted share", {
   dat <- ipw_sampling_data
 
   stabilized <- ipw_sampling_fit("ate", formula = y ~ z + x1, stabilize = TRUE)
-  unstabilized <- ipw_sampling_fit("ate", formula = y ~ z + x1)
 
   expect_true(is_stabilized(stabilized$wts))
   expect_true(is_sampling_weighted(stabilized$wts))
@@ -392,16 +391,19 @@ test_that("a stabilized sampling-weighted ATE estimates the weighted share", {
     tolerance = 1e-8
   )
 
-  # The exposed and unexposed arms are each scaled by a constant, which the
-  # outcome model's coefficients do not see, so the effect and its error are
-  # the unstabilized ones.
+  # With the exposure the outcome model's only term, its coefficients are the
+  # weighted means of the two arms, which a constant per arm does not move. The
+  # effect is then the unstabilized one, and so is its error, since it does not
+  # depend on the stabilizer the system estimates beside it.
+  saturated <- ipw_sampling_fit("ate", stabilize = TRUE)
+  unstabilized <- ipw_sampling_fit("ate")
   expect_equal(
-    ipw_sampling_row(stabilized$fit, "diff")$estimate,
+    ipw_sampling_row(saturated$fit, "diff")$estimate,
     ipw_sampling_row(unstabilized$fit, "diff")$estimate,
     tolerance = 1e-8
   )
   expect_equal(
-    ipw_sampling_row(stabilized$fit, "diff")$std.err,
+    ipw_sampling_row(saturated$fit, "diff")$std.err,
     ipw_sampling_row(unstabilized$fit, "diff")$std.err,
     tolerance = 1e-6
   )
@@ -601,37 +603,78 @@ test_that("a stratum whose units all have sampling weight zero is refused", {
   s <- dat$s
   s[dat$g == "high" & dat$z == 1] <- 0
 
-  fits <- ipw_sampling_fit("ate", weights = s, formula = y ~ z * g + x1)
+  ps_mod <- ipw_sampling_ps(weights = s)
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = s)
+  outcome_mod <- lm(y ~ z * g + x1, data = dat, weights = wts)
 
-  expect_propensity_error(
-    ipw(fits$ps_mod, fits$outcome_mod, .by = g)
-  )
+  # The exposed units of the stratum are all of sampling weight zero, so the
+  # population the fit describes holds no exposed unit there.
+  expect_propensity_error(ipw(ps_mod, outcome_mod, .by = g))
   expect_error(
-    ipw(fits$ps_mod, fits$outcome_mod, .by = g),
+    ipw(ps_mod, outcome_mod, .by = g),
     class = "propensity_ipw_by_levels_error"
   )
 })
 
 # ---- rows the fits dropped --------------------------------------------------
 
-test_that("the sampling weights follow a fit's rows under na.exclude", {
-  skip_on_cran()
+# A propensity score model fit under `na.exclude` with `.data` the full frame it
+# was given, against the same chain fit to the complete rows. `missing` names
+# the columns a few values are removed from.
+ipw_sampling_padded <- function(missing) {
   dat <- ipw_sampling_data
-  dat$y[c(3, 40, 77)] <- NA
-  dat$x3[c(10, 200)] <- NA
+  for (column in missing) {
+    dat[[column]][c(3, 40, 77) + match(column, missing)] <- NA
+  }
   complete <- dat[stats::complete.cases(dat), , drop = FALSE]
 
   ps_padded <- ipw_sampling_ps(data = dat, na.action = stats::na.exclude)
   dat$wts <- wt_ate(ps_padded, .sampling_weights = dat$s)
   out_padded <- lm(y ~ z + x1, data = dat, weights = wts)
-  padded <- ipw(ps_padded, out_padded, .data = dat)
 
   ps_complete <- ipw_sampling_ps(data = complete)
   complete$wts <- wt_ate(ps_complete, .sampling_weights = complete$s)
   out_complete <- lm(y ~ z + x1, data = complete, weights = wts)
-  reference <- ipw(ps_complete, out_complete)
 
-  expect_equal(padded$estimates, reference$estimates, tolerance = 1e-8)
+  list(
+    padded = ipw(ps_padded, out_padded, .data = dat),
+    reference = ipw(ps_complete, out_complete)
+  )
+}
+
+test_that("the sampling weights follow a fit's rows under na.exclude", {
+  skip_on_cran()
+
+  # Values missing from a covariate of the propensity score model alone: the
+  # model drops those rows, its weights are missing there, and the outcome
+  # model drops the same rows, so the two chains are fit to the same rows.
+  fits <- ipw_sampling_padded("x3")
+  expect_equal(
+    fits$padded$estimates,
+    fits$reference$estimates,
+    tolerance = 1e-8
+  )
+})
+
+test_that("the sampling weights follow `.data` past rows the outcome dropped", {
+  skip_on_cran()
+
+  # The outcome model drops rows the propensity score model kept, so the case
+  # weights are padded and then restricted to the rows `.data` is restricted
+  # to. The propensity score model was fit to the rows the stacked system
+  # leaves out as well, so the system solves its score again over the rows that
+  # remain, and the two chains agree to the precision of that solve.
+  fits <- ipw_sampling_padded(c("x3", "y"))
+  expect_equal(
+    fits$padded$estimates$estimate,
+    fits$reference$estimates$estimate,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    fits$padded$estimates$std.err,
+    fits$reference$estimates$std.err,
+    tolerance = 1e-6
+  )
 })
 
 test_that("a .data whose rows the sampling weights do not cover is refused", {
