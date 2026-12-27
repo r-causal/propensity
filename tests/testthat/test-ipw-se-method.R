@@ -421,10 +421,121 @@ test_that("a case-weighted binary propensity model errors on the mestimation pat
     class = "propensity_ipw_ps_weights_error"
   )
 
-  # The linearization path treats the weights as fixed and does not restack the
-  # propensity score model, so a case-weighted ps model is not rejected there.
+  # The linearization path carries the case weights into its propensity score
+  # correction rather than restacking the model, so a case-weighted ps model is
+  # not rejected there.
   expect_no_error(
     ipw(ps_mod, outcome_mod, .data = dat, se_method = "linearization")
+  )
+})
+
+# A design in which the case weights a propensity model is fit with move its
+# correction a long way: the weights rise with the covariate that drives the
+# exposure, so the weighted score carries much more of the treated arm's
+# variance than the unweighted one would.
+case_weighted_ps_data <- function(n = 1000) {
+  withr::local_seed(20261226)
+  x <- rnorm(n)
+  x2 <- rbinom(n, 1, 0.5)
+  s <- exp(0.7 * x + rnorm(n, 0, 0.5))
+  s <- s / mean(s)
+  z <- rbinom(n, 1, plogis(-0.3 + 0.6 * x - 0.4 * x2 + 0.25 * x^2))
+  y <- rnorm(n, 1 + z + 1.5 * x + 0.5 * x2 + 0.8 * z * x)
+  data.frame(x, x2, s, z, y)
+}
+
+case_weighted_ps_fits <- function(dat) {
+  ps_mod <- glm(
+    z ~ x + x2,
+    data = dat,
+    family = quasibinomial(),
+    weights = s
+  )
+  dat$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+  list(ps_mod = ps_mod, outcome_mod = outcome_mod, dat = dat)
+}
+
+# The stacked sandwich of a logistic propensity score fit by the case-weighted
+# score and the two Hajek means it weights, solved by deli. The linearization
+# route divides the meat by n - 1 rather than n, so its standard errors are
+# these times sqrt(n / (n - 1)).
+case_weighted_ps_reference <- function(dat, case_weights) {
+  X <- cbind(1, dat$x, dat$x2)
+  psi <- function(theta) {
+    e <- plogis(drop(X %*% theta[1:3]))
+    rbind(
+      t(case_weights * (dat$z - e) * X),
+      (1 - dat$z) / (1 - e) * (dat$y - theta[[4]]),
+      dat$z / e * (dat$y - theta[[5]])
+    )
+  }
+  fit <- deli::m_estimate(psi, init = c(0, 0, 0, 1, 1))
+  V <- stats::vcov(fit)
+  n <- nrow(dat)
+  sqrt(n / (n - 1)) *
+    sqrt(c(
+      mu0 = V[4, 4],
+      mu1 = V[5, 5],
+      diff = V[4, 4] + V[5, 5] - 2 * V[4, 5]
+    ))
+}
+
+linearization_mean_ses <- function(res) {
+  est <- res$estimates
+  c(
+    mu0 = est$std.err[est$effect == "mean" & est$contrast == "0"],
+    mu1 = est$std.err[est$effect == "mean" & est$contrast == "1"],
+    diff = est$std.err[est$effect == "diff"]
+  )
+}
+
+test_that("linearization carries a propensity model's case weights into its correction", {
+  skip_on_cran()
+  fits <- case_weighted_ps_fits(case_weighted_ps_data())
+  reference <- case_weighted_ps_reference(fits$dat, fits$dat$s)
+
+  res <- ipw(fits$ps_mod, fits$outcome_mod, se_method = "linearization")
+  expect_equal(linearization_mean_ses(res), reference, tolerance = 1e-6)
+
+  res_data <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = fits$dat,
+    se_method = "linearization"
+  )
+  expect_equal(linearization_mean_ses(res_data), reference, tolerance = 1e-6)
+})
+
+test_that("linearization without case weights matches the unweighted stacked sandwich", {
+  skip_on_cran()
+  dat <- case_weighted_ps_data()
+  dat$s <- 1
+  fits <- case_weighted_ps_fits(dat)
+  reference <- case_weighted_ps_reference(fits$dat, rep(1, nrow(dat)))
+
+  res <- ipw(fits$ps_mod, fits$outcome_mod, se_method = "linearization")
+  expect_equal(linearization_mean_ses(res), reference, tolerance = 1e-6)
+})
+
+test_that("constant case weights leave the linearization standard errors unchanged", {
+  skip_on_cran()
+  dat <- case_weighted_ps_data()
+  dat$s <- 1
+  unit <- case_weighted_ps_fits(dat)
+  dat$s <- 2
+  doubled <- case_weighted_ps_fits(dat)
+
+  res_unit <- ipw(unit$ps_mod, unit$outcome_mod, se_method = "linearization")
+  res_doubled <- ipw(
+    doubled$ps_mod,
+    doubled$outcome_mod,
+    se_method = "linearization"
+  )
+  expect_equal(
+    res_doubled$estimates$std.err,
+    res_unit$estimates$std.err,
+    tolerance = 1e-8
   )
 })
 
