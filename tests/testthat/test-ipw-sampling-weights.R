@@ -1369,16 +1369,870 @@ test_that("linearization refuses a weighted propensity model without sampling we
   }
 })
 
-test_that("a weighted continuous propensity model is still refused", {
+# ---- continuous exposures ---------------------------------------------------
+
+# The dose `a` of the data above modeled on the covariates with the sampling
+# weights as case weights, under each class the continuous route stacks. The
+# robust fit is made under `wt.method = "case"`, the one that reads its weights
+# as case weights, and to a tolerance tight enough that its coefficients sit at
+# the root of the score the system writes for them.
+ipw_sampling_dose <- function(
+  type = c("lm", "glm", "rlm", "gam"),
+  data = ipw_sampling_data,
+  weights = data$s,
+  na.action = stats::na.omit
+) {
+  type <- match.arg(type)
+  data$w_fit <- weights
+  switch(
+    type,
+    lm = stats::lm(
+      a ~ x1 + x2 + x3,
+      data = data,
+      weights = w_fit,
+      na.action = na.action
+    ),
+    glm = stats::glm(
+      a ~ x1 + x2 + x3,
+      data = data,
+      weights = w_fit,
+      family = stats::gaussian(),
+      na.action = na.action
+    ),
+    rlm = MASS::rlm(
+      a ~ x1 + x2 + x3,
+      data = data,
+      weights = w_fit,
+      wt.method = "case",
+      acc = 1e-12,
+      maxit = 200,
+      na.action = na.action
+    ),
+    gam = mgcv::gam(
+      a ~ s(x1) + x2 + x3,
+      data = data,
+      weights = w_fit,
+      method = "REML",
+      na.action = na.action
+    )
+  )
+}
+
+# A numerator model of the dose, fit with the sampling weights as case weights
+# unless other weights are given.
+ipw_sampling_dose_numerator <- function(
+  data = ipw_sampling_data,
+  weights = data$s
+) {
+  data$w_fit <- weights
+  stats::lm(a ~ x2, data = data, weights = w_fit)
+}
+
+# The weights a dose model gives with the sampling weights handed to the weight
+# function, the marginal structural model fit with them, and the `ipw()` fit of
+# the two.
+ipw_sampling_dose_fit <- function(
+  ps_mod,
+  data = ipw_sampling_data,
+  s = data$s,
+  outcome = y ~ a,
+  stabilize = TRUE,
+  ...,
+  .data = NULL
+) {
+  data$wts <- wt_ate(ps_mod, stabilize = stabilize, ..., .sampling_weights = s)
+  outcome_mod <- stats::lm(outcome, data = data, weights = wts)
+
+  list(
+    ps_mod = ps_mod,
+    wts = data$wts,
+    outcome_mod = outcome_mod,
+    fit = ipw(ps_mod, outcome_mod, .data = .data, effects = "conditional")
+  )
+}
+
+# An independent stacked sandwich for a dose with sampling weights, written from
+# the estimating equations rather than read from the package. Each unit
+# contributes its propensity score model's score, the equation of the spread
+# its conditional density is read at, its numerator's equations, and its
+# weighted outcome score, every one multiplied by its sampling weight; the bread
+# is a central-difference Jacobian of their sum. The root is found here too:
+# the model coefficients are the fits' own, and every spread, mean, and outcome
+# coefficient is solved for directly.
+#
+# `ps_score` is a unit's unweighted score at its residual, `penalty` the fixed
+# penalty an additive fit subtracts, spread evenly over the units. `var_form =
+# "weightit"` writes the equation of the conditional spread the way WeightIt
+# does, `s r^2 - sigma^2` with `s` normalized to a mean of one, in place of
+# `s (r^2 - sigma^2)`. The two share their root, so they differ in the meat
+# alone.
+ipw_sampling_hand <- function(
+  a,
+  X,
+  s,
+  y,
+  Xo,
+  beta,
+  ps_score = function(r, X) r * X,
+  penalty = NULL,
+  family = c("normal", "t", "laplace"),
+  df = NULL,
+  numerator = c("marginal", "integrated", "model"),
+  V = NULL,
+  gamma = NULL,
+  var_form = c("conventional", "weightit")
+) {
+  family <- match.arg(family)
+  numerator <- match.arg(numerator)
+  var_form <- match.arg(var_form)
+  n <- length(a)
+  p <- ncol(X)
+  q <- if (identical(numerator, "model")) ncol(V) else 0L
+
+  g <- switch(
+    family,
+    normal = stats::dnorm,
+    t = function(z) stats::dt(z, df = df),
+    laplace = function(z) exp(-abs(z)) / 2
+  )
+  scale_eq <- function(r, sigma) {
+    switch(
+      family,
+      normal = r^2 - sigma^2,
+      t = (df + 1) * r^2 / (df * sigma^2 + r^2) - 1,
+      laplace = abs(r) - sigma
+    )
+  }
+  solve_scale <- function(r) {
+    rms <- sqrt(sum(s * r^2) / sum(s))
+    stats::uniroot(
+      function(sigma) sum(s * scale_eq(r, sigma)),
+      interval = c(rms / 100, rms * 100),
+      tol = 1e-15
+    )$root
+  }
+
+  unpack <- function(theta) {
+    k <- p + 1L
+    parts <- list(beta = theta[seq_len(p)], sigma = theta[[k]])
+    if (identical(numerator, "marginal")) {
+      parts$mu_a <- theta[[k + 1L]]
+      parts$sigma_a <- theta[[k + 2L]]
+      k <- k + 2L
+    } else if (identical(numerator, "model")) {
+      parts$gamma <- theta[k + seq_len(q)]
+      parts$sigma_n <- theta[[k + q + 1L]]
+      k <- k + q + 1L
+    }
+    parts$coefs <- theta[-seq_len(k)]
+    parts
+  }
+
+  weights_at <- function(parts) {
+    mu <- drop(X %*% parts$beta)
+    f_den <- g((a - mu) / parts$sigma) / parts$sigma
+    f_num <- switch(
+      numerator,
+      marginal = g((a - parts$mu_a) / parts$sigma_a) / parts$sigma_a,
+      model = {
+        mu_n <- drop(V %*% parts$gamma)
+        g((a - mu_n) / parts$sigma_n) / parts$sigma_n
+      },
+      integrated = {
+        grid <- seq(min(a), max(a), length.out = 50)
+        on_grid <- vapply(
+          grid,
+          function(t) sum(s * g((t - mu) / parts$sigma)) / sum(s),
+          numeric(1)
+        ) /
+          parts$sigma
+        stats::spline(grid, on_grid, xout = a, method = "fmm")$y
+      }
+    )
+    f_num / f_den
+  }
+
+  psi <- function(theta) {
+    parts <- unpack(theta)
+    r <- a - drop(X %*% parts$beta)
+    ps_rows <- s * ps_score(r, X)
+    if (!is.null(penalty)) {
+      ps_rows <- sweep(ps_rows, 2, drop(penalty %*% parts$beta) / n)
+    }
+    scale_rows <- if (identical(var_form, "weightit")) {
+      (s / mean(s)) * r^2 - parts$sigma^2
+    } else {
+      s * scale_eq(r, parts$sigma)
+    }
+    num_rows <- switch(
+      numerator,
+      marginal = cbind(
+        s * (a - parts$mu_a),
+        s * scale_eq(a - parts$mu_a, parts$sigma_a)
+      ),
+      model = {
+        r_n <- a - drop(V %*% parts$gamma)
+        cbind(s * r_n * V, s * scale_eq(r_n, parts$sigma_n))
+      },
+      integrated = NULL
+    )
+    w <- weights_at(parts)
+    out_rows <- s * w * drop(y - Xo %*% parts$coefs) * Xo
+    cbind(ps_rows, scale_rows, num_rows, out_rows)
+  }
+
+  r <- a - drop(X %*% beta)
+  theta <- c(beta, solve_scale(r))
+  if (identical(numerator, "marginal")) {
+    mu_a <- sum(s * a) / sum(s)
+    theta <- c(theta, mu_a, solve_scale(a - mu_a))
+  } else if (identical(numerator, "model")) {
+    theta <- c(theta, gamma, solve_scale(a - drop(V %*% gamma)))
+  }
+  w <- weights_at(unpack(c(theta, rep(0, ncol(Xo)))))
+  theta <- c(theta, stats::lm.wfit(Xo, y, s * w)$coefficients)
+
+  jacobian <- vapply(
+    seq_along(theta),
+    function(j) {
+      h <- 1e-5 * max(1, abs(theta[[j]]))
+      up <- theta
+      down <- theta
+      up[[j]] <- up[[j]] + h
+      down[[j]] <- down[[j]] - h
+      (colSums(psi(up)) - colSums(psi(down))) / (2 * h)
+    },
+    numeric(length(theta))
+  )
+  bread_inv <- solve(-jacobian)
+  vcov <- bread_inv %*% crossprod(psi(theta)) %*% t(bread_inv)
+  out <- length(theta) - ncol(Xo) + seq_len(ncol(Xo))
+
+  list(
+    coefs = unname(theta[out]),
+    se = unname(sqrt(diag(vcov))[out]),
+    weights = w
+  )
+}
+
+# The hand sandwich read at the data and the dose model above.
+ipw_sampling_dose_hand <- function(
+  ps_mod,
+  data = ipw_sampling_data,
+  s = data$s,
+  Xo = cbind(1, data$a),
+  ...
+) {
+  ipw_sampling_hand(
+    a = data$a,
+    X = stats::model.matrix(ps_mod),
+    s = s,
+    y = data$y,
+    Xo = Xo,
+    beta = unname(stats::coef(ps_mod)),
+    ...
+  )
+}
+
+test_that("a sampling-weighted dose reproduces the reference slope and a hand sandwich", {
+  skip_on_cran()
+  ps_mod <- ipw_sampling_dose("glm")
+  fits <- ipw_sampling_dose_fit(ps_mod, numerator = "integrated")
+  hand <- ipw_sampling_dose_hand(ps_mod, numerator = "integrated")
+
+  # The slope WeightIt 2.2.0 reports for this design, with the weights built
+  # as it builds them.
+  expect_equal(fits$fit$estimates$estimate, 0.1884447069, tolerance = 1e-9)
+  expect_equal(
+    as.numeric(fits$wts),
+    hand$weights * ipw_sampling_data$s,
+    tolerance = 1e-10
+  )
+  expect_equal(fits$fit$estimates$estimate, hand$coefs[[2]], tolerance = 1e-9)
+  expect_equal(fits$fit$estimates$std.err, hand$se[[2]], tolerance = 1e-6)
+  expect_equal(fits$fit$estimates$std.err, 0.1020, tolerance = 1e-3)
+})
+
+test_that("a sampling-weighted dose matches WeightIt in all but the spread's row", {
+  skip_on_cran()
+  skip_if_not_installed("WeightIt", "2.0.0")
+  dat <- ipw_sampling_data
+  theirs_wt <- WeightIt::weightit(
+    a ~ x1 + x2 + x3,
+    data = dat,
+    method = "glm",
+    s.weights = "s"
+  )
+  theirs <- WeightIt::lm_weightit(
+    y ~ a,
+    data = dat,
+    weightit = theirs_wt,
+    vcov = "asympt"
+  )
+
+  ps_mod <- ipw_sampling_dose("lm")
+  fits <- ipw_sampling_dose_fit(ps_mod, numerator = "integrated")
+
+  expect_equal(
+    as.numeric(fits$wts),
+    as.numeric(theirs_wt$weights * theirs_wt$s.weights),
+    tolerance = 1e-10
+  )
+  expect_equal(
+    fits$fit$estimates$estimate,
+    unname(coef(theirs)[["a"]]),
+    tolerance = 1e-8
+  )
+
+  # WeightIt multiplies only the squared residual of the spread's equation by
+  # the sampling weight. Written that way the hand sandwich is WeightIt's, and
+  # written with the whole equation multiplied it is the one `ipw()` reports,
+  # so the two standard errors differ by that row and nothing else.
+  their_se <- sqrt(vcov(theirs)["a", "a"])
+  weightit_form <- ipw_sampling_dose_hand(
+    ps_mod,
+    numerator = "integrated",
+    var_form = "weightit"
+  )
+  expect_equal(weightit_form$se[[2]], their_se, tolerance = 1e-6)
+  expect_gt(abs(fits$fit$estimates$std.err - their_se), 1e-3)
+})
+
+test_that("a sampling-weighted dose matches the hand sandwich for each family and numerator", {
+  skip_on_cran()
+  ps_mod <- ipw_sampling_dose("lm")
+  families <- list(
+    list(density = "normal", family = "normal", df = NULL),
+    list(density = dens_t(df = 5), family = "t", df = 5),
+    list(density = dens_laplace(), family = "laplace", df = NULL)
+  )
+
+  for (family in families) {
+    for (numerator in c("marginal", "integrated")) {
+      fits <- ipw_sampling_dose_fit(
+        ps_mod,
+        .density = family$density,
+        numerator = numerator
+      )
+      hand <- ipw_sampling_dose_hand(
+        ps_mod,
+        family = family$family,
+        df = family$df,
+        numerator = numerator
+      )
+      label <- paste(family$family, numerator)
+
+      expect_equal(
+        as.numeric(fits$wts),
+        hand$weights * ipw_sampling_data$s,
+        tolerance = 1e-8,
+        label = label
+      )
+      expect_equal(
+        fits$fit$estimates$estimate,
+        hand$coefs[[2]],
+        tolerance = 1e-8,
+        label = label
+      )
+      expect_equal(
+        fits$fit$estimates$std.err,
+        hand$se[[2]],
+        tolerance = 1e-6,
+        label = label
+      )
+    }
+  }
+})
+
+test_that("the dose seeds sit at the root of the sampling-weighted system", {
+  skip_on_cran()
+  ps_mod <- ipw_sampling_dose("lm")
+  num_mod <- ipw_sampling_dose_numerator()
+
+  settings <- list(
+    list(numerator = "marginal"),
+    list(numerator = "integrated"),
+    list(.density = dens_t(df = 5)),
+    list(.density = dens_laplace()),
+    # A numerator reading `x2` leaves `x2` predicting the dose in the
+    # weighted sample, so the outcome model reads it too.
+    list(stabilize = num_mod, outcome = y ~ a + x2)
+  )
+  for (setting in settings) {
+    fits <- rlang::exec(ipw_sampling_dose_fit, ps_mod, !!!setting)
+    spec <- ipw_spec_continuous(ps_mod, fits$outcome_mod)
+    layout <- ipw_theta_layout(spec)
+    sums <- rowSums(build_ipw_psi(spec, layout)(layout$init))
+
+    expect_false(anyNA(sums))
+    expect_lt(max(abs(sums)) / spec$n, 1e-10)
+  }
+})
+
+test_that("sampling weights of one leave a dose fit as it was", {
   skip_on_cran()
   dat <- ipw_sampling_data
-  dat$w_fit <- dat$s
-  ps_mod <- lm(a ~ x1 + x2 + x3, data = dat, weights = w_fit)
-  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
-  outcome_mod <- lm(y ~ a, data = dat, weights = wts)
+  ones <- rep(1, nrow(dat))
+  weighted <- ipw_sampling_dose("lm", weights = ones)
+  stripped <- weighted
+  stripped$weights <- NULL
+  plain <- stats::lm(a ~ x1 + x2 + x3, data = dat)
 
+  for (numerator in c("marginal", "integrated")) {
+    with_ones <- ipw_sampling_dose_fit(
+      weighted,
+      s = ones,
+      numerator = numerator
+    )
+
+    # Case weights that are all one are no sampling weights at all, so the fit
+    # takes exactly the route the same model takes without them.
+    expect_identical(
+      with_ones$fit$estimates,
+      ipw(stripped, with_ones$outcome_mod, effects = "conditional")$estimates
+    )
+
+    # A model fit without weights is the same fit up to the arithmetic of the
+    # weighted least squares solve, and so is everything built from it.
+    dat$wts <- wt_ate(plain, stabilize = TRUE, numerator = numerator)
+    outcome_mod <- stats::lm(y ~ a, data = dat, weights = wts)
+    expect_equal(
+      with_ones$fit$estimates,
+      ipw(plain, outcome_mod)$estimates,
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("rescaling the sampling weights leaves a dose fit unchanged", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  settings <- list(
+    list(numerator = "marginal"),
+    list(numerator = "integrated"),
+    list(.density = dens_t(df = 5))
+  )
+
+  for (setting in settings) {
+    base <- rlang::exec(
+      ipw_sampling_dose_fit,
+      ipw_sampling_dose("lm"),
+      !!!setting
+    )
+    scaled <- rlang::exec(
+      ipw_sampling_dose_fit,
+      ipw_sampling_dose("lm", weights = 10 * dat$s),
+      s = 10 * dat$s,
+      !!!setting
+    )
+
+    expect_equal(
+      scaled$fit$estimates$estimate,
+      base$fit$estimates$estimate,
+      tolerance = 1e-10
+    )
+    expect_equal(
+      scaled$fit$estimates$std.err,
+      base$fit$estimates$std.err,
+      tolerance = 1e-8
+    )
+  }
+})
+
+# ---- units of sampling weight zero in a dose --------------------------------
+
+# A dose confounded by three covariates with twenty units of sampling weight
+# zero moved 45 standard deviations out into the tail, where the normal
+# conditional density underflows to exactly zero. The outcome is drawn before
+# the move, so it describes the doses the units had.
+ipw_sampling_tail <- local({
+  withr::local_seed(11)
+  n <- 400
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rbinom(n, 1, 0.4))
+  d$a <- 1 + 0.5 * d$x1 - 0.3 * d$x2 + 0.4 * d$x3 + rnorm(n)
+  d$y <- 1 + 0.3 * d$a + 0.5 * d$x1 - 0.2 * d$x2 + rnorm(n)
+  d$s <- rexp(n) + 0.1
+  d$s[1:20] <- 0
+  d$a[1:20] <- d$a[1:20] + 45
+  d
+})
+
+test_that("dose units of sampling weight zero drop out of the fit", {
+  skip_on_cran()
+  d <- ipw_sampling_tail
+  rest <- d[-(1:20), ]
+
+  settings <- list(
+    list(),
+    list(.density = dens_t(df = 5)),
+    list(.density = dens_laplace())
+  )
+  for (setting in settings) {
+    with_zeros <- rlang::exec(
+      ipw_sampling_dose_fit,
+      ipw_sampling_dose("lm", data = d),
+      data = d,
+      !!!setting
+    )
+    dropped <- rlang::exec(
+      ipw_sampling_dose_fit,
+      ipw_sampling_dose("lm", data = rest),
+      data = rest,
+      !!!setting
+    )
+
+    expect_identical(as.numeric(with_zeros$wts[1:20]), rep(0, 20))
+    expect_equal(
+      with_zeros$fit$estimates$estimate,
+      dropped$fit$estimates$estimate,
+      tolerance = 1e-8
+    )
+    expect_equal(
+      with_zeros$fit$estimates$std.err,
+      dropped$fit$estimates$std.err,
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("dose units of sampling weight zero leave an integrated fit finite", {
+  skip_on_cran()
+  d <- ipw_sampling_tail
+  fits <- ipw_sampling_dose_fit(
+    ipw_sampling_dose("lm", data = d),
+    data = d,
+    numerator = "integrated"
+  )
+
+  # The grid the numerator is interpolated from spans the units in the tail, as
+  # it does in `wt_ate()`, so the fit is not the one with them dropped; it is a
+  # fit, with every unit in the tail weighted zero.
+  expect_identical(as.numeric(fits$wts[1:20]), rep(0, 20))
+  expect_true(all(is.finite(fits$fit$estimates$estimate)))
+  expect_true(all(is.finite(fits$fit$estimates$std.err)))
+  expect_gt(fits$fit$estimates$std.err, 0)
+})
+
+test_that("dose units of sampling weight zero contribute zero columns", {
+  skip_on_cran()
+  d <- ipw_sampling_tail
+  num_mod <- ipw_sampling_dose_numerator(data = d)
+
+  for (setting in list(
+    list(),
+    list(numerator = "integrated"),
+    list(stabilize = num_mod, outcome = y ~ a + x2)
+  )) {
+    fits <- rlang::exec(
+      ipw_sampling_dose_fit,
+      ipw_sampling_dose("lm", data = d),
+      data = d,
+      !!!setting
+    )
+    spec <- ipw_spec_continuous(fits$ps_mod, fits$outcome_mod)
+    layout <- ipw_theta_layout(spec)
+
+    mat <- build_ipw_psi(spec, layout)(layout$init)
+    expect_true(all(is.finite(mat)))
+    expect_identical(unname(mat[, 1:20]), matrix(0, nrow(mat), 20))
+  }
+})
+
+# ---- each dose model --------------------------------------------------------
+
+test_that("a sampling-weighted gaussian glm dose is the lm dose", {
+  skip_on_cran()
+  lm_fit <- ipw_sampling_dose_fit(ipw_sampling_dose("lm"))
+  glm_fit <- ipw_sampling_dose_fit(ipw_sampling_dose("glm"))
+
+  expect_equal(
+    glm_fit$fit$estimates$estimate,
+    lm_fit$fit$estimates$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    glm_fit$fit$estimates$std.err,
+    lm_fit$fit$estimates$std.err,
+    tolerance = 1e-6
+  )
+})
+
+test_that("a sampling-weighted log-link dose stays at its fit", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$a <- dat$a + 8
+  dat$w_fit <- dat$s
+  ps_mod <- stats::glm(
+    a ~ x1 + x2 + x3,
+    data = dat,
+    weights = w_fit,
+    family = stats::gaussian(link = "log"),
+    control = stats::glm.control(epsilon = 1e-14, maxit = 200)
+  )
+  fits <- ipw_sampling_dose_fit(ps_mod, data = dat)
+
+  # The coefficients are the root of the weighted score, so the system leaves
+  # them where the fit put them.
+  expect_equal(
+    unname(coef(fits$fit$fit)[seq_along(coef(ps_mod))]),
+    unname(coef(ps_mod)),
+    tolerance = 1e-8
+  )
+
+  dat$w_fit <- 10 * dat$s
+  scaled <- ipw_sampling_dose_fit(
+    stats::glm(
+      a ~ x1 + x2 + x3,
+      data = dat,
+      weights = w_fit,
+      family = stats::gaussian(link = "log"),
+      control = stats::glm.control(epsilon = 1e-14, maxit = 200)
+    ),
+    data = dat,
+    s = dat$w_fit
+  )
+  expect_equal(
+    scaled$fit$estimates$std.err,
+    fits$fit$estimates$std.err,
+    tolerance = 1e-6
+  )
+})
+
+test_that("a sampling-weighted robust dose matches the hand sandwich", {
+  skip_on_cran()
+  skip_if_not_installed("MASS")
+  ps_mod <- ipw_sampling_dose("rlm")
+  fits <- ipw_sampling_dose_fit(ps_mod)
+
+  # The Huber score clips the raw residual at the psi's constant times the
+  # scale the fit settled on.
+  clip <- 1.345 * ps_mod$s
+  hand <- ipw_sampling_dose_hand(
+    ps_mod,
+    ps_score = function(r, X) pmin(pmax(r, -clip), clip) * X
+  )
+
+  expect_equal(
+    unname(coef(fits$fit$fit)[seq_along(coef(ps_mod))]),
+    unname(coef(ps_mod)),
+    tolerance = 1e-8
+  )
+  expect_equal(fits$fit$estimates$estimate, hand$coefs[[2]], tolerance = 1e-8)
+  expect_equal(fits$fit$estimates$std.err, hand$se[[2]], tolerance = 1e-6)
+})
+
+test_that("a robust dose fit with inverse-variance weights is refused", {
+  skip_on_cran()
+  skip_if_not_installed("MASS")
+  dat <- ipw_sampling_data
+  dat$w_fit <- dat$s
+  ps_mod <- MASS::rlm(a ~ x1 + x2 + x3, data = dat, weights = w_fit)
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$s)
+  outcome_mod <- stats::lm(y ~ a, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
   expect_error(
     ipw(ps_mod, outcome_mod),
     class = "propensity_ipw_ps_weights_error"
+  )
+  expect_identical(condition_call_name(ipw(ps_mod, outcome_mod)), "ipw")
+})
+
+test_that("a sampling-weighted additive dose matches the hand sandwich", {
+  skip_on_cran()
+  skip_if_not_installed("mgcv")
+  ps_mod <- ipw_sampling_dose("gam")
+  fits <- ipw_sampling_dose_fit(ps_mod)
+
+  # The penalty of the one smooth term, at the smoothing parameter the fit
+  # chose, placed at the coefficients it owns.
+  smooth <- ps_mod$smooth[[1]]
+  penalty <- matrix(0, length(coef(ps_mod)), length(coef(ps_mod)))
+  idx <- smooth$first.para:smooth$last.para
+  penalty[idx, idx] <- ps_mod$sp[[1]] * smooth$S[[1]]
+  hand <- ipw_sampling_dose_hand(ps_mod, penalty = penalty)
+
+  expect_equal(
+    unname(coef(fits$fit$fit)[seq_along(coef(ps_mod))]),
+    unname(coef(ps_mod)),
+    tolerance = 1e-6
+  )
+  expect_equal(fits$fit$estimates$estimate, hand$coefs[[2]], tolerance = 1e-6)
+  expect_equal(fits$fit$estimates$std.err, hand$se[[2]], tolerance = 1e-5)
+})
+
+test_that("a sampling-weighted dose basis matches the hand sandwich", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_dose("lm")
+  fits <- ipw_sampling_dose_fit(ps_mod, outcome = y ~ a + I(a^2))
+  hand <- ipw_sampling_dose_hand(ps_mod, Xo = cbind(1, dat$a, dat$a^2))
+
+  expect_equal(fits$fit$estimates$estimate, hand$coefs[-1], tolerance = 1e-8)
+  expect_equal(fits$fit$estimates$std.err, hand$se[-1], tolerance = 1e-6)
+})
+
+# ---- dose numerator models --------------------------------------------------
+
+test_that("a dose numerator model fit with the same case weights is accepted", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_dose("lm")
+  num_mod <- ipw_sampling_dose_numerator()
+  # The numerator reads `x2`, which leaves `x2` predicting the dose in the
+  # weighted sample, so the outcome model reads it too.
+  fits <- ipw_sampling_dose_fit(
+    ps_mod,
+    stabilize = num_mod,
+    outcome = y ~ a + x2
+  )
+  hand <- ipw_sampling_dose_hand(
+    ps_mod,
+    Xo = cbind(1, dat$a, dat$x2),
+    numerator = "model",
+    V = stats::model.matrix(num_mod),
+    gamma = unname(coef(num_mod))
+  )
+
+  expect_equal(
+    unname(coef(fits$fit$fit)[c("stab_(Intercept)", "stab_x2")]),
+    unname(coef(num_mod)),
+    tolerance = 1e-8
+  )
+  expect_equal(fits$fit$estimates$estimate, hand$coefs[[2]], tolerance = 1e-8)
+  expect_equal(fits$fit$estimates$std.err, hand$se[[2]], tolerance = 1e-6)
+})
+
+test_that("a dose numerator model fit with other case weights is refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_dose("lm")
+  others <- list(
+    ipw_sampling_dose_numerator(weights = 2 * dat$s),
+    stats::lm(a ~ x2, data = dat)
+  )
+
+  for (num_mod in others) {
+    dat$wts <- wt_ate(ps_mod, stabilize = num_mod, .sampling_weights = dat$s)
+    outcome_mod <- stats::lm(y ~ a + x2, data = dat, weights = wts)
+    expect_error(
+      ipw(ps_mod, outcome_mod),
+      class = "propensity_ipw_ps_weights_error"
+    )
+  }
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+})
+
+# ---- dose rows the fits dropped ---------------------------------------------
+
+test_that("the sampling weights follow a dose fit's rows under na.exclude", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$x3[c(4, 41, 78)] <- NA
+  complete <- dat[stats::complete.cases(dat), , drop = FALSE]
+
+  for (numerator in c("marginal", "integrated")) {
+    padded <- ipw_sampling_dose_fit(
+      ipw_sampling_dose("lm", data = dat, na.action = stats::na.exclude),
+      data = dat,
+      numerator = numerator
+    )
+    reference <- ipw_sampling_dose_fit(
+      ipw_sampling_dose("lm", data = complete),
+      data = complete,
+      numerator = numerator
+    )
+    expect_equal(
+      padded$fit$estimates,
+      reference$fit$estimates,
+      tolerance = 1e-8
+    )
+
+    with_data <- ipw(padded$ps_mod, padded$outcome_mod, .data = dat)
+    expect_equal(
+      with_data$estimates,
+      reference$fit$estimates,
+      tolerance = 1e-8
+    )
+  }
+})
+
+# ---- dose weights that disagree with the propensity score model -------------
+
+test_that("dose weights built without the sampling weights are diagnosed", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_dose("lm")
+  # The spread and the marginal moments of weights built without the sampling
+  # weights are the unweighted ones, so the weights differ from the ones
+  # rebuilt here by more than the sampling weights.
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE)
+  outcome_mod <- stats::lm(y ~ a, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "through `.sampling_weights`",
+    fixed = TRUE
+  )
+})
+
+test_that("sampling-weighted dose weights on an unweighted model are diagnosed", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- stats::lm(a ~ x1 + x2 + x3, data = dat)
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$s)
+  outcome_mod <- stats::lm(y ~ a, data = dat, weights = wts)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "lm(..., weights = s)",
+    fixed = TRUE
+  )
+})
+
+# ---- dose routes that stay refused ------------------------------------------
+
+test_that("a kernel density on a sampling-weighted dose is still refused", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_dose("lm")
+
+  # The weight function refuses a kernel with sampling weights, and weights
+  # built without them are refused by `ipw()` for the kernel itself, before any
+  # comparison with the sampling weights is made.
+  expect_error(
+    wt_ate(
+      ps_mod,
+      stabilize = TRUE,
+      .density = "kernel",
+      .sampling_weights = dat$s
+    ),
+    class = "propensity_sampling_weights_density_error"
+  )
+  dat$wts <- wt_ate(ps_mod, stabilize = TRUE, .density = "kernel")
+  outcome_mod <- stats::lm(y ~ a, data = dat, weights = wts)
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+})
+
+test_that("`.by` on a sampling-weighted dose is still refused", {
+  skip_on_cran()
+  fits <- ipw_sampling_dose_fit(ipw_sampling_dose("lm"))
+
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .by = g),
+    class = "propensity_ipw_by_exposure_error"
   )
 })
