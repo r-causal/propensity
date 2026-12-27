@@ -332,14 +332,10 @@ test_that("a calibrated score matrix is not calibrated again", {
   )
 })
 
-# These two methods are accepted by the argument check and not yet computed.
-test_that("the multinomial and isotonic matrix methods are not yet available", {
+# This method is accepted by the argument check and not yet computed.
+test_that("the isotonic matrix method is not yet available", {
   fx <- calib_matrix_data()
 
-  expect_error(
-    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
-    class = "propensity_not_implemented_error"
-  )
   expect_error(
     ps_calibrate(fx$scores, fx$exposure, method = "isoreg"),
     class = "propensity_not_implemented_error"
@@ -386,9 +382,6 @@ test_that("the matrix path reports its refusals informatively", {
     ps_calibrate(fx$scores, fx$exposure, method = "logistic")
   )
   expect_propensity_error(ps_calibrate(fx$scores, fx$exposure, smooth = FALSE))
-  expect_propensity_error(
-    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
-  )
 })
 
 # The ps_calib_matrix class ---------------------------------------------------
@@ -864,4 +857,253 @@ test_that("a data frame of calibrated weights is not read as calibrated scores",
     frame_as_score_matrix(frame),
     as.matrix(frame)
   )
+})
+
+# Multinomial calibration -----------------------------------------------------
+
+# Multinomial calibration fits a multinomial logit of the exposure on the log
+# ratios of every level's score to the first level's, and returns its fitted
+# probabilities. The oracle fits the same model with `nnet::multinom()`
+# directly, from the formula written out by hand, under the iteration limit and
+# tolerance the calibration documents.
+calib_multinomial_oracle <- function(scores, exposure, fit_rows = NULL) {
+  logs <- log(pmax(scores, 1e-12))
+  ratios <- data.frame(
+    z_b = logs[, 2] - logs[, 1],
+    z_c = logs[, 3] - logs[, 1]
+  )
+  if (is.null(fit_rows)) {
+    fit_rows <- !is.na(exposure)
+  }
+  fit_data <- ratios[fit_rows, , drop = FALSE]
+  fit_data$exposure <- exposure[fit_rows]
+  fit <- nnet::multinom(
+    exposure ~ z_b + z_c,
+    data = fit_data,
+    trace = FALSE,
+    maxit = 1000,
+    reltol = 1e-10
+  )
+
+  list(
+    scores = stats::predict(fit, newdata = ratios, type = "probs"),
+    coefficients = stats::coef(fit)
+  )
+}
+
+test_that("multinomial calibration returns a ps_calib_matrix with its coefficients", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+
+  expect_s3_class(
+    calibrated,
+    c("ps_calib_matrix", "ps_calib", "matrix"),
+    exact = TRUE
+  )
+  expect_identical(colnames(calibrated), levels(fx$exposure))
+  meta <- ps_calib_meta(calibrated)
+  expect_identical(meta$method, "multinomial")
+  expect_identical(
+    dimnames(meta$coefficients),
+    list(c("b", "c"), c("(Intercept)", "b", "c"))
+  )
+  expect_true(meta$is_matrix)
+  expect_identical(meta$n_obs, nrow(fx$scores))
+  expect_true(is_ps_calibrated(calibrated))
+})
+
+test_that("multinomial calibration matches an independent multinom() fit", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  oracle <- calib_multinomial_oracle(fx$scores, fx$exposure)
+
+  expect_equal(
+    unname(calib_values(calibrated)),
+    unname(oracle$scores),
+    tolerance = 1e-8
+  )
+  expect_equal(
+    unname(ps_calib_meta(calibrated)$coefficients),
+    unname(oracle$coefficients),
+    tolerance = 1e-8
+  )
+})
+
+# The log ratios are taken to the first level, but the span of an intercept and
+# the log ratios to any one level is the same, so the fitted probabilities do
+# not depend on which level comes first, among the columns or in the exposure.
+test_that("multinomial calibration does not depend on the column order or the first level", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+
+  shuffled <- ps_calibrate(
+    fx$scores[, c("c", "a", "b")],
+    fx$exposure,
+    method = "multinomial"
+  )
+  expect_identical(colnames(shuffled), levels(fx$exposure))
+  expect_equal(
+    calib_values(shuffled),
+    calib_values(calibrated),
+    tolerance = 1e-12
+  )
+
+  releveled <- factor(fx$exposure, levels = c("c", "a", "b"))
+  from_c <- ps_calibrate(
+    fx$scores[, c("c", "a", "b")],
+    releveled,
+    method = "multinomial"
+  )
+  expect_identical(colnames(from_c), c("c", "a", "b"))
+  expect_equal(
+    calib_values(from_c)[, c("a", "b", "c")],
+    calib_values(calibrated),
+    tolerance = 1e-4
+  )
+})
+
+test_that("multinomial calibration returns rows that sum to one inside the unit interval", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 2)
+  scores <- fx$scores
+  scores[1:5, ] <- rep(c(1, 0, 0), each = 5)
+  scores[6:8, ] <- rep(c(0, 0, 1), each = 3)
+
+  values <- calib_values(
+    ps_calibrate(scores, fx$exposure, method = "multinomial")
+  )
+
+  expect_true(all(abs(rowSums(values) - 1) < 1e-6))
+  expect_true(all(values > 0 & values < 1))
+})
+
+# Scores that are the in-sample fit of a multinomial logit linear in two
+# covariates have log ratios that are an invertible linear map of those
+# covariates, so the recalibration model spans the same model and its maximum
+# likelihood fit is the fit it was given.
+test_that("multinomial calibration of a multinom() fit's own scores returns them", {
+  skip_if_not_installed("nnet")
+  withr::local_seed(20251227)
+  n <- 400
+  x1 <- stats::rnorm(n)
+  x2 <- stats::rnorm(n)
+  truth <- calib_softmax(cbind(0, 0.8 * x1 - 0.4 * x2, -0.6 * x1 + 0.7 * x2))
+  u <- stats::runif(n)
+  exposure <- factor(
+    c("a", "b", "c")[1 + rowSums(u > t(apply(truth, 1, cumsum))[, 1:2])],
+    levels = c("a", "b", "c")
+  )
+  source_fit <- nnet::multinom(
+    exposure ~ x1 + x2,
+    trace = FALSE,
+    maxit = 1000,
+    reltol = 1e-12
+  )
+  scores <- stats::fitted(source_fit)
+
+  calibrated <- ps_calibrate(scores, exposure, method = "multinomial")
+
+  expect_lt(max(abs(calib_values(calibrated) - scores)), 1e-4)
+})
+
+test_that("multinomial calibration fits on complete rows with an observed exposure and maps every complete row", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+  scores <- fx$scores
+  scores[3, 2] <- NA
+  scores[7, ] <- NA
+  exposure <- fx$exposure
+  exposure[c(2, 9)] <- NA
+
+  calibrated <- ps_calibrate(scores, exposure, method = "multinomial")
+  values <- calib_values(calibrated)
+
+  expect_true(all(is.na(values[c(3, 7), ])))
+  expect_false(anyNA(values[-c(3, 7), ]))
+
+  fit_rows <- !seq_len(nrow(scores)) %in% c(2, 3, 7, 9)
+  oracle <- calib_multinomial_oracle(fx$scores, fx$exposure, fit_rows)
+  expect_equal(
+    unname(values[-c(3, 7), ]),
+    unname(oracle$scores[-c(3, 7), ]),
+    tolerance = 1e-8
+  )
+})
+
+test_that("a data frame of scores is calibrated by the multinomial model as its matrix is", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+
+  expect_identical(
+    ps_calibrate(as.data.frame(fx$scores), fx$exposure, method = "multinomial"),
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
+})
+
+test_that("weights from a multinomial calibration are calibrated weights", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+
+  weights <- wt_ate(calibrated, .exposure = fx$exposure)
+
+  expect_true(is_ps_calibrated(weights))
+  expect_identical(estimand(weights), "ate; calibrated")
+  expect_equal(
+    as.numeric(weights),
+    as.numeric(wt_ate(calib_values(calibrated), .exposure = fx$exposure)),
+    tolerance = 1e-12
+  )
+})
+
+test_that("a ps_calib_matrix prints its multinomial coefficients", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+  calibrated <- ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+
+  expect_snapshot(print(calibrated, n = 2))
+})
+
+# The iteration limit is the one setting a caller cannot reach, so the warning
+# is pinned by lowering it until the fit stops short.
+test_that("a multinomial calibration that does not converge is reported", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+  local_mocked_bindings(
+    calibration_multinom_control = function() list(maxit = 1L, reltol = 1e-10)
+  )
+
+  expect_warning(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial"),
+    class = "propensity_convergence_warning"
+  )
+  expect_propensity_warning(
+    ps_calibrate(fx$scores, fx$exposure, method = "multinomial")
+  )
+})
+
+# A level no unit with a complete row of scores was observed in has no data to
+# fit its part of the model, so it is refused before the fit rather than left to
+# a coefficient without bound.
+test_that("multinomial calibration refuses an exposure level no fitted unit takes", {
+  skip_if_not_installed("nnet")
+  fx <- calib_matrix_data(scale = 1.5)
+  exposure <- factor(as.character(fx$exposure), levels = c("a", "b", "c", "d"))
+  scores <- cbind(fx$scores * 0.9, d = 0.1)
+  scores[exposure == "c", ] <- NA
+
+  expect_error(
+    ps_calibrate(scores, exposure, method = "multinomial"),
+    class = "propensity_categorical_levels_error"
+  )
+  expect_propensity_error(ps_calibrate(
+    scores,
+    exposure,
+    method = "multinomial"
+  ))
 })

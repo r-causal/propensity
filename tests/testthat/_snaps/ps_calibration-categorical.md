@@ -18,15 +18,6 @@
       x It shapes the logistic calibration curve for one score per observation, and a matrix of scores for a categorical exposure is calibrated with method "temperature".
       i Drop `smooth`.
 
----
-
-    Code
-      expr
-    Condition <propensity_not_implemented_error>
-      Error in `ps_calibrate()`:
-      ! Method "multinomial" is not yet available for a matrix of propensity scores.
-      i Use "temperature".
-
 # a ps_calib_matrix prints its method and temperature
 
     Code
