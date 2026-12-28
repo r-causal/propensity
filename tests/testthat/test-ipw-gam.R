@@ -2320,6 +2320,63 @@ test_that("linearization reads a quasi-separated bam far from the machine epsilo
   expect_match(msg, "singular", fixed = TRUE)
 })
 
+test_that("linearization reads a quasi-separated gam beside a calendar year as separated", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+
+  # A calendar year entered as it is, beside a site held by one unexposed unit,
+  # fit at the default control. The year's column sits near 2015 and varies by
+  # a few units, so the information of the same model without the site is
+  # invertible but poorly conditioned, and that model reads as any other. With
+  # the site, the iterations run that unit's probability down near the machine
+  # epsilon, and the information is singular. Giving that unit the largest
+  # share lifts its reciprocal condition number by about twelve orders of
+  # magnitude, to about 6e-13, still far below where a well scaled fit's would
+  # sit. However poorly the rest of the information is conditioned, it is that
+  # one unit that makes it singular, so the fit is separated.
+  withr::local_seed(12)
+  n <- 500
+  x1 <- runif(n, -2, 2)
+  x2 <- runif(n, -2, 2)
+  x3 <- rnorm(n)
+  year <- sample(2010:2020, n, replace = TRUE)
+  z <- rbinom(
+    n,
+    1,
+    plogis(0.4 * x1^2 - 0.9 * x1 + 0.5 * x2 + 0.3 * x3 + 0.04 * (year - 2015))
+  )
+  yc <- 1 + z + 0.5 * x1^2 - 0.3 * x2 + rnorm(n)
+  dat <- data.frame(x1, x2, x3, year, z, yc)
+  cell <- which(dat$z == 0)[1]
+  dat$site <- factor(
+    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
+    levels = c("a", "b", "rare")
+  )
+
+  ps_mod <- mgcv::gam(
+    z ~ s(x1) + s(x2) + x3 + year + site,
+    data = dat,
+    family = binomial(),
+    method = "REML"
+  )
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod, outcome = "yc")
+  err <- expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_separation_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_precision_error"))
+
+  without_site <- mgcv::gam(
+    z ~ s(x1) + s(x2) + x3 + year,
+    data = dat,
+    family = binomial(),
+    method = "REML"
+  )
+  mods <- fit_gam_binary(dat, ps_mod = without_site, outcome = "yc")
+  res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
 test_that("the score check refuses a smoothing floor at any case weight scale", {
   skip_if_not_installed("mgcv")
   skip_on_cran()
