@@ -1573,12 +1573,12 @@ bandwidth. Weights built from it therefore have no closed-form standard
 error and raise an error of class
 \code{propensity_ipw_se_method_unavailable_error}. The package offers no
 resampling method of its own, so the remedy the refusal names is a bootstrap
-of the whole pipeline written by hand: resample the rows, refit the
-propensity score model, rebuild the weights with \code{\link[=wt_ate]{wt_ate()}}, and refit the
-outcome model on each resample, then read the spread of the coefficient
-across the resamples. Doing it that way rather than inside \code{ipw()} keeps what
-each replicate re-estimates, such as a kernel bandwidth, under the writer's
-control. It is also how to carry a smoothing choice that the additive route
+of the whole pipeline written by hand: resample the rows, or whole clusters
+when the units are clustered, refit the propensity score model, rebuild the
+weights with \code{\link[=wt_ate]{wt_ate()}}, and refit the outcome model on each resample, then
+read the spread of the coefficient across the resamples. Doing it that way
+rather than inside \code{ipw()} keeps what each replicate re-estimates, such as a
+kernel bandwidth, under the writer's control. It is also how to carry a smoothing choice that the additive route
 conditions on: a bootstrap that refits the \code{\link[mgcv:gam]{mgcv::gam()}} each time re-chooses
 the smoothing parameters along with everything else.
 }

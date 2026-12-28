@@ -366,7 +366,8 @@ bandwidth was used. The kernel estimate is binned on a grid whose range depends
 on the residuals and interpolated linearly between the grid points, so even at
 a fixed numeric bandwidth it is not a smooth function of the dose model's
 parameters. `ipw()` refuses such weights with an error that points to a
-bootstrap of the whole procedure. Resample the rows, and in each resample:
+bootstrap of the whole procedure. Resample the rows, or whole clusters when the
+units are clustered, and in each resample:
 
 1. Refit the dose model.
 2. Rebuild the weights with `wt_ate()`.
