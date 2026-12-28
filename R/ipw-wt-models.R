@@ -226,12 +226,13 @@ abort_ipw_censoring_record <- function(
 ) {
   abort(
     c(
-      "{.arg outcome_mod} must be fit to the units the censoring record of its \\
-      weights names.",
+      "{.arg outcome_mod} must be fit to the units named in the censoring \\
+      record of its weights.",
       x = problem,
-      i = "Fit {.arg outcome_mod} to every unit with the censored units \\
-      dropped, as a missing outcome drops them, or kept at weight 0. Supply \\
-      the data frame the models were fit to as {.arg .data}.",
+      i = "Fit {.arg outcome_mod} to the data {.arg wt_mod} was fit to, with \\
+      the outcome missing for the censored units, so that the fit drops them, \\
+      or with the censored units kept at weight 0.",
+      i = "Supply the data frame the models were fit to as {.arg .data}.",
       i = "Build the weights from the whole data, so that the record covers \\
       every unit the treatment model was fit to."
     ),
@@ -424,6 +425,7 @@ ipw_extract_censored_design <- function(
     data_n,
     censored,
     outcome,
+    trimmed = "trimmed" %in% censoring_record_modified(record),
     call = call
   )
   observed <- as.double(stats::model.weights(outcome_frame))
@@ -442,6 +444,11 @@ ipw_extract_censored_design <- function(
     check_ipw_design_width(ps_X, ps_mod, call = call)
   }
 
+  # The outcome model's rows check reads only the units it kept, so the rows of
+  # the censored units are read against the treatment model, which was fit to
+  # every unit.
+  treatment_differs <- wt_models_treatment_differs(ps_mod, data_n)
+
   outcome_X <- ipw_rebuild_design(
     outcome_mod,
     stats::delete.response(stats::terms(outcome_mod)),
@@ -459,7 +466,8 @@ ipw_extract_censored_design <- function(
     fitted_exposure = outcome_frame[[exposure_name]],
     censoring_design = list(
       rebuilt = outcome_X[kept, , drop = FALSE],
-      fitted = stats::model.matrix(outcome_mod)
+      fitted = stats::model.matrix(outcome_mod),
+      treatment_differs = treatment_differs
     )
   )
 
@@ -553,14 +561,22 @@ check_ipw_censoring_covariates <- function(
 # Which of the units the outcome model kept. A model fit to every unit kept
 # them all. A model fit to fewer is matched to the units by the row names of
 # its frame, which name the rows of `.data` it kept when it was fit to that
-# frame, and otherwise by which units have an outcome, which are the rows a fit
-# drops for a missing outcome. Either way the units it dropped have to be
-# exactly the censored ones.
+# frame, and otherwise, or when the rows they name disagree with the record, by
+# which units have an outcome, which are the rows a fit drops for a missing
+# outcome. Row names renumbered after the treatment model dropped rows, as a
+# tibble renumbers them, can name rows of `.data` that are not the ones the fit
+# kept.
+#
+# Either way the units the model dropped have to be censored, and it has to
+# drop every censored unit or none. A trimmed censoring score is the exception:
+# the units its trim set aside have no weight, so a fit drops them, while it
+# can keep the other censored units at weight 0.
 ipw_censoring_kept_rows <- function(
   outcome_frame,
   data_n,
   censored,
   outcome,
+  trimmed = FALSE,
   call = rlang::caller_env()
 ) {
   n <- nrow(data_n)
@@ -578,17 +594,28 @@ ipw_censoring_kept_rows <- function(
     )
   }
 
-  kept <- rep(FALSE, n)
+  by_outcome <- !ipw_censoring_missing(outcome)
+  candidates <- list(by_outcome)
   positions <- match(rownames(outcome_frame), rownames(data_n))
   placed <- !anyNA(positions) &&
     !anyDuplicated(positions) &&
     !is.unsorted(positions)
   if (placed) {
-    kept[positions] <- TRUE
-  } else {
-    kept <- !ipw_censoring_missing(outcome)
+    by_name <- rep(FALSE, n)
+    by_name[positions] <- TRUE
+    candidates <- list(by_name, by_outcome)
   }
 
+  for (kept in candidates) {
+    agrees <- sum(kept) == n_out &&
+      !any(!kept & !censored) &&
+      (trimmed || !any(kept & censored))
+    if (agrees) {
+      return(kept)
+    }
+  }
+
+  kept <- candidates[[1]]
   if (sum(kept) != n_out) {
     abort_ipw_censoring_record(
       "{.arg outcome_mod} was fit to {n_out} row{?s}, and {sum(kept)} of the \\
@@ -608,25 +635,43 @@ ipw_censoring_kept_rows <- function(
     )
   }
 
-  kept_censored <- kept & censored
-  if (any(kept_censored)) {
-    n_bad <- sum(kept_censored)
-    abort_ipw_censoring_record(
-      "{.arg outcome_mod} dropped some censored units and kept \\
-      {n_bad} other{?s}.",
-      call = call
-    )
-  }
-
-  kept
+  n_bad <- sum(kept & censored)
+  abort_ipw_censoring_record(
+    "{.arg outcome_mod} dropped some censored units and kept \\
+    {n_bad} other{?s}.",
+    call = call
+  )
 }
 
-# The outcome design rebuilt from `.data` has to be the outcome model's own on
-# the rows it kept, since its coefficients multiply it row by row. Made with
-# the other row checks, once the weights have been compared.
+# The rows of `.data` have to be the treatment model's own for every unit,
+# censored units included, and the outcome design rebuilt from them has to be
+# the outcome model's own on the rows it kept, since its coefficients multiply
+# it row by row. Made with the other row checks, once the weights have been
+# compared.
 check_ipw_censoring_design <- function(design, call = rlang::caller_env()) {
   if (is.null(design)) {
     return(invisible(TRUE))
+  }
+
+  treatment_differs <- design$treatment_differs
+  if (any(treatment_differs)) {
+    n_differ <- sum(treatment_differs)
+    n_units <- length(treatment_differs)
+    abort(
+      c(
+        "{.arg .data} must hold the rows {.arg wt_mod} was fit to, in the \\
+        order it was fit to them.",
+        x = "In {n_differ} of the {n_units} unit{?s} {.arg wt_mod} was fit to, \\
+        the exposure or the treatment model's predictions rebuilt from \\
+        {.arg .data} differ from the fit.",
+        i = "The treatment model's equations and the counterfactual means read \\
+        every unit, censored units included, though the outcome model does \\
+        not read the censored units.",
+        i = "Supply the data frame the models were fit to."
+      ),
+      error_class = "propensity_ipw_data_mismatch_error",
+      call = call
+    )
   }
 
   agrees <- identical(dim(design$rebuilt), dim(design$fitted)) &&

@@ -53,9 +53,8 @@ of its own (see below).
 
 On that route the stacked system is solved over every unit the treatment
 model was fit to, censored units included, while the outcome model was fit
-to the uncensored units. \code{df.residual} is the stacked system's count over
-every unit in the stack, so there it relates to \code{n_units}, while \code{nobs}
-counts the uncensored units.
+to the uncensored units. There, \code{df.residual} is \code{n_units} less the number
+of parameters, and \code{nobs} counts the uncensored units.
 }
 \examples{
 set.seed(123)

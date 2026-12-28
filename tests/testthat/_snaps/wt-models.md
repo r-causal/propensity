@@ -167,6 +167,36 @@
       x The censoring model for interval "2" reads `xe`, which is not a column of `.data`.
       i Add it to `.data`, and fit the model to `.data`.
 
+# a vector constant in a censoring formula is not read as a covariate
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! Each censoring model must be fit to the units at risk in its interval, in the order `.data` holds them.
+      x For the censoring model for interval "1", 299 of 300 units at risk in `.data` do not match the rows the model was fit to.
+      i The model was fit to other units, or to the same units in another order. Fit it to the rows of `.data` at risk in the interval.
+
+# the treatment model is refused by name or by its rows as the censoring models are
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! `.data` must hold the rows `treatment` was fit to, in the order it was fit to them.
+      x 299 of 300 rows do not match the rows `treatment` was fit to.
+      i `treatment` was fit to other rows, or to the same rows in another order. Supply the data frame it was fit to.
+
+---
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! Every model in `wt_models()` must read its covariates from `.data`.
+      x `treatment` reads `xe`, which is not a column of `.data`.
+      i Add it to `.data`, and fit the model to `.data`.
+
 # wt_models() refuses indicators that are not monotone
 
     Code

@@ -1269,8 +1269,8 @@ vec_arith.psw.psw <- function(op, x, y, ...) {
 
   # A product with a censoring factor is the treatment weights times that
   # factor, and settles its stabilization, its modification marks, its sampling
-  # weights, and its censoring record by rules of its own (`censoring_product()`). Any other
-  # result drops the censoring record.
+  # weights, and its censoring record by rules of its own
+  # (`censoring_product()`). Any other result drops the censoring record.
   censoring <- censoring_product(op, x, y, length(rslts))
   if (!is.null(censoring)) {
     stabilized <- censoring$stabilized

@@ -208,19 +208,23 @@
 * On this route, the outcome model may be fit to every unit, with censored
   units at weight 0, or to the uncensored units alone, in which case `.data`
   must be supplied so that `ipw()` can rebuild the treatment model's rows
-  (`propensity_ipw_data_error`). Weights with no censoring record, or whose
-  record does not describe the rows of the outcome model, such as weights
-  subset with `[` or an outcome model fit with `subset`, are refused
+  (`propensity_ipw_data_error`). The rows of `.data` are compared with the
+  treatment model for every unit, censored units included
+  (`propensity_ipw_data_mismatch_error`). Weights with no censoring record, or
+  whose record does not describe the rows of the outcome model, such as
+  weights subset with `[` or an outcome model fit with `subset`, are refused
   (`propensity_ipw_censoring_record_error`), as is an uncensored unit whose
-  outcome or covariate is missing (`propensity_ipw_censoring_rows_error`).
-  `glance()` gains `n_units` and `n_censored`, and `augment()` returns the
-  rows of the outcome model.
+  outcome is missing, or any unit, censored or not, missing a covariate of the
+  outcome model (`propensity_ipw_censoring_rows_error`). Censoring weights
+  from a trimmed censoring score are accepted when the trim set aside only
+  censored units. `glance()` gains `n_units` and `n_censored`, and
+  `augment()` returns the rows of the outcome model.
 
 * The censoring record gains a `modified` field naming whether the censoring
   score was trimmed, truncated, or calibrated. A product of treatment weights
   and censoring weights is marked trimmed, truncated, or calibrated only when
-  the treatment weights are, so `wt_ate(ps) * wt_cens(ps_trunc(cs))` reads as
-  weights from an unmodified treatment score.
+  the treatment weights are, so `wt_ate(ps) * wt_cens(ps_trunc(cs))` is not
+  marked truncated, and its record names the truncation.
 
 ## Minor improvements and fixes
 

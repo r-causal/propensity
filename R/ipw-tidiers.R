@@ -375,9 +375,8 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'
 #' On that route the stacked system is solved over every unit the treatment
 #' model was fit to, censored units included, while the outcome model was fit
-#' to the uncensored units. `df.residual` is the stacked system's count over
-#' every unit in the stack, so there it relates to `n_units`, while `nobs`
-#' counts the uncensored units.
+#' to the uncensored units. There, `df.residual` is `n_units` less the number
+#' of parameters, and `nobs` counts the uncensored units.
 #'
 #' @param x An `ipw` object, as returned by [ipw()].
 #' @param ... These dots are for future extensions and must be empty.
@@ -706,8 +705,9 @@ glance.ipw_pooled <- function(x, ...) {
 #' Weights labeled `"<estimand>, uncensored"` are read over every unit the
 #' propensity score model was fit to, and the outcome model over the uncensored
 #' units among them. `augment()` returns the outcome model's rows there: one
-#' row per uncensored unit, with the propensity score of that unit, placed by
-#' the censoring record the weights carry.
+#' row per unit the outcome model was fit to, with the propensity score of that
+#' unit, placed by the censoring record the weights carry. When the outcome
+#' model kept the censored units at weight 0, those rows include them.
 #'
 #' A column is an answer per observation only while the fit it is read from and
 #' the frame it is carried on describe the same observations, so three things are

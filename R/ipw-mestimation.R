@@ -1081,6 +1081,12 @@ ipw_extract_ps_design <- function(
 ) {
   outcome_rows <- rlang::arg_match(outcome_rows)
 
+  # First, and independent of `.data`: the propensity model has to have a
+  # coefficient for every column of the design that follows. Every route below
+  # produces the full design, and everything downstream multiplies the two
+  # positionally.
+  check_ipw_model_rank(stats::coef(ps_mod), "wt_mod", call = call)
+
   # Weights times a censoring factor are read over every unit the treatment
   # model was fit to, censored units included, with the outcome model's rows
   # placed among them by the censoring record.
@@ -1098,12 +1104,6 @@ ipw_extract_ps_design <- function(
       call = call
     ))
   }
-
-  # First, and independent of `.data`: the propensity model has to have a
-  # coefficient for every column of the design that follows. Both routes below
-  # produce the full design, and everything downstream multiplies the two
-  # positionally.
-  check_ipw_model_rank(stats::coef(ps_mod), "wt_mod", call = call)
 
   # A design the caller already holds is the design over the rows the model was
   # fit to, which is what the recovery below builds, so the recovery is asked

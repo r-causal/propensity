@@ -161,7 +161,8 @@
 #'   requires weights created with a propensity weight function such as
 #'   [wt_ate()]. For weights labeled `"<estimand>, uncensored"` (see
 #'   **Censoring**), `estimand` may name the treatment estimand alone, such as
-#'   `"ate"`, or the whole label, and either way it has to match the weights.
+#'   `"ate"`, or the whole label. Either way, only its treatment part is
+#'   compared with the weights, and it has to match theirs.
 #' @param ps_link `r lifecycle::badge("deprecated")` A character string
 #'   specifying the link function used in the propensity score model: `"logit"`,
 #'   `"probit"`, or `"cloglog"`. The link is always read from `wt_mod`, so
@@ -1495,7 +1496,7 @@
 #' every unit, and the propensity score model's equations are read over all of
 #' them. The outcome model's equations are weighted by the treatment weights
 #' times the censoring factor, which is 0 for a censored unit, so a censored
-#' unit's outcome is never read. Each unit's censoring factor is read from the
+#' unit's outcome is not read. Each unit's censoring factor is read from the
 #' censoring record the weights carry ([censoring_meta()]) and treated as
 #' known: the standard errors account for estimating the propensity score
 #' model, but not the censoring model. `ipw()` says so with a warning of class
@@ -1509,13 +1510,17 @@
 #' * The record has to cover every unit the propensity score model was fit to.
 #'   A record shortened by `[`, and weights labeled `"uncensored"` that carry
 #'   no record, such as a hand-built [psw()], are refused.
-#' * The units the outcome model dropped have to be exactly the censored ones,
-#'   and a censored unit it kept has to have weight 0. An uncensored unit with
+#' * The outcome model has to keep every uncensored unit, and drop either
+#'   every censored unit or none, and a censored unit it kept has to have
+#'   weight 0. An uncensored unit with
 #'   a missing outcome is refused, and so is a covariate of the outcome model
 #'   that is missing for any unit, since the counterfactual means need a
 #'   prediction for every unit. An outcome model fit with `subset =` is
 #'   refused.
 #' * `.data` is required when the outcome model dropped the censored units.
+#'   Its rows are compared with the propensity score model for every unit,
+#'   censored units included, by the exposure and by the model's predictions,
+#'   and a mismatch is an error of class `propensity_ipw_data_mismatch_error`.
 #'
 #' A refusal of the record is an error of class
 #' `propensity_ipw_censoring_record_error`, and a refusal of missing values an
@@ -1524,13 +1529,16 @@
 #' A censoring score modified before the weights were built is part of the
 #' known censoring factor: a truncated or calibrated censoring score is
 #' accepted, and the label names the modification, such as
-#' `"ate, uncensored; truncated"`. A trimmed censoring score leaves the units
-#' it set aside without a weight, and is refused. The treatment weights are
+#' `"ate, uncensored; truncated"`. A trim of the censoring score leaves each
+#' unit it sets aside without a censoring factor. When it sets aside an
+#' uncensored unit, the weights are refused. A trim that sets aside only
+#' censored units is accepted, since every uncensored unit keeps its factor;
+#' the outcome model drops the units it set aside, for their missing weight,
+#' and may keep the other censored units at weight 0. The treatment weights are
 #' held to the same requirements as weights without censoring. With sampling
-#' weights, the propensity score model is fit with them as case weights, the
-#' treatment weights are built with `.sampling_weights`, and the censoring
-#' weights without them, so that the product carries the sampling weights
-#' once.
+#' weights, fit the propensity score model with them as case weights, build the
+#' treatment weights with `.sampling_weights`, and build the censoring weights
+#' without them, so that the product carries the sampling weights once.
 #'
 #' [`glance()`][glance.ipw()] reports the number of units and of censored
 #' units, and [`augment()`][augment.ipw()] returns the outcome model's rows.

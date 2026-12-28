@@ -67,8 +67,9 @@ put it, whatever it is named.
 Weights labeled \code{"<estimand>, uncensored"} are read over every unit the
 propensity score model was fit to, and the outcome model over the uncensored
 units among them. \code{augment()} returns the outcome model's rows there: one
-row per uncensored unit, with the propensity score of that unit, placed by
-the censoring record the weights carry.
+row per unit the outcome model was fit to, with the propensity score of that
+unit, placed by the censoring record the weights carry. When the outcome
+model kept the censored units at weight 0, those rows include them.
 
 A column is an answer per observation only while the fit it is read from and
 the frame it is carried on describe the same observations, so three things are

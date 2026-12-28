@@ -91,7 +91,8 @@ Weights that name no estimand are not read as treatment weights. When they
 are multiplied by censoring weights, the result is stabilized only when both
 sets of weights are, it is marked as built from trimmed, truncated, or
 calibrated scores when either is, and it is marked as sampling-weighted when
-exactly one of the two is. The general rules in \link{psw} apply to its other attributes.
+exactly one of the two is. The general rules in \link{psw} apply to its other
+attributes.
 The result is the same in either order of multiplication.
 
 A product has a censoring record only when every set of censoring weights

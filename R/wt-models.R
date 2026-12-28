@@ -78,7 +78,8 @@
 #' are multiplied by censoring weights, the result is stabilized only when both
 #' sets of weights are, it is marked as built from trimmed, truncated, or
 #' calibrated scores when either is, and it is marked as sampling-weighted when
-#' exactly one of the two is. The general rules in [psw] apply to its other attributes.
+#' exactly one of the two is. The general rules in [psw] apply to its other
+#' attributes.
 #' The result is the same in either order of multiplication.
 #'
 #' A product has a censoring record only when every set of censoring weights
@@ -314,14 +315,15 @@ estimand_factor_heads <- function(estimand) {
 # weights times that factor, so the treatment operand decides whether the
 # product is stabilized and on what, and whether it is marked as built from a
 # trimmed, truncated, or calibrated score: those marks describe the treatment
-# weights, and a modified censoring score is named in the record instead. With one record, the other operand is the
-# treatment part when its label names a treatment estimand. With a record on
-# both sides, the treatment part is the one operand whose label names a
-# treatment estimand. When no operand is the treatment part, as for weights
-# that name no estimand, the product is stabilized only when both operands are,
-# the modification marks are set when either operand's are, the sampling-weight
-# mark follows the rule below, and the general merge decides the remaining
-# attributes, so the order of the operands does not change the result.
+# weights, and a modified censoring score is named in the record instead. With
+# one record, the other operand is the treatment part when its label names a
+# treatment estimand. With a record on both sides, the treatment part is the
+# one operand whose label names a treatment estimand. When no operand is the
+# treatment part, as for weights that name no estimand, the product is
+# stabilized only when both operands are, the modification marks are set when
+# either operand's are, the sampling-weight mark follows the rule below, and
+# the general merge decides the remaining attributes, so the order of the
+# operands does not change the result.
 #
 # A censoring factor is a ratio of probabilities that carries no sampling
 # weights, so a product carries them once exactly when one operand does.
@@ -1100,6 +1102,26 @@ wt_models_treatment_rows <- function(
   )
 }
 
+# Which of the rows placed against a treatment model disagree with the rows it
+# was fit to: the response the rows hold against the one the model was fit to,
+# and the predictions its coefficients give from them against its fitted values.
+# `ipw()` reads the treatment model's rows of `.data` the same way.
+wt_models_treatment_differs <- function(treatment, row_data) {
+  observed <- tryCatch(
+    {
+      formula <- wt_models_formula(treatment)
+      eval(formula[[2]], row_data, environment(formula))
+    },
+    error = function(e) NULL
+  )
+  wt_models_rows_differ(
+    treatment,
+    row_data,
+    observed,
+    wt_models_fitted_treatment(treatment)
+  )
+}
+
 # Whether the treatment model was fit to its rows of `.data` in the order
 # `.data` holds them: its response has to be the one `.data` holds for them, and
 # the predictions its coefficients give from them have to be its fitted values.
@@ -1111,19 +1133,9 @@ check_wt_models_treatment_fit <- function(
   rows,
   call = rlang::caller_env()
 ) {
-  row_data <- data[rows, , drop = FALSE]
-  observed <- tryCatch(
-    {
-      formula <- wt_models_formula(treatment)
-      eval(formula[[2]], row_data, environment(formula))
-    },
-    error = function(e) NULL
-  )
-  differs <- wt_models_rows_differ(
+  differs <- wt_models_treatment_differs(
     treatment,
-    row_data,
-    observed,
-    wt_models_fitted_treatment(treatment)
+    data[rows, , drop = FALSE]
   )
   if (!any(differs)) {
     return(invisible(TRUE))
@@ -1215,30 +1227,47 @@ wt_models_rebuilt <- function(model, newdata) {
 }
 
 # The variables a model's formula reads that are not columns of `.data` but
-# hold several values where the formula finds them: covariates the fit read
-# from outside `.data`, which its rows cannot be rebuilt from. A single value,
-# such as the degree passed to `poly()`, is a constant rather than a covariate.
+# hold a value for each row the fit read, where the formula finds them:
+# covariates the fit read from outside `.data`, which its rows cannot be rebuilt
+# from. The rows the fit read are the rows it was fit to and those it dropped
+# for a missing value. A value of any other length, such as the degree passed to
+# `poly()` or the knots passed to `splines::ns()`, is a constant rather than a
+# covariate.
 wt_models_outside_columns <- function(model, data) {
   formula <- wt_models_formula(model)
   env <- environment(formula)
   if (is.null(env)) {
     env <- globalenv()
   }
+  n_read <- wt_models_n_rows(model) + wt_models_n_dropped(model)
   candidates <- setdiff(all.vars(formula), names(data))
   holds_values <- vapply(
     candidates,
     function(name) {
       value <- tryCatch(get(name, envir = env), error = function(e) NULL)
-      is.atomic(value) && length(value) > 1
+      is.atomic(value) && NROW(value) == n_read
     },
     logical(1)
   )
   candidates[holds_values]
 }
 
+# The number of rows a fit dropped for a missing value, as its `na.action`
+# records them. A fit that records none dropped none.
+wt_models_n_dropped <- function(model) {
+  dropped <- tryCatch(stats::na.action(model), error = function(e) NULL)
+  length(dropped)
+}
+
 # The refusal of a model that read covariates from outside `.data`, which is
-# what a rows check that failed for such a model reports.
-abort_wt_models_outside_columns <- function(what, outside, call) {
+# what a rows check that failed for such a model reports. `what` names the
+# model, and may refer to `label`, the interval of a censoring model.
+abort_wt_models_outside_columns <- function(
+  what,
+  outside,
+  label = NULL,
+  call = rlang::caller_env()
+) {
   abort(
     c(
       "Every model in {.fun wt_models} must read its covariates from \\
@@ -1620,8 +1649,9 @@ check_wt_models_censoring_rows <- function(
   outside <- wt_models_outside_columns(model, data)
   if (length(outside) > 0) {
     abort_wt_models_outside_columns(
-      paste0("The censoring model for interval {.val ", label, "}"),
+      "The censoring model for interval {.val {label}}",
       outside,
+      label = label,
       call = call
     )
   }

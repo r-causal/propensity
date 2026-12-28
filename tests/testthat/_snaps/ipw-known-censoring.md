@@ -52,9 +52,10 @@
       expr
     Condition <propensity_ipw_censoring_record_error>
       Error in `ipw()`:
-      ! `outcome_mod` must be fit to the units the censoring record of its weights names.
+      ! `outcome_mod` must be fit to the units named in the censoring record of its weights.
       x The censoring record holds 499 units, and `wt_mod` was fit to 500 rows of `.data`. A record shortened by `[` describes other units.
-      i Fit `outcome_mod` to every unit with the censored units dropped, as a missing outcome drops them, or kept at weight 0. Supply the data frame the models were fit to as `.data`.
+      i Fit `outcome_mod` to the data `wt_mod` was fit to, with the outcome missing for the censored units, so that the fit drops them, or with the censored units kept at weight 0.
+      i Supply the data frame the models were fit to as `.data`.
       i Build the weights from the whole data, so that the record covers every unit the treatment model was fit to.
 
 # an outcome model fit with subset = is refused
@@ -63,9 +64,10 @@
       expr
     Condition <propensity_ipw_censoring_record_error>
       Error in `ipw()`:
-      ! `outcome_mod` must be fit to the units the censoring record of its weights names.
+      ! `outcome_mod` must be fit to the units named in the censoring record of its weights.
       x `outcome_mod` was fit with `subset`, so its rows cannot be placed against the censoring record.
-      i Fit `outcome_mod` to every unit with the censored units dropped, as a missing outcome drops them, or kept at weight 0. Supply the data frame the models were fit to as `.data`.
+      i Fit `outcome_mod` to the data `wt_mod` was fit to, with the outcome missing for the censored units, so that the fit drops them, or with the censored units kept at weight 0.
+      i Supply the data frame the models were fit to as `.data`.
       i Build the weights from the whole data, so that the record covers every unit the treatment model was fit to.
 
 # weights labeled uncensored with no record are refused
@@ -86,9 +88,10 @@
       expr
     Condition <propensity_ipw_censoring_record_error>
       Error in `ipw()`:
-      ! `outcome_mod` must be fit to the units the censoring record of its weights names.
+      ! `outcome_mod` must be fit to the units named in the censoring record of its weights.
       x `outcome_mod` kept 150 censored units with a weight other than 0.
-      i Fit `outcome_mod` to every unit with the censored units dropped, as a missing outcome drops them, or kept at weight 0. Supply the data frame the models were fit to as `.data`.
+      i Fit `outcome_mod` to the data `wt_mod` was fit to, with the outcome missing for the censored units, so that the fit drops them, or with the censored units kept at weight 0.
+      i Supply the data frame the models were fit to as `.data`.
       i Build the weights from the whole data, so that the record covers every unit the treatment model was fit to.
 
 # .data is required when the outcome model dropped the censored units
@@ -110,6 +113,41 @@
       Error in `ipw()`:
       ! `ipw()` does not support "linearization" standard errors for weights labeled "ate, uncensored".
       i The linearization has no influence functions for a censoring factor. Use `se_method = "mestimation"`.
+
+# an outcome model that dropped an uncensored unit is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_censoring_record_error>
+      Error in `ipw()`:
+      ! `outcome_mod` must be fit to the units named in the censoring record of its weights.
+      x `outcome_mod` dropped 1 unit the record lists as uncensored, at row 4 of the rows `wt_mod` was fit to.
+      i Fit `outcome_mod` to the data `wt_mod` was fit to, with the outcome missing for the censored units, so that the fit drops them, or with the censored units kept at weight 0.
+      i Supply the data frame the models were fit to as `.data`.
+      i Build the weights from the whole data, so that the record covers every unit the treatment model was fit to.
+
+# an outcome model that kept some censored units and dropped others is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_censoring_record_error>
+      Error in `ipw()`:
+      ! `outcome_mod` must be fit to the units named in the censoring record of its weights.
+      x `outcome_mod` dropped some censored units and kept 5 others.
+      i Fit `outcome_mod` to the data `wt_mod` was fit to, with the outcome missing for the censored units, so that the fit drops them, or with the censored units kept at weight 0.
+      i Supply the data frame the models were fit to as `.data`.
+      i Build the weights from the whole data, so that the record covers every unit the treatment model was fit to.
+
+# the rows of censored units in .data are checked against the treatment model
+
+    Code
+      expr
+    Condition <propensity_ipw_data_mismatch_error>
+      Error in `ipw()`:
+      ! `.data` must hold the rows `wt_mod` was fit to, in the order it was fit to them.
+      x In 150 of the 500 units `wt_mod` was fit to, the exposure or the treatment model's predictions rebuilt from `.data` differ from the fit.
+      i The treatment model's equations and the counterfactual means read every unit, censored units included, though the outcome model does not read the censored units.
+      i Supply the data frame the models were fit to.
 
 # a trimmed censoring score is refused by name
 
