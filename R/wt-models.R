@@ -17,9 +17,11 @@
 #' * `factor`: the censoring factor alone, one value per unit. It is 0 where
 #'   the unit was censored, the reciprocal of the probability of remaining
 #'   uncensored (times the stabilizer, for stabilized weights) elsewhere, and
-#'   `NA` where that is unknown. It is computed without sampling weights, even
-#'   for weights built with `.sampling_weights`, since it is a ratio of
-#'   probabilities.
+#'   `NA` where that is unknown. The factor carries no sampling weights itself,
+#'   even for weights built with `.sampling_weights`: those weights are the
+#'   sampling weights times the factor. A default stabilizer is then the share
+#'   of uncensored units in the population the sampling weights describe, as
+#'   in the weights.
 #' * `stabilized`: whether the censoring factor itself was stabilized.
 #' * `intervals`: the number of censoring factors multiplied together, 1 for a
 #'   single call to `wt_cens()`.
@@ -31,7 +33,7 @@
 #' The record names units by position, so it follows the rules of the other
 #' positional records (see [psw]): `[` re-indexes it, and [vctrs::vec_slice()],
 #' [c()], and any other operation that can reorder or combine the weights drop
-#' it.
+#' it whole. A zero-length subset holds no units and reports none.
 #'
 #' A product of a censoring weight with treatment weights carries the record
 #' unchanged. The product is the treatment weights times a censoring factor,
@@ -40,8 +42,11 @@
 #' factor's own stabilization. Its label names the treatment part first and
 #' `"uncensored"` once, whatever the order of the operands: both
 #' `wt_ate(ps) * wt_cens(cm)` and `wt_cens(cm) * wt_ate(ps)` are labeled
-#' `"ate, uncensored"`. Such a product is marked as sampling-weighted when
-#' exactly one operand is, since the sampling weights are then carried once.
+#' `"ate, uncensored"`. A modifier stays with the single `"uncensored"`, so
+#' censoring weights from a trimmed score times other censoring weights are
+#' labeled `"uncensored; trimmed"`. Such a product is marked as
+#' sampling-weighted when exactly one operand is, since the sampling weights
+#' are then carried once.
 #'
 #' A product of two censoring weights, such as those of two follow-up
 #' intervals, records a unit as censored when either factor does, multiplies
@@ -51,6 +56,14 @@
 #' is missing there. The product is stabilized when both factors are, unless
 #' exactly one operand also names a treatment estimand, whose stabilization
 #' then stands for the product.
+#'
+#' A record is carried only when every censoring factor in a product records
+#' itself. A product of a recorded factor with weights whose label names
+#' `"uncensored"` but that carry no record, such as censoring weights whose
+#' record a [vctrs::vec_slice()], `dplyr::arrange()`, or `dplyr::filter()`
+#' dropped, a continuous `wt_cens()`, or a `psw` labeled `"uncensored"` by
+#' hand, has no record, since the record could not say which units the other
+#' factor censored.
 #'
 #' Multiplying or dividing the weights by a single number, alone or repeated,
 #' keeps the record. Every other operation drops it.
@@ -101,20 +114,22 @@ new_censoring_meta <- function(censored, factor, stabilized, intervals = 1L) {
 
 # The record `wt_cens()` leaves on weights for a binary indicator. `censored` is
 # the indicator read as logical, missing where it is missing, and `factor` is
-# the censoring factor alone: the weights built without sampling weights, which
+# the censoring factor alone: the weights without the sampling weights, which
 # are already 0 for a censored unit whose probability is known. A censored unit
 # is 0 whatever its probability, so the zero is written for it here as well.
 censoring_record <- function(censored, factor, stabilized) {
+  censored <- unname(censored)
+  factor <- unname(factor)
   factor[censored %in% TRUE] <- 0
   new_censoring_meta(censored, factor, stabilized)
 }
 
-# The censoring factor of a binary indicator, read without sampling weights.
-# The weights `wt_cens()` returns with sampling weights are those weights times
-# the sampling weights, with a stabilizer read in the sampling-weighted
-# population, so the factor is built again from the same arguments without
-# them. Everything here has already been checked by the call that built the
-# weights.
+# The censoring factor of a binary indicator whose weights carry sampling
+# weights: those weights divided by the sampling weights. Dividing is undefined
+# for a unit of sampling weight zero, so the factor is built again from the
+# same arguments, with the sampling weights read only where the weights read
+# them apart from the product, for the share a default stabilizer takes.
+# Everything here has already been checked by the call that built the weights.
 unsampled_censoring_factor <- function(
   .propensity,
   .exposure,
@@ -122,8 +137,14 @@ unsampled_censoring_factor <- function(
   .reference_level,
   stabilize,
   stabilization_score,
+  sampling_weights,
   call
 ) {
+  sampling_weights <- check_sampling_weights(
+    sampling_weights,
+    .exposure = .exposure,
+    call = call
+  )
   stabilized <- resolve_stabilize(stabilize, "binary", call = call)
   as.double(ate_binary(
     .propensity = resolve_binary_propensity(
@@ -139,7 +160,7 @@ unsampled_censoring_factor <- function(
     stabilize = stabilized,
     stabilization_score = if (stabilized) stabilization_score,
     numerator_model = as_numerator_model(stabilize),
-    sampling_weights = NULL,
+    sampling_weights = sampling_weights,
     call = call
   ))
 }
@@ -221,7 +242,9 @@ estimand_factor_heads <- function(estimand) {
 
 # What a product of two psw objects owes the censoring record, or `NULL` when
 # it is not a censoring product: one with an operand that records censoring
-# for the units the product holds.
+# for the units the product holds, and no operand that names censoring without
+# recording it. Such an operand censored units the record cannot name, so a
+# product with it is no censoring product, and readers fall back to the zeros.
 #
 # The product of treatment weights and a censoring factor is the treatment
 # weights times that factor, so the treatment operand decides whether the
@@ -245,9 +268,15 @@ censoring_product <- function(op, x, y, n) {
   }
 
   if (is.null(y_record)) {
+    if (estimand_records_censoring(estimand(y))) {
+      return(NULL)
+    }
     record <- x_record
     treatment <- y
   } else if (is.null(x_record)) {
+    if (estimand_records_censoring(estimand(x))) {
+      return(NULL)
+    }
     record <- y_record
     treatment <- x
   } else {
@@ -297,13 +326,23 @@ apply_censoring_product <- function(attrs, conflicts, censoring, n) {
 }
 
 # The label of a result one of whose operands names a censoring factor: the
-# treatment factors first, in the order the operands give them, then the
-# censoring factors, each written once.
+# treatment factors first, in the order the operands give them, each written
+# once, then `"uncensored"` once, followed by every modifier any censoring
+# factor carried, each written once: `"uncensored; trimmed"` times
+# `"uncensored"` is `"uncensored; trimmed"`.
 merge_censoring_estimands <- function(x, y) {
-  factors <- unique(c(estimand_factors(x), estimand_factors(y)))
+  factors <- c(estimand_factors(x), estimand_factors(y))
   heads <- trimws(sub(";.*$", "", factors))
+  censoring <- factors[heads == "uncensored"]
+  modifiers <- unlist(lapply(
+    strsplit(censoring, ";", fixed = TRUE),
+    function(parts) trimws(parts[-1])
+  ))
   paste(
-    c(factors[heads != "uncensored"], factors[heads == "uncensored"]),
+    c(
+      unique(factors[heads != "uncensored"]),
+      paste(c("uncensored", unique(modifiers)), collapse = "; ")
+    ),
     collapse = ", "
   )
 }
@@ -311,11 +350,20 @@ merge_censoring_estimands <- function(x, y) {
 # ---- printing ----------------------------------------------------------------
 
 # One line reporting the censored units for the printed footer, or `NULL` for
-# weights that carry no record covering them.
+# weights that carry no record covering them. A censored unit whose weight is
+# missing, such as one a trimmed score set aside, is counted apart from those
+# weighted 0.
 format_psw_censoring_line <- function(x) {
   censored <- recorded_censored_units(x)
   if (is.null(censored)) {
     return(NULL)
+  }
+
+  missing <- sum(censored & is.na(vec_data(x)))
+  detail <- if (missing == 0) {
+    "weight 0"
+  } else {
+    paste0(sum(censored) - missing, " with weight 0, ", missing, " missing")
   }
 
   paste0(
@@ -323,6 +371,8 @@ format_psw_censoring_line <- function(x) {
     sum(censored),
     " of ",
     length(censored),
-    " units censored (weight 0)"
+    " units censored (",
+    detail,
+    ")"
   )
 }

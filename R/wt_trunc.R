@@ -432,6 +432,7 @@ truncate_weights <- function(.weights, method, lower, upper, call) {
       sum(!is.na(x) & !censored),
       lower,
       upper,
+      uncensored = any(censored),
       call = call
     ),
     wt = wt_trunc_wt_bounds(lower, upper, call = call),
@@ -439,6 +440,7 @@ truncate_weights <- function(.weights, method, lower, upper, call) {
       x[!is.na(x) & !censored],
       lower,
       upper,
+      uncensored = any(censored),
       call = call
     ),
     count = wt_trunc_count_bounds(
@@ -489,7 +491,13 @@ truncate_weights <- function(.weights, method, lower, upper, call) {
   out
 }
 
-wt_trunc_adaptive_bounds <- function(n_present, lower, upper, call) {
+wt_trunc_adaptive_bounds <- function(
+  n_present,
+  lower,
+  upper,
+  call,
+  uncensored = FALSE
+) {
   if (!is.null(lower) || !is.null(upper)) {
     warn(
       c(
@@ -502,7 +510,12 @@ wt_trunc_adaptive_bounds <- function(n_present, lower, upper, call) {
     )
   }
 
-  check_wt_trunc_n_present(n_present, "adaptive", call = call)
+  check_wt_trunc_n_present(
+    n_present,
+    "adaptive",
+    uncensored = uncensored,
+    call = call
+  )
 
   list(
     lower = NULL,
@@ -552,7 +565,13 @@ wt_trunc_wt_bounds <- function(lower, upper, call) {
   list(lower = lower, upper = upper, lower_value = lower, upper_value = upper)
 }
 
-wt_trunc_pctl_bounds <- function(present, lower, upper, call) {
+wt_trunc_pctl_bounds <- function(
+  present,
+  lower,
+  upper,
+  call,
+  uncensored = FALSE
+) {
   upper <- wt_trunc_bound_arg(upper, "upper", "pctl", call = call)
   lower <- wt_trunc_bound_arg(lower, "lower", "pctl", call = call)
 
@@ -585,7 +604,12 @@ wt_trunc_pctl_bounds <- function(present, lower, upper, call) {
     )
   }
 
-  check_wt_trunc_n_present(length(present), "pctl", call = call)
+  check_wt_trunc_n_present(
+    length(present),
+    "pctl",
+    uncensored = uncensored,
+    call = call
+  )
 
   # `quantile()` names its result for the probability, which says nothing
   # about the bound and would reappear wherever the bound is compared.
@@ -720,9 +744,20 @@ wt_trunc_bound_arg <- function(value, arg, method, call) {
   as.double(value)
 }
 
-check_wt_trunc_n_present <- function(n, method, call) {
+# `uncensored` says the count left out censored units, so the refusal names
+# the weights it counted.
+check_wt_trunc_n_present <- function(n, method, call, uncensored = FALSE) {
   if (n >= 2) {
     return(invisible(TRUE))
+  }
+
+  if (uncensored) {
+    abort_wt_trunc_range(
+      "For {.code method = '{method}'}, at least two uncensored weights must
+       be present.",
+      "{n} uncensored weight{?s} {?is/are} present.",
+      call = call
+    )
   }
 
   abort_wt_trunc_range(

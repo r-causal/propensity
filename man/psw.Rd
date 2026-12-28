@@ -130,7 +130,10 @@ for a constant multiple, \code{w * k}, \code{k * w}, or \code{w / k} with \code{
 value or a vector of one repeated value; a vector of differing values, a
 power such as
 \code{w^2}, a number divided by the weights, a shift such as \code{w + 1}, and a
-remainder are not marked.
+remainder are not marked. A product with censoring weights that record
+their censoring is the exception: a censoring factor carries no sampling
+weights of its own, so such a product is marked when exactly one operand
+is. See \code{\link[=censoring_meta]{censoring_meta()}}.
 \item \code{stabilization_score()} returns the user-supplied stabilization score, or
 \code{NULL} when none was recorded or when a per-observation score was dropped
 because an operation changed the length of the weights.
@@ -194,6 +197,14 @@ different estimands are pasted together, and an estimand only one operand
 names stands for the result; the result is stabilized only when both operands
 are, and sampling-weighted only when both operands are, and it is marked as
 trimmed, truncated, calibrated, or weight-truncated when either operand is.
+Censoring is the exception to the first three rules. A label naming
+\code{"uncensored"} is written with the treatment estimands first and
+\code{"uncensored"} once, whatever the order of the operands, so
+\code{wt_cens(cm) * wt_ate(ps)} is \code{"ate, uncensored"}. A product with censoring
+weights that record their censoring takes its stabilization, its
+\code{stabilization_score}, and its numerator model from the treatment weights,
+and is sampling-weighted when exactly one operand is. See
+\code{\link[=censoring_meta]{censoring_meta()}} for these rules and for the censoring record itself.
 The remaining attributes, the \code{stabilization_score}, the records left by a
 modified propensity score, the attributes describing a categorical exposure,
 and the exposure records, are carried by agreement: one only a single
@@ -218,8 +229,9 @@ drops \code{exposure_type} for a disagreement drops the density record with it,
 without a second warning: the record has nothing left to be about.
 
 A \code{stabilization_score} is carried only when the result is stabilized, which
-takes both operands. A result that is not stabilized drops the score without
-comment.
+takes both operands, or, in a product with recorded censoring weights, the
+treatment weights (see \code{\link[=censoring_meta]{censoring_meta()}}). A result that is not stabilized
+drops the score without comment.
 
 Combining \code{psw} objects with \code{\link[=c]{c()}} preserves the class only when all
 metadata matches, including whether the weights are sampling-weighted;
@@ -249,8 +261,9 @@ the result refuses it.
 Subsetting with \code{[} preserves class and attributes for vector subscripts.
 Two kinds of attribute hold one value per observation. The records left by
 a trimmed or truncated propensity score (\code{ps_trim_meta} and
-\code{ps_trunc_meta}) or by truncating the weights themselves
-(\code{psw_trunc_meta}) name units by position, and \code{[} is handed the subscript,
+\code{ps_trunc_meta}), by truncating the weights themselves
+(\code{psw_trunc_meta}), and by censoring weights (\code{psw_censoring_meta}, read by
+\code{\link[=censoring_meta]{censoring_meta()}}) name units by position, and \code{[} is handed the subscript,
 so it re-indexes each record onto the result: \code{rev()}, \code{sort()},
 \code{x[order(x)]}, and a shorter subset all return records naming the units at
 their new positions. Any other operation through vctrs is not handed a
@@ -260,7 +273,9 @@ length: \code{vctrs::vec_slice()}, \code{dplyr::arrange()}, \code{dplyr::filter(
 \code{unique()}, \code{rep_len()}, and \code{vctrs::vec_c()} of a single input all return
 weights whose records name no units. A dropped record keeps its method, its
 bounds, and whether the model was refit, so \code{\link[=is_refit]{is_refit()}}, the printed
-footer, and the bound comparison of a later combine still read it.
+footer, and the bound comparison of a later combine still read it. The
+censoring record says nothing once its units are gone, so it is dropped
+whole, by a combine as well, and is not compared there.
 Subassignment with \verb{[<-} and \verb{is.na<-} moves no unit and keeps the records
 whole; \verb{[<-} refuses a value whose records describe a different
 modification, and accepts one with no record. A \verb{[<-} of a value modified

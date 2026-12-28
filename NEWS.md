@@ -159,10 +159,13 @@
 
 * `wt_cens()` records, for a binary censoring indicator, which units were
   censored and the censoring factor itself, read by the new
-  `censoring_meta()`. The factor is recorded without sampling weights. A
-  product such as `wt_ate() * wt_cens()` keeps the record, `[` re-indexes it,
-  a constant multiple keeps it, and other operations drop it. Printed weights
-  report how many units were censored.
+  `censoring_meta()`. The factor carries no sampling weights itself: weights
+  built with `.sampling_weights` are the sampling weights times the factor,
+  and a default stabilizer is the share of uncensored units in the
+  sampling-weighted population. A product such as `wt_ate() * wt_cens()`
+  keeps the record, `[` re-indexes it, a constant multiple keeps it, and
+  other operations drop it. Printed weights report how many units were
+  censored.
 
 * A product of treatment weights and censoring weights takes its
   stabilization, stabilization score, and numerator model from the treatment
@@ -171,8 +174,18 @@
   treatment part first and `"uncensored"` once, whatever the order of the
   operands: `wt_cens(cm) * wt_ate(ps)` is labeled `"ate, uncensored"`, which
   0.2.0 labeled `"uncensored, ate"`, and a product of two censoring weights
-  and treatment weights is labeled `"ate, uncensored"`. A product of two
-  censoring weights records a unit as censored when either does.
+  and treatment weights is labeled `"ate, uncensored"`. A modifier stays with
+  the single `"uncensored"`: censoring weights from a trimmed score times
+  other censoring weights are labeled `"uncensored; trimmed"`. A product of two
+  censoring weights records a unit as censored when either does. A product of
+  recorded censoring weights with weights labeled `"uncensored"` that carry no
+  record, such as censoring weights after `dplyr::arrange()`, has no record.
+
+* Because a product of sampling-weighted treatment weights and censoring
+  weights built without `.sampling_weights` is now marked sampling-weighted,
+  `wt_trunc()` refuses `wt_ate(ps, .sampling_weights = s) * wt_cens(cm)`
+  (`propensity_sampling_weights_unsupported_error`), as it refuses other
+  sampling-weighted weights.
 
 ## Minor improvements and fixes
 

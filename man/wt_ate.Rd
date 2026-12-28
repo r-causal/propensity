@@ -565,6 +565,9 @@ categorical exposure.
 supplied to \code{stabilize}, or \code{NULL}. Read back with \code{\link[=numerator_model]{numerator_model()}},
 which also reads a continuous exposure's model out of the density
 record.
+\item \code{psw_censoring_meta}: for \code{wt_cens()} with a binary indicator, the
+record of which units were censored and of the censoring factor, read
+back with \code{\link[=censoring_meta]{censoring_meta()}}. \code{NULL} otherwise.
 }
 }
 \description{
@@ -607,7 +610,10 @@ follow-up, so for a longitudinal analysis supply one minus the cumulative
 probability of remaining uncensored over the risk set the analysis uses.
 It accepts binary and continuous variables and refuses categorical ones;
 a continuous variable is weighted exactly as \code{wt_ate()} weights a
-continuous exposure, from its conditional density.
+continuous exposure, from its conditional density. For a binary
+indicator, the weights record which units were censored and the
+censoring factor itself, read back with \code{\link[=censoring_meta]{censoring_meta()}}, and a product
+with treatment weights keeps that record.
 }
 
 \code{.propensity} accepts a numeric vector of predicted probabilities (or, for a

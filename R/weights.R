@@ -40,7 +40,10 @@
 #'   probability of remaining uncensored over the risk set the analysis uses.
 #'   It accepts binary and continuous variables and refuses categorical ones;
 #'   a continuous variable is weighted exactly as `wt_ate()` weights a
-#'   continuous exposure, from its conditional density.
+#'   continuous exposure, from its conditional density. For a binary
+#'   indicator, the weights record which units were censored and the
+#'   censoring factor itself, read back with [censoring_meta()], and a product
+#'   with treatment weights keeps that record.
 #'
 #' `.propensity` accepts a numeric vector of predicted probabilities (or, for a
 #' continuous exposure, fitted conditional means), a `data.frame` or matrix of
@@ -984,6 +987,9 @@
 #'     supplied to `stabilize`, or `NULL`. Read back with [numerator_model()],
 #'     which also reads a continuous exposure's model out of the density
 #'     record.
+#'   - `psw_censoring_meta`: for `wt_cens()` with a binary indicator, the
+#'     record of which units were censored and of the censoring factor, read
+#'     back with [censoring_meta()]. `NULL` otherwise.
 #'
 #' @examples
 #' # -- Binary exposure, numeric propensity scores ----------------------
@@ -3328,7 +3334,8 @@ wt_cens.numeric <- function(
     wts <- restore_psw(values, wts, in_place = TRUE)
 
     # The record of which units were censored and of the censoring factor
-    # alone, which is a ratio of probabilities and carries no sampling weights.
+    # alone, which carries no sampling weights: the weights are the sampling
+    # weights times it.
     factor <- if (is.null(.sampling_weights)) {
       values
     } else {
@@ -3339,6 +3346,7 @@ wt_cens.numeric <- function(
         .reference_level = .reference_level,
         stabilize = stabilize,
         stabilization_score = stabilization_score,
+        sampling_weights = .sampling_weights,
         call = call
       )
     }

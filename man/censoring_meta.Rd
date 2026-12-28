@@ -30,9 +30,11 @@ unit was censored and \code{NA} where its indicator is missing.
 \item \code{factor}: the censoring factor alone, one value per unit. It is 0 where
 the unit was censored, the reciprocal of the probability of remaining
 uncensored (times the stabilizer, for stabilized weights) elsewhere, and
-\code{NA} where that is unknown. It is computed without sampling weights, even
-for weights built with \code{.sampling_weights}, since it is a ratio of
-probabilities.
+\code{NA} where that is unknown. The factor carries no sampling weights itself,
+even for weights built with \code{.sampling_weights}: those weights are the
+sampling weights times the factor. A default stabilizer is then the share
+of uncensored units in the population the sampling weights describe, as
+in the weights.
 \item \code{stabilized}: whether the censoring factor itself was stabilized.
 \item \code{intervals}: the number of censoring factors multiplied together, 1 for a
 single call to \code{wt_cens()}.
@@ -44,7 +46,7 @@ A continuous \code{wt_cens()} censors no unit and records nothing.
 The record names units by position, so it follows the rules of the other
 positional records (see \link{psw}): \code{[} re-indexes it, and \code{\link[vctrs:vec_slice]{vctrs::vec_slice()}},
 \code{\link[=c]{c()}}, and any other operation that can reorder or combine the weights drop
-it.
+it whole. A zero-length subset holds no units and reports none.
 
 A product of a censoring weight with treatment weights carries the record
 unchanged. The product is the treatment weights times a censoring factor,
@@ -53,8 +55,11 @@ those of the treatment weights, while the record keeps the censoring
 factor's own stabilization. Its label names the treatment part first and
 \code{"uncensored"} once, whatever the order of the operands: both
 \code{wt_ate(ps) * wt_cens(cm)} and \code{wt_cens(cm) * wt_ate(ps)} are labeled
-\code{"ate, uncensored"}. Such a product is marked as sampling-weighted when
-exactly one operand is, since the sampling weights are then carried once.
+\code{"ate, uncensored"}. A modifier stays with the single \code{"uncensored"}, so
+censoring weights from a trimmed score times other censoring weights are
+labeled \code{"uncensored; trimmed"}. Such a product is marked as
+sampling-weighted when exactly one operand is, since the sampling weights
+are then carried once.
 
 A product of two censoring weights, such as those of two follow-up
 intervals, records a unit as censored when either factor does, multiplies
@@ -64,6 +69,14 @@ interval therefore leaves the record's factor 0, although the weight itself
 is missing there. The product is stabilized when both factors are, unless
 exactly one operand also names a treatment estimand, whose stabilization
 then stands for the product.
+
+A record is carried only when every censoring factor in a product records
+itself. A product of a recorded factor with weights whose label names
+\code{"uncensored"} but that carry no record, such as censoring weights whose
+record a \code{\link[vctrs:vec_slice]{vctrs::vec_slice()}}, \code{dplyr::arrange()}, or \code{dplyr::filter()}
+dropped, a continuous \code{wt_cens()}, or a \code{psw} labeled \code{"uncensored"} by
+hand, has no record, since the record could not say which units the other
+factor censored.
 
 Multiplying or dividing the weights by a single number, alone or repeated,
 keeps the record. Every other operation drops it.
