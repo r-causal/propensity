@@ -1304,8 +1304,18 @@ that record: a smoothing floor from \code{min.sp}, which mgcv adds to the penalt
 and leaves out of the smoothing parameters it records, is one cause, and a
 fixed penalty from \code{H}, a \code{\link[mgcv:t2]{mgcv::t2()}} smooth, and an offset are others. Each
 errors with class \code{propensity_ipw_se_method_unavailable_error} under
-\code{se_method = "mestimation"} and \code{se_method = "linearization"}. A fit
-separated so that its fitted probabilities reach 0 or 1 errors with class
+\code{se_method = "mestimation"} and \code{se_method = "linearization"}. The score is
+read per unit of case weight, its largest element divided by the total of
+the weights, so the scale of the weights does not decide the check, and it
+must be below \code{1e-6}. Under \code{se_method = "linearization"}, which reads the
+fit at the coefficients it reports rather than solving for them again, a
+binomial \code{\link[mgcv:bam]{mgcv::bam()}} is allowed \code{sqrt(1e-7)}, about \code{3e-4}: it stops its
+iterations on the relative change in the deviance, which at its default
+\code{epsilon} of \code{1e-7} can leave a fit through a probit or complementary log-log
+link that much short of the root of its score. M-estimation would solve such
+a fit to the root and move its coefficients off the fit, so it keeps \code{1e-6}.
+A \code{\link[mgcv:bam]{mgcv::bam()}} refused for that gap alone is read once refit with a smaller
+\code{epsilon} in \code{control}. A fit separated so that its fitted probabilities reach 0 or 1 errors with class
 \code{propensity_ipw_separation_error} under every method, as a separated
 \code{\link[stats:glm]{stats::glm()}} does, and a quasi-separated fit whose information is singular
 errors with the same class under \code{se_method = "linearization"}, as such a

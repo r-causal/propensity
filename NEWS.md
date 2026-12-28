@@ -18,7 +18,12 @@
   (`propensity_method_error`). A fit made with case weights is refused under
   M-estimation and read at its weighted penalized score under linearization,
   where the scale of the weights is kept, since the penalty does not scale with
-  them. `se_method = "robust"` reads the fits the other methods refuse for a
+  them. The check that a fit's coefficients sit at the root of its penalized
+  score reads the score per unit of case weight, so the scale of the weights
+  alone does not decide it, and under linearization it allows a binomial
+  `mgcv::bam()` the wider margin its convergence criterion leaves a probit or
+  cloglog fit.
+  `se_method = "robust"` reads the fits the other methods refuse for a
   `paraPen` penalty, a `min.sp` floor, an `H` penalty, a `t2()` smooth, an
   offset, or an unsupported link, the fits M-estimation refuses for case
   weights, and weights stabilized on a binomial `mgcv::gam()` numerator.

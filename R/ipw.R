@@ -1024,8 +1024,18 @@
 #' and leaves out of the smoothing parameters it records, is one cause, and a
 #' fixed penalty from `H`, a [mgcv::t2()] smooth, and an offset are others. Each
 #' errors with class `propensity_ipw_se_method_unavailable_error` under
-#' `se_method = "mestimation"` and `se_method = "linearization"`. A fit
-#' separated so that its fitted probabilities reach 0 or 1 errors with class
+#' `se_method = "mestimation"` and `se_method = "linearization"`. The score is
+#' read per unit of case weight, its largest element divided by the total of
+#' the weights, so the scale of the weights does not decide the check, and it
+#' must be below `1e-6`. Under `se_method = "linearization"`, which reads the
+#' fit at the coefficients it reports rather than solving for them again, a
+#' binomial [mgcv::bam()] is allowed `sqrt(1e-7)`, about `3e-4`: it stops its
+#' iterations on the relative change in the deviance, which at its default
+#' `epsilon` of `1e-7` can leave a fit through a probit or complementary log-log
+#' link that much short of the root of its score. M-estimation would solve such
+#' a fit to the root and move its coefficients off the fit, so it keeps `1e-6`.
+#' A [mgcv::bam()] refused for that gap alone is read once refit with a smaller
+#' `epsilon` in `control`. A fit separated so that its fitted probabilities reach 0 or 1 errors with class
 #' `propensity_ipw_separation_error` under every method, as a separated
 #' [stats::glm()] does, and a quasi-separated fit whose information is singular
 #' errors with the same class under `se_method = "linearization"`, as such a
@@ -1956,7 +1966,12 @@ ipw.glm <- function(
   # a separated fit, through the saturation guard below, and it never sees the
   # additive part of a `gamm()` fit, which carries the `gam` class without
   # `glm` and is refused by the default method.
-  ps_gam <- if (!identical(se_method, "robust")) ipw_binary_gam_model(wt_mod)
+  ps_gam <- if (!identical(se_method, "robust")) {
+    ipw_binary_gam_model(
+      wt_mod,
+      read_at_fit = identical(se_method, "linearization")
+    )
+  }
 
   # Both standard error methods accept only the link `wt_mod` was fit with, so
   # the one value `ps_link` can carry without changing the result is the value

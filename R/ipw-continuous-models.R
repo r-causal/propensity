@@ -188,13 +188,18 @@ ipw_continuous_gam_entry <- function(
 # `reason` its refusal raises. The reasons are glued where they are raised, so
 # they read the model's classes, its label, and its role out of the entry, and
 # the entry carries all three.
+#
+# `read_at_fit` says whether the caller reads the fit at the coefficients it
+# reports rather than solving for them again, as the linearization does. Only
+# then is a `bam()` held to the wider tolerance its convergence leaves.
 ipw_gam_penalized_fit <- function(
   ps_mod,
   score,
   classes = class(ps_mod),
   hint = ipw_continuous_resample_hint(),
   label = "wt_mod",
-  role = "propensity score model"
+  role = "propensity score model",
+  read_at_fit = FALSE
 ) {
   refusal <- function(reason) {
     list(
@@ -252,17 +257,36 @@ ipw_gam_penalized_fit <- function(
   # no field is, so the refusal names the gap and lists those as causes rather
   # than claiming any one.
   #
-  # The tolerance is on the score divided by the number of observations, so it
-  # reads the same at any sample size. The fits this route stacks sit five or
-  # more orders of magnitude below it, and a floor small enough to move the
-  # smoothing parameters in their fourth significant digit already sits above
-  # it at the sample size the fixtures use. That last margin is the one thing
-  # here that is not a property of the check: what passes is a floor whose
-  # effect on the stacked fit is proportionally below the tolerance, and at a
-  # larger sample size a floor of the same relative size can fall under it.
+  # The tolerance is on the score divided by the total of the case weights,
+  # which is the number of observations for a fit made without them, so it
+  # reads the same at any sample size and at any scale of the weights: the
+  # score and the gap a record that misses it leaves both grow with the
+  # weights. The fits this route stacks sit five or more orders of magnitude
+  # below it, and a floor small enough to move the smoothing parameters in
+  # their fourth significant digit already sits above it at the sample size the
+  # fixtures use. That last margin is the one thing here that is not a property
+  # of the check: what passes is a floor whose effect on the stacked fit is
+  # proportionally below the tolerance, and at a larger sample size a floor of
+  # the same relative size can fall under it. A `bam()` fit outside the
+  # gaussian family, read at its own coefficients, is held to a wider
+  # tolerance, for the reason given where that tolerance is set.
   gap <- ipw_gam_score_gap(ps_mod, score, penalty, X = design)
+  bam_iterated <- ipw_gam_bam_iterated(ps_mod)
+  tolerance <- if (bam_iterated && read_at_fit) {
+    ipw_bam_score_tolerance
+  } else {
+    ipw_gam_score_tolerance
+  }
 
-  if (!isTRUE(gap < ipw_gam_score_tolerance)) {
+  if (!isTRUE(gap < tolerance)) {
+    convergence <- if (bam_iterated) {
+      c(
+        i = "A {.fn mgcv::bam} fit whose iterations stopped well short of \\
+        convergence leaves the same gap; refitting it with a smaller \\
+        {.arg epsilon} in {.code control = mgcv::gam.control()} closes that \\
+        one."
+      )
+    }
     return(refusal(c(
       "{.fun ipw} stacks a {.cls {entry$classes}} {entry$role} at the \\
       penalized score its coefficients solve, which it rebuilds from the \\
@@ -275,6 +299,7 @@ ipw_gam_penalized_fit <- function(
       reports; a fixed penalty from {.arg H}; a {.fn t2} smooth; and an \\
       offset. Refit {.arg {entry$label}} without the argument or term \\
       responsible.",
+      convergence,
       i = hint
     )))
   }
@@ -319,9 +344,16 @@ ipw_gam_design <- function(fit) {
 }
 
 # How far a fitted additive model's coefficients sit from the root of the
-# penalized score rebuilt from its record, per observation:
+# penalized score rebuilt from its record, per unit of case weight:
 #
-#   max |X'W(a - mu(X alpha)) - S_lambda alpha| / n.
+#   max |X'W(a - mu(X alpha)) - S_lambda alpha| / sum(w).
+#
+# For a fit made without case weights the denominator is the number of
+# observations. A fit made with them solves a score on the scale of the
+# weights, and so does the gap a record that misses it leaves, so dividing by
+# their total reads both per unit of weight: a constant weight of 50 multiplies
+# the gap of the same fit by about 50, and the check is not to refuse it for
+# that.
 #
 # The data half is the score the route asking stacks, passed in as `score` and
 # read at the fit's own design and response, and the penalty half is the one
@@ -359,7 +391,7 @@ ipw_gam_score_gap <- function(fit, score, penalty, X = ipw_gam_design(fit)) {
       }
 
       total <- as.vector(score(alpha, X = X, y = y) %*% weights)
-      max(abs(total - as.vector(penalty %*% alpha))) / length(y)
+      max(abs(total - as.vector(penalty %*% alpha))) / sum(weights)
     },
     error = function(e) NA_real_
   )
@@ -372,15 +404,53 @@ ipw_gam_score_gap <- function(fit, score, penalty, X = ipw_gam_design(fit)) {
 }
 
 # How close to the root of its own penalized score a fitted additive model's
-# coefficients have to sit, per observation, to be stacked. The fits this route
-# reads solve their score to rounding and the shapes it refuses miss it by
-# orders of magnitude, so the tolerance is placed between the two with room on
-# both sides rather than at either edge.
+# coefficients have to sit, per unit of case weight, to be stacked. The fits
+# this route reads solve their score to rounding and the shapes it refuses miss
+# it by orders of magnitude, so the tolerance is placed between the two with
+# room on both sides rather than at either edge.
 #
 # Room on both sides is not the same as a bright line: what passes is a floor
 # whose effect on the stacked fit is proportionally below the tolerance, which
 # depends on the sample size the gap is read over as well as on the floor.
 ipw_gam_score_tolerance <- 1e-6
+
+# The tolerance for a `bam()` fit that iterates to its coefficients, which is
+# one outside the gaussian family. `gam()` iterates its coefficients to the root
+# of the penalized score, and leaves a gap per unit of case weight of the order
+# of 1e-11. `bam()` stops its penalized iterations when the relative change in
+# the deviance falls below `epsilon`, 1e-7 by default, and the deviance is
+# quadratic in the distance from its optimum, so that criterion holds the score
+# only to the order of the square root of `epsilon`, and more loosely when the
+# iterations converge slowly. A non-canonical link makes them converge slowly:
+# at the default `epsilon`, probit and cloglog fits leave gaps of up to about
+# 3e-5 per unit of case weight across sample sizes from 200 to 5000 and
+# constant case weights from 0.02 to 50. Refit with `epsilon = 1e-13`, the
+# fits checked leave gaps below 1e-10, so the gap comes from the stopping rule
+# rather than from the weights or the record. Logit fits, whose iterations
+# are Newton steps, stay near 1e-7 or below.
+#
+# The tolerance is the square root of the default `epsilon`, an order of
+# magnitude above the largest of those gaps. The shapes a `bam()` can hold that
+# miss the score by their record sit above it by a similar factor at the scales
+# the fixtures use: an offset of 0.1 leaves a gap of about 2e-3. `min.sp` is
+# dropped by `bam()` itself, and a `paraPen` penalty is refused on its count
+# before the score is read.
+#
+# It applies only where the fit is read at the coefficients it reports, which
+# is what the linearization does: its influence functions are evaluated there,
+# and a gap of this size moves them by no more than its own order. The stacked
+# system solves for the coefficients again and settles at the root of the
+# score, away from the fit and from the weights built on it; at a gap a little
+# above 1e-6 per unit of weight that already moves the estimates in their fifth
+# significant digit, so M-estimation keeps the tolerance a `gam()` is held to.
+ipw_bam_score_tolerance <- sqrt(1e-7)
+
+# Whether an additive fit is a `bam()` whose coefficients come from iterations
+# stopped on the change in its deviance, which is every family but the
+# gaussian: a gaussian `bam()` solves its penalized least squares directly.
+ipw_gam_bam_iterated <- function(fit) {
+  inherits(fit, "bam") && !identical(fit$family$family, "gaussian")
+}
 
 # The smoothing parameters of a fitted additive model, one for each penalty
 # matrix its smooth terms carry, or `NULL` for a fit whose record of them does

@@ -37,10 +37,15 @@ ipw_binary_gam_links <- c("logit", "probit", "cloglog")
 # Prior weights are not read here: the score checked against the fit is
 # weighted by them, so a case-weighted fit passes, and it is refused by name
 # where a case-weighted `glm` is.
+#
+# `read_at_fit` is `TRUE` for the linearization, which reads the fit at the
+# coefficients it reports and never solves for them again, and is passed on to
+# the score check.
 ipw_binary_gam_model <- function(
   ps_mod,
   label = "wt_mod",
   role = "binary propensity score model",
+  read_at_fit = FALSE,
   call = rlang::caller_env()
 ) {
   if (!inherits(ps_mod, "gam")) {
@@ -62,7 +67,8 @@ ipw_binary_gam_model <- function(
     ps_mod,
     score = ipw_binary_ps_score(link),
     label = label,
-    role = role
+    role = role,
+    read_at_fit = read_at_fit
   )
 
   # The refusal is raised through the registry's own check, which glues the
