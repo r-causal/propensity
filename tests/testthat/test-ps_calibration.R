@@ -1991,6 +1991,28 @@ test_that("ps_calibrate() refuses a binomial fit made with case weights", {
   )
 })
 
+# A `survey::svyglm()` fit is a `glm` whose design weights are its prior
+# weights, so it is refused as a fit with case weights, and the refusal names
+# the survey design rather than a `weights` argument the caller never wrote. The
+# fit is stood in for by a binomial fit with the class and the prior weights a
+# survey fit carries, which keeps survey out of the suite's dependencies.
+test_that("ps_calibrate() refuses a survey-weighted fit and names the design", {
+  dat <- calib_model_data
+  survey_fit <- glm(z ~ x1 + x2, data = dat, family = binomial())
+  survey_fit$prior.weights <- rep(c(0.5, 1.5), length.out = nrow(dat))
+  class(survey_fit) <- c("svyglm", class(survey_fit))
+
+  cnd <- expect_error(
+    ps_calibrate(survey_fit, smooth = FALSE),
+    class = "propensity_model_weights_error"
+  )
+  message <- gsub("[[:space:]]+", " ", conditionMessage(cnd))
+  expect_match(message, "survey design", fixed = TRUE)
+  expect_no_match(message, "`weights`", fixed = TRUE)
+  expect_match(message, "fitted(fit)", fixed = TRUE)
+  expect_propensity_error(ps_calibrate(survey_fit, smooth = FALSE))
+})
+
 test_that("ps_calibrate() reads a binomial fit made with unit case weights", {
   dat <- calib_model_data
   dat$one <- rep(1L, nrow(dat))

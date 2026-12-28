@@ -159,10 +159,16 @@ test_that("Summary: Key differences and missing methods", {
   expect_false(defines_method("na.omit", "ps_trunc"))
   expect_false(defines_method("na.omit", "psw"))
 
-  # Each class defines vec_restore() exactly once.
+  # Each class defines vec_restore() exactly once. ps_calib defines one too, so
+  # that the count of units its record keeps follows a slice or a combine.
   expect_equal(
     sort(grep("^vec_restore\\.", ls(asNamespace("propensity")), value = TRUE)),
-    c("vec_restore.ps_trim", "vec_restore.ps_trunc", "vec_restore.psw")
+    c(
+      "vec_restore.ps_calib",
+      "vec_restore.ps_trim",
+      "vec_restore.ps_trunc",
+      "vec_restore.psw"
+    )
   )
 
   # All three classes return plain numeric from min(), max(), range(),

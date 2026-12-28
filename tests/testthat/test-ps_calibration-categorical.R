@@ -2182,6 +2182,78 @@ test_that("weights from a calibrated score matrix count the weights they hold", 
   expect_identical(n_obs(vctrs::vec_c(weights[1:10], weights[1:5])), 15L)
 })
 
+# Base `rbind()` of data frames grows the first frame's columns by assigning
+# the later rows past their end, and base `[<-` keeps the target's attributes,
+# so weights that grow by assignment have their count set again from the
+# weights the assignment leaves.
+test_that("weights grown by assignment count the weights they hold", {
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    fits <- calib_combine_fits(method)
+    weights <- wt_ato(fits$first, .exposure = fits$exposure)
+    n_obs <- function(w) attr(w, "ps_calib_meta")$n_obs
+    frame <- data.frame(id = seq_along(weights))
+    frame$w <- weights
+
+    expect_identical(n_obs(rbind(frame[1:10, ], frame[21:40, ])$w), 30L)
+    expect_identical(n_obs(rbind(frame, frame)$w), 600L)
+    rows <- tibble::as_tibble(frame)
+    expect_identical(n_obs(rbind(rows[1:10, ], rows[21:40, ])$w), 30L)
+
+    grown <- weights[1:5]
+    grown[6:8] <- weights[6:8]
+    expect_identical(n_obs(grown), 8L)
+    expect_identical(vctrs::vec_data(grown), vctrs::vec_data(weights[1:8]))
+
+    one_more <- weights[1:5]
+    one_more[[6]] <- weights[[6]]
+    expect_identical(n_obs(one_more), 6L)
+
+    in_place <- weights
+    in_place[1:3] <- weights[4:6]
+    expect_identical(n_obs(in_place), 300L)
+    expect_identical(
+      attr(in_place, "ps_calib_meta"),
+      attr(weights, "ps_calib_meta")
+    )
+  }
+})
+
+# Every other route that changes the number of weights already sets the count
+# from the weights it returns.
+test_that("weights keep their count through slices, combines, and reorders", {
+  fits <- calib_combine_fits("isoreg")
+  weights <- wt_ato(fits$first, .exposure = fits$exposure)
+  n_obs <- function(w) attr(w, "ps_calib_meta")$n_obs
+  frame <- data.frame(id = seq_along(weights))
+  frame$w <- weights
+
+  expect_identical(n_obs(rep(weights[1:4], 3)), 12L)
+  expect_identical(n_obs(rev(weights[1:9])), 9L)
+  expect_identical(n_obs(sort(weights[1:9])), 9L)
+  expect_identical(n_obs(unique(weights[c(1, 1, 2)])), 2L)
+  expect_identical(n_obs(utils::head(weights, 12)), 12L)
+  shortened <- weights
+  length(shortened) <- 5
+  expect_identical(n_obs(shortened), 5L)
+  expect_identical(
+    n_obs(vctrs::vec_rbind(frame[1:10, ], frame[21:40, ])$w),
+    30L
+  )
+  merged <- merge(frame[1:10, ], data.frame(id = 1:5))
+  expect_identical(n_obs(merged$w), 5L)
+  pieces <- split(weights[1:10], rep(1:2, 5))
+  expect_identical(
+    vapply(pieces, n_obs, integer(1), USE.NAMES = FALSE),
+    c(5L, 5L)
+  )
+
+  skip_if_not_installed("dplyr")
+  expect_identical(
+    n_obs(dplyr::bind_rows(frame[1:10, ], frame[21:40, ])$w),
+    30L
+  )
+})
+
 test_that("columns of differently fitted calibrations combine only as numbers", {
   for (method in c("temperature", "multinomial", "isoreg")) {
     fits <- calib_combine_fits(method)
