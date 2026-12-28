@@ -53,7 +53,8 @@ Rscript data-raw/cluster-coverage/cluster-coverage.R 100 20 500 4 0.5 skip
 ```
 
 The 100-cluster setting uses `skip` because fixed-effects fits on data sets
-with such a cluster were very slow at that size. That is why the vignette
+with a cluster in which every unit is treated, or none is, were very slow at
+that size. That is why the vignette
 reports the fixed-effects coverage there from 371 of 500 data sets. A fourth
 setting, `30 20 1000 4 1 run`, was run as a check with stronger cluster-level
 confounding of the treatment and is not reported in the vignette.
@@ -63,15 +64,15 @@ number of cores to 1.
 
 After the runs finish, print the coverage tables and the failure counts, and
 then the cross-tabulation of each fit's outcome against whether its data set
-had such a cluster:
+had a cluster in which every unit is treated, or none is:
 
 ```sh
 Rscript data-raw/cluster-coverage/summarize.R all
 Rscript data-raw/cluster-coverage/crosstab.R
 ```
 
-`summarize.R` also takes `clean`, which keeps only the fixed-effects fits from
-data sets in which every cluster had both treated and untreated units, and
+`summarize.R` also takes `clean`, which keeps only the fits, for every model,
+from data sets in which every cluster had both treated and untreated units, and
 `ok`, which keeps only the fits for which `ipw()` raised no warning. Both
 scripts take the results folder as their last argument.
 

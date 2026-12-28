@@ -3,8 +3,9 @@
 #
 # Usage (from the package root):
 #   Rscript data-raw/cluster-coverage/summarize.R [subset] [results_dir]
-# where `subset` is "all" (default), "clean" (fixed-effects fits from data
-# sets with no pure cluster), or "ok" (fits with no ipw() warning), and
+# where `subset` is "all" (default), "clean" (the fits, for every model, from
+# data sets in which every cluster had both treated and untreated units), or
+# "ok" (fits with no ipw() warning), and
 # `results_dir` defaults to data-raw/cluster-coverage/results.
 
 args <- commandArgs(trailingOnly = TRUE)
