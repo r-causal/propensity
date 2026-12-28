@@ -269,21 +269,6 @@ ipw_data_rows_record <- function(n, kept) {
   list(n = as.integer(n), kept = kept)
 }
 
-# `restrict_ipw_data()` returns the restricted frame with its record attached,
-# and its callers take the record off at once with `ipw_split_data_rows()`, so
-# the frames the fits read, and keep in the closures of a stored fit, carry
-# none.
-ipw_mark_data_rows <- function(data, n, kept) {
-  attr(data, "ipw_data_rows") <- ipw_data_rows_record(n, kept)
-  data
-}
-
-ipw_split_data_rows <- function(data) {
-  rows <- attr(data, "ipw_data_rows", exact = TRUE)
-  attr(data, "ipw_data_rows") <- NULL
-  list(data = data, rows = rows)
-}
-
 check_ipw_cluster_missing <- function(values, call = rlang::caller_env()) {
   n_missing <- sum(is.na(values))
   if (n_missing == 0L) {
@@ -435,13 +420,6 @@ ipw_estimates_on_normal <- function(estimates) {
   estimates
 }
 
-# Whether a result reports the marginal reading at all. A dose-basis fit has
-# only the conditional one, which is referred to the standard normal, and
-# stores its table on that reference.
-ipw_has_marginal_reading <- function(x) {
-  is.null(x$readings) || "marginal" %in% x$readings
-}
-
 # ---- the record -------------------------------------------------------------
 
 # The number of clusters a clustered result was estimated over, kept on the
@@ -467,15 +445,17 @@ ipw_record_clusters <- function(result, cluster) {
 # the surfaces that rebuild an interval at a level other than the stored one,
 # which read the standard normal, find one stored at the level asked for. A
 # level that is not one is left for those surfaces to refuse in their own
-# words, and a result already stored at the level is returned as it is, as is
-# one with no marginal reading, whose table is stored on the standard normal.
+# words, and a result already stored at the level is returned as it is. A
+# result with no marginal reading, such as a dose-basis fit, is rebuilt too,
+# but the surfaces that read it report the conditional reading, which this
+# table is not, so nothing they report moves.
 ipw_cluster_restamp <- function(x, level) {
   valid <- is.numeric(level) &&
     length(level) == 1L &&
     !is.na(level) &&
     level > 0 &&
     level < 1
-  if (!valid || is.null(x$n_clusters) || !ipw_has_marginal_reading(x)) {
+  if (!valid || is.null(x$n_clusters)) {
     return(x)
   }
 

@@ -297,14 +297,14 @@ ipw_spec_joint_models <- function(
   wts <- extract_weights(outcome_mod)
   numerator_mods <- ipw_joint_models_numerator_models(wts, dose_idx)
 
-  restricted <- ipw_split_data_rows(ipw_joint_models_frame(
+  restricted <- ipw_joint_models_frame(
     outcome_mod,
     .data,
     fits = fits,
     treatment_names = names,
     numerator_mods = numerator_mods,
     call = call
-  ))
+  )
   mm_data <- restricted$data
   n <- nrow(mm_data)
 
@@ -1595,9 +1595,11 @@ ipw_joint_models_treatment <- function(fit, call = rlang::caller_env()) {
 # there before any of them goes looking, the frame has to describe the rows the
 # fits analyzed, the columns have to arrive under the coding the fits recorded,
 # and none of them may be missing a value, which `model.frame()` would drop a
-# row for while the weights kept it. A frame restricted from `.data` carries the
-# record of the rows it holds, which the caller takes off with
-# `ipw_split_data_rows()`.
+# row for while the weights kept it.
+#
+# The result holds the frame as `data` and, as `rows`, the record of which rows
+# of `.data` it holds where `.data` was restricted, which `restrict_ipw_data()`
+# returns beside it, and `NULL` otherwise.
 ipw_joint_models_frame <- function(
   outcome_mod,
   .data,
@@ -1611,7 +1613,7 @@ ipw_joint_models_frame <- function(
     if (inherits(frame, "error")) {
       abort_outcome_frame_gone(conditionMessage(frame), call = call)
     }
-    return(frame)
+    return(list(data = frame, rows = NULL))
   }
 
   models <- ipw_joint_models_fit_args(
@@ -1635,7 +1637,8 @@ ipw_joint_models_frame <- function(
   # what the single-model routes do with the same helper; a frame that is
   # longer for any other reason has no such restriction to make and keeps the
   # report below.
-  .data <- restrict_ipw_data(.data, required, n_fitted)
+  restricted <- restrict_ipw_data(.data, required, n_fitted)
+  .data <- restricted$data
 
   if (!identical(nrow(.data), n_fitted)) {
     abort(
@@ -1654,7 +1657,7 @@ ipw_joint_models_frame <- function(
   check_ipw_data_types(.data, models, outcome_mod, call = call)
   check_ipw_data_complete(.data, required, call = call)
 
-  .data
+  restricted
 }
 
 # The fits a `.data` guard reads on this route, keyed by the name the caller

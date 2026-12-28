@@ -1080,9 +1080,7 @@ ipw_extract_ps_design <- function(
     # exposure, the outcome, and the weights are all sized to the rows the fits
     # used. A `.data` that is longer for any other reason has no such
     # restriction to make and keeps the report below.
-    restricted <- ipw_split_data_rows(
-      restrict_ipw_data(.data, required, n_fitted)
-    )
+    restricted <- restrict_ipw_data(.data, required, n_fitted)
     .data <- restricted$data
     data_rows <- restricted$rows
 
@@ -1561,25 +1559,26 @@ ipw_required_columns <- function(
 # ones swept here, so the rows dropped by the fit are among the rows dropped
 # here; equal counts make the two sets the same.
 #
-# The restricted frame carries a record of which rows of `.data` it holds, so
-# that a cluster vector as long as `.data` can be restricted to the same rows.
-# Callers take it off with `ipw_split_data_rows()`.
+# The result holds the frame as `data` and, beside it as `rows`, the record of
+# which rows of `.data` it holds, so that a cluster vector as long as `.data`
+# can be restricted to the same rows; see `ipw_data_rows_record()`. `rows` is
+# `NULL` when no restriction was made.
 restrict_ipw_data <- function(.data, columns, n_fitted) {
+  unrestricted <- list(data = .data, rows = NULL)
   if (identical(nrow(.data), n_fitted)) {
-    return(.data)
+    return(unrestricted)
   }
 
   present <- intersect(columns, names(.data))
   complete <- stats::complete.cases(.data[present])
 
   if (!identical(sum(complete), n_fitted)) {
-    return(.data)
+    return(unrestricted)
   }
 
-  ipw_mark_data_rows(
-    .data[complete, , drop = FALSE],
-    nrow(.data),
-    which(complete)
+  list(
+    data = .data[complete, , drop = FALSE],
+    rows = ipw_data_rows_record(nrow(.data), which(complete))
   )
 }
 
