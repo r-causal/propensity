@@ -35,7 +35,7 @@
       Error in `ipw()`:
       ! Every covariate `outcome_mod` reads must be known for every unit `wt_mod` was fit to.
       x "z" is missing for 1 unit.
-      i The counterfactual means are averaged over every unit, censored units included, so the outcome model's predictions are needed for each of them.
+      i The stacked system is built over every unit, censored units included, so the covariates the outcome model reads are needed for each of them.
 
 # a record shortened by [ is refused
 

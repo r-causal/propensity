@@ -526,6 +526,8 @@ ix_expect_blocks <- function(result, hand, ps_idx, ps, om, cms, tolerance) {
 
 # ---- weights ------------------------------------------------------------------
 
+# A regression check: the weights `wt_models()` builds already held at the
+# commit that introduced the stack.
 test_that("the weights are the treatment weights times the censoring factor", {
   d <- ix_data
   for (type in c("categorical", "continuous")) {
@@ -747,6 +749,90 @@ test_that("a stabilized continuous treatment with sampling weights applies them 
     hand <- ix_hand_continuous(d, out_formula, k, ps, om, cms, s = d$s)
     ix_expect_continuous(result, hand, ps, om, cms)
   }
+})
+
+# ---- a dose-response outcome model ----------------------------------------------
+
+# Whether a call announced the conditional reading of a dose-response fit.
+ix_announced <- function(expr) {
+  messages <- testthat::capture_messages(
+    withr::with_options(list(propensity.quiet = FALSE), expr)
+  )
+  any(grepl("only the conditional reading", messages, fixed = TRUE))
+}
+
+# The coefficients of a dose-response fit, the conditional reading, against the
+# hand system's outcome block.
+ix_expect_dose_response <- function(result, hand, om) {
+  idx <- hand$idx
+  expect_identical(result$effects, "conditional")
+  expect_equal(
+    unname(stats::coef(result)),
+    hand$theta[idx$out],
+    tolerance = 1e-6
+  )
+  expect_equal(
+    unname(stats::vcov(result)),
+    hand$vcov[idx$out, idx$out],
+    tolerance = 1e-6
+  )
+  expect_equal(
+    result$estimates$std.err,
+    unname(sqrt(diag(hand$vcov)[idx$out])[-1]),
+    tolerance = 1e-6
+  )
+}
+
+test_that("a dose-response outcome model of a record with censoring models is read as conditional", {
+  d <- ix_data
+  ps <- ix_lm()
+  cms <- ix_cens("continuous", 3)
+  mods <- wt_models(ps, cms, .data = d)
+  out_formula <- ydose3 ~ dose + I(dose^2)
+  om <- glm(out_formula, data = d, weights = wt_ate(mods))
+  hand <- ix_hand_continuous(d, out_formula, 3, ps, om, cms)
+
+  # No reading named announces the conditional one once.
+  result <- NULL
+  expect_true(ix_announced(result <- ipw(mods, om)))
+  ix_expect_dose_response(result, hand, om)
+
+  # Naming it is silent and gives the same result.
+  named <- NULL
+  expect_false(ix_announced(named <- ipw(mods, om, effects = "conditional")))
+  ix_expect_dose_response(named, hand, om)
+  expect_equal(named$estimates, result$estimates)
+
+  # The marginal reading is not available for a curve.
+  expect_error(
+    ipw(mods, om, effects = "marginal"),
+    class = "propensity_ipw_effects_error"
+  )
+  expect_propensity_error(ipw(mods, om, effects = "marginal"))
+})
+
+test_that("a dose-response outcome model of a record with no censoring models is read as conditional", {
+  d <- ix_data
+  ps <- ix_lm()
+  mods <- wt_models(ps, .data = d)
+  om <- glm(ydose ~ dose + I(dose^2), data = d, weights = wt_ate(mods))
+  plain <- ipw(ps, om)
+
+  result <- NULL
+  expect_true(ix_announced(result <- ipw(mods, om)))
+  expect_identical(result$effects, "conditional")
+  expect_equal(result$estimates, plain$estimates)
+  expect_equal(stats::vcov(result), stats::vcov(plain))
+
+  named <- NULL
+  expect_false(ix_announced(named <- ipw(mods, om, effects = "conditional")))
+  expect_equal(named$estimates, plain$estimates)
+
+  expect_error(
+    ipw(mods, om, effects = "marginal"),
+    class = "propensity_ipw_effects_error"
+  )
+  expect_propensity_error(ipw(mods, om, effects = "marginal"))
 })
 
 # ---- sampling weights -----------------------------------------------------------
@@ -987,6 +1073,68 @@ test_that("a continuous treatment is read with the censoring factor known", {
   ix_expect_continuous(result, hand, ps, om, cms)
 })
 
+test_that("a continuous treatment's estimand is the same bare or as the whole label", {
+  d <- ix_data
+  ps <- ix_lm()
+  cm <- ix_cens("continuous", 1)
+
+  # The known route.
+  om <- glm(ydose1 ~ dose, data = d, weights = wt_ate(ps) * wt_cens(cm[[1]]))
+  known <- function(...) suppressWarnings(ipw(ps, om, .data = d, ...))
+  unnamed <- known()
+  for (estimand in c("ate", "ate, uncensored")) {
+    result <- known(estimand = estimand)
+    expect_identical(result$estimand, "ate, uncensored")
+    expect_equal(result$estimates, unnamed$estimates)
+  }
+
+  # The record route.
+  mods <- wt_models(ps, cm, .data = d)
+  om <- glm(ydose1 ~ dose, data = d, weights = wt_ate(mods))
+  unnamed <- ipw(mods, om)
+  for (estimand in c("ate", "ate, uncensored")) {
+    result <- ipw(mods, om, estimand = estimand)
+    expect_identical(result$estimand, "ate, uncensored")
+    expect_equal(result$estimates, unnamed$estimates)
+  }
+})
+
+test_that("the standard errors other than M-estimation are refused on the known route", {
+  d <- ix_data
+  d$b <- as.integer(d$dose > 1)
+  cm <- ix_cens("continuous", 1)
+
+  # A binary exposure has the robust diagnostic and no linearization with
+  # censoring weights.
+  ps <- stats::glm(b ~ x + z, data = d, family = stats::binomial())
+  om <- glm(ydose1 ~ b, data = d, weights = wt_ate(ps) * wt_cens(cm[[1]]))
+  expect_error(
+    ipw(ps, om, .data = d, se_method = "linearization"),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+
+  # A categorical or a continuous exposure has neither, as without censoring
+  # weights.
+  for (type in c("categorical", "continuous")) {
+    ps <- ix_treatment(type)
+    cms <- ix_cens(type, 1)
+    om <- glm(
+      if (identical(type, "categorical")) ycat1 ~ a3 else ydose1 ~ dose,
+      data = d,
+      weights = wt_ate(ps) * wt_cens(cms[[1]])
+    )
+    for (se_method in c("linearization", "robust")) {
+      expect_error(
+        ipw(ps, om, .data = d, se_method = se_method),
+        class = "propensity_method_error"
+      )
+      expect_propensity_error(ipw(ps, om, .data = d, se_method = se_method))
+    }
+  }
+})
+
+# A regression check: the known route already read a categorical treatment at
+# the commit that introduced the stack.
 test_that("a categorical treatment is read with the censoring factor known", {
   d <- ix_data
   ps <- ix_multinom()
@@ -1063,6 +1211,18 @@ test_that("a record with no censoring reproduces ipw() on the treatment model", 
     expect_equal(result$estimates, plain$estimates)
     expect_equal(stats::vcov(result$fit), stats::vcov(plain$fit))
   }
+
+  # Plain numeric att weights record no focal level, so it is supplied, and
+  # reaches the treatment model's method.
+  ps <- ix_multinom()
+  mods <- wt_models(ps, .data = d)
+  d$w_att <- vctrs::vec_data(wt_att(mods, .focal_level = "q"))
+  om <- glm(ycat ~ a3 * x, data = d, weights = w_att)
+  result <- ipw(mods, om, estimand = "att", .focal_level = "q")
+  plain <- ipw(ps, om, estimand = "att", .focal_level = "q")
+  expect_identical(result$estimand, "att")
+  expect_equal(result$estimates, plain$estimates)
+  expect_equal(stats::vcov(result$fit), stats::vcov(plain$fit))
 })
 
 # ---- refusals -----------------------------------------------------------------
@@ -1096,13 +1256,39 @@ test_that("ps_link is refused for a categorical or continuous record", {
 
 test_that(".focal_level is refused for a record of a binary or continuous treatment", {
   d <- ix_data
-  mods <- wt_models(ix_lm(), ix_cens("continuous", 1), .data = d)
+  d$b <- as.integer(d$dose > 1)
+  cms <- ix_cens("continuous", 1)
+
+  mods <- wt_models(ix_lm(), cms, .data = d)
   om <- ix_outcome("continuous", mods, d, k = 1)
   expect_error(
     ipw(mods, om, .focal_level = "q"),
     class = "propensity_focal_level_error"
   )
   expect_propensity_error(ipw(mods, om, .focal_level = "q"))
+
+  ps <- stats::glm(b ~ x + z, data = d, family = stats::binomial())
+  mods <- wt_models(ps, cms, .data = d)
+  om <- glm(ydose1 ~ b, data = d, weights = wt_ate(mods))
+  expect_error(
+    ipw(mods, om, .focal_level = 1),
+    class = "propensity_focal_level_error"
+  )
+  expect_propensity_error(ipw(mods, om, .focal_level = 1))
+})
+
+test_that("a covariate the outcome model reads, missing for a unit, is refused for a continuous treatment", {
+  d <- ix_data
+  # Missing for a censored unit, which the outcome model drops anyway.
+  d$v[which(ix_censored(1, d))[1]] <- NA
+  mods <- wt_models(ix_lm(), ix_cens("continuous", 1, d), .data = d)
+  om <- glm(ydose1 ~ dose + v, data = d, weights = wt_ate(mods))
+
+  expect_error(
+    ipw(mods, om),
+    class = "propensity_ipw_censoring_rows_error"
+  )
+  expect_propensity_error(ipw(mods, om))
 })
 
 test_that("weights with a censoring factor are refused for a joint treatment", {
