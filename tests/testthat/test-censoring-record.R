@@ -103,22 +103,62 @@ test_that("a continuous wt_cens() and the other weight functions record no censo
   expect_null(censoring_meta(c(1, 2)))
 })
 
-test_that("the censoring factor is recorded without the sampling weights", {
+test_that("the censoring factor times the sampling weights is the weights", {
   d <- censoring_record_data
-  sampled <- cr_cens1(.sampling_weights = d$s)
-  expect_true(is_sampling_weighted(sampled))
-  expect_identical(censoring_meta(sampled)$factor, vec_data(cr_cens1()))
-  expect_false(isTRUE(all.equal(vec_data(sampled), vec_data(cr_cens1()))))
-
-  # The stabilizer of a sampling-weighted censoring weight is the
-  # sampling-weighted share of uncensored units; the factor recorded is the one
-  # built from the unweighted share.
-  stabilized <- cr_cens1(stabilize = TRUE, .sampling_weights = d$s)
-  expect_identical(
-    censoring_meta(stabilized)$factor,
-    vec_data(cr_cens1(stabilize = TRUE))
+  s <- d$s
+  # Two units of sampling weight zero, one censored and one not.
+  s[which(d$c1 == 1)[[1]]] <- 0
+  s[which(d$c1 == 0)[[1]]] <- 0
+  d$s_fit <- s
+  numerator <- stats::glm(
+    c1 ~ a,
+    data = d,
+    weights = s_fit,
+    family = stats::quasibinomial()
   )
-  expect_true(censoring_meta(stabilized)$stabilized)
+
+  kinds <- list(
+    unstabilized = list(stabilize = FALSE),
+    marginal = list(stabilize = TRUE),
+    score = list(stabilize = TRUE, stabilization_score = 0.7),
+    model = list(stabilize = numerator)
+  )
+
+  for (kind in names(kinds)) {
+    sampled <- do.call(cr_cens1, c(kinds[[kind]], list(.sampling_weights = s)))
+    meta <- censoring_meta(sampled)
+    expect_true(is_sampling_weighted(sampled), info = kind)
+    expect_identical(meta$censored, d$c1 == 1, info = kind)
+    expect_equal(s * meta$factor, vec_data(sampled), info = kind)
+    expect_true(all(is.finite(meta$factor)), info = kind)
+    expect_true(all(meta$factor[d$c1 == 1] == 0), info = kind)
+    expect_true(all(meta$factor[d$c1 == 0] > 0), info = kind)
+  }
+
+  # The factor itself carries no sampling weights: unstabilized, it is the
+  # factor built without them.
+  expect_equal(
+    censoring_meta(cr_cens1(.sampling_weights = s))$factor,
+    vec_data(cr_cens1())
+  )
+
+  # A default stabilizer is the share of uncensored units in the population
+  # the sampling weights describe.
+  share <- sum(s[d$c1 == 0]) / sum(s)
+  expect_equal(
+    censoring_meta(cr_cens1(stabilize = TRUE, .sampling_weights = s))$factor,
+    ifelse(d$c1 == 1, 0, share / (1 - d$pc1))
+  )
+  expect_true(
+    censoring_meta(cr_cens1(stabilize = TRUE, .sampling_weights = s))$stabilized
+  )
+})
+
+test_that("the censored units are recorded without names", {
+  status <- c(a = 0, b = 1, c = 0)
+  w <- wt_cens(c(0.2, 0.3, 0.4), status, exposure_type = "binary")
+  expect_null(names(censoring_meta(w)$censored))
+  expect_null(names(censoring_meta(w)$factor))
 })
 
 # ---- a product with one censoring record ------------------------------------
@@ -138,6 +178,30 @@ test_that("a product with treatment weights carries the censoring record", {
 test_that("a censoring product's label names the treatment part first", {
   expect_identical(estimand(cr_cens1() * cr_att()), "att, uncensored")
   expect_identical(estimand(cr_att() * cr_cens1()), "att, uncensored")
+})
+
+test_that("a label names uncensored once, keeping each modifier", {
+  d <- censoring_record_data
+  trimmed <- ps_trim(d$pc1, method = "ps", lower = 0.1, upper = 0.9)
+  # The trimmed score is not refit here; the label is the point.
+  cens_trimmed <- suppressWarnings(
+    wt_cens(trimmed, d$c1, exposure_type = "binary")
+  )
+  expect_identical(estimand(cens_trimmed), "uncensored; trimmed")
+
+  expect_identical(estimand(cens_trimmed * cr_cens2()), "uncensored; trimmed")
+  expect_identical(estimand(cr_cens2() * cens_trimmed), "uncensored; trimmed")
+  expect_identical(
+    estimand(cr_ate() * cr_cens2() * cens_trimmed),
+    "ate, uncensored; trimmed"
+  )
+
+  truncated <- ps_trunc(d$pc2, method = "ps", lower = 0.1, upper = 0.9)
+  cens_truncated <- wt_cens(truncated, d$c2, exposure_type = "binary")
+  expect_identical(
+    estimand(cens_trimmed * cens_truncated),
+    "uncensored; trimmed; truncated"
+  )
 })
 
 test_that("a censoring product takes its stabilization from the treatment weights", {
@@ -215,13 +279,14 @@ test_that("two censoring records multiply into one", {
   expect_equal(vec_data(out), vec_data(cr_cens1()) * vec_data(cr_cens2()))
 })
 
-test_that("three factors in either order record both intervals and the treatment", {
+test_that("three factors in any order record both intervals and the treatment", {
   stab_ate <- cr_ate(stabilize = TRUE)
 
   first <- expect_silent(stab_ate * cr_cens1() * cr_cens2())
   last <- expect_silent(cr_cens1() * cr_cens2() * stab_ate)
+  middle <- expect_silent(cr_cens1() * stab_ate * cr_cens2())
 
-  for (out in list(first, last)) {
+  for (out in list(first, last, middle)) {
     expect_identical(estimand(out), "ate, uncensored")
     expect_true(is_stabilized(out))
     expect_equal(censoring_meta(out), expected_two_interval_record())
@@ -278,6 +343,71 @@ test_that("a factor missing for a unit censored earlier leaves the record's fact
   expect_true(all(is.na(vec_data(out)[d$c1 == 1])))
 })
 
+test_that("a recorded factor times a factor whose record is gone has no record", {
+  d <- censoring_record_data
+  n <- nrow(d)
+  # The second factor names censoring in its label but no longer records it,
+  # as after `vctrs::vec_slice()`, `dplyr::arrange()`, or `dplyr::filter()`,
+  # or as for a factor built by hand.
+  sliced <- vec_slice(cr_cens2(), seq_len(n))
+  expect_null(censoring_meta(sliced))
+  hand <- psw(
+    ifelse(d$c2 == 1, 0, 1 / (1 - d$pc2)),
+    estimand = "uncensored"
+  )
+
+  for (other in list(sliced, hand)) {
+    for (out in list(cr_cens1() * other, other * cr_cens1())) {
+      expect_null(censoring_meta(out))
+      expect_identical(estimand(out), "uncensored")
+    }
+
+    # With treatment weights in the product, in either place.
+    expect_null(censoring_meta(cr_ate() * cr_cens1() * other))
+    expect_null(censoring_meta(other * (cr_cens1() * cr_ate())))
+  }
+
+  # Without a record, truncation reads every zero as a censored unit, the
+  # rule for weights that record no censoring.
+  out <- cr_cens1() * sliced
+  zero_rule <- vec_slice(out, seq_len(n))
+  for (method in c("adaptive", "pctl", "count", "wt")) {
+    args <- switch(
+      method,
+      adaptive = list(),
+      pctl = list(lower = 0.1, upper = 0.9),
+      count = list(lower = 2, upper = 2),
+      wt = list(lower = 1.1, upper = 3)
+    )
+    expect_identical(
+      vec_data(do.call(wt_trunc, c(list(out, method = method), args))),
+      vec_data(do.call(wt_trunc, c(list(zero_rule, method = method), args))),
+      info = method
+    )
+  }
+  floored <- wt_trunc(out, method = "wt", lower = 1.1, upper = 3)
+  censored <- d$c1 == 1 | d$c2 == 1
+  expect_true(all(vec_data(floored)[censored] == 0))
+})
+
+test_that("a recorded factor times a continuous censoring weight has no record", {
+  withr::local_seed(20261231)
+  d <- censoring_record_data
+  dose <- 1 + d$x + stats::rnorm(nrow(d))
+  mu <- stats::fitted(stats::lm(dose ~ d$x))
+  continuous <- muffle_variance_warning(
+    wt_cens(mu, dose, exposure_type = "continuous", stabilize = TRUE)
+  )
+
+  # The two record different exposure types, which the product drops.
+  expect_warning(
+    out <- cr_cens1() * continuous,
+    class = "propensity_metadata_conflict_warning"
+  )
+  expect_null(censoring_meta(out))
+  expect_identical(estimand(out), "uncensored")
+})
+
 test_that("a factor missing for a unit neither interval censored stays missing", {
   d <- censoring_record_data
   pc2 <- d$pc2
@@ -307,6 +437,13 @@ test_that("a censoring product is sampling-weighted when exactly one operand is"
   # Outside a censoring product the merged rule stands: one flagged operand
   # leaves the product unflagged.
   expect_false(is_sampling_weighted(sampled_ate * cr_ate()))
+
+  # A flagged censoring product is refused by `wt_trunc()`, as other
+  # sampling-weighted weights are.
+  expect_error(
+    wt_trunc(sampled_ate * cr_cens1()),
+    class = "propensity_sampling_weights_unsupported_error"
+  )
 })
 
 # ---- operations that keep or drop the record ---------------------------------
@@ -321,6 +458,9 @@ test_that("a constant multiple keeps the censoring record", {
   expect_identical(censoring_meta(w / 2), meta)
   expect_identical(censoring_meta(w * rep(2, n)), meta)
   expect_identical(censoring_meta(w * 2L), meta)
+
+  # A negation is a multiple by -1.
+  expect_identical(censoring_meta(-w), meta)
 })
 
 test_that("every other operation drops the censoring record", {
@@ -356,6 +496,21 @@ test_that("[ re-indexes the censoring record", {
   }
 
   expect_identical(censoring_meta(w[]), meta)
+})
+
+test_that("[ drops a censoring record that does not cover the weights", {
+  w <- cr_ate() * cr_cens1()
+  attr(w, "psw_censoring_meta")$censored <- c(TRUE, FALSE)
+  attr(w, "psw_censoring_meta")$factor <- c(0, 1)
+  expect_null(censoring_meta(w[1:3]))
+})
+
+test_that("an empty subset reports no censored units", {
+  w <- cr_ate() * cr_cens1()
+  empty <- w[0]
+  expect_length(empty, 0)
+  expect_false(any(grepl("^censoring:", capture.output(print(empty)))))
+  expect_null(censoring_meta(c(empty, w)))
 })
 
 test_that("vec_slice() and c() drop the censoring record", {
@@ -395,6 +550,15 @@ test_that("printed weights report how many units were censored", {
     " of 10 units censored (weight 0)"
   )
   expect_true(sub_line %in% capture.output(print(w[1:10])))
+
+  # A censored unit whose weight is missing is not reported as weighted 0.
+  na_line <- "censoring: 3 of 5 units censored (2 with weight 0, 1 missing)"
+  missing <- wt_cens(
+    c(0.2, 0.3, NA, 0.4, 0.5),
+    c(0, 1, 1, 1, 0),
+    exposure_type = "binary"
+  )
+  expect_true(na_line %in% capture.output(print(missing)))
 
   # The truncation line is printed beside it.
   truncated <- wt_trunc(w, method = "wt", upper = 3)
@@ -506,6 +670,13 @@ test_that("the adaptive bound counts the uncensored units only", {
     attr(pctl, "psw_trunc_meta")$upper_value,
     unname(stats::quantile(vec_data(w)[status == 0], 0.9))
   )
+})
+
+test_that("the adaptive refusal counts uncensored weights when units are censored", {
+  w <- wt_cens(c(0.2, 0.3, 0.4, 0.5), c(0, 1, 1, 1), exposure_type = "binary")
+  expect_snapshot(error = TRUE, wt_trunc(w))
+  expect_error(wt_trunc(w), class = "propensity_range_error")
+  expect_snapshot(error = TRUE, wt_trunc(w, method = "pctl", upper = 0.9))
 })
 
 test_that("the adaptive bound leaves out missing weights as well as censored ones", {
