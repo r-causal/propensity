@@ -1342,12 +1342,12 @@ Rescaling the weights or a covariate does not affect the check. Nor does a
 design column with few nonzero entries, such as an indicator for a rare
 factor level. That does not let every such fit through: at its default
 \code{epsilon}, a binomial \code{\link[mgcv:bam]{mgcv::bam()}} whose rare level is held by one or a few
-unexposed units can stop short of the root of its score by a gap that tends
-to grow with the sample size, and in the logit fits checked it was rejected
-from about 850 units on. Such a fit can need a smaller \code{epsilon} in
-\code{control}, such as \code{1e-9}. Shifting a covariate can affect the check. When
-its mean is large relative to its spread, the mean determines the scale, as
-it does for the intercept.
+unexposed units can stop short of the root of its score. In the logit fits
+checked, the gap has been seen between about \code{1e-6} and \code{1e-5} from about
+850 units on, and those fits were rejected. Such a fit can need a smaller
+\code{epsilon} in \code{control}, such as \code{1e-8}. Shifting a covariate can affect the
+check. When its mean is large relative to its spread, the mean determines
+the scale, as it does for the intercept.
 
 For a binomial \code{\link[mgcv:bam]{mgcv::bam()}} with a probit or complementary log-log link,
 \code{se_method = "linearization"} uses a tolerance of \code{sqrt(1e-7)}, about
@@ -2010,19 +2010,22 @@ in double precision. Linearization attributes a singular information matrix
 to separation when the units with fitted probabilities near 0 or 1 are what
 make it singular. It rebuilds the matrix with each unit whose share of the
 information is below \code{1e-4} of the largest share given that largest share
-instead; if the rebuilt matrix can be inverted, the fit is separated. How
-close to 0 or 1 a separated fit comes before its information is singular
-depends on the model, within about \code{1e-12} for a \code{\link[stats:glm]{stats::glm()}} and within
-about \code{3e-8} for an \code{\link[mgcv:bam]{mgcv::bam()}} in the fits checked. If the information
-matrix is still singular when rebuilt, the fit errors with class
-\code{propensity_ipw_precision_error}, the class M-estimation raises for a fit it
-cannot resolve, whatever its fitted probabilities. A common cause is columns
-on scales double precision cannot hold together, such as a calendar year
-entered with its square. A fit with such columns that also separates the
-exposure is reported as separated once the columns are rescaled. Centering or
-rescaling such a covariate is a common remedy, and for an unpenalized
-parametric term it leaves the fitted probabilities and the weights unchanged.
-M-estimation counts saturation
+instead; if the rebuilt matrix has a reciprocal condition number of at least
+\code{1e-12}, the fit is separated. The rebuilding lifts the condition number of
+a badly scaled matrix a little even when nothing is separated, so the margin
+sits well above the machine epsilon: in the fits checked, separated ones
+rebuilt to at least \code{1e-9} and the others to at most \code{4e-15}. How close to 0
+or 1 a separated fit comes before its information is singular depends on the
+model, within about \code{1e-12} for a \code{\link[stats:glm]{stats::glm()}} and within about \code{3e-8} for
+an \code{\link[mgcv:bam]{mgcv::bam()}} in the fits checked. If the rebuilt matrix falls short of
+that margin, the fit errors with class \code{propensity_ipw_precision_error}, the
+class M-estimation raises for a fit it cannot resolve, whatever its fitted
+probabilities. A common cause is columns on scales double precision cannot
+hold together, such as a calendar year entered with its square. A fit with
+such columns that also separates the exposure is reported as separated once
+the columns are rescaled. Centering or rescaling such a covariate is a common
+remedy, and for an unpenalized parametric term it leaves the fitted
+probabilities and the weights unchanged. M-estimation counts saturation
 alone. For a categorical exposure, which runs on the
 M-estimation path alone, the threshold is narrower: only a probability of
 exactly zero at the level a unit was actually assigned is rejected, since that
@@ -2074,12 +2077,12 @@ error of class \code{propensity_length_error} when the row counts differ and
 \code{propensity_ipw_weights_mismatch_error} when the same number of rows is in
 another order. For a \code{\link[stats:glm]{stats::glm()}} fit, multiplying all case weights by
 the same constant scales the score and the information matrix equally. The
-constant cancels from the correction, so \code{ipw()} ignores constant case
-weights.
+constant cancels from the correction, so the linearization route ignores
+constant case weights.
 
 For an \code{\link[mgcv:gam]{mgcv::gam()}} fit, the penalty does not scale with the case weights.
-\code{ipw()} puts weights read from \code{.data} back on the scale used to fit the
-model and keeps constant case weights other than 1.
+The linearization route puts weights read from \code{.data} back on the scale
+used to fit the model and keeps constant case weights other than 1.
 
 The robust diagnostic drops the correction, and with it any use of the case
 weights, which is what makes it a diagnostic.

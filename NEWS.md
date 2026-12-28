@@ -57,9 +57,10 @@
   calendar year and its square, `ipw()` raises `propensity_ipw_precision_error`,
   the class M-estimation raises for a fit it cannot resolve, and suggests
   centering or rescaling the covariate. The two are told apart by whether the
-  information could be inverted if the units with fitted probabilities near 0
-  or 1 carried as much information as any other unit. Version 0.2.0 raised base
-  R's error about a computationally singular system in both cases.
+  information would have a reciprocal condition number of at least `1e-12` if
+  the units with fitted probabilities near 0 or 1 carried as much information
+  as any other unit. Version 0.2.0 raised base R's error about a
+  computationally singular system in both cases.
 
 * `ipw()` now accepts a gaussian `mgcv::gam()` dose model whose coefficients
   solve its penalized score up to rounding error, even when a covariate or the
