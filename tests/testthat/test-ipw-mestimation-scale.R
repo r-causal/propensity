@@ -21,6 +21,7 @@ scale_data <- function(seed = 5) {
   d$g <- factor(sample(c("a", "b", "c"), n, TRUE))
   d$yg <- rnorm(n, as.integer(d$g) + d$x)
   d$z2 <- rbinom(n, 1, plogis(0.3 * d$z - 0.3 * d$x))
+  d$yb <- rbinom(n, 1, plogis(-0.3 + 0.8 * d$z + 0.6 * d$x))
   d
 }
 
@@ -300,8 +301,8 @@ test_that("an error the equations raise at a longer step is not the fit's error"
   # A continuous exposure with a covariate near 3e4 that varies by 1. The
   # conditional density is positive at the fit, but at the longest steps the
   # ladder takes it is zero, and the equations stop there. Such a step does
-  # not resolve the equations, so the fit is reported or refused for want of
-  # precision, and is never refused for a density the fit does not have.
+  # not resolve the equations, so at these shifts the fit is reported or
+  # refused for want of precision, not for a density the fit does not have.
   check <- function(seed, shift) {
     d <- scale_data(seed)
     d$x <- d$x + shift
@@ -322,6 +323,23 @@ test_that("an error the equations raise at a longer step is not the fit's error"
   for (seed in 1:5) {
     check(seed, 1e5)
   }
+})
+
+test_that("a fit refused for want of precision reports nothing its steps raised", {
+  # A quasibinomial outcome with a covariate near 1e4. The steps the ladder
+  # takes move the marginal means outside (0, 1), where the ratio contrasts
+  # are undefined, and no pair of steps agrees. The fit is refused, and the
+  # contrast reports about points the steps visited go with it.
+  d <- scale_data(5)
+  d$x <- d$x + 1e4
+  fit <- function(d) {
+    ps <- glm(z ~ x + v, data = d, family = binomial())
+    d$w <- scale_weights(ps)
+    ipw(ps, glm(yb ~ z, data = d, weights = w, family = quasibinomial()))
+  }
+  attempt <- scale_attempt(fit, d)
+  expect_s3_class(attempt$out, "propensity_ipw_precision_error")
+  expect_length(attempt$warnings, 0)
 })
 
 test_that("the unsolved-equations warning names data far from zero as a cause", {

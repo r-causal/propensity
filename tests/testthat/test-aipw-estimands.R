@@ -225,6 +225,9 @@ test_that("an arm whose outcome never varies reports its collapsed standard erro
   expect_s3_class(component, "propensity_aipw_component_se_warning")
   expect_match(conditionMessage(component), '"z"', fixed = TRUE)
   expect_match(conditionMessage(component), "so small", fixed = TRUE)
+  # The balanced solve leaves this fit to the direct one, which compares no
+  # step sizes, so the warning claims no such comparison.
+  expect_no_match(conditionMessage(component), "step sizes", fixed = TRUE)
   expect_snapshot(writeLines(conditionMessage(component)))
 })
 

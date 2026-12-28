@@ -204,7 +204,8 @@ test_that("aipw() reports a coefficient's standard error only where it is resolv
   # Shifting a covariate moves the intercepts, and the exposure's coefficient
   # beside its interaction with that covariate, and leaves the rest of each
   # model's coefficients as they were. A standard error that is reported is
-  # resolved to the half percent the solve resolves the estimates table to.
+  # compared with the unshifted one at the agreement of about half a percent
+  # that the step sizes behind the estimates table are held to.
   blocks <- list(
     wt_mod = list(model = "wt_mod", terms = c("x1", "x2")),
     outcome_mod = list(
@@ -237,4 +238,16 @@ test_that("aipw() reports a coefficient's standard error only where it is resolv
     max(abs(res$estimates$std.err / reference$estimates$std.err - 1)),
     5e-3
   )
+
+  # This fit was solved at several step sizes, so the warning says what they
+  # were checked against.
+  expect_match(message, "two neighboring step sizes agree", fixed = TRUE)
+
+  # Each model's covariance is symmetric, as a sandwich is, at either shift.
+  for (fit in list(reference, res)) {
+    for (model in c("wt_mod", "outcome_mod")) {
+      v <- stats::vcov(fit[[model]])
+      expect_identical(v, t(v), label = model)
+    }
+  }
 })
