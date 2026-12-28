@@ -587,8 +587,10 @@ ipw_censoring_missing <- function(outcome) {
   !stats::complete.cases(outcome)
 }
 
-# The marginal means predict over every unit, so a covariate the outcome model
-# reads has to be known for the censored units too.
+# The stacked system is built over every unit, so a covariate the outcome model
+# reads has to be known for the censored units too: the counterfactual means of
+# a binary or categorical treatment predict over every unit, and the outcome
+# score of a continuous treatment reads the design of every unit.
 check_ipw_censoring_covariates <- function(
   data,
   covariates,
@@ -609,8 +611,8 @@ check_ipw_censoring_covariates <- function(
       "Every covariate {.arg outcome_mod} reads must be known for every unit \\
       {.arg wt_mod} was fit to.",
       x = "{.val {incomplete}} {?is/are} missing for {n_rows} unit{?s}.",
-      i = "The counterfactual means are averaged over every unit, censored \\
-      units included, so the outcome model's predictions are needed for each \\
+      i = "The stacked system is built over every unit, censored units \\
+      included, so the covariates the outcome model reads are needed for each \\
       of them."
     ),
     error_class = "propensity_ipw_censoring_rows_error",
@@ -953,9 +955,9 @@ check_ipw_censoring_exposure <- function(
 #' or with the cluster means of its covariates (a Mundlak model), or use a
 #' cluster bootstrap. A censoring model fit with an offset is refused with an
 #' error of class `propensity_ipw_offset_error`, since the stacked system does
-#' not carry the offset into the censoring model's score. Every column the outcome model reads must be in the record's
-#' data, or the call is refused with an error of class
-#' `propensity_columns_exist_error`.
+#' not carry the offset into the censoring model's score. Every column the
+#' outcome model reads must be in the record's data, or the call is refused with
+#' an error of class `propensity_columns_exist_error`.
 #'
 #' A record built without `.sampling_weights` is stacked with no sampling
 #' weights. A model in it fit with case weights that vary is refused with an
@@ -1020,10 +1022,10 @@ ipw.wt_models <- function(
   rlang::check_dots_empty()
   .by <- rlang::enquo(.by)
   se_method <- rlang::arg_match(se_method)
-  # Read before `arg_match()` resolves the default, as `ipw.lm()` reads it: a
-  # continuous treatment entering the outcome model through several columns
-  # records the conditional reading, and announces it only when no reading was
-  # named.
+  # Read before `arg_match()` resolves the default, as `ipw.lm()` reads it. For
+  # a continuous treatment that enters the outcome model through several
+  # columns, `ipw.lm()` records the conditional reading and announces it only
+  # when no reading was named, so whether one was named is passed on.
   effects_named <- !missing(effects) && length(effects) == 1L
   effects <- rlang::arg_match(effects)
   assert_class(outcome_mod, c("glm", "lm"))

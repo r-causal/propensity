@@ -526,8 +526,8 @@ ix_expect_blocks <- function(result, hand, ps_idx, ps, om, cms, tolerance) {
 
 # ---- weights ------------------------------------------------------------------
 
-# A regression check: the weights `wt_models()` builds already held at the
-# commit that introduced the stack.
+# A regression check on the weights themselves, which the stacked system below
+# builds on.
 test_that("the weights are the treatment weights times the censoring factor", {
   d <- ix_data
   for (type in c("categorical", "continuous")) {
@@ -753,12 +753,21 @@ test_that("a stabilized continuous treatment with sampling weights applies them 
 
 # ---- a dose-response outcome model ----------------------------------------------
 
-# Whether a call announced the conditional reading of a dose-response fit.
-ix_announced <- function(expr) {
-  messages <- testthat::capture_messages(
-    withr::with_options(list(propensity.quiet = FALSE), expr)
+# What a call returns, and whether it announced the conditional reading of a
+# dose-response fit.
+ix_announce <- function(expr) {
+  value <- NULL
+  messages <- testthat::capture_messages({
+    value <- withr::with_options(list(propensity.quiet = FALSE), expr)
+  })
+  list(
+    value = value,
+    announced = any(grepl(
+      "only the conditional reading",
+      messages,
+      fixed = TRUE
+    ))
   )
-  any(grepl("only the conditional reading", messages, fixed = TRUE))
 }
 
 # The coefficients of a dose-response fit, the conditional reading, against the
@@ -793,13 +802,15 @@ test_that("a dose-response outcome model of a record with censoring models is re
   hand <- ix_hand_continuous(d, out_formula, 3, ps, om, cms)
 
   # No reading named announces the conditional one once.
-  result <- NULL
-  expect_true(ix_announced(result <- ipw(mods, om)))
+  once <- ix_announce(ipw(mods, om))
+  expect_true(once$announced)
+  result <- once$value
   ix_expect_dose_response(result, hand, om)
 
   # Naming it is silent and gives the same result.
-  named <- NULL
-  expect_false(ix_announced(named <- ipw(mods, om, effects = "conditional")))
+  silent <- ix_announce(ipw(mods, om, effects = "conditional"))
+  expect_false(silent$announced)
+  named <- silent$value
   ix_expect_dose_response(named, hand, om)
   expect_equal(named$estimates, result$estimates)
 
@@ -818,14 +829,16 @@ test_that("a dose-response outcome model of a record with no censoring models is
   om <- glm(ydose ~ dose + I(dose^2), data = d, weights = wt_ate(mods))
   plain <- ipw(ps, om)
 
-  result <- NULL
-  expect_true(ix_announced(result <- ipw(mods, om)))
+  once <- ix_announce(ipw(mods, om))
+  expect_true(once$announced)
+  result <- once$value
   expect_identical(result$effects, "conditional")
   expect_equal(result$estimates, plain$estimates)
   expect_equal(stats::vcov(result), stats::vcov(plain))
 
-  named <- NULL
-  expect_false(ix_announced(named <- ipw(mods, om, effects = "conditional")))
+  silent <- ix_announce(ipw(mods, om, effects = "conditional"))
+  expect_false(silent$announced)
+  named <- silent$value
   expect_equal(named$estimates, plain$estimates)
 
   expect_error(
@@ -1133,8 +1146,8 @@ test_that("the standard errors other than M-estimation are refused on the known 
   }
 })
 
-# A regression check: the known route already read a categorical treatment at
-# the commit that introduced the stack.
+# A regression check: the known route read a categorical treatment before the
+# record route stacked one.
 test_that("a categorical treatment is read with the censoring factor known", {
   d <- ix_data
   ps <- ix_multinom()

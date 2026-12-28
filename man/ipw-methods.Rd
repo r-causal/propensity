@@ -554,9 +554,9 @@ Refit such a model as a \code{\link[stats:glm]{stats::glm()}} with the cluster a
 or with the cluster means of its covariates (a Mundlak model), or use a
 cluster bootstrap. A censoring model fit with an offset is refused with an
 error of class \code{propensity_ipw_offset_error}, since the stacked system does
-not carry the offset into the censoring model's score. Every column the outcome model reads must be in the record's
-data, or the call is refused with an error of class
-\code{propensity_columns_exist_error}.
+not carry the offset into the censoring model's score. Every column the
+outcome model reads must be in the record's data, or the call is refused with
+an error of class \code{propensity_columns_exist_error}.
 
 A record built without \code{.sampling_weights} is stacked with no sampling
 weights. A model in it fit with case weights that vary is refused with an
@@ -1876,9 +1876,12 @@ drops them, or with every unit kept and the censored units at weight 0. Both
 give the same result. \code{ipw()} reads such weights for a binary, a
 categorical, or a continuous exposure under M-estimation, and for a binary
 exposure as the robust diagnostic as well, and reports the label
-\code{"<estimand>, uncensored"}. The linearization is refused with an error of
-class \code{propensity_ipw_se_method_unavailable_error}, and such weights for the
-joint treatment of a \code{\link[=joint_wt_models]{joint_wt_models()}} container with an error of class
+\code{"<estimand>, uncensored"}. For a binary exposure, the linearization is
+refused with an error of class \code{propensity_ipw_se_method_unavailable_error}.
+For a categorical or a continuous exposure, \code{se_method = "linearization"}
+and \code{"robust"} are refused with an error of class \code{propensity_method_error},
+as they are without censoring weights. Such weights for the joint treatment
+of a \code{\link[=joint_wt_models]{joint_wt_models()}} container are refused with an error of class
 \code{propensity_ipw_censoring_exposure_error}.
 
 The counterfactual means are averaged over every unit the propensity score

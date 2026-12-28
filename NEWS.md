@@ -201,10 +201,13 @@
   censoring factor from the censoring record, treating it as known, and says
   so once per call with a warning (`propensity_ipw_censoring_known_warning`).
   `estimand` may be given bare, `"ate"`, or as the full label, and the result
-  is labeled with the full label. `se_method = "linearization"` is refused
-  (`propensity_ipw_se_method_unavailable_error`), as are such weights for the
-  joint treatment of a `joint_wt_models()` container
-  (`propensity_ipw_censoring_exposure_error`).
+  is labeled with the full label. For a binary exposure,
+  `se_method = "linearization"` is refused
+  (`propensity_ipw_se_method_unavailable_error`). For a categorical or a
+  continuous exposure, `"linearization"` and `"robust"` are refused
+  (`propensity_method_error`), as they are without censoring weights. Such
+  weights for the joint treatment of a `joint_wt_models()` container are also
+  refused (`propensity_ipw_censoring_exposure_error`).
 
 * On this route, the outcome model may be fit to every unit, with censored
   units at weight 0, or to the uncensored units alone, in which case `.data`
@@ -242,7 +245,7 @@
   gives the result of `ipw()` on its treatment model. A categorical
   treatment's focal level may be given as `.focal_level`, and a continuous
   treatment's numerator, whether its marginal density, a numerator model, or
-  `numerator = "integrated"`, is stacked as it is without censoring.
+  `numerator = "integrated"`, is stacked as the `lm` method stacks it.
 
 * On a `wt_models()` record, `ipw()` refuses `se_method = "linearization"`
   and `"robust"`, and a record holding an `lme4::glmer()` model

@@ -1487,9 +1487,12 @@
 #' give the same result. `ipw()` reads such weights for a binary, a
 #' categorical, or a continuous exposure under M-estimation, and for a binary
 #' exposure as the robust diagnostic as well, and reports the label
-#' `"<estimand>, uncensored"`. The linearization is refused with an error of
-#' class `propensity_ipw_se_method_unavailable_error`, and such weights for the
-#' joint treatment of a [joint_wt_models()] container with an error of class
+#' `"<estimand>, uncensored"`. For a binary exposure, the linearization is
+#' refused with an error of class `propensity_ipw_se_method_unavailable_error`.
+#' For a categorical or a continuous exposure, `se_method = "linearization"`
+#' and `"robust"` are refused with an error of class `propensity_method_error`,
+#' as they are without censoring weights. Such weights for the joint treatment
+#' of a [joint_wt_models()] container are refused with an error of class
 #' `propensity_ipw_censoring_exposure_error`.
 #'
 #' The counterfactual means are averaged over every unit the propensity score
