@@ -108,6 +108,8 @@ aipw_bound_data <- function(estimand, n = 300, seed = 11) {
 }
 
 # Fit the att or atu on `dat` and keep every aipw() contrast warning it raises.
+# Every warning the fit raises is the package's own, so a warning from base R
+# or from a dependency fails the test.
 aipw_bound_fit <- function(dat, estimand) {
   ps_mod <- glm(z ~ x + x2, family = binomial(), data = dat)
   out_mod <- suppressWarnings(
@@ -123,12 +125,20 @@ aipw_bound_fit <- function(dat, estimand) {
       invokeRestart("muffleWarning")
     }
   )
+  for (cnd in seen$raised) {
+    expect_s3_class(cnd, "propensity_warning")
+  }
   contrast <- Filter(
     function(cnd) inherits(cnd, "propensity_aipw_contrast_warning"),
     seen$raised
   )
 
-  list(res = res, contrast = contrast)
+  list(res = res, contrast = contrast, raised = seen$raised)
+}
+
+# The first warning of `class` among `raised`.
+aipw_raised <- function(raised, class) {
+  Find(function(cnd) inherits(cnd, class), raised)
 }
 
 test_that("a focal arm whose outcome never varies is on the boundary in any row order", {
@@ -179,6 +189,43 @@ test_that("a focal arm whose outcome never varies is on the boundary in any row 
 
     expect_snapshot(writeLines(message))
   }
+})
+
+test_that("an arm whose outcome never varies reports its collapsed standard errors as such", {
+  # The focal mean is fixed at the bound, so its variance is zero up to a
+  # rounding error of either sign, and the outcome model's coefficients along
+  # that arm are driven toward infinity.
+  atu <- aipw_bound_fit(aipw_bound_data("atu"), "atu")
+  est <- atu$res$estimates
+  focal <- est$effect == "mean" & est$contrast == "0"
+  expect_identical(est$std.err[focal], 0)
+  degenerate <- aipw_raised(atu$raised, "propensity_ipw_degenerate_se_warning")
+  expect_s3_class(degenerate, "propensity_ipw_degenerate_se_warning")
+  expect_match(conditionMessage(degenerate), '"mean for 0"', fixed = TRUE)
+
+  # The coefficients whose variance came back negative are reported as
+  # missing, and named.
+  conditional <- tidy(as_conditional(atu$res))
+  missing <- conditional$term[is.na(conditional$std.error)]
+  expect_true(all(c("(Intercept)", "z") %in% missing))
+  component <- aipw_raised(atu$raised, "propensity_aipw_component_se_warning")
+  expect_s3_class(component, "propensity_aipw_component_se_warning")
+  for (term in missing) {
+    expect_match(
+      conditionMessage(component),
+      paste0('"', term, '"'),
+      fixed = TRUE
+    )
+  }
+  expect_snapshot(writeLines(conditionMessage(component)))
+
+  # A coefficient whose standard error collapsed is kept, and named.
+  att <- aipw_bound_fit(aipw_bound_data("att"), "att")
+  component <- aipw_raised(att$raised, "propensity_aipw_component_se_warning")
+  expect_s3_class(component, "propensity_aipw_component_se_warning")
+  expect_match(conditionMessage(component), '"z"', fixed = TRUE)
+  expect_match(conditionMessage(component), "so small", fixed = TRUE)
+  expect_snapshot(writeLines(conditionMessage(component)))
 })
 
 test_that("every estimand is the stack written from deli's own functions", {

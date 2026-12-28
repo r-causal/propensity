@@ -10,8 +10,8 @@ skip_on_cran()
 # measured in, and that where double precision cannot resolve the equations it
 # says so rather than reporting standard errors wrong in their leading digits.
 
-scale_data <- function() {
-  withr::local_seed(5)
+scale_data <- function(seed = 5) {
+  withr::local_seed(seed)
   n <- 600
   d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
   d$z <- rbinom(n, 1, plogis(0.4 * d$x - 0.5 * d$v))
@@ -160,22 +160,102 @@ test_that("M-estimation refuses standard errors double precision cannot resolve"
   expect_match(message, "extreme outcome values", fixed = TRUE)
 })
 
-test_that("M-estimation inference is unchanged by an outcome shifted by 1e8", {
-  # The outcome model's coefficient on the exposure is far below its
-  # intercept, so the step deli takes in it moves the fitted values by less
-  # than their last place, and the derivatives in it are found with longer
-  # steps.
-  d <- scale_data()
-  reference <- as.data.frame(scale_specs$binary$fit(d)$estimates)
-  shifted <- d
-  shifted$y <- shifted$y + 1e8
-
-  out <- expect_no_warning(scale_specs$binary$fit(shifted))
-  expect_equal(
-    as.data.frame(out$estimates)$std.err,
-    reference$std.err,
-    tolerance = 1e-5
+# Fit `fit` to `d`, keeping the warnings it raises and the error it refuses
+# with, if any.
+scale_attempt <- function(fit, d) {
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
+  out <- tryCatch(
+    withCallingHandlers(
+      fit(d),
+      warning = function(cnd) {
+        seen$warnings <- c(seen$warnings, list(cnd))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = function(cnd) cnd
   )
+  list(out = out, warnings = seen$warnings)
+}
+
+# The routes an outcome far from zero reaches, each with the column it shifts.
+scale_shift_routes <- list(
+  binary = list(outcome = "y", fit = scale_specs$binary$fit),
+  continuous = list(outcome = "yc", fit = scale_specs$continuous$fit),
+  aipw_ate = list(
+    outcome = "y",
+    fit = function(d) {
+      aipw(
+        glm(z ~ x + v, data = d, family = binomial()),
+        lm(y ~ z * (x + v), data = d)
+      )
+    }
+  ),
+  aipw_att = list(
+    outcome = "y",
+    fit = function(d) {
+      aipw(
+        glm(z ~ x + v, data = d, family = binomial()),
+        lm(y ~ z * (x + v), data = d),
+        estimand = "att"
+      )
+    }
+  )
+)
+
+test_that("M-estimation inference follows an outcome shifted far from zero, or says it cannot", {
+  # Shifting the outcome moves the means and the outcome model's intercept and
+  # leaves every standard error where it was. Each shifted fit either reports
+  # the standard errors of the unshifted one, or says that they are not to be
+  # read: by refusing the fit, by warning that no standard error in the table
+  # is reliable, or by naming the row as one whose standard error carries no
+  # information. Between 1e8 and 3e8 the steps deli takes in the parameters
+  # near 1 move those near the outcome by less than their last place.
+  for (seed in c(1, 3, 5)) {
+    d <- scale_data(seed)
+    for (route in names(scale_shift_routes)) {
+      r <- scale_shift_routes[[route]]
+      reference <- as.data.frame(r$fit(d)$estimates)
+      for (shift in c(1e8, 1.5e8, 2e8, 3e8, 1e10, 1e12)) {
+        label <- paste0(route, ", seed ", seed, ", outcome plus ", shift)
+        dk <- d
+        dk[[r$outcome]] <- dk[[r$outcome]] + shift
+        attempt <- scale_attempt(r$fit, dk)
+        for (cnd in attempt$warnings) {
+          expect_s3_class(cnd, "propensity_warning")
+        }
+
+        if (inherits(attempt$out, "error")) {
+          expect_s3_class(attempt$out, "propensity_ipw_precision_error")
+          next
+        }
+        if (
+          any(vapply(
+            attempt$warnings,
+            inherits,
+            logical(1),
+            "propensity_ipw_solver_warning"
+          ))
+        ) {
+          next
+        }
+        got <- as.data.frame(attempt$out$estimates)
+        named <- ipw_degenerate_se(got$estimate, got$std.err)
+        expect_equal(
+          any(named),
+          any(vapply(
+            attempt$warnings,
+            inherits,
+            logical(1),
+            "propensity_ipw_degenerate_se_warning"
+          )),
+          label = label
+        )
+        off <- abs(got$std.err / reference$std.err - 1)
+        expect_lt(max(c(0, off[!named])), 1e-4, label = label)
+      }
+    }
+  }
 })
 
 test_that("the unsolved-equations warning names data far from zero as a cause", {

@@ -14,6 +14,24 @@ aipw_scale_fixture <- function() {
   )
 }
 
+# Evaluate `expr`, keeping the warnings it raises and the error it refuses
+# with, if any.
+aipw_scale_attempt <- function(expr) {
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
+  out <- tryCatch(
+    withCallingHandlers(
+      expr,
+      warning = function(cnd) {
+        seen$warnings <- c(seen$warnings, list(cnd))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = function(cnd) cnd
+  )
+  list(out = out, warnings = seen$warnings)
+}
+
 # The largest relative distance between `big / 1e9` and `small`.
 aipw_scale_gap <- function(big, small) {
   max(abs(big / 1e9 - small) / abs(small))
@@ -60,6 +78,59 @@ test_that("aipw() scales with the outcome for every estimand", {
   }
 })
 
+test_that("aipw() follows an outcome multiplied far past 1e9, or says it cannot", {
+  # The att and atu fix the focal arm's weighted residual mean at zero, a
+  # parameter whose equation adds it to residuals on the outcome's scale.
+  # Each fit either scales with the outcome or says that its standard errors
+  # are not to be read.
+  skip_on_cran()
+  fx <- aipw_scale_fixture()
+  for (estimand in c("att", "atu")) {
+    small <- aipw(fx$ps_mod, fx$small, estimand = estimand)$estimates
+    for (multiplier in c(1e10, 1e11, 1e12)) {
+      label <- paste(estimand, "outcome times", multiplier)
+      dat <- fx$dat
+      dat$y_big <- dat$y * multiplier
+      attempt <- aipw_scale_attempt(
+        aipw(
+          fx$ps_mod,
+          lm(y_big ~ z * (x1 + x2), data = dat),
+          estimand = estimand
+        )
+      )
+      big <- attempt$out
+      warnings <- attempt$warnings
+      if (inherits(big, "error")) {
+        expect_s3_class(big, "propensity_error")
+        next
+      }
+      for (cnd in warnings) {
+        expect_s3_class(cnd, "propensity_warning")
+      }
+      said <- vapply(
+        warnings,
+        function(cnd) {
+          inherits(cnd, "propensity_ipw_solver_warning") ||
+            inherits(cnd, "propensity_ipw_degenerate_se_warning")
+        },
+        logical(1)
+      )
+      if (any(said)) {
+        next
+      }
+      gap <- function(big, small) {
+        max(abs(big / multiplier - small) / abs(small))
+      }
+      expect_lt(
+        gap(big$estimates$estimate, small$estimate),
+        1e-6,
+        label = label
+      )
+      expect_lt(gap(big$estimates$std.err, small$std.err), 1e-6, label = label)
+    }
+  }
+})
+
 test_that("aipw() scales with the outcome on a trimmed sample", {
   fx <- aipw_scale_fixture()
   trimmed <- ps_trim(fitted(fx$ps_mod), lower = 0.2, upper = 0.8)
@@ -90,4 +161,80 @@ test_that("trimmed and truncated scores are refused in their own terms at any sc
   for (scores in list(refit, truncated)) {
     expect_error(aipw(scores, fx$big), class = "propensity_method_error")
   }
+})
+
+# A covariate far from zero beside its spread puts its coefficient and the
+# intercept beside it in near cancellation, in both models. The estimates
+# table is resolved on its own, and the coefficients behind it are compared at
+# the steps it settled on.
+aipw_shifted_covariate_fixture <- function(shift) {
+  withr::with_seed(2026, {
+    n <- 400
+    x1 <- stats::rnorm(n)
+    x2 <- stats::rbinom(n, 1, 0.4)
+    z <- stats::rbinom(n, 1, stats::plogis(-0.3 + 0.7 * x1 - 0.5 * x2))
+    y <- 1 + 2 * z + 0.8 * x1 + 0.5 * x2 + 0.5 * z * x1 + stats::rnorm(n)
+  })
+  dat <- data.frame(x1 = x1 + shift, x2 = x2, z = z, y = y)
+  list(
+    ps_mod = glm(z ~ x1 + x2, family = binomial(), data = dat),
+    out_mod = lm(y ~ z * (x1 + x2), data = dat)
+  )
+}
+
+# The standard errors of a model's coefficients as `vcov()` reports them.
+aipw_component_se <- function(model, terms) {
+  sqrt(diag(stats::vcov(model)))[terms]
+}
+
+test_that("aipw() reports a coefficient's standard error only where it is resolved", {
+  skip_on_cran()
+  centered <- aipw_shifted_covariate_fixture(0)
+  reference <- aipw(centered$ps_mod, centered$out_mod)
+  shifted <- aipw_shifted_covariate_fixture(1e5)
+
+  attempt <- aipw_scale_attempt(aipw(shifted$ps_mod, shifted$out_mod))
+  res <- attempt$out
+  warnings <- attempt$warnings
+  for (cnd in warnings) {
+    expect_s3_class(cnd, "propensity_aipw_component_se_warning")
+  }
+  message <- paste(vapply(warnings, conditionMessage, ""), collapse = "\n")
+
+  # Shifting a covariate moves the intercepts, and the exposure's coefficient
+  # beside its interaction with that covariate, and leaves the rest of each
+  # model's coefficients as they were. A standard error that is reported is
+  # resolved to the half percent the solve resolves the estimates table to.
+  blocks <- list(
+    wt_mod = list(model = "wt_mod", terms = c("x1", "x2")),
+    outcome_mod = list(
+      model = "outcome_mod",
+      terms = c("x1", "x2", "z:x1", "z:x2")
+    )
+  )
+  for (block in blocks) {
+    got <- aipw_component_se(res[[block$model]], block$terms)
+    want <- aipw_component_se(reference[[block$model]], block$terms)
+    for (term in block$terms) {
+      label <- paste(block$model, term)
+      if (is.na(got[[term]])) {
+        expect_match(message, block$model, fixed = TRUE, label = label)
+        expect_match(message, paste0('"', term, '"'), fixed = TRUE)
+      } else {
+        expect_lt(abs(got[[term]] / want[[term]] - 1), 5e-3, label = label)
+      }
+    }
+  }
+
+  # The conditional reading reports what `vcov()` does.
+  conditional <- tidy(as_conditional(res))
+  expect_identical(
+    is.na(conditional$std.error),
+    unname(is.na(diag(stats::vcov(res$outcome_mod))))
+  )
+
+  expect_lt(
+    max(abs(res$estimates$std.err / reference$estimates$std.err - 1)),
+    5e-3
+  )
 })
