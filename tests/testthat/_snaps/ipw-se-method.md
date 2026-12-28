@@ -153,7 +153,7 @@
     Condition <propensity_ipw_precision_error>
       Error in `ipw()`:
       ! Can't compute standard errors for this fit in double precision.
-      x The information of `wt_mod` at its fitted coefficients is singular in double precision, although none of its fitted probabilities is near 0 or 1, so the correction for having estimated the propensity scores cannot be computed.
+      x The information of `wt_mod` at its fitted coefficients is singular in double precision, although none of its fitted probabilities is within about 1e-8 of 0 or 1, so the correction for having estimated the propensity scores cannot be computed.
       i A covariate whose values sit far from zero beside their spread is the usual cause, such as a calendar year entered with its square or a covariate multiplied by a large constant. A smoothing parameter fixed far above what the data support does the same.
       i Center or rescale such a covariate before fitting `wt_mod`, or let the fit choose its smoothing parameters. Centering or rescaling leaves the fitted probabilities and the weights unchanged, and gives an information double precision can invert. `se_method = "mestimation"`, which solves on a balanced scale, reads some such fits as they are.
 

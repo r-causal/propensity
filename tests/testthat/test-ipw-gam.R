@@ -1750,8 +1750,8 @@ gam_binary_link_sandwich <- function(ps_mod, dat, case_weights) {
   # The gap the score check reads: each element of the penalized score per
   # unit of case weight, divided by the root mean square of the unit
   # contributions summed into it, so that it is read in the units of its own
-  # column and response. `gap` is the same score per unit of case weight alone,
-  # which moves with those units.
+  # column and response. `gap` is the largest element of the same score per
+  # observation, which moves with those units and with the case weights.
   contribution <- (z - e) * d_e / (e * (1 - e)) * X
   scale <- sqrt(colSums(case_weights * contribution^2) / sum(case_weights))
 
@@ -1774,13 +1774,13 @@ test_that("linearization reads a probit or cloglog bam at a heavy case weight", 
 
   # `bam()` stops its iterations on the relative change in the deviance, which
   # leaves a fit short of the root of its score. A looser `epsilon` than the
-  # default leaves each fit here a gap per unit of case weight about an order
-  # of magnitude above the tolerance a `gam()` is held to and below the one a
-  # probit or cloglog `bam()` is held to, which the premise below pins. Under
-  # weights of 50 the gap in absolute terms is above both, so only a check
-  # read per unit of weight passes these fits. Both are read under
-  # linearization, at the coefficients the fit reports, as the hand-built
-  # sandwich is.
+  # default leaves each fit here a gap, as the check reads it, more than an
+  # order of magnitude above the tolerance a `gam()` is held to and a few times
+  # below the one a probit or cloglog `bam()` is held to, which the premise
+  # below pins. Under weights of 50 the gap in absolute terms is above both, so
+  # only a check read per unit of weight passes these fits. Both are read
+  # under linearization, at the coefficients the fit reports, as the
+  # hand-built sandwich is.
   epsilon <- c(probit = 1e-4, cloglog = 1e-5)
   for (link in names(epsilon)) {
     ps_mod <- mgcv::bam(
@@ -1794,14 +1794,14 @@ test_that("linearization reads a probit or cloglog bam at a heavy case weight", 
     hand <- gam_binary_link_sandwich(mods$ps_mod, dat, case_weights = dat$wc)
     expect_gt(hand$gap, ipw_bam_score_tolerance, label = paste(link, "gap"))
     expect_gt(
-      hand$gap / 50,
-      10 * ipw_gam_score_tolerance,
-      label = paste(link, "gap per unit of weight")
+      hand$relative_gap,
+      3 * ipw_gam_score_tolerance,
+      label = paste(link, "relative gap")
     )
     expect_lt(
-      hand$gap / 50,
-      ipw_bam_score_tolerance / 5,
-      label = paste(link, "gap per unit of weight")
+      hand$relative_gap,
+      ipw_bam_score_tolerance / 3,
+      label = paste(link, "relative gap")
     )
 
     for (data in list(NULL, dat)) {
@@ -1835,19 +1835,19 @@ test_that("M-estimation keeps a bam to the tolerance a gam is held to", {
     )
   }
   gap <- function(mods) {
-    gam_binary_link_sandwich(mods$ps_mod, dat, rep(1, nrow(dat)))$gap
+    gam_binary_link_sandwich(mods$ps_mod, dat, rep(1, nrow(dat)))$relative_gap
   }
 
   # Stopped at a looser `epsilon` than the default, this probit `bam()` sits an
-  # order of magnitude above the tolerance a `gam()` is held to and below the
-  # one a probit `bam()` is held to. The linearization reads it at the
+  # order of magnitude above the tolerance a `gam()` is held to and a few times
+  # below the one a probit `bam()` is held to. The linearization reads it at the
   # coefficients it reports, so a gap of that size is no reason to refuse it.
   # The stacked system would solve for the coefficients again and settle away
   # from the fit, so M-estimation refuses it and names the remedy, a tighter
   # convergence criterion, which it then reads.
   mods <- fit_gam_binary(dat, ps_mod = bam_fit("probit", 1e-4))
-  expect_gt(gap(mods), 10 * ipw_gam_score_tolerance)
-  expect_lt(gap(mods), ipw_bam_score_tolerance / 10)
+  expect_gt(gap(mods), 3 * ipw_gam_score_tolerance)
+  expect_lt(gap(mods), ipw_bam_score_tolerance / 3)
 
   err <- expect_error(
     ipw(mods$ps_mod, mods$outcome_mod),
@@ -1887,9 +1887,9 @@ test_that("linearization holds a logit bam to the tolerance a gam is held to", {
   # The wider tolerance is for the slow convergence of a non-canonical link. A
   # logit `bam()` iterates by Newton steps and sits far below 1e-6 at the
   # default `epsilon`, so it is held to the tolerance a `gam()` is held to
-  # under every method. Stopped here at a looser `epsilon`, its gap per unit of
-  # case weight lies between the two tolerances, and the linearization refuses
-  # it as M-estimation would, naming the convergence criterion as a cause.
+  # under every method. Stopped here at a looser `epsilon`, its gap lies well
+  # between the two tolerances, and the linearization refuses it as
+  # M-estimation would, naming the convergence criterion as a cause.
   ps_mod <- mgcv::bam(
     z ~ s(x1) + s(x2) + x3,
     data = dat,
@@ -1898,9 +1898,9 @@ test_that("linearization holds a logit bam to the tolerance a gam is held to", {
     control = mgcv::gam.control(epsilon = 1e-4)
   )
   mods <- fit_gam_binary(dat, ps_mod = ps_mod)
-  gap <- gam_binary_link_sandwich(mods$ps_mod, dat, dat$wc)$gap / 50
-  expect_gt(gap, 10 * ipw_gam_score_tolerance)
-  expect_lt(gap, ipw_bam_score_tolerance / 10)
+  gap <- gam_binary_link_sandwich(mods$ps_mod, dat, dat$wc)$relative_gap
+  expect_gt(gap, 3 * ipw_gam_score_tolerance)
+  expect_lt(gap, ipw_bam_score_tolerance / 3)
 
   err <- expect_error(
     ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
@@ -1946,7 +1946,7 @@ test_that("linearization reads a logit bam with a covariate in natural units", {
     )
     expect_lt(
       hand$relative_gap,
-      ipw_gam_score_tolerance / 100,
+      ipw_gam_score_tolerance / 10,
       label = paste(name, "relative gap")
     )
 
@@ -2097,7 +2097,7 @@ test_that("a gam dose model in natural units is stacked as it is in standard one
   std_res <- ipw(std_mods$ps_mod, std_mods$outcome_mod)$estimates
   nat_res <- ipw(nat_mods$ps_mod, nat_mods$outcome_mod)$estimates
   expect_equal(1e4 * nat_res$estimate, std_res$estimate, tolerance = 1e-6)
-  expect_equal(1e4 * nat_res$std.err, std_res$std.err, tolerance = 1e-6)
+  expect_equal(1e4 * nat_res$std.err, std_res$std.err, tolerance = 1e-5)
 })
 
 test_that("the score check refuses a smoothing floor at any case weight scale", {

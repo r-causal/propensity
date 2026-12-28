@@ -1290,14 +1290,19 @@ score, and a fit through any other link errors with class
 The smoothing parameters are treated as fixed at the values the fit chose.
 The standard errors therefore carry the uncertainty of the coefficients given
 those smoothing parameters, and none of the uncertainty of having chosen
-them. In simulations, a bootstrap that re-chose the smoothing parameters in
-each replicate gave standard errors about one percent larger than one that
-held them at the fit's values, so that uncertainty is small. The stacked
-standard error ran somewhat below the Monte Carlo spread of the estimates in
-every design simulated, and where the weights were extreme, coverage fell
-well short of nominal and a bootstrap that refit the propensity score model
-did not close the gap either, so weight diagnostics matter more than the
-smoothing parameters. What the propensity score block reports is the
+them. That share was measured in one simulated design, with 800 units, two
+smooth terms, and the ATE: there a bootstrap that re-chose the smoothing
+parameters in each replicate gave standard errors about one percent larger
+than one that held them at the fit's values (a ratio of 1.009, with a
+simulation standard error of 0.004). In the other designs simulated, a
+bootstrap that refit the propensity score model ran 0.93 to 1.10 times the
+stacked standard error, a range that holds more than the smoothing choice,
+so its share is unmeasured there and may be larger with smaller samples or
+more smooth terms. The stacked standard error ran 2 to 10 percent below the
+Monte Carlo standard deviation of the estimates in four designs, with Wald
+coverage of 0.91 to 0.94. In a fifth, with extreme weights (a median largest
+weight of 44), it ran far below, with coverage of 0.81, and the refit
+bootstrap fell short as well. What the propensity score block reports is the
 frequentist covariance of the penalized fit, read like
 \code{vcov(fit, freq = TRUE)}, rather than the Bayesian covariance mgcv reports by
 default.
@@ -1312,28 +1317,30 @@ fixed penalty from \code{H}, an offset, and a \code{\link[mgcv:t2]{mgcv::t2()}} 
 \code{\link[mgcv:gam]{mgcv::gam()}} fit are others. An \code{\link[mgcv:bam]{mgcv::bam()}} fit holds a \code{\link[mgcv:t2]{mgcv::t2()}}
 smooth at the root of its score and is read. Each refused fit errors with
 class \code{propensity_ipw_se_method_unavailable_error} under
-\code{se_method = "mestimation"} and \code{se_method = "linearization"}. The score is
-read per unit of case weight, its largest element divided by the total of
-the weights, so the scale of the weights does not decide the check, and it
-must be below \code{1e-6}.
+\code{se_method = "mestimation"} and \code{se_method = "linearization"}. The check
+divides each element of the score by the total of the case weights and by
+the root mean square, over those weights, of the contributions single
+observations make to it, so neither the scale of the weights nor the units
+of a covariate or of the dose decide it, and the largest element must be
+below \code{1e-6}.
 
 Under \code{se_method = "linearization"}, which reads the fit at the coefficients
 it reports rather than solving for them again, a binomial \code{\link[mgcv:bam]{mgcv::bam()}}
 through a probit or complementary log-log link is allowed \code{sqrt(1e-7)}, about
 \code{3e-4}. It stops its iterations on the relative change in the deviance, and
 at its default \code{epsilon} of \code{1e-7} such a fit has been seen to stop as much
-as \code{3e-5} short of the root of its score. A logit \code{\link[mgcv:bam]{mgcv::bam()}} converges
-well inside \code{1e-6} and is held to it. M-estimation would solve a fit to the
-root and move its coefficients off the fit, so it keeps \code{1e-6} for every
-link. The wider margin can let through a probit or complementary log-log
-\code{\link[mgcv:bam]{mgcv::bam()}} holding a small offset or a small \code{min.sp} floor, which
-\code{\link[mgcv:bam]{mgcv::bam()}} honors under \code{method = "REML"}, \code{"GCV.Cp"}, and \code{"ML"} and
-ignores under its default \code{"fREML"}. The linearization reads the
-probabilities such a fit reports, offset included, so a small offset that
-passes changes nothing; a small floor that passed moved the standard error
-by less than 0.05 percent in the fits checked. A \code{\link[mgcv:bam]{mgcv::bam()}} refused for
-its convergence alone is read once refit with a smaller \code{epsilon} in
-\code{control}.
+as \code{5e-5} short of the root of its score, read that way, at sample sizes of
+500 and more. A logit \code{\link[mgcv:bam]{mgcv::bam()}} converges well inside \code{1e-6} and is held
+to it. M-estimation would solve a fit to the root and move its coefficients
+off the fit, so it keeps \code{1e-6} for every link. The wider margin can let
+through a probit or complementary log-log \code{\link[mgcv:bam]{mgcv::bam()}} holding a small
+offset or a small \code{min.sp} floor, which \code{\link[mgcv:bam]{mgcv::bam()}} honors under
+\code{method = "REML"}, \code{"GCV.Cp"}, and \code{"ML"} and ignores under its default
+\code{"fREML"}. The linearization reads the probabilities such a fit reports,
+offset included, so a small offset that passes changes nothing; a small
+floor that passed moved the standard error by up to about 0.4 percent in the
+fits checked. A \code{\link[mgcv:bam]{mgcv::bam()}} refused for its convergence alone is read once
+refit with a smaller \code{epsilon} in \code{control}.
 
 A fit separated so that its fitted probabilities reach 0 or 1 errors with
 class \code{propensity_ipw_separation_error} under every method, as a separated

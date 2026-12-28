@@ -5,8 +5,11 @@
   at the values the fit chose, for every estimand and standard error method the
   binary route supports. 0.2.0 refused such a fit
   (`propensity_ipw_se_method_unavailable_error`). The standard errors do not
-  carry the uncertainty of choosing the smoothing parameters, which was about
-  one percent of the standard error in simulations. A fit holding a `paraPen`
+  carry the uncertainty of choosing the smoothing parameters. That share was
+  about one percent of the standard error in the one simulated design where it
+  was measured (800 units, two smooth terms, the ATE); in the others it was not
+  separated from the rest of the refit variation and may be larger with smaller
+  samples or more smooth terms. A fit holding a `paraPen`
   penalty, or one whose coefficients are not at the root of the penalized score
   its record describes (from a `min.sp` floor, a fixed `H` penalty, an offset,
   or a `t2()` smooth in a `gam()` fit), is refused under
@@ -20,9 +23,11 @@
   M-estimation and read at its weighted penalized score under linearization,
   where the scale of the weights is kept, since the penalty does not scale with
   them. The check that a fit's coefficients sit at the root of its penalized
-  score reads the score per unit of case weight, so the scale of the weights
-  alone does not decide it, and under linearization it allows a probit or
-  cloglog `mgcv::bam()` the wider margin its convergence criterion leaves.
+  score reads each element of the score per unit of case weight and against
+  the size of the contributions summed into it, so neither the scale of the
+  weights nor the units of a covariate decide it, and under linearization it
+  allows a probit or cloglog `mgcv::bam()` the wider margin its convergence
+  criterion leaves.
   `se_method = "robust"` reads the fits the other methods refuse for a
   `paraPen` penalty, a `min.sp` floor, an `H` penalty, a `t2()` smooth, an
   offset, or an unsupported link, the fits M-estimation refuses for case
@@ -39,6 +44,14 @@
   (`propensity_ipw_precision_error`) and the remedy of centering or rescaling
   the covariate. 0.2.0 stopped both with base R's error about a
   computationally singular system.
+
+* `ipw()` now reads a gaussian `mgcv::gam()` dose model with a covariate or a
+  dose in large units, such as dollars, whose penalized score its coefficients
+  solve to rounding. The check that the coefficients sit at the root of that
+  score reads each element against the size of the contributions summed into
+  it, so the units no longer decide it. 0.2.0 read the score per observation
+  and could refuse such a fit for a gap of rounding
+  (`propensity_ipw_se_method_unavailable_error`).
 
 * `ipw()` now reads an `mgcv::gam()` propensity score model fit under
   `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as
