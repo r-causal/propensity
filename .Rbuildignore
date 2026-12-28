@@ -20,3 +20,4 @@
 ^\.braid\.toml$
 ^\.braid-project$
 ^HANDOFF\.md$
+^data-raw$
