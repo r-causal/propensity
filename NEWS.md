@@ -233,7 +233,11 @@
   referred to the t distribution with `G - 1` degrees of freedom, a clustered
   result reports `G - 1` from `df.residual()`, which `pool_ipw()` and
   `mice::pool()` read, and `glance()` reports `n_clusters`. The correction
-  under M-estimation requires deli 0.1.0.9000 or later.
+  under M-estimation requires deli 0.1.0.9000 or later. A clustered fit whose
+  clusters carry no information about a parameter, such as a unit covariate
+  beside its own cluster mean under a treatment assigned to whole clusters, is
+  refused with `propensity_ipw_cluster_unidentified_error`, which names the
+  parameter.
 
 * `ipw()` refuses a random-effects propensity score model from
   `lme4::glmer()` or `lme4::lmer()`
