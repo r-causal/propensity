@@ -336,4 +336,23 @@ test_that("ps_refit() refuses a random-effects model", {
     ps_refit(trimmed_glmer, ps_mod, .data = dat),
     class = "propensity_method_error"
   )
+
+  # A linear mixed model of a dose is refused by the same check, before the
+  # shape of the trim or the model's family is read.
+  dose_mod <- lme4::lmer(dose ~ x + (1 | cl), data = dat)
+  trimmed_dose <- ps_trim(
+    stats::lm(dose ~ x, data = dat),
+    method = "density",
+    lower = 0.01
+  )
+  expect_error(
+    ps_refit(trimmed_dose, dose_mod),
+    class = "propensity_method_error",
+    regexp = "random-effects"
+  )
+  expect_error(
+    ps_refit(trimmed, dose_mod),
+    class = "propensity_method_error",
+    regexp = "random-effects"
+  )
 })
