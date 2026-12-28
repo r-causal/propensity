@@ -934,6 +934,144 @@ test_that("a vector as long as .data is aligned to the propensity model's rows",
   expect_equal(full_vector$estimates, oracle$estimates, tolerance = 1e-10)
 })
 
+test_that("a wrong-length vector is told a vector as long as .data is accepted", {
+  dat <- sim_cluster()
+  dropped <- c(3L, 17L, 40L, 88L, 150L)
+  dat$x1[dropped] <- NA
+  complete <- dat[-dropped, ]
+  ps_mod <- glm(z ~ x1, data = complete, family = binomial())
+  outcome_mod <- glm(
+    y ~ z,
+    data = complete,
+    family = quasibinomial(),
+    weights = wt_ate(ps_mod)
+  )
+  short <- dat$cl[-1]
+
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = short),
+    class = "propensity_ipw_cluster_length_error"
+  )
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = short)
+  )
+})
+
+test_that("a vector both readings take but align differently is refused", {
+  dat <- sim_cluster()
+  given <- dat[1:318, ]
+  given$x1[c(3L, 17L)] <- NA
+
+  # The models are given 318 rows and drop two of them. `.data` holds the same
+  # 318 rows in reverse order, so it is restricted to the same units, but a
+  # vector as long as either frame keeps different positions of it under the
+  # two readings, and there is no saying which order the values are in.
+  ps_mod <- glm(
+    z ~ x1,
+    data = given,
+    family = binomial(),
+    na.action = stats::na.exclude
+  )
+  given$w <- wt_ate(ps_mod)
+  outcome_mod <- glm(y ~ z, data = given, family = quasibinomial(), weights = w)
+  reversed <- given[rev(seq_len(nrow(given))), ]
+  ambiguous <- given$cl
+
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = ambiguous),
+    class = "propensity_ipw_cluster_length_error"
+  )
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = ambiguous)
+  )
+
+  # A vector of another length is not told that the ambiguous length is
+  # accepted.
+  short <- given$cl[-1]
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = short),
+    class = "propensity_ipw_cluster_length_error"
+  )
+  expect_no_match(conditionMessage(err), "also accepted")
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = short)
+  )
+})
+
+# Every place in `x` an attribute named `name` is found, as paths, reading
+# through lists, S4 and S7 slots, attributes, and the environments of the
+# closures and formulas `x` holds, but not into namespaces or the global
+# environment. Each environment is read once, which is what ends the walk.
+find_attribute <- function(x, name, path = "x", seen = new.env()) {
+  walk <- function(value, at) find_attribute(value, name, at, seen)
+
+  if (is.environment(x)) {
+    stop_at <- isNamespace(x) ||
+      identical(x, globalenv()) ||
+      identical(x, baseenv()) ||
+      identical(x, emptyenv())
+    key <- rlang::env_label(x)
+    if (stop_at || !is.null(seen[[key]])) {
+      return(character())
+    }
+    seen[[key]] <- TRUE
+    hits <- character()
+    for (nm in ls(x, all.names = TRUE)) {
+      value <- tryCatch(get(nm, envir = x, inherits = FALSE), error = \(e) NULL)
+      hits <- c(hits, walk(value, paste0(path, "$", nm)))
+    }
+    return(hits)
+  }
+
+  hits <- if (!is.null(attr(x, name, exact = TRUE))) path else character()
+  if (is.function(x)) {
+    return(c(hits, walk(environment(x), paste0("env(", path, ")"))))
+  }
+  if (isS4(x)) {
+    for (s in methods::slotNames(x)) {
+      hits <- c(hits, walk(methods::slot(x, s), paste0(path, "@", s)))
+    }
+  }
+  if (is.list(x) && !is.data.frame(x)) {
+    for (i in seq_along(x)) {
+      hits <- c(hits, walk(x[[i]], paste0(path, "[[", i, "]]")))
+    }
+  }
+  standard <- c("names", "class", "row.names", "dim", "dimnames", name)
+  for (a in setdiff(names(attributes(x)), standard)) {
+    hits <- c(hits, walk(attr(x, a), paste0(path, "@", a)))
+  }
+  hits
+}
+
+test_that("the record of the rows .data was restricted to is not kept", {
+  dat <- sim_cluster()
+  dropped <- c(3L, 17L, 40L, 88L, 150L)
+  dat$x1[dropped] <- NA
+  complete <- dat[-dropped, ]
+  ps_mod <- glm(z ~ x1, data = complete, family = binomial())
+  outcome_mod <- glm(
+    y ~ z,
+    data = complete,
+    family = quasibinomial(),
+    weights = wt_ate(ps_mod)
+  )
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    result <- ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      .cluster = cl,
+      se_method = method
+    )
+    expect_identical(
+      find_attribute(unclass(result), "ipw_data_rows"),
+      character()
+    )
+  }
+})
+
 test_that("a missing cluster on a row the models dropped is not an error", {
   dat <- sim_cluster()
   dropped <- c(3L, 17L, 40L)
@@ -1421,6 +1559,40 @@ test_that("as.data.frame() rebuilds at the default level a result stored at anot
   expect_equal(frame$conf.low, est$estimate - t_val * est$std.err)
   expect_equal(frame$conf.high, est$estimate + t_val * est$std.err)
   expect_equal(frame$p.value, est$p.value)
+})
+
+test_that("a clustered dose-basis result stores its estimates on the standard normal", {
+  dat <- sim_cluster()
+  ps_dose <- lm(dose ~ x1, data = dat)
+  outcome_mod <- lm(
+    y_dose ~ poly(dose, 2),
+    data = dat,
+    weights = wt_ate(ps_dose)
+  )
+  result <- ipw(ps_dose, outcome_mod, .data = dat, .cluster = cl)
+  est <- result$estimates
+
+  # A basis has only the conditional reading, which is referred to the
+  # standard normal, so what the result stores is what it reports.
+  z_val <- stats::qnorm(0.975)
+  expect_equal(est$ci.lower, est$estimate - z_val * est$std.err)
+  expect_equal(est$ci.upper, est$estimate + z_val * est$std.err)
+  expect_equal(est$p.value, 2 * stats::pnorm(-abs(est$z)))
+
+  tidied <- generics::tidy(result, conf.int = TRUE)
+  rows <- match(est$contrast, tidied$term)
+  expect_equal(tidied$estimate[rows], est$estimate)
+  expect_equal(tidied$std.error[rows], est$std.err)
+  expect_equal(tidied$conf.low[rows], est$ci.lower)
+  expect_equal(tidied$conf.high[rows], est$ci.upper)
+  expect_equal(tidied$p.value[rows], est$p.value)
+
+  limits <- stats::confint(result)
+  expect_equal(unname(limits[est$contrast, 1]), est$ci.lower)
+  expect_equal(unname(limits[est$contrast, 2]), est$ci.upper)
+
+  # The clusters still set the residual degrees of freedom.
+  expect_identical(stats::df.residual(result), 39L)
 })
 
 # ---- printing ---------------------------------------------------------------
