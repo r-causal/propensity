@@ -592,7 +592,7 @@ c(
 ```
 
 One data set says little about bias. Over 500 data sets drawn the same way, the
-three estimates average about 1.44, 1.01, and 1.10. The fixed-effect model is
+three estimates average about 1.44, 1.01, and 1.09. The fixed-effect model is
 close to unbiased here, and the cluster-mean model, which sees a hospital's
 quality only through the mean severity of its patients, keeps some of the
 bias.
@@ -603,9 +603,10 @@ A few cautions apply:
   comparison within it. Its fixed effect has no finite estimate, so the fitted
   propensity scores of its patients sit near the treatment they all received:
   near 1 in a hospital where all are treated, and near 0 in one where none is.
-  Their weights are near 1 rather than extreme; the problem is positivity, since those patients have no counterpart
-  in the other arm within their hospital, and `ipw()` warns that the estimating
-  equations have no unique root. Overlap weights, from `wt_ato()`, give those patients a weight near 0,
+  Their weights are near 1 rather than extreme; the problem is positivity,
+  since those patients have no counterpart in the other arm within their
+  hospital, and `ipw()` warns that the estimating equations have no unique
+  root. Overlap weights, from `wt_ato()`, give those patients a weight near 0,
   which in effect restricts the analysis to the hospitals where both
   treatments occur. For a standard error from `ipw()`, fit the model to those
   hospitals alone and report the estimate as describing them, or use the
@@ -619,12 +620,10 @@ A few cautions apply:
   treatment perfectly, and the propensity score model cannot include one.
   Model the treatment with hospital-level covariates alone, such as measured
   hospital characteristics and the cluster means of the patient covariates.
-  Do not enter a patient covariate beside its own cluster mean: under a
-  treatment the whole hospital shares, its coefficient is exactly 0, the
-  clusters carry no information about it, and under its default
-  M-estimation `ipw()` refuses the clustered fit with an error that names it.
-  The patients are still correlated within hospitals, so pass `.cluster` all
-  the same.
+  A patient covariate beside its own cluster mean is redundant there: under a
+  treatment the whole hospital shares, its coefficient is exactly 0, so it
+  changes neither the propensity scores nor the weights. The patients are
+  still correlated within hospitals, so pass `.cluster` all the same.
 
 A random-intercept model is another common choice (Arpino and Mealli, 2011),
 and Fuentes, Lüdtke, and Robitzsch (2022) compare propensity score weighting
