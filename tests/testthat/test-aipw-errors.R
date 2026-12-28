@@ -330,6 +330,64 @@ test_that("aipw() refuses rows reordered under a covariate far from zero", {
   )
 })
 
+test_that("aipw() accepts derived columns read back from a text file", {
+  # A round trip through a CSV file moves a value by a few units in its last
+  # place. A basis or a log computed from the moved values carries that
+  # rounding on the scale of the whole column, so its entries near zero move
+  # by far more than their own size, and the rows are still the same rows.
+  dat <- aipw_sim_data(n = 400, seed = 6)
+  dat$x3 <- NULL
+  dat$w <- exp(dat$x1 / 4)
+  path <- withr::local_tempfile(fileext = ".csv")
+  utils::write.csv(dat, path, row.names = FALSE)
+  read_back <- utils::read.csv(path)
+
+  for (term in c("poly(x1, 2)", "splines::ns(x1, 3)", "log(w)")) {
+    ps_mod <- glm(reformulate(c(term, "x2"), "z"), binomial(), data = dat)
+    outcome <- reformulate(c("z", term, "x2"), "y")
+    original <- aipw(ps_mod, lm(outcome, data = dat))
+    out_read_back <- lm(outcome, data = read_back)
+
+    expect_equal(
+      aipw(ps_mod, out_read_back)$estimates,
+      original$estimates,
+      tolerance = 1e-6
+    )
+    expect_equal(
+      aipw(ps_mod, out_read_back, .data = read_back)$estimates,
+      original$estimates,
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("aipw() refuses rows that differ, whatever the covariate's scale", {
+  # Two rows of one covariate trade places, and nothing else moves. The
+  # covariate is read on its own scale, so the swap is as plain at 1e-9 as it
+  # is at 1e9.
+  for (size in c(1e-9, 1, 1e9)) {
+    dat <- aipw_sim_data(n = 200)
+    dat$x3 <- NULL
+    dat$xs <- dat$x1 * size
+    swapped <- dat
+    swapped$xs[1:2] <- dat$xs[2:1]
+
+    ps_mod <- glm(z ~ xs + x2, family = binomial(), data = dat)
+    out_mod <- lm(y ~ z + x2, data = dat)
+
+    expect_error(
+      aipw(ps_mod, lm(y ~ z + xs + x2, data = swapped)),
+      class = "propensity_aipw_rows_mismatch_error"
+    )
+    # The outcome model does not read the covariate, so only the propensity
+    # scores rebuilt from `.data` show the swap.
+    expect_error(
+      aipw(ps_mod, out_mod, .data = swapped),
+      class = "propensity_aipw_data_mismatch_error"
+    )
+  }
+})
+
 test_that("aipw() refuses models that read a shared variable as two types", {
   fx <- aipw_error_fixture()
   recoded <- fx$dat
