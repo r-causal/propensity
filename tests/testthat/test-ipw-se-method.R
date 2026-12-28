@@ -3529,6 +3529,53 @@ test_that("linearization still runs on a near-separated propensity model", {
   expect_true(all(is.finite(res$estimates$std.err)))
 })
 
+test_that("linearization rejects a quasi-separated glm on either side", {
+  skip_on_cran()
+
+  # A covariate cell holding units of one exposure level only, fit with the
+  # iterations allowed to run on. The cell's probabilities come within about
+  # 1e-15 of 0 or 1 without saturating, so the saturation guard passes the fit,
+  # and the units there carry no information about the coefficients. The
+  # information the influence functions invert is then singular in double
+  # precision, which is the separation, on whichever side of 0.5 the cell sits.
+  for (side in c("lower", "upper")) {
+    dat <- quasi_separation_data(side)
+    ps_mod <- suppressWarnings(glm(
+      z ~ x1 + xs,
+      data = dat,
+      family = binomial(),
+      control = glm.control(maxit = 40, epsilon = 1e-16)
+    ))
+    mods <- quasi_separation_models(dat, ps_mod)
+    expect_identical(se_n_saturated(mods$ps_mod), 0L, label = side)
+
+    err <- expect_error(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+      class = "propensity_ipw_separation_error",
+      label = side
+    )
+    msg <- gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err)))
+    expect_match(msg, "singular", fixed = TRUE, label = side)
+    expect_match(msg, "separation", fixed = TRUE, label = side)
+    expect_identical(
+      condition_call_name(
+        ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
+      ),
+      "ipw",
+      label = side
+    )
+
+    # The robust diagnostic holds the weights fixed and inverts no information,
+    # so it has nothing singular to stop on and reads the fit as before.
+    res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "robust")
+    expect_true(all(is.finite(res$estimates$std.err)), label = side)
+  }
+
+  expect_propensity_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
+  )
+})
+
 test_that("linearization rejects a separated probit propensity model", {
   skip_on_cran()
   dat <- se_separation_data()

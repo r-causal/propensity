@@ -1455,6 +1455,62 @@ test_that("a separated binomial gam is refused as a separated glm is", {
   }
 })
 
+test_that("linearization refuses a quasi-separated binomial gam", {
+  skip_if_not_installed("mgcv")
+
+  # A cell of `xs` holds unexposed units only. The fit converges with linear
+  # predictors near -70 there, whose probabilities are tiny but not 0, so the
+  # saturation guard and the score check both pass it. The units in the cell
+  # carry no information about the coefficients, and the penalty does not reach
+  # the unpenalized coefficient of `xs`, so the information the influence
+  # functions invert is singular. That is the separation, refused as such
+  # rather than left to the solve that cannot be made.
+  dat <- quasi_separation_data("lower")
+  ps_mod <- suppressWarnings(mgcv::gam(
+    z ~ s(x1) + xs,
+    data = dat,
+    family = binomial(),
+    method = "REML"
+  ))
+  expect_true(ps_mod$converged)
+  expect_gt(min(stats::plogis(ps_mod$linear.predictors)), 0)
+  expect_lt(min(ps_mod$linear.predictors), -40)
+  mods <- quasi_separation_models(dat, ps_mod)
+
+  err <- expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_separation_error"
+  )
+  msg <- gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err)))
+  expect_match(msg, "singular", fixed = TRUE)
+  expect_identical(
+    condition_call_name(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
+    ),
+    "ipw"
+  )
+
+  # The mirrored cell, all exposed, saturates in double precision and is
+  # refused by the saturation guard with the same class under every method.
+  upper <- quasi_separation_data("upper")
+  upper_mods <- quasi_separation_models(
+    upper,
+    suppressWarnings(mgcv::gam(
+      z ~ s(x1) + xs,
+      data = upper,
+      family = binomial(),
+      method = "REML"
+    ))
+  )
+  for (method in c("mestimation", "linearization", "robust")) {
+    expect_error(
+      ipw(upper_mods$ps_mod, upper_mods$outcome_mod, se_method = method),
+      class = "propensity_ipw_separation_error",
+      label = method
+    )
+  }
+})
+
 test_that("the robust diagnostic reads a binomial gam whose score is refused", {
   skip_if_not_installed("mgcv")
   dat <- sim_gam_binary()
