@@ -1314,6 +1314,14 @@ test_that("a binomial gam through a link the binary route refuses is refused", {
     expect_match(conditionMessage(err), "cauchit", fixed = TRUE)
   }
 
+  # Linearization takes the link from the fit alone, so the remedy it offers is
+  # a refit and not a value of the deprecated `ps_link`.
+  err <- expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_link_error"
+  )
+  expect_no_match(conditionMessage(err), "ps_link", fixed = TRUE)
+
   # The diagnostic reads the weights as known constants and never the link the
   # scores were fit through.
   res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "robust")
@@ -1412,6 +1420,38 @@ test_that("a binomial gam whose record misses its score is refused", {
         label = paste(name, method)
       )
     }
+  }
+})
+
+test_that("a separated binomial gam is refused as a separated glm is", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+
+  # A covariate that predicts the exposure without error drives the fitted
+  # probabilities to 0 and 1, where the fit's iterations stop short of its
+  # score. The refusal is for the separation, as it is for a glm, rather than
+  # for the score gap the separation leaves.
+  dat$xs <- ifelse(dat$z == 1, abs(dat$x1) + 0.2, -abs(dat$x1) - 0.2)
+  ps_mod <- suppressWarnings(mgcv::gam(
+    z ~ s(x1) + xs,
+    data = dat,
+    family = binomial(),
+    method = "REML"
+  ))
+  wts <- suppressWarnings(wt_ate(as.double(fitted(ps_mod)), dat$z))
+  outcome_mod <- glm(
+    y ~ z,
+    data = dat,
+    family = quasibinomial(),
+    weights = wts
+  )
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    expect_error(
+      ipw(ps_mod, outcome_mod, se_method = method),
+      class = "propensity_ipw_separation_error",
+      label = method
+    )
   }
 })
 
@@ -1552,6 +1592,123 @@ test_that("linearization checks the case weights of a binomial gam in .data", {
     ),
     class = "propensity_ipw_ps_weights_error"
   )
+})
+
+test_that("a binomial gam fit with a constant case weight is read at its scale", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  n <- nrow(dat)
+
+  # A penalty does not scale with the case weights, so a constant weight c
+  # other than 1 does not cancel from an additive fit's score as it does from a
+  # glm's: the fit solves c times the logistic score less the penalty, and its
+  # information is c times the logistic one plus the penalty.
+  for (weight in c(2, 50)) {
+    dat$wc <- weight
+    ps_mod <- mgcv::gam(
+      z ~ s(x1) + s(x2) + x3,
+      data = dat,
+      family = binomial(),
+      weights = wc,
+      method = "REML"
+    )
+    mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+    oracle <- gam_binary_oracle(mods$ps_mod, dat, case_weights = dat$wc)
+    unit <- gam_binary_oracle(mods$ps_mod, dat)
+
+    # The scale is worth enough to the sandwich that the agreement below could
+    # not come from reading the weights as 1.
+    expect_gt(abs(oracle$std.err - unit$std.err) / oracle$std.err, 1e-4)
+
+    for (data in list(NULL, dat)) {
+      lin <- gam_binary_rd(ipw(
+        mods$ps_mod,
+        mods$outcome_mod,
+        .data = data,
+        se_method = "linearization"
+      ))
+      expect_equal(lin$estimate, oracle$estimate, tolerance = 1e-8)
+      expect_equal(
+        lin$std.err,
+        oracle$std.err * sqrt(n / (n - 1)),
+        tolerance = 1e-6,
+        label = paste("constant weight", weight)
+      )
+    }
+
+    # M-estimation stacks the unweighted score, which a fit at any other weight
+    # is not at the root of, and the diagnostic reads none of the model.
+    expect_error(
+      ipw(mods$ps_mod, mods$outcome_mod),
+      class = "propensity_ipw_ps_weights_error"
+    )
+    expect_no_error(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = "robust")
+    )
+  }
+})
+
+test_that("case weights read from .data are put on a binomial gam's scale", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  dat$w <- 1 + (dat$x2 > 0) + 2 * (dat$x1 > 1)
+  n <- nrow(dat)
+
+  ps_mod <- mgcv::gam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    weights = w,
+    method = "REML"
+  )
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+  oracle <- gam_binary_oracle(mods$ps_mod, dat, case_weights = dat$w)
+
+  # A column holding the fit's weights times a constant is accepted as the
+  # fit's weights, and it is the fit's own scale that the penalized score is
+  # read at, whatever the multiple.
+  for (multiple in c(2, 100, 0.01, 1e-4)) {
+    scaled <- dat
+    scaled$w <- dat$w * multiple
+    lin <- gam_binary_rd(ipw(
+      mods$ps_mod,
+      mods$outcome_mod,
+      .data = scaled,
+      se_method = "linearization"
+    ))
+    expect_equal(
+      lin$std.err,
+      oracle$std.err * sqrt(n / (n - 1)),
+      tolerance = 1e-6,
+      label = paste("multiple", multiple)
+    )
+  }
+
+  # A glm has no penalty, so the multiple cancels from it outright.
+  glm_mod <- glm(
+    z ~ x1 + x2 + x3,
+    data = dat,
+    family = quasibinomial(),
+    weights = w
+  )
+  glm_mods <- fit_gam_binary(dat, ps_mod = glm_mod)
+  base <- gam_binary_rd(ipw(
+    glm_mods$ps_mod,
+    glm_mods$outcome_mod,
+    .data = dat,
+    se_method = "linearization"
+  ))
+  scaled <- dat
+  scaled$w <- dat$w * 100
+  moved <- gam_binary_rd(ipw(
+    glm_mods$ps_mod,
+    glm_mods$outcome_mod,
+    .data = scaled,
+    se_method = "linearization"
+  ))
+  expect_equal(moved$std.err, base$std.err, tolerance = 1e-10)
 })
 
 test_that("linearization reads a case-weighted binomial gam under na.exclude", {
