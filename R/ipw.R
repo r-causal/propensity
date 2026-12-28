@@ -1022,39 +1022,49 @@
 #' whose coefficients are not at the root of the penalized score rebuilt from
 #' that record: a smoothing floor from `min.sp`, which mgcv adds to the penalty
 #' and leaves out of the smoothing parameters it records, is one cause, and a
-#' fixed penalty from `H`, a [mgcv::t2()] smooth, an offset, and a fit separated
-#' so that its fitted probabilities reach 0 or 1 are others. Each errors with
-#' class `propensity_ipw_se_method_unavailable_error` under
-#' `se_method = "mestimation"` and `se_method = "linearization"`. The additive
-#' part of an [mgcv::gamm()] fit carries the `gam` class alone and errors with
-#' class `propensity_method_error`; refit it with [mgcv::gam()] or
-#' [mgcv::bam()]. A binomial [mgcv::gam()] passed as the numerator model of
-#' stabilized weights is still refused with class
-#' `propensity_ipw_se_method_unavailable_error`, since the numerator block is
-#' stacked at the unpenalized logistic score; fit the numerator with
-#' [stats::glm()].
+#' fixed penalty from `H`, a [mgcv::t2()] smooth, and an offset are others. Each
+#' errors with class `propensity_ipw_se_method_unavailable_error` under
+#' `se_method = "mestimation"` and `se_method = "linearization"`. A fit
+#' separated so that its fitted probabilities reach 0 or 1 errors with class
+#' `propensity_ipw_separation_error` under every method, as a separated
+#' [stats::glm()] does. The additive part of an [mgcv::gamm()] fit carries the
+#' `gam` class alone and errors with class `propensity_method_error` under every
+#' method; refit it with [mgcv::gam()] or [mgcv::bam()]. A binomial
+#' [mgcv::gam()] passed as the numerator model of stabilized weights is still
+#' refused with class `propensity_ipw_se_method_unavailable_error`, since the
+#' numerator block is stacked at the unpenalized logistic score; fit the
+#' numerator with [stats::glm()].
 #'
 #' A fit made with prior case weights is handled by each method as a weighted
 #' [stats::glm()] is. `se_method = "mestimation"` stacks the unweighted score,
 #' at whose root such a fit does not sit, so it errors with class
-#' `propensity_ipw_ps_weights_error`. `se_method = "linearization"` reads the
-#' fit at its weighted penalized score: the sum of each unit's logistic score
-#' times its case weight, less the penalty, which belongs to the fit and is not
-#' weighted. Its information is therefore the case-weighted one plus the
-#' penalty. The
-#' case weights are read and checked as described under **Model
-#' requirements**, with the score that check reads at the fitted coefficients
-#' taken as the penalized one.
+#' `propensity_ipw_ps_weights_error`, constant weights other than 1 included.
+#' `se_method = "linearization"` reads the fit at its weighted penalized score:
+#' the sum of each unit's logistic score times its case weight, less the
+#' penalty, which belongs to the fit and is not weighted. Its information is
+#' therefore the case-weighted one plus the penalty. Since the penalty does not
+#' scale with the weights, the scale of the case weights is part of that score,
+#' and a constant weight other than 1 is read as the fit's own rather than
+#' dropped as it is for a [stats::glm()]. The case weights are read and
+#' checked as described under **Model requirements**, with the score that check
+#' reads at the fitted coefficients taken as the penalized one, and weights read
+#' from `.data` are put back on the scale of the fit's own before they are used.
 #'
 #' `se_method = "linearization"` reads an additive fit at its penalized
 #' information as well, so its propensity score correction is the influence
 #' function of the penalized fit. `se_method = "robust"` reads the weights as
-#' known constants and never the propensity score model's score or its link,
-#' so it reads any additive fit whose weights it can rebuild, those refused
-#' above included. A propensity score trimmed or truncated with [ps_trim()] or
-#' [ps_trunc()], or refit with [ps_refit()], is refused under every method
-#' whatever model it came from; for an additive fit a refit would also
-#' re-choose the smoothing parameters on the retained rows.
+#' known constants and never differentiates through the propensity score
+#' model's score or its link, so it reads the fits the other two methods refuse
+#' for a `paraPen` penalty, a `min.sp` floor, a fixed `H` penalty, a
+#' [mgcv::t2()] smooth, or an offset, as well as a fit through a link they
+#' refuse, a fit made with case weights, and weights stabilized on a binomial
+#' [mgcv::gam()] numerator. It does not read a separated fit or the additive
+#' part of an [mgcv::gamm()] fit, which it refuses as the other methods do.
+#'
+#' A propensity score trimmed or truncated with [ps_trim()] or [ps_trunc()], or
+#' refit with [ps_refit()], is refused under every method whatever model it came
+#' from; for an additive fit a refit would also re-choose the smoothing
+#' parameters on the retained rows.
 #'
 #' ## Stabilizing numerators for a discrete exposure
 #'
@@ -1655,21 +1665,25 @@
 #' shuffled is read correctly, and every column the fit's `weights` reads must
 #' be in `.data`; a `subset` the fit was made under is not applied again, since
 #' `.data` already holds the rows it kept. The weights read are then checked
-#' against the fit's: they must be its values up to a constant multiple, which
-#' cancels from the correction, and at the fitted coefficients the weighted
-#' score over the rows of `.data`, less the penalty for an additive fit, must
-#' vanish as the fit's did, which it does only when each weight sits with the
-#' unit it was given to. Weights that cannot
-#' be read that way, because a column is missing or because the fit read them
-#' from outside its data, and weights that fail either check, such as a column
-#' that shares a name with the weights the fit read or one changed after the
-#' fit, are refused with an error of class `propensity_ipw_ps_weights_error`.
-#' Without `.data` the
-#' fit's own weights are read in the order of its own rows, and an outcome model
-#' fit to other rows is refused before they are read, with an error of class
-#' `propensity_length_error` when the row counts differ and
+#' against the fit's: they must be its values up to a constant multiple, and at
+#' the fitted coefficients the weighted score over the rows of `.data`, less the
+#' penalty for an additive fit, must vanish as the fit's did, which it does only
+#' when each weight sits with the unit it was given to. Weights that cannot be
+#' read that way, because a column is missing or because the fit read them from
+#' outside its data, and weights that fail either check, such as a column that
+#' shares a name with the weights the fit read or one changed after the fit, are
+#' refused with an error of class `propensity_ipw_ps_weights_error`. Without
+#' `.data` the fit's own weights are read in the order of its own rows, and an
+#' outcome model fit to other rows is refused before they are read, with an
+#' error of class `propensity_length_error` when the row counts differ and
 #' `propensity_ipw_weights_mismatch_error` when the same number of rows is in
-#' another order. Constant case weights change nothing and are not read.
+#' another order. For a [stats::glm()], a constant multiple of the case weights
+#' scales its score and its information alike and cancels from the correction,
+#' so constant case weights change nothing and are not read. An additive fit's
+#' penalty does not scale with its weights, so for an [mgcv::gam()] the scale is
+#' part of the score it solves: weights read from `.data` are put back on the
+#' scale of the fit's own, and a constant weight other than 1 is read as the
+#' fit's own value.
 #' The robust diagnostic drops the correction, and with it any use of the case
 #' weights, which is what makes it a diagnostic.
 #'
@@ -2111,9 +2125,14 @@ ipw.glm <- function(
   # The influence functions are derived for the three links the M-estimation
   # path stacks, so a fit through any other is refused with the condition that
   # path raises, before anything reads the link. The robust diagnostic reads
-  # the weights as known constants and never the link, so it reads such a fit.
+  # the weights as known constants and never differentiates through the link,
+  # so it reads such a fit.
   if (identical(se_method, "linearization")) {
-    check_ipw_binary_ps_link(ps_link, call = rlang::current_env())
+    check_ipw_binary_ps_link(
+      ps_link,
+      settable = FALSE,
+      call = rlang::current_env()
+    )
   }
 
   # Runs before the weight-consistency preflight and before the estimand is
@@ -4253,8 +4272,13 @@ linearize_variables_for_wts <- function(Z, Y, wts, marginal_means) {
 # correction is the one for a model that was not fit, and on a fit whose weights
 # track the exposure the standard errors come out far too small.
 #
-# A constant weight scales the score and the information alike and cancels, so
-# it changes nothing and is not read at all.
+# Without a penalty, a constant weight scales the score and the information
+# alike and cancels, so it changes nothing and is not read at all. An additive
+# fit's penalty does not scale with the weights: a fit made with weights c times
+# another's solves c times the logistic score less the same penalty, so the
+# scale of its weights is part of the equation it solves and is read as the
+# fit's own. A constant weight is still placed without being read, since every
+# unit carries the same one.
 #
 # `ps_side` holds the rows the equations are read over: the exposure, the
 # scores, and the design there, and the frame they were rebuilt from when the
@@ -4262,7 +4286,10 @@ linearize_variables_for_wts <- function(Z, Y, wts, marginal_means) {
 # so the fit's own weights are in the order of those rows. With `.data` the
 # scores are predicted from its rows, in its order, which need not be the order
 # the fit kept them in, so the weights are read from those rows the way the fit
-# read them from its own data, and then checked against the fit's.
+# read them from its own data, and then checked against the fit's. The check
+# accepts the fit's values up to a constant multiple, so for an additive fit the
+# weights read are put back on the fit's own scale, the one its penalty was
+# weighed against.
 #
 # `penalty` is the penalty an additive fit was made under and `ps_coefs` the
 # coefficients it was fit at, for the check that reads the penalized score.
@@ -4276,10 +4303,13 @@ ipw_linearization_prior_weights <- function(
 ) {
   n <- length(ps_side$ps)
   fit_weights <- ipw_model_prior_weights(wt_mod)
-  if (is.null(fit_weights) || all(fit_weights == fit_weights[[1]])) {
+  if (is.null(fit_weights)) {
     return(rep(1, n))
   }
   fit_weights <- unname(as.double(fit_weights))
+  if (all(fit_weights == fit_weights[[1]])) {
+    return(rep(if (is.null(penalty)) 1 else fit_weights[[1]], n))
+  }
 
   if (is.null(ps_side$data)) {
     if (!identical(length(fit_weights), as.integer(n))) {
@@ -4311,7 +4341,11 @@ ipw_linearization_prior_weights <- function(
     call = call
   )
 
-  weights
+  if (is.null(penalty)) {
+    return(weights)
+  }
+
+  weights * sum(fit_weights) / sum(weights)
 }
 
 # The case weights of a fit read over the rows of `data`, by evaluating the
@@ -4404,7 +4438,9 @@ ipw_read_prior_weights <- function(wt_mod, data, call) {
 # Whether the case weights read from `.data` are the ones the fit was made with,
 # placed on the units the fit gave them to. Two things are read, neither of
 # which depends on the order of the rows. The weights have to be the fit's own
-# values, up to a constant multiple, which cancels from the correction. And at
+# values, up to a constant multiple, which cancels from the correction for a
+# glm and which the caller removes for an additive fit, whose penalty does not
+# scale with the weights. And at
 # the fitted coefficients the weighted score over the rows of `.data` has to
 # vanish as the fit's own did, which it does only when each weight sits with the
 # unit it was given to: the same values on other units leave a score of the

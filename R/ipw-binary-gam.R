@@ -31,7 +31,8 @@ ipw_binary_gam_links <- c("logit", "probit", "cloglog")
 # or that the binary route refuses for its link. A fit whose penalty cannot be
 # rebuilt from its record, because it holds a parametric penalty or was made
 # under a smoothing floor, is refused here with the conditions the gaussian
-# route raises for the same fits.
+# route raises for the same fits, and a separated fit with the condition a
+# separated `glm` raises.
 #
 # Prior weights are not read here: the score checked against the fit is
 # weighted by them, so a case-weighted fit passes, and it is refused by name
@@ -50,6 +51,12 @@ ipw_binary_gam_model <- function(
   if (!isTRUE(link %in% ipw_binary_gam_links)) {
     return(NULL)
   }
+
+  # A fit separated so that its probabilities reach 0 or 1 stops its
+  # iterations before its score reaches zero, so the score check below would
+  # refuse it for a gap that is a symptom. It is refused here for the
+  # separation instead, with the condition a separated `glm` raises.
+  check_ipw_ps_saturation(ps_mod$linear.predictors, link = link, call = call)
 
   fit <- ipw_gam_penalized_fit(
     ps_mod,

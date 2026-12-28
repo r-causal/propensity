@@ -8,11 +8,17 @@
   carry the uncertainty of choosing the smoothing parameters. A fit holding a
   `paraPen` penalty, or one whose coefficients are not at the root of the
   penalized score its record describes (from a `min.sp` floor, a fixed `H`
-  penalty, a `t2()` smooth, an offset, or separation), is refused under
+  penalty, a `t2()` smooth, or an offset), is refused under
   `se_method = "mestimation"` and `"linearization"`, as it is for a gaussian
-  `mgcv::gam()`, while `se_method = "robust"` reads it. A fit made with case
+  `mgcv::gam()`. A separated fit is refused under every method as a separated
+  `glm()` is (`propensity_ipw_separation_error`), and so is the additive part
+  of an `mgcv::gamm()` fit (`propensity_method_error`). A fit made with case
   weights is refused under M-estimation and read at its weighted penalized
-  score under linearization.
+  score under linearization, where the scale of the weights is kept, since the
+  penalty does not scale with them. `se_method = "robust"` reads the fits the
+  other methods refuse for a `paraPen` penalty, a `min.sp` floor, an `H`
+  penalty, a `t2()` smooth, an offset, an unsupported link, or case weights,
+  and weights stabilized on a binomial `mgcv::gam()` numerator.
 
 * `ipw()` now reads an `mgcv::gam()` propensity score model fit under
   `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as

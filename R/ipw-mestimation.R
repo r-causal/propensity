@@ -292,16 +292,30 @@ first_identical_design_pair <- function(designs) {
 # The score factor, the weight derivatives, and the link derivative are written
 # for these three alone, so a fit through any other is refused by name, the
 # same way on every method that reads the scores.
-check_ipw_binary_ps_link <- function(ps_link, call = rlang::caller_env()) {
+#
+# `settable` is whether the route asking lets `ps_link` choose the link. The
+# M-estimation route reads it in place of the fit's, so a link named there is
+# one remedy. The linearization route refuses any `ps_link` other than the
+# fit's own before asking here, so the one remedy it has is a refit.
+check_ipw_binary_ps_link <- function(
+  ps_link,
+  settable = TRUE,
+  call = rlang::caller_env()
+) {
   ps_link_supported <- c("logit", "probit", "cloglog")
   if (!isTRUE(ps_link %in% ps_link_supported)) {
+    remedy <- if (settable) {
+      "Refit {.arg wt_mod} with a supported link, or set {.arg ps_link} to \\
+      one of them."
+    } else {
+      "Refit {.arg wt_mod} with a supported link."
+    }
     abort(
       c(
         "{.fun ipw} does not support the {.val {ps_link}} link for a binary \\
         propensity score model.",
         i = "Supported links: {.val {ps_link_supported}}.",
-        i = "Refit {.arg wt_mod} with a supported link, or set {.arg ps_link} \\
-        to one of them."
+        i = remedy
       ),
       error_class = "propensity_ipw_link_error",
       call = call

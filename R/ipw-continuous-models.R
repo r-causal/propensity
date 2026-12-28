@@ -245,9 +245,10 @@ ipw_gam_penalized_fit <- function(
   # records the smoothing parameters as excluding it, so the penalty rebuilt
   # from the record is not the one the fit was made under and nothing in the
   # fitted object says so. A fixed penalty from `H`, a `t2()` smooth, and an
-  # offset, which the score here does not carry, leave the same gap, as does a
+  # offset, which the score here does not carry, leave the same gap. So does a
   # binomial fit separated so that its fitted probabilities reach 0 or 1, whose
-  # iterations stop before its score reaches zero. The score is the check that
+  # iterations stop before its score reaches zero, but the binary route refuses
+  # that fit for its separation before asking here. The score is the check that
   # no field is, so the refusal names the gap and lists those as causes rather
   # than claiming any one.
   #
@@ -271,9 +272,8 @@ ipw_gam_penalized_fit <- function(
       settle away from them.",
       i = "Causes include a smoothing floor from {.arg min.sp}, which is \\
       added to the penalty and left out of the smoothing parameters the fit \\
-      reports; a fixed penalty from {.arg H}; a {.fn t2} smooth; an offset; \\
-      and a binomial fit separated so that its fitted probabilities reach 0 \\
-      or 1. Refit {.arg {entry$label}} without the argument or term \\
+      reports; a fixed penalty from {.arg H}; a {.fn t2} smooth; and an \\
+      offset. Refit {.arg {entry$label}} without the argument or term \\
       responsible.",
       i = hint
     )))

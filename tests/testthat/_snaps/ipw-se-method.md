@@ -143,7 +143,7 @@
       Error in `ipw()`:
       ! `ipw()` does not support the "cauchit" link for a binary propensity score model.
       i Supported links: "logit", "probit", and "cloglog".
-      i Refit `wt_mod` with a supported link, or set `ps_link` to one of them.
+      i Refit `wt_mod` with a supported link.
 
 # the linearization separation error reads in the user's terms
 

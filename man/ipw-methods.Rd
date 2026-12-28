@@ -1302,39 +1302,49 @@ penalty the fit was made under unrecoverable from its record. So does any fit
 whose coefficients are not at the root of the penalized score rebuilt from
 that record: a smoothing floor from \code{min.sp}, which mgcv adds to the penalty
 and leaves out of the smoothing parameters it records, is one cause, and a
-fixed penalty from \code{H}, a \code{\link[mgcv:t2]{mgcv::t2()}} smooth, an offset, and a fit separated
-so that its fitted probabilities reach 0 or 1 are others. Each errors with
-class \code{propensity_ipw_se_method_unavailable_error} under
-\code{se_method = "mestimation"} and \code{se_method = "linearization"}. The additive
-part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit carries the \code{gam} class alone and errors with
-class \code{propensity_method_error}; refit it with \code{\link[mgcv:gam]{mgcv::gam()}} or
-\code{\link[mgcv:bam]{mgcv::bam()}}. A binomial \code{\link[mgcv:gam]{mgcv::gam()}} passed as the numerator model of
-stabilized weights is still refused with class
-\code{propensity_ipw_se_method_unavailable_error}, since the numerator block is
-stacked at the unpenalized logistic score; fit the numerator with
-\code{\link[stats:glm]{stats::glm()}}.
+fixed penalty from \code{H}, a \code{\link[mgcv:t2]{mgcv::t2()}} smooth, and an offset are others. Each
+errors with class \code{propensity_ipw_se_method_unavailable_error} under
+\code{se_method = "mestimation"} and \code{se_method = "linearization"}. A fit
+separated so that its fitted probabilities reach 0 or 1 errors with class
+\code{propensity_ipw_separation_error} under every method, as a separated
+\code{\link[stats:glm]{stats::glm()}} does. The additive part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit carries the
+\code{gam} class alone and errors with class \code{propensity_method_error} under every
+method; refit it with \code{\link[mgcv:gam]{mgcv::gam()}} or \code{\link[mgcv:bam]{mgcv::bam()}}. A binomial
+\code{\link[mgcv:gam]{mgcv::gam()}} passed as the numerator model of stabilized weights is still
+refused with class \code{propensity_ipw_se_method_unavailable_error}, since the
+numerator block is stacked at the unpenalized logistic score; fit the
+numerator with \code{\link[stats:glm]{stats::glm()}}.
 
 A fit made with prior case weights is handled by each method as a weighted
 \code{\link[stats:glm]{stats::glm()}} is. \code{se_method = "mestimation"} stacks the unweighted score,
 at whose root such a fit does not sit, so it errors with class
-\code{propensity_ipw_ps_weights_error}. \code{se_method = "linearization"} reads the
-fit at its weighted penalized score: the sum of each unit's logistic score
-times its case weight, less the penalty, which belongs to the fit and is not
-weighted. Its information is therefore the case-weighted one plus the
-penalty. The
-case weights are read and checked as described under \strong{Model
-requirements}, with the score that check reads at the fitted coefficients
-taken as the penalized one.
+\code{propensity_ipw_ps_weights_error}, constant weights other than 1 included.
+\code{se_method = "linearization"} reads the fit at its weighted penalized score:
+the sum of each unit's logistic score times its case weight, less the
+penalty, which belongs to the fit and is not weighted. Its information is
+therefore the case-weighted one plus the penalty. Since the penalty does not
+scale with the weights, the scale of the case weights is part of that score,
+and a constant weight other than 1 is read as the fit's own rather than
+dropped as it is for a \code{\link[stats:glm]{stats::glm()}}. The case weights are read and
+checked as described under \strong{Model requirements}, with the score that check
+reads at the fitted coefficients taken as the penalized one, and weights read
+from \code{.data} are put back on the scale of the fit's own before they are used.
 
 \code{se_method = "linearization"} reads an additive fit at its penalized
 information as well, so its propensity score correction is the influence
 function of the penalized fit. \code{se_method = "robust"} reads the weights as
-known constants and never the propensity score model's score or its link,
-so it reads any additive fit whose weights it can rebuild, those refused
-above included. A propensity score trimmed or truncated with \code{\link[=ps_trim]{ps_trim()}} or
-\code{\link[=ps_trunc]{ps_trunc()}}, or refit with \code{\link[=ps_refit]{ps_refit()}}, is refused under every method
-whatever model it came from; for an additive fit a refit would also
-re-choose the smoothing parameters on the retained rows.
+known constants and never differentiates through the propensity score
+model's score or its link, so it reads the fits the other two methods refuse
+for a \code{paraPen} penalty, a \code{min.sp} floor, a fixed \code{H} penalty, a
+\code{\link[mgcv:t2]{mgcv::t2()}} smooth, or an offset, as well as a fit through a link they
+refuse, a fit made with case weights, and weights stabilized on a binomial
+\code{\link[mgcv:gam]{mgcv::gam()}} numerator. It does not read a separated fit or the additive
+part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit, which it refuses as the other methods do.
+
+A propensity score trimmed or truncated with \code{\link[=ps_trim]{ps_trim()}} or \code{\link[=ps_trunc]{ps_trunc()}}, or
+refit with \code{\link[=ps_refit]{ps_refit()}}, is refused under every method whatever model it came
+from; for an additive fit a refit would also re-choose the smoothing
+parameters on the retained rows.
 }
 
 \subsection{Stabilizing numerators for a discrete exposure}{
@@ -1940,21 +1950,25 @@ the fit read them from its own data, so a frame whose rows are sorted or
 shuffled is read correctly, and every column the fit's \code{weights} reads must
 be in \code{.data}; a \code{subset} the fit was made under is not applied again, since
 \code{.data} already holds the rows it kept. The weights read are then checked
-against the fit's: they must be its values up to a constant multiple, which
-cancels from the correction, and at the fitted coefficients the weighted
-score over the rows of \code{.data}, less the penalty for an additive fit, must
-vanish as the fit's did, which it does only when each weight sits with the
-unit it was given to. Weights that cannot
-be read that way, because a column is missing or because the fit read them
-from outside its data, and weights that fail either check, such as a column
-that shares a name with the weights the fit read or one changed after the
-fit, are refused with an error of class \code{propensity_ipw_ps_weights_error}.
-Without \code{.data} the
-fit's own weights are read in the order of its own rows, and an outcome model
-fit to other rows is refused before they are read, with an error of class
-\code{propensity_length_error} when the row counts differ and
+against the fit's: they must be its values up to a constant multiple, and at
+the fitted coefficients the weighted score over the rows of \code{.data}, less the
+penalty for an additive fit, must vanish as the fit's did, which it does only
+when each weight sits with the unit it was given to. Weights that cannot be
+read that way, because a column is missing or because the fit read them from
+outside its data, and weights that fail either check, such as a column that
+shares a name with the weights the fit read or one changed after the fit, are
+refused with an error of class \code{propensity_ipw_ps_weights_error}. Without
+\code{.data} the fit's own weights are read in the order of its own rows, and an
+outcome model fit to other rows is refused before they are read, with an
+error of class \code{propensity_length_error} when the row counts differ and
 \code{propensity_ipw_weights_mismatch_error} when the same number of rows is in
-another order. Constant case weights change nothing and are not read.
+another order. For a \code{\link[stats:glm]{stats::glm()}}, a constant multiple of the case weights
+scales its score and its information alike and cancels from the correction,
+so constant case weights change nothing and are not read. An additive fit's
+penalty does not scale with its weights, so for an \code{\link[mgcv:gam]{mgcv::gam()}} the scale is
+part of the score it solves: weights read from \code{.data} are put back on the
+scale of the fit's own, and a constant weight other than 1 is read as the
+fit's own value.
 The robust diagnostic drops the correction, and with it any use of the case
 weights, which is what makes it a diagnostic.
 }
