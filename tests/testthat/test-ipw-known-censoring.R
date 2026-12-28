@@ -434,16 +434,20 @@ test_that("the warning is given once per call", {
   w <- wt_ate(ps) * wt_cens(kc_cens())
   om <- glm(y ~ a, data = d, weights = w)
 
-  warnings <- list()
+  seen <- new.env()
+  seen$warnings <- list()
   withCallingHandlers(
     ipw(ps, om, .data = d),
     warning = function(cnd) {
-      warnings[[length(warnings) + 1]] <<- cnd
+      seen$warnings <- c(seen$warnings, list(cnd))
       invokeRestart("muffleWarning")
     }
   )
-  expect_length(warnings, 1)
-  expect_s3_class(warnings[[1]], "propensity_ipw_censoring_known_warning")
+  expect_length(seen$warnings, 1)
+  expect_s3_class(
+    seen$warnings[[1]],
+    "propensity_ipw_censoring_known_warning"
+  )
   expect_propensity_warning(ipw(ps, om, .data = d))
 })
 
