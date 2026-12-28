@@ -1519,6 +1519,48 @@ test_that("linearization and robust errors refuse sampling-weighted outcome weig
   }
 })
 
+test_that("the refusal of sampled outcome weights asks for case weights on an unweighted model", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_plain <- ipw_sampling_ps(weights = rep(1, nrow(dat)))
+  dat$wts <- wt_ate(ps_plain, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  # M-estimation reads the sampling weights off the propensity score model, and
+  # this one was fit without case weights, so it refuses these weights too. The
+  # refusal asks for the model to be refit with them before it points there.
+  expect_propensity_error(
+    ipw(ps_plain, outcome_mod, se_method = "linearization")
+  )
+  err <- expect_error(
+    ipw(ps_plain, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_ps_weights_error"
+  )
+  message <- cli::ansi_strip(conditionMessage(err))
+  expect_match(message, "sampling weights as case weights", fixed = TRUE)
+  expect_no_match(message, "reads the case weights", fixed = TRUE)
+  expect_error(
+    ipw(ps_plain, outcome_mod),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+
+  # With case weights on the model the refusal points to M-estimation, which
+  # then takes the call.
+  ps_mod <- ipw_sampling_ps()
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$s)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_ps_weights_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "reads the case weights",
+    fixed = TRUE
+  )
+  expect_s3_class(ipw(ps_mod, outcome_mod), "ipw")
+})
+
 test_that("linearization and robust errors refuse plain outcome weights that multiply in the case weights", {
   skip_on_cran()
   dat <- ipw_sampling_data
