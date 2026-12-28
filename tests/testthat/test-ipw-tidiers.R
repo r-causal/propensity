@@ -1950,6 +1950,31 @@ test_that("augment() carries a fit whose two models dropped the same row", {
   )
 })
 
+test_that("augment() reads an outcome model fit under na.exclude", {
+  dat <- sim_tidy_binary()
+  dat$x1[c(4, 31, 250)] <- NA
+  ps_mod <- glm(z ~ x1 + x2, data = dat, family = binomial())
+  wts <- rep(NA_real_, nrow(dat))
+  wts[-as.integer(ps_mod$na.action)] <- wt_ate(ps_mod)
+  dat$w <- wts
+
+  fit_outcome <- function(na_action) {
+    glm(
+      yc ~ z + x1,
+      data = dat,
+      weights = w,
+      na.action = na_action
+    )
+  }
+  omitted <- ipw(ps_mod, fit_outcome(na.omit), estimand = "ate")
+  excluded <- ipw(ps_mod, fit_outcome(na.exclude), estimand = "ate")
+
+  expect_equal(excluded$estimates, omitted$estimates)
+  augmented <- augment(excluded)
+  expect_identical(nrow(augmented), 597L)
+  expect_equal(augmented, augment(omitted))
+})
+
 test_that("augment() rejects a result whose outcome model has no weights", {
   skip_on_cran()
   dat <- sim_tidy_binary()

@@ -59,6 +59,17 @@
       i The stacked estimating equations have no score for the random effects, so the standard errors cannot account for them.
       i Refit the model with `glm()`, with the cluster as a fixed effect or with the cluster means of its covariates (a Mundlak model), or estimate the standard errors with a cluster bootstrap.
 
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` cannot stack a <glmerMod> model from a <wt_models> record.
+      x In the record, the treatment model is a mixed model.
+      i The stacked estimating equations have no score for the random effects, so the standard errors cannot account for them.
+      i Refit the model with `glm()`, with the cluster as a fixed effect or with the cluster means of its covariates (a Mundlak model), or estimate the standard errors with a cluster bootstrap.
+
 # a categorical or continuous treatment is refused for now
 
     Code
@@ -150,6 +161,16 @@
     Condition <propensity_columns_exist_error>
       Error in `ipw()`:
       ! The data in the <wt_models> record must hold every column `outcome_mod` reads.
+      x The record's data is missing the "yq" column.
+      i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds every column `outcome_mod` reads.
+
+---
+
+    Code
+      expr
+    Condition <propensity_columns_exist_error>
+      Error in `ipw()`:
+      ! The data in the <wt_models> record must hold every column `outcome_mod` reads.
       x The record's data is missing the "q" column.
       i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds every column `outcome_mod` reads.
 
@@ -171,5 +192,15 @@
       Error in `ipw()`:
       ! `ipw()` cannot stack a model fit with case weights that vary unless the <wt_models> record holds them as `.sampling_weights`.
       x In the record, the treatment model and the censoring model for interval "2" were fit with case weights that vary, and the record has no `.sampling_weights`.
+      i Build the record with `wt_models()` with the case weights as `.sampling_weights`, and fit every model with them.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_model_error>
+      Error in `ipw()`:
+      ! `ipw()` cannot stack a model fit with case weights that vary unless the <wt_models> record holds them as `.sampling_weights`.
+      x In the record, the treatment model was fit with case weights that vary, and the record has no `.sampling_weights`.
       i Build the record with `wt_models()` with the case weights as `.sampling_weights`, and fit every model with them.
 

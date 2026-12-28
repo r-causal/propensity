@@ -1007,6 +1007,15 @@ test_that("a mixed treatment or censoring model is refused", {
   mods <- wt_models(ps, mixed_cm, .data = d)
   om <- glm(y ~ a, data = d, weights = wt_ate(mods))
   expect_propensity_error(ipw(mods, om))
+
+  # With no censoring models, only the treatment model is named.
+  mods <- wt_models(mixed_ps, .data = d)
+  om <- glm(a ~ x, data = d, weights = wt_ate(mods))
+  expect_error(
+    ipw(mods, om),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_propensity_error(ipw(mods, om))
 })
 
 test_that("a categorical or continuous treatment is refused for now", {
@@ -1103,7 +1112,11 @@ test_that("a censoring model with an offset is refused, naming the offset", {
     .data = d
   )
   om <- glm(y1 ~ a, data = d, weights = wt_ate(mods))
-  expect_error(ipw(mods, om), class = "propensity_ipw_offset_error")
+  expect_error(
+    ipw(mods, om),
+    regexp = "models for intervals",
+    class = "propensity_ipw_offset_error"
+  )
   expect_propensity_error(ipw(mods, om))
 })
 
@@ -1131,6 +1144,7 @@ test_that("an outcome model reading a column the record's data lacks is refused"
     regexp = "yq",
     class = "propensity_columns_exist_error"
   )
+  expect_propensity_error(ipw(mods, om))
 
   # The same on a record with no censoring models.
   mods <- wt_models(ps, .data = d)
@@ -1170,4 +1184,5 @@ test_that("a model fit with case weights that vary is refused without sampling w
     ipw(mods, om),
     class = "propensity_sampling_weights_model_error"
   )
+  expect_propensity_error(ipw(mods, om))
 })
