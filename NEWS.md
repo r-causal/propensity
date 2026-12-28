@@ -287,6 +287,10 @@
   is refused the same way, with the same remedy when its weights carry
   sampling weights.
 
+* `augment()` now works with an outcome model fit under
+  `na.action = na.exclude`, and returns the same rows as the same fit under
+  `na.omit`.
+
 ## Documentation
 
 * The getting started vignette gains a section on sampling weights.

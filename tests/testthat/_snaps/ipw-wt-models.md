@@ -182,7 +182,7 @@
       Error in `ipw()`:
       ! `ipw()` cannot stack a model fit with case weights that vary unless the <wt_models> record holds them as `.sampling_weights`.
       x In the record, the censoring model for interval "2" was fit with case weights that vary, and the record has no `.sampling_weights`.
-      i Build the record with `wt_models()` with the case weights as `.sampling_weights`, and fit every model with them.
+      i Pass the case weights to `wt_models()` as `.sampling_weights`, and fit every model with them.
 
 ---
 
@@ -192,7 +192,7 @@
       Error in `ipw()`:
       ! `ipw()` cannot stack a model fit with case weights that vary unless the <wt_models> record holds them as `.sampling_weights`.
       x In the record, the treatment model and the censoring model for interval "2" were fit with case weights that vary, and the record has no `.sampling_weights`.
-      i Build the record with `wt_models()` with the case weights as `.sampling_weights`, and fit every model with them.
+      i Pass the case weights to `wt_models()` as `.sampling_weights`, and fit every model with them.
 
 ---
 
@@ -202,5 +202,5 @@
       Error in `ipw()`:
       ! `ipw()` cannot stack a model fit with case weights that vary unless the <wt_models> record holds them as `.sampling_weights`.
       x In the record, the treatment model was fit with case weights that vary, and the record has no `.sampling_weights`.
-      i Build the record with `wt_models()` with the case weights as `.sampling_weights`, and fit every model with them.
+      i Pass the case weights to `wt_models()` as `.sampling_weights`, and fit every model with them.
 

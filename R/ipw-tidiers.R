@@ -970,18 +970,6 @@ check_augment_alignment <- function(
     )
   }
 
-  # A model whose answers outnumber the rows it was fit to was fit under
-  # `na.action = na.exclude`, which pads a prediction back to the length of the
-  # data the model was given. That padding is the disagreement here, and the
-  # counts above do not show it.
-  if (n_fitted != n_outcome) {
-    problem <- c(
-      problem,
-      x = "The outcome model predicts {n_fitted} value{?s} for the \\
-      {n_outcome} observation{?s} it was fit to."
-    )
-  }
-
   abort(
     c(
       "{.arg x} must hold two models fit to the same rows.",

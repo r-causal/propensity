@@ -551,7 +551,10 @@ weights. A model in it fit with case weights that vary is refused with an
 error of class \code{propensity_sampling_weights_model_error}: build the record
 with those weights as \code{.sampling_weights}, and fit every model with them.
 Case weights that are the same for every row change no coefficient, and are
-accepted on a record that holds censoring models.
+set aside. Setting constant case weights aside, and reading the sampling
+weights from the record, apply to a record with censoring models. A record
+with no censoring models goes to \code{\link[=ipw]{ipw()}} on its treatment model, which reads
+that model's case weights as the sampling weights.
 
 The outcome model must be fit to the uncensored units, in one of three
 ways: to the record's data with the outcome missing for the censored units,

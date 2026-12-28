@@ -945,7 +945,10 @@ check_ipw_censoring_exposure <- function(
 #' error of class `propensity_sampling_weights_model_error`: build the record
 #' with those weights as `.sampling_weights`, and fit every model with them.
 #' Case weights that are the same for every row change no coefficient, and are
-#' accepted on a record that holds censoring models.
+#' set aside. Setting constant case weights aside, and reading the sampling
+#' weights from the record, apply to a record with censoring models. A record
+#' with no censoring models goes to [ipw()] on its treatment model, which reads
+#' that model's case weights as the sampling weights.
 #'
 #' The outcome model must be fit to the uncensored units, in one of three
 #' ways: to the record's data with the outcome missing for the censored units,
@@ -1121,7 +1124,12 @@ check_ipw_wt_models_mixed <- function(x, call = rlang::caller_env()) {
   models <- c(list(x$treatment), x$censoring)
   labels <- c(
     "the treatment model",
-    paste0("the censoring model for interval \"", x$censoring_names, "\"")
+    paste0(
+      "the censoring model for interval \"",
+      x$censoring_names,
+      "\"",
+      recycle0 = TRUE
+    )
   )
   mixed <- vapply(models, inherits, logical(1), what = "merMod")
   if (!any(mixed)) {
@@ -1195,7 +1203,12 @@ check_ipw_wt_models_unweighted <- function(x, call = rlang::caller_env()) {
   models <- c(list(x$treatment), x$censoring)
   labels <- c(
     "the treatment model",
-    paste0("the censoring model for interval \"", x$censoring_names, "\"")
+    paste0(
+      "the censoring model for interval \"",
+      x$censoring_names,
+      "\"",
+      recycle0 = TRUE
+    )
   )
   varying <- vapply(
     models,
@@ -1217,7 +1230,7 @@ check_ipw_wt_models_unweighted <- function(x, call = rlang::caller_env()) {
       the {.cls wt_models} record holds them as {.arg .sampling_weights}.",
       x = "In the record, {which_models} {?was/were} fit with case weights \\
       that vary, and the record has no {.arg .sampling_weights}.",
-      i = "Build the record with {.fun wt_models} with the case weights as \\
+      i = "Pass the case weights to {.fun wt_models} as \\
       {.arg .sampling_weights}, and fit every model with them."
     ),
     error_class = c(
