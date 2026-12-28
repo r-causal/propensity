@@ -1290,8 +1290,14 @@ score, and a fit through any other link errors with class
 The smoothing parameters are treated as fixed at the values the fit chose.
 The standard errors therefore carry the uncertainty of the coefficients given
 those smoothing parameters, and none of the uncertainty of having chosen
-them; a bootstrap that refits the \code{\link[mgcv:gam]{mgcv::gam()}} on each resample re-chooses
-them and does carry it. What the propensity score block reports is the
+them. In simulations, a bootstrap that re-chose the smoothing parameters in
+each replicate gave standard errors about one percent larger than one that
+held them at the fit's values, so that uncertainty is small. The stacked
+standard error ran somewhat below the Monte Carlo spread of the estimates in
+every design simulated, and where the weights were extreme, coverage fell
+well short of nominal and a bootstrap that refit the propensity score model
+did not close the gap either, so weight diagnostics matter more than the
+smoothing parameters. What the propensity score block reports is the
 frequentist covariance of the penalized fit, read like
 \code{vcov(fit, freq = TRUE)}, rather than the Bayesian covariance mgcv reports by
 default.
@@ -1302,30 +1308,48 @@ penalty the fit was made under unrecoverable from its record. So does any fit
 whose coefficients are not at the root of the penalized score rebuilt from
 that record: a smoothing floor from \code{min.sp}, which mgcv adds to the penalty
 and leaves out of the smoothing parameters it records, is one cause, and a
-fixed penalty from \code{H}, a \code{\link[mgcv:t2]{mgcv::t2()}} smooth, and an offset are others. Each
-errors with class \code{propensity_ipw_se_method_unavailable_error} under
+fixed penalty from \code{H}, an offset, and a \code{\link[mgcv:t2]{mgcv::t2()}} smooth in an
+\code{\link[mgcv:gam]{mgcv::gam()}} fit are others. An \code{\link[mgcv:bam]{mgcv::bam()}} fit holds a \code{\link[mgcv:t2]{mgcv::t2()}}
+smooth at the root of its score and is read. Each refused fit errors with
+class \code{propensity_ipw_se_method_unavailable_error} under
 \code{se_method = "mestimation"} and \code{se_method = "linearization"}. The score is
 read per unit of case weight, its largest element divided by the total of
 the weights, so the scale of the weights does not decide the check, and it
-must be below \code{1e-6}. Under \code{se_method = "linearization"}, which reads the
-fit at the coefficients it reports rather than solving for them again, a
-binomial \code{\link[mgcv:bam]{mgcv::bam()}} is allowed \code{sqrt(1e-7)}, about \code{3e-4}: it stops its
-iterations on the relative change in the deviance, which at its default
-\code{epsilon} of \code{1e-7} can leave a fit through a probit or complementary log-log
-link that much short of the root of its score. M-estimation would solve such
-a fit to the root and move its coefficients off the fit, so it keeps \code{1e-6}.
-A \code{\link[mgcv:bam]{mgcv::bam()}} refused for that gap alone is read once refit with a smaller
-\code{epsilon} in \code{control}. A fit separated so that its fitted probabilities reach 0 or 1 errors with class
-\code{propensity_ipw_separation_error} under every method, as a separated
+must be below \code{1e-6}.
+
+Under \code{se_method = "linearization"}, which reads the fit at the coefficients
+it reports rather than solving for them again, a binomial \code{\link[mgcv:bam]{mgcv::bam()}}
+through a probit or complementary log-log link is allowed \code{sqrt(1e-7)}, about
+\code{3e-4}. It stops its iterations on the relative change in the deviance, and
+at its default \code{epsilon} of \code{1e-7} such a fit has been seen to stop as much
+as \code{3e-5} short of the root of its score. A logit \code{\link[mgcv:bam]{mgcv::bam()}} converges
+well inside \code{1e-6} and is held to it. M-estimation would solve a fit to the
+root and move its coefficients off the fit, so it keeps \code{1e-6} for every
+link. The wider margin can let through a probit or complementary log-log
+\code{\link[mgcv:bam]{mgcv::bam()}} holding a small offset or a small \code{min.sp} floor, which
+\code{\link[mgcv:bam]{mgcv::bam()}} honors under \code{method = "REML"}, \code{"GCV.Cp"}, and \code{"ML"} and
+ignores under its default \code{"fREML"}. The linearization reads the
+probabilities such a fit reports, offset included, so a small offset that
+passes changes nothing; a small floor that passed moved the standard error
+by less than 0.05 percent in the fits checked. A \code{\link[mgcv:bam]{mgcv::bam()}} refused for
+its convergence alone is read once refit with a smaller \code{epsilon} in
+\code{control}.
+
+A fit separated so that its fitted probabilities reach 0 or 1 errors with
+class \code{propensity_ipw_separation_error} under every method, as a separated
 \code{\link[stats:glm]{stats::glm()}} does, and a quasi-separated fit whose information is singular
 errors with the same class under \code{se_method = "linearization"}, as such a
-\code{\link[stats:glm]{stats::glm()}} does (see \strong{Model requirements}). The additive part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit carries the
-\code{gam} class alone and errors with class \code{propensity_method_error} under every
-method; refit it with \code{\link[mgcv:gam]{mgcv::gam()}} or \code{\link[mgcv:bam]{mgcv::bam()}}. A binomial
-\code{\link[mgcv:gam]{mgcv::gam()}} passed as the numerator model of stabilized weights is still
-refused with class \code{propensity_ipw_se_method_unavailable_error}, since the
-numerator block is stacked at the unpenalized logistic score; fit the
-numerator with \code{\link[stats:glm]{stats::glm()}}.
+\code{\link[stats:glm]{stats::glm()}} does. A fit whose information is singular with every
+probability well inside 0 and 1, such as one handed a smoothing parameter
+far larger than the data support, errors under that method with class
+\code{propensity_ipw_precision_error} instead (see \strong{Model requirements}). The
+additive part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit carries the \code{gam} class alone and
+errors with class \code{propensity_method_error} under every method; refit it
+with \code{\link[mgcv:gam]{mgcv::gam()}} or \code{\link[mgcv:bam]{mgcv::bam()}}. A binomial \code{\link[mgcv:gam]{mgcv::gam()}} passed as the
+numerator model of stabilized weights is still refused with class
+\code{propensity_ipw_se_method_unavailable_error}, since the numerator block is
+stacked at the unpenalized logistic score; fit the numerator with
+\code{\link[stats:glm]{stats::glm()}}.
 
 A fit made with prior case weights is handled by each method as a weighted
 \code{\link[stats:glm]{stats::glm()}} is. \code{se_method = "mestimation"} stacks the unweighted score,
@@ -1510,10 +1534,12 @@ are not at the root of the penalized score rebuilt from its record errors
 with the same class. A smoothing floor from \code{min.sp} is one cause, because
 mgcv adds that floor to the penalty and leaves it out of the smoothing
 parameters the fitted object reports, so nothing in the fit records the
-penalty it was made under; refit without \code{min.sp}, which \code{\link[mgcv:bam]{mgcv::bam()}}
-ignores in any case. A fixed penalty from \code{H}, a \code{\link[mgcv:t2]{mgcv::t2()}} smooth, and an
-offset leave the same gap. A
-binomial \code{\link[mgcv:gam]{mgcv::gam()}} of a binary exposure is stacked the same way at its
+penalty it was made under; refit without \code{min.sp}. \code{\link[mgcv:bam]{mgcv::bam()}} ignores
+\code{min.sp} under its default \code{method = "fREML"} and honors it under
+\code{"REML"}, \code{"GCV.Cp"}, and \code{"ML"}. A fixed penalty from \code{H} and an offset
+leave the same gap, and so does a \code{\link[mgcv:t2]{mgcv::t2()}} smooth in an \code{\link[mgcv:gam]{mgcv::gam()}}
+fit; an \code{\link[mgcv:bam]{mgcv::bam()}} fit holds one at the root of its score. A binomial
+\code{\link[mgcv:gam]{mgcv::gam()}} of a binary exposure is stacked the same way at its
 penalized logistic score; see \strong{Additive propensity score models for a
 binary exposure} above.
 
@@ -1930,8 +1956,15 @@ quasi-separated fit with \code{propensity_ipw_separation_error}: one with a
 covariate pattern holding units of one exposure level only, whose fitted
 probabilities come so close to 0 or 1 that the information of the
 propensity score model, which its influence functions invert, is singular in
-double precision. M-estimation counts saturation alone. For a categorical
-exposure, which runs on the
+double precision. It reads a singular information as separation only when
+some fitted probability lies within \code{sqrt(.Machine$double.eps)}, about
+\code{1.5e-8}, of 0 or 1. An information that is singular with every probability
+farther inside comes from columns on scales double precision cannot hold
+together, such as a calendar year entered with its square, and errors with
+class \code{propensity_ipw_precision_error}, the class M-estimation raises for a
+fit it cannot resolve; centering or rescaling such a covariate leaves the
+fitted probabilities unchanged and resolves it. M-estimation counts
+saturation alone. For a categorical exposure, which runs on the
 M-estimation path alone, the threshold is narrower: only a probability of
 exactly zero at the level a unit was actually assigned is rejected, since that
 alone leaves the unit's own weight undefined, and a softmax column for a level

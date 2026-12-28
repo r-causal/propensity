@@ -5,10 +5,11 @@
   at the values the fit chose, for every estimand and standard error method the
   binary route supports. 0.2.0 refused such a fit
   (`propensity_ipw_se_method_unavailable_error`). The standard errors do not
-  carry the uncertainty of choosing the smoothing parameters. A fit holding a
-  `paraPen` penalty, or one whose coefficients are not at the root of the
-  penalized score its record describes (from a `min.sp` floor, a fixed `H`
-  penalty, a `t2()` smooth, or an offset), is refused under
+  carry the uncertainty of choosing the smoothing parameters, which was about
+  one percent of the standard error in simulations. A fit holding a `paraPen`
+  penalty, or one whose coefficients are not at the root of the penalized score
+  its record describes (from a `min.sp` floor, a fixed `H` penalty, an offset,
+  or a `t2()` smooth in a `gam()` fit), is refused under
   `se_method = "mestimation"` and `"linearization"`, as it is for a gaussian
   `mgcv::gam()`. A fit separated so that its fitted probabilities reach 0 or 1
   is refused under every method as a separated `glm()` is
@@ -20,9 +21,8 @@
   where the scale of the weights is kept, since the penalty does not scale with
   them. The check that a fit's coefficients sit at the root of its penalized
   score reads the score per unit of case weight, so the scale of the weights
-  alone does not decide it, and under linearization it allows a binomial
-  `mgcv::bam()` the wider margin its convergence criterion leaves a probit or
-  cloglog fit.
+  alone does not decide it, and under linearization it allows a probit or
+  cloglog `mgcv::bam()` the wider margin its convergence criterion leaves.
   `se_method = "robust"` reads the fits the other methods refuse for a
   `paraPen` penalty, a `min.sp` floor, an `H` penalty, a `t2()` smooth, an
   offset, or an unsupported link, the fits M-estimation refuses for case
@@ -32,8 +32,13 @@
   binary propensity score model, one with a covariate pattern holding units of
   one exposure level only, whose fitted probabilities come close enough to 0 or
   1 that its information is singular in double precision
-  (`propensity_ipw_separation_error`). 0.2.0 stopped such a `glm()` with base
-  R's error about a computationally singular system.
+  (`propensity_ipw_separation_error`). A model whose information is singular
+  with every fitted probability well inside 0 and 1, such as one with a
+  calendar year entered beside its square, is refused with the class
+  M-estimation raises for a fit it cannot resolve
+  (`propensity_ipw_precision_error`) and the remedy of centering or rescaling
+  the covariate. 0.2.0 stopped both with base R's error about a
+  computationally singular system.
 
 * `ipw()` now reads an `mgcv::gam()` propensity score model fit under
   `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as

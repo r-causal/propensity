@@ -191,7 +191,8 @@ ipw_continuous_gam_entry <- function(
 #
 # `read_at_fit` says whether the caller reads the fit at the coefficients it
 # reports rather than solving for them again, as the linearization does. Only
-# then is a `bam()` held to the wider tolerance its convergence leaves.
+# then is a probit or cloglog `bam()` held to the wider tolerance its
+# convergence leaves.
 ipw_gam_penalized_fit <- function(
   ps_mod,
   score,
@@ -249,13 +250,14 @@ ipw_gam_penalized_fit <- function(
   # floor under the smoothing parameters, adds that floor to the penalty, and
   # records the smoothing parameters as excluding it, so the penalty rebuilt
   # from the record is not the one the fit was made under and nothing in the
-  # fitted object says so. A fixed penalty from `H`, a `t2()` smooth, and an
-  # offset, which the score here does not carry, leave the same gap. So does a
-  # binomial fit separated so that its fitted probabilities reach 0 or 1, whose
-  # iterations stop before its score reaches zero, but the binary route refuses
-  # that fit for its separation before asking here. The score is the check that
-  # no field is, so the refusal names the gap and lists those as causes rather
-  # than claiming any one.
+  # fitted object says so. A fixed penalty from `H` and an offset, which the
+  # score here does not carry, leave the same gap. A `t2()` smooth leaves it in
+  # a `gam()` fit, though a `bam()` fit holds one at its root. A binomial fit
+  # separated so that its fitted probabilities reach 0 or 1, whose iterations
+  # stop before its score reaches zero, leaves it as well, but the binary route
+  # refuses that fit for its separation before asking here. The score is the
+  # check that no field is, so the refusal names the gap and lists those as
+  # causes rather than claiming any one.
   #
   # The tolerance is on the score divided by the total of the case weights,
   # which is the number of observations for a fit made without them, so it
@@ -267,12 +269,13 @@ ipw_gam_penalized_fit <- function(
   # fixtures use. That last margin is the one thing here that is not a property
   # of the check: what passes is a floor whose effect on the stacked fit is
   # proportionally below the tolerance, and at a larger sample size a floor of
-  # the same relative size can fall under it. A `bam()` fit outside the
-  # gaussian family, read at its own coefficients, is held to a wider
-  # tolerance, for the reason given where that tolerance is set.
+  # the same relative size can fall under it. A probit or cloglog `bam()`,
+  # read at its own coefficients, is held to a wider tolerance, for the reason
+  # given where that tolerance is set.
   gap <- ipw_gam_score_gap(ps_mod, score, penalty, X = design)
   bam_iterated <- ipw_gam_bam_iterated(ps_mod)
-  tolerance <- if (bam_iterated && read_at_fit) {
+  slow_link <- isTRUE(ps_mod$family$link %in% ipw_bam_slow_links)
+  tolerance <- if (bam_iterated && slow_link && read_at_fit) {
     ipw_bam_score_tolerance
   } else {
     ipw_gam_score_tolerance
@@ -414,42 +417,61 @@ ipw_gam_score_gap <- function(fit, score, penalty, X = ipw_gam_design(fit)) {
 # depends on the sample size the gap is read over as well as on the floor.
 ipw_gam_score_tolerance <- 1e-6
 
-# The tolerance for a `bam()` fit that iterates to its coefficients, which is
-# one outside the gaussian family. `gam()` iterates its coefficients to the root
-# of the penalized score, and leaves a gap per unit of case weight of the order
-# of 1e-11. `bam()` stops its penalized iterations when the relative change in
-# the deviance falls below `epsilon`, 1e-7 by default, and the deviance is
-# quadratic in the distance from its optimum, so that criterion holds the score
-# only to the order of the square root of `epsilon`, and more loosely when the
-# iterations converge slowly. A non-canonical link makes them converge slowly:
-# at the default `epsilon`, probit and cloglog fits leave gaps of up to about
-# 3e-5 per unit of case weight across sample sizes from 200 to 5000 and
-# constant case weights from 0.02 to 50. Refit with `epsilon = 1e-13`, the
-# fits checked leave gaps below 1e-10, so the gap comes from the stopping rule
-# rather than from the weights or the record. Logit fits, whose iterations
-# are Newton steps, stay near 1e-7 or below.
+# The tolerance for a `bam()` fit through a binomial probit or cloglog link,
+# read at the coefficients it reports. `gam()` iterates its coefficients to the
+# root of the penalized score, and leaves a gap per unit of case weight of the
+# order of 1e-11. `bam()` stops its penalized iterations when the relative
+# change in the deviance falls below `epsilon`, 1e-7 by default, and the
+# deviance is quadratic in the distance from its optimum, so that criterion
+# holds the score only to the order of the square root of `epsilon`, and more
+# loosely when the iterations converge slowly. A non-canonical link makes them
+# converge slowly: at the default `epsilon`, probit and cloglog fits leave gaps
+# of up to about 3e-5 per unit of case weight across sample sizes from 200 to
+# 5000 and constant case weights from 0.02 to 50. Refit with `epsilon = 1e-13`,
+# the fits checked leave gaps below 1e-10, so the gap comes from the stopping
+# rule rather than from the weights or the record. Logit fits, whose
+# iterations are Newton steps, sit below 1e-7 at the default `epsilon` and
+# gain nothing from a wider tolerance but the passage of the small floors and
+# offsets it would let through, so they are held to the one a `gam()` is.
 #
 # The tolerance is the square root of the default `epsilon`, an order of
 # magnitude above the largest of those gaps. The shapes a `bam()` can hold that
-# miss the score by their record sit above it by a similar factor at the scales
-# the fixtures use: an offset of 0.1 leaves a gap of about 2e-3. `min.sp` is
-# dropped by `bam()` itself, and a `paraPen` penalty is refused on its count
-# before the score is read.
+# miss the score by their record mostly sit above it at the scales the
+# fixtures use: an offset of 0.1 leaves a gap of about 2e-3, and a `paraPen`
+# penalty is refused on its count before the score is read. A smaller floor or
+# offset can pass. `bam()` ignores `min.sp` under its default fREML criterion
+# and under NCV, and honors it under REML, GCV.Cp, and ML, so a probit or
+# cloglog fit there with a small floor reaches the linearization; the largest
+# relative error in the standard error measured for such a floor was about
+# 5e-4. An offset that passes moves nothing: the linearization reads the
+# probabilities from the fit's linear predictors, which carry the offset, so
+# the influence functions are the ones an offset-aware score gives.
 #
 # It applies only where the fit is read at the coefficients it reports, which
-# is what the linearization does: its influence functions are evaluated there,
-# and a gap of this size moves them by no more than its own order. The stacked
-# system solves for the coefficients again and settles at the root of the
-# score, away from the fit and from the weights built on it; at a gap a little
-# above 1e-6 per unit of weight that already moves the estimates in their fifth
-# significant digit, so M-estimation keeps the tolerance a `gam()` is held to.
+# is what the linearization does: its influence functions are evaluated there.
+# A gap moves them by more than its own order: in the fits measured, the
+# relative error in the standard error ran 35 to 65 times the gap per unit of
+# weight, about 1e-2 for a gap at the tolerance itself and about 1e-3 for the
+# largest gap the default `epsilon` leaves. The stacked system solves for the
+# coefficients again and settles at the root of the score, away from the fit
+# and from the weights built on it; at a gap a little above 1e-6 per unit of
+# weight that already moves the estimates in their fifth significant digit, so
+# M-estimation keeps the tolerance a `gam()` is held to.
 ipw_bam_score_tolerance <- sqrt(1e-7)
 
+# The links through which a binomial `bam()` converges slowly enough to be
+# allowed the wider tolerance above.
+ipw_bam_slow_links <- c("probit", "cloglog")
+
 # Whether an additive fit is a `bam()` whose coefficients come from iterations
-# stopped on the change in its deviance, which is every family but the
-# gaussian: a gaussian `bam()` solves its penalized least squares directly.
+# stopped on the change in its deviance. That is every fit but a gaussian one
+# through the identity link, whose penalized least squares `bam()` solves
+# directly; a gaussian fit through any other link iterates as the other
+# families do.
 ipw_gam_bam_iterated <- function(fit) {
-  inherits(fit, "bam") && !identical(fit$family$family, "gaussian")
+  inherits(fit, "bam") &&
+    !(identical(fit$family$family, "gaussian") &&
+      identical(fit$family$link, "identity"))
 }
 
 # The smoothing parameters of a fitted additive model, one for each penalty

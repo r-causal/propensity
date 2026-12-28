@@ -728,10 +728,12 @@ test_that("a bam handed a smoothing floor is stacked as the fit it made", {
   skip_if_not_installed("mgcv")
   dat <- sim_gam_dose()
 
-  # `bam()` does not implement a smoothing floor under its own criterion: it
-  # says so and drops the argument, so what it returns is the fit its recorded
-  # smoothing parameters describe. The check reads the score rather than the
-  # arguments the call was written with, so this fit stacks.
+  # `bam()` does not implement a smoothing floor under its default fREML
+  # criterion: it says so and drops the argument, so what it returns is the fit
+  # its recorded smoothing parameters describe. The check reads the score rather
+  # than the arguments the call was written with, so this fit stacks. Under
+  # REML, GCV.Cp, or ML `bam()` honors the floor, and such a fit is refused as a
+  # `gam()` with one is.
   expect_warning(
     ps_mod <- mgcv::bam(
       A ~ s(x1) + s(x2),
@@ -1908,8 +1910,8 @@ test_that("the score check refuses a smoothing floor at any case weight scale", 
   # the gap a record that misses it leaves, so the check reads the gap per unit
   # of case weight. Under weights of 0.02 the floor's gap is below the tolerance
   # in absolute terms and above it per unit of weight; under weights of 50 it
-  # is above it either way. An offset in a `bam()` is refused alike at both
-  # scales, under the wider tolerance a `bam()` is held to.
+  # is above it either way. An offset in a logit `bam()` is refused alike at
+  # both scales, under the tolerance a `gam()` is held to.
   #
   # A binomial fit warns that weights of 0.02 make its counts of successes
   # non-integer, which is the fixture working as intended, so that warning and

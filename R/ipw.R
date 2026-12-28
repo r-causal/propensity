@@ -1010,8 +1010,14 @@
 #' The smoothing parameters are treated as fixed at the values the fit chose.
 #' The standard errors therefore carry the uncertainty of the coefficients given
 #' those smoothing parameters, and none of the uncertainty of having chosen
-#' them; a bootstrap that refits the [mgcv::gam()] on each resample re-chooses
-#' them and does carry it. What the propensity score block reports is the
+#' them. In simulations, a bootstrap that re-chose the smoothing parameters in
+#' each replicate gave standard errors about one percent larger than one that
+#' held them at the fit's values, so that uncertainty is small. The stacked
+#' standard error ran somewhat below the Monte Carlo spread of the estimates in
+#' every design simulated, and where the weights were extreme, coverage fell
+#' well short of nominal and a bootstrap that refit the propensity score model
+#' did not close the gap either, so weight diagnostics matter more than the
+#' smoothing parameters. What the propensity score block reports is the
 #' frequentist covariance of the penalized fit, read like
 #' `vcov(fit, freq = TRUE)`, rather than the Bayesian covariance mgcv reports by
 #' default.
@@ -1022,30 +1028,48 @@
 #' whose coefficients are not at the root of the penalized score rebuilt from
 #' that record: a smoothing floor from `min.sp`, which mgcv adds to the penalty
 #' and leaves out of the smoothing parameters it records, is one cause, and a
-#' fixed penalty from `H`, a [mgcv::t2()] smooth, and an offset are others. Each
-#' errors with class `propensity_ipw_se_method_unavailable_error` under
+#' fixed penalty from `H`, an offset, and a [mgcv::t2()] smooth in an
+#' [mgcv::gam()] fit are others. An [mgcv::bam()] fit holds a [mgcv::t2()]
+#' smooth at the root of its score and is read. Each refused fit errors with
+#' class `propensity_ipw_se_method_unavailable_error` under
 #' `se_method = "mestimation"` and `se_method = "linearization"`. The score is
 #' read per unit of case weight, its largest element divided by the total of
 #' the weights, so the scale of the weights does not decide the check, and it
-#' must be below `1e-6`. Under `se_method = "linearization"`, which reads the
-#' fit at the coefficients it reports rather than solving for them again, a
-#' binomial [mgcv::bam()] is allowed `sqrt(1e-7)`, about `3e-4`: it stops its
-#' iterations on the relative change in the deviance, which at its default
-#' `epsilon` of `1e-7` can leave a fit through a probit or complementary log-log
-#' link that much short of the root of its score. M-estimation would solve such
-#' a fit to the root and move its coefficients off the fit, so it keeps `1e-6`.
-#' A [mgcv::bam()] refused for that gap alone is read once refit with a smaller
-#' `epsilon` in `control`. A fit separated so that its fitted probabilities reach 0 or 1 errors with class
-#' `propensity_ipw_separation_error` under every method, as a separated
+#' must be below `1e-6`.
+#'
+#' Under `se_method = "linearization"`, which reads the fit at the coefficients
+#' it reports rather than solving for them again, a binomial [mgcv::bam()]
+#' through a probit or complementary log-log link is allowed `sqrt(1e-7)`, about
+#' `3e-4`. It stops its iterations on the relative change in the deviance, and
+#' at its default `epsilon` of `1e-7` such a fit has been seen to stop as much
+#' as `3e-5` short of the root of its score. A logit [mgcv::bam()] converges
+#' well inside `1e-6` and is held to it. M-estimation would solve a fit to the
+#' root and move its coefficients off the fit, so it keeps `1e-6` for every
+#' link. The wider margin can let through a probit or complementary log-log
+#' [mgcv::bam()] holding a small offset or a small `min.sp` floor, which
+#' [mgcv::bam()] honors under `method = "REML"`, `"GCV.Cp"`, and `"ML"` and
+#' ignores under its default `"fREML"`. The linearization reads the
+#' probabilities such a fit reports, offset included, so a small offset that
+#' passes changes nothing; a small floor that passed moved the standard error
+#' by less than 0.05 percent in the fits checked. A [mgcv::bam()] refused for
+#' its convergence alone is read once refit with a smaller `epsilon` in
+#' `control`.
+#'
+#' A fit separated so that its fitted probabilities reach 0 or 1 errors with
+#' class `propensity_ipw_separation_error` under every method, as a separated
 #' [stats::glm()] does, and a quasi-separated fit whose information is singular
 #' errors with the same class under `se_method = "linearization"`, as such a
-#' [stats::glm()] does (see **Model requirements**). The additive part of an [mgcv::gamm()] fit carries the
-#' `gam` class alone and errors with class `propensity_method_error` under every
-#' method; refit it with [mgcv::gam()] or [mgcv::bam()]. A binomial
-#' [mgcv::gam()] passed as the numerator model of stabilized weights is still
-#' refused with class `propensity_ipw_se_method_unavailable_error`, since the
-#' numerator block is stacked at the unpenalized logistic score; fit the
-#' numerator with [stats::glm()].
+#' [stats::glm()] does. A fit whose information is singular with every
+#' probability well inside 0 and 1, such as one handed a smoothing parameter
+#' far larger than the data support, errors under that method with class
+#' `propensity_ipw_precision_error` instead (see **Model requirements**). The
+#' additive part of an [mgcv::gamm()] fit carries the `gam` class alone and
+#' errors with class `propensity_method_error` under every method; refit it
+#' with [mgcv::gam()] or [mgcv::bam()]. A binomial [mgcv::gam()] passed as the
+#' numerator model of stabilized weights is still refused with class
+#' `propensity_ipw_se_method_unavailable_error`, since the numerator block is
+#' stacked at the unpenalized logistic score; fit the numerator with
+#' [stats::glm()].
 #'
 #' A fit made with prior case weights is handled by each method as a weighted
 #' [stats::glm()] is. `se_method = "mestimation"` stacks the unweighted score,
@@ -1228,10 +1252,12 @@
 #' with the same class. A smoothing floor from `min.sp` is one cause, because
 #' mgcv adds that floor to the penalty and leaves it out of the smoothing
 #' parameters the fitted object reports, so nothing in the fit records the
-#' penalty it was made under; refit without `min.sp`, which [mgcv::bam()]
-#' ignores in any case. A fixed penalty from `H`, a [mgcv::t2()] smooth, and an
-#' offset leave the same gap. A
-#' binomial [mgcv::gam()] of a binary exposure is stacked the same way at its
+#' penalty it was made under; refit without `min.sp`. [mgcv::bam()] ignores
+#' `min.sp` under its default `method = "fREML"` and honors it under
+#' `"REML"`, `"GCV.Cp"`, and `"ML"`. A fixed penalty from `H` and an offset
+#' leave the same gap, and so does a [mgcv::t2()] smooth in an [mgcv::gam()]
+#' fit; an [mgcv::bam()] fit holds one at the root of its score. A binomial
+#' [mgcv::gam()] of a binary exposure is stacked the same way at its
 #' penalized logistic score; see **Additive propensity score models for a
 #' binary exposure** above.
 #'
@@ -1645,8 +1671,15 @@
 #' covariate pattern holding units of one exposure level only, whose fitted
 #' probabilities come so close to 0 or 1 that the information of the
 #' propensity score model, which its influence functions invert, is singular in
-#' double precision. M-estimation counts saturation alone. For a categorical
-#' exposure, which runs on the
+#' double precision. It reads a singular information as separation only when
+#' some fitted probability lies within `sqrt(.Machine$double.eps)`, about
+#' `1.5e-8`, of 0 or 1. An information that is singular with every probability
+#' farther inside comes from columns on scales double precision cannot hold
+#' together, such as a calendar year entered with its square, and errors with
+#' class `propensity_ipw_precision_error`, the class M-estimation raises for a
+#' fit it cannot resolve; centering or rescaling such a covariate leaves the
+#' fitted probabilities unchanged and resolves it. M-estimation counts
+#' saturation alone. For a categorical exposure, which runs on the
 #' M-estimation path alone, the threshold is narrower: only a probability of
 #' exactly zero at the level a unit was actually assigned is rejected, since that
 #' alone leaves the unit's own weight undefined, and a softmax column for a level
@@ -4673,6 +4706,25 @@ linearize_variables_for_ps <- function(
 # it reads the same on whichever side of 0.5 the probabilities sit. A design
 # whose columns depend on one another does not reach here: its fit drops a
 # coefficient, and that is refused when the coefficients are read.
+#
+# A singular information is not always separation. Columns far from zero beside
+# their spread, such as a calendar year entered with its square, or a smoothing
+# parameter fixed many orders of magnitude above what the data support, leave
+# the information singular in double precision with every probability well
+# inside (0, 1). The two are told apart by the probabilities themselves. A
+# unit's share of the information shrinks with its probability's distance from
+# the boundary, so for a separated cell to leave the information singular that
+# distance has to be of the order of the machine epsilon over the share of the
+# units the cell holds. Separated fits run their probabilities out to the clamp
+# the inverse links apply, about 2e-16 from the boundary, and the last value
+# the logit inverse returns short of that clamp is 9e-14, where a cell of a few
+# units still leaves the information singular. The cut is therefore the
+# square root of the machine epsilon, about 1.5e-8, which those fits pass with
+# room and which a fit that merely needs its columns rescaled, its
+# probabilities ordinary, is nowhere near. A fit with both badly scaled columns
+# and probabilities that close to the boundary is reported as the separation
+# it is close to. Only the units the fit was made with count, so a row
+# carrying a case weight of zero says nothing either way.
 compute_ps_correction_matrix_inv <- function(
   weight_matrix,
   ps,
@@ -4708,15 +4760,21 @@ compute_ps_correction_matrix_inv <- function(
     all(is.finite(correction_mat)) &&
       rcond(correction_mat) < .Machine$double.eps
   ) {
-    abort_ipw_ps_singular_information(call = call)
+    fitted_ps <- ps[prior_weights > 0]
+    boundary <- sqrt(.Machine$double.eps)
+    if (any(pmin(fitted_ps, 1 - fitted_ps) < boundary, na.rm = TRUE)) {
+      abort_ipw_ps_singular_information(call = call)
+    }
+    abort_ipw_ps_imprecise_information(call = call)
   }
 
   solve(correction_mat)
 }
 
-# The refusal of a propensity score fit whose information is singular. It is
-# separation reached short of saturation, so it carries the class and the remedy
-# of the saturation guard's refusal and differs in what it found.
+# The refusal of a propensity score fit whose information is singular and some
+# of whose probabilities sit at the boundary. It is separation reached short of
+# saturation, so it carries the class and the remedy of the saturation guard's
+# refusal and differs in what it found.
 abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
   abort(
     c(
@@ -4734,6 +4792,37 @@ abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
       gives a model with finite coefficients."
     ),
     error_class = "propensity_ipw_separation_error",
+    call = call
+  )
+}
+
+# The refusal of a propensity score fit whose information is singular with
+# every probability well inside (0, 1). Nothing is separated: the columns the
+# information is built from are on scales double precision cannot hold
+# together. That is the condition M-estimation reports when it cannot resolve
+# a fit, so this carries its class and its remedy. M-estimation solves its
+# equations on a balanced scale and reads some of these fits, such as a
+# covariate multiplied by a large constant, so it is named as well.
+abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
+  abort(
+    c(
+      "Can't compute standard errors for this fit in double precision.",
+      x = "The information of {.arg wt_mod} at its fitted coefficients is \\
+      singular in double precision, although none of its fitted \\
+      probabilities is near 0 or 1, so the correction for having estimated \\
+      the propensity scores cannot be computed.",
+      i = "A covariate whose values sit far from zero beside their spread is \\
+      the usual cause, such as a calendar year entered with its square or a \\
+      covariate multiplied by a large constant. A smoothing parameter fixed \\
+      far above what the data support does the same.",
+      i = "Center or rescale such a covariate before fitting {.arg wt_mod}, \\
+      or let the fit choose its smoothing parameters. Centering or \\
+      rescaling leaves the fitted probabilities and the weights unchanged, \\
+      and gives an information double precision can invert. \\
+      {.code se_method = \"mestimation\"}, which solves on a balanced scale, \\
+      reads some such fits as they are."
+    ),
+    error_class = "propensity_ipw_precision_error",
     call = call
   )
 }
