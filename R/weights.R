@@ -507,7 +507,17 @@
 #'     `propensity_df_class_column_error`.
 #'   * A fitted **propensity score model** -- fitted values are extracted
 #'     automatically. For a binary exposure that is a [glm()] fit with
-#'     [binomial()] or `quasibinomial()`. For a continuous exposure, which
+#'     [binomial()] or `quasibinomial()`, or a random-effects model fit with
+#'     [lme4::glmer()] and [binomial()], whose fitted values are the
+#'     cluster-specific probabilities that include each cluster's predicted
+#'     random effects. An [lme4::glmer()] fit is read for a binary exposure
+#'     only: one of another family is an error of class
+#'     `propensity_model_family_error`, naming another exposure type for it is
+#'     an error of class `causalgenerics_unsupported_exposure_type`, and an
+#'     [lme4::lmer()] fit has no method, an error of class
+#'     `propensity_method_error`. [ipw()] has no standard error for weights
+#'     from a random-effects model; see **Clustered data** there. For a
+#'     continuous exposure, which
 #'     only `wt_ate()` and `wt_cens()` accept, it is a
 #'     model of the conditional mean: [lm()], a [glm()] fit with [gaussian()]
 #'     under any of its links, an [mgcv::gam()] fit with [gaussian()], or a

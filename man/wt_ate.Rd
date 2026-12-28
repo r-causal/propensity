@@ -230,7 +230,17 @@ than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}.
 \item A fitted \strong{propensity score model} -- fitted values are extracted
 automatically. For a binary exposure that is a \code{\link[=glm]{glm()}} fit with
-\code{\link[=binomial]{binomial()}} or \code{quasibinomial()}. For a continuous exposure, which
+\code{\link[=binomial]{binomial()}} or \code{quasibinomial()}, or a random-effects model fit with
+\code{\link[lme4:glmer]{lme4::glmer()}} and \code{\link[=binomial]{binomial()}}, whose fitted values are the
+cluster-specific probabilities that include each cluster's predicted
+random effects. An \code{\link[lme4:glmer]{lme4::glmer()}} fit is read for a binary exposure
+only: one of another family is an error of class
+\code{propensity_model_family_error}, naming another exposure type for it is
+an error of class \code{causalgenerics_unsupported_exposure_type}, and an
+\code{\link[lme4:lmer]{lme4::lmer()}} fit has no method, an error of class
+\code{propensity_method_error}. \code{\link[=ipw]{ipw()}} has no standard error for weights
+from a random-effects model; see \strong{Clustered data} there. For a
+continuous exposure, which
 only \code{wt_ate()} and \code{wt_cens()} accept, it is a
 model of the conditional mean: \code{\link[=lm]{lm()}}, a \code{\link[=glm]{glm()}} fit with \code{\link[=gaussian]{gaussian()}}
 under any of its links, an \code{\link[mgcv:gam]{mgcv::gam()}} fit with \code{\link[=gaussian]{gaussian()}}, or a
