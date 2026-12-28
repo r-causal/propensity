@@ -22,13 +22,14 @@
     order, on the same terms as `ipw()`. It accepts a model fit to a data frame
     read back from a text file, including `poly()`, `splines::ns()`, and
     `log()` terms.
-  * A coefficient of either model whose variance cannot be computed reliably,
-    as with a covariate far from zero beside its spread, is reported as
-    missing in `vcov()` and in the conditional reading. A coefficient whose
-    standard error collapses, as the outcome model's exposure coefficient does
-    when the outcome never varies within an exposure group, is reported as
-    computed. Both are named in a warning of class
-    `propensity_aipw_component_se_warning`.
+  * When the variance of a coefficient of either model cannot be computed
+    reliably, as with a covariate far from zero compared with its spread, that
+    coefficient's row and column of `vcov()` and its standard error in the
+    conditional reading are reported as missing. A coefficient whose standard
+    error collapses to zero, as the outcome model's exposure coefficient can
+    when the outcome never varies within an exposure group, keeps the value
+    that was computed. A warning of class `propensity_aipw_component_se_warning`
+    names both kinds.
   * A log risk ratio or log odds ratio that an augmented risk outside (0, 1)
     leaves undefined is reported as missing, with a warning of class
     `propensity_aipw_contrast_warning`, and the other effects are reported as
@@ -46,18 +47,24 @@
 
 ## Minor improvements and fixes
 
-* `ipw()` with `se_method = "mestimation"` now follows an outcome on a large
-  scale or shifted far from zero. An outcome in units of 1e9, or one shifted
-  by 2e8, previously gave standard errors wrong in their leading digits, some
-  with a warning of class `propensity_ipw_solver_warning` and some with no
-  warning at all. The numerical derivatives behind the sandwich are now taken
-  with steps long enough to resolve every parameter, and a step is used only
-  where the rounding of the parameters it moves changes no standard error by
-  more than a percent. A fit that no step resolves is refused with an error of
-  class `propensity_ipw_precision_error`. A standard error too small beside the
-  largest parameter of the fit to check against a second step is reported
-  only where the warning of class `propensity_ipw_degenerate_se_warning` names
-  it, and the fit is refused otherwise.
+* `ipw()` with `se_method = "mestimation"` now resolves the standard errors for
+  an outcome that is far from zero compared with how much it varies, or says
+  that it cannot. An outcome shifted by 2e8 previously gave standard errors
+  that were wrong in their leading digits, usually with a warning of class
+  `propensity_ipw_solver_warning` and sometimes with no warning. The standard
+  errors are built from numerical derivatives, and `ipw()` now computes those
+  derivatives at several step sizes, starting from the first one at which
+  rounding in the parameters changes no standard error by more than a
+  percent. It reports the standard errors only when two neighboring step sizes
+  agree on each of them to within about half a percent, which is a check that
+  the steps agree rather than a bound on the error. When no two step sizes
+  agree, `ipw()` stops with an error of class `propensity_ipw_precision_error`.
+  A standard error too small next to the largest parameter of the fit to be
+  compared this way is reported only when the warning of class
+  `propensity_ipw_degenerate_se_warning` names it, and `ipw()` stops with the
+  same error otherwise. Standard errors for an outcome in large units, such as
+  1e9, already matched those of the outcome in its original units to about
+  3e-5 in relative terms, and now match them to better than 1e-6.
 
 * `augment()` on an `ipw()` or `aipw()` result now refuses a `data` frame
   whose outcome column differs from the outcome the model was fit to. Such a

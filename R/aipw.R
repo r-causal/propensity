@@ -149,11 +149,27 @@
 #' model's coefficients, and that block is the outcome model's own robust
 #' sandwich variance. With a canonical link (the identity link for a gaussian
 #' model, the logit link for a binomial or quasibinomial one), it equals the HC0
-#' estimator that `sandwich::vcovHC(outcome_mod, type = "HC0")` computes. With
+#' estimator that `sandwich::vcovHC(outcome_mod, type = "HC0")` computes, for
+#' every coefficient whose standard error is reported (see below). With
 #' another link the two differ: the block's bread is the derivative of the score
 #' equations, the observed information, where HC0 uses the expected information.
 #' Under every link, the block carries no uncertainty from the propensity score
 #' model; the augmented effects of the marginal reading do.
+#'
+#' A coefficient of either model whose variance cannot be computed reliably is
+#' reported with a missing standard error: its row and column of `vcov()` on
+#' that model are `NA`, and so are its standard error, test statistic, and
+#' interval in the conditional reading. This happens when a covariate is far
+#' from zero compared with its spread, such as one near 1e5 that varies by 1,
+#' and when the outcome never varies within an exposure group, which drives the
+#' outcome model's coefficients for that group toward infinity. A coefficient
+#' whose standard error collapses to zero keeps the value that was computed.
+#' In both cases `aipw()` warns with class
+#' `propensity_aipw_component_se_warning` and names the coefficients. The
+#' standard errors of the augmented effects are checked separately, as in
+#' [ipw()]: they are reported when two neighboring step sizes agree on them to
+#' within about half a percent, which is a check that the steps agree rather
+#' than a bound on the error.
 #'
 #' # Trimming
 #'
@@ -233,9 +249,9 @@
 #' `propensity_aipw_rows_mismatch_error`. The usual cause is a missing outcome:
 #' the outcome model drops that row, and the propensity score model keeps it.
 #' Models that read a variable they share as two types, such as a number in one
-#' and a factor in the other, error with the same class. A covariate recoded one
-#' to one in one fit, such as one centered or relabeled, is read as the same
-#' covariate, as in [ipw()]. A propensity score
+#' and a factor in the other, error with the same class. A covariate that one
+#' fit recodes one to one, for example by centering or relabeling it, is read
+#' as the same covariate, as in [ipw()]. A propensity score
 #' model fit with an offset errors with class `propensity_ipw_offset_error`. An
 #' outcome model whose data can no longer be reached errors with class
 #' `propensity_ipw_data_error`. A `.data` whose rows are not the ones the models
@@ -1207,7 +1223,6 @@ aipw_bound_tolerance <- function(n) {
   4 * n * .Machine$double.eps
 }
 
-# Report the ratio contrasts an augmented risk outside (0, 1) leaves undefined.
 # The covariances of the two models, read off the joint sandwich. The solve
 # resolves the standard errors of the estimates table, and compares the others
 # at the steps it settled on without letting them refuse the fit (see
@@ -1215,7 +1230,10 @@ aipw_bound_tolerance <- function(n) {
 # that came back negative or not finite, has its row and column of its model's
 # covariance reported as missing rather than as a number nothing supports. A
 # coefficient whose standard error collapsed, as that of an arm the outcome
-# model separates does, is kept as computed. Both are named in one warning.
+# model separates does, is kept as computed. Both are named in one warning. The
+# sandwich is symmetric, and the blocks are made so exactly, since a block
+# read off a solve that rounding perturbs can differ from its transpose in the
+# last digits it resolves.
 aipw_settle_components <- function(fit, layout, call = rlang::caller_env()) {
   theta <- stats::coef(fit$fit)
   scale <- max(abs(theta[is.finite(theta)]))
@@ -1227,6 +1245,7 @@ aipw_settle_components <- function(fit, layout, call = rlang::caller_env()) {
   for (block in names(models)) {
     idx <- layout$idx[[block]]
     vc <- fit[[slots[[block]]]]
+    vc <- (vc + t(vc)) / 2
     v <- ipw_settle_variance(diag(vc), scale)
     unresolved <- idx %in% fit$unsettled | !is.finite(v) | v < 0
     diag(vc)[!unresolved] <- v[!unresolved]
@@ -1255,15 +1274,22 @@ warn_aipw_component_se <- function(
   for (model in names(missing)) {
     gone <- missing[[model]]
     if (length(gone) > 0) {
-      lines <- c(
-        lines,
-        x = cli::format_inline(
+      # Only the outcome model's coefficients are in the conditional reading.
+      line <- if (identical(model, "outcome_mod")) {
+        cli::format_inline(
           "{.arg {model}}: the variance of {.val {gone}} can't be computed \\
           reliably, so {cli::qty(gone)}{?its/their} row{?s} and column{?s} \\
-          of {.code vcov()}, and of the conditional reading, are reported as \\
-          missing."
+          of {.code vcov()}, and {?its/their} standard error{?s} in the \\
+          conditional reading, are reported as missing."
         )
-      )
+      } else {
+        cli::format_inline(
+          "{.arg {model}}: the variance of {.val {gone}} can't be computed \\
+          reliably, so {cli::qty(gone)}{?its/their} row{?s} and column{?s} \\
+          of {.code vcov()} on that model are reported as missing."
+        )
+      }
+      lines <- c(lines, x = line)
     }
     small <- collapsed[[model]]
     if (length(small) > 0) {
@@ -1288,11 +1314,13 @@ warn_aipw_component_se <- function(
     c(
       "Some coefficients of the fitted models have no reliable standard error.",
       lines,
-      i = "The standard errors in the estimates table are checked separately, \\
-      and this does not affect them.",
+      i = "The standard errors in the estimates table are checked \\
+      separately: two neighboring step sizes agree on each of them to within \\
+      about half a percent. That is a check that the steps agree, not a \\
+      bound on the error.",
       i = "The usual causes are a coefficient driven toward infinity, as the \\
       outcome model's is for an exposure group whose outcome never varies, \\
-      and a covariate or an outcome far from zero beside its spread."
+      and a covariate or an outcome far from zero compared with its spread."
     ),
     warning_class = "propensity_aipw_component_se_warning",
     call = call
@@ -1301,6 +1329,7 @@ warn_aipw_component_se <- function(
   invisible(TRUE)
 }
 
+# Report the ratio contrasts an augmented risk outside (0, 1) leaves undefined.
 # `mu` holds the two augmented means, exposed first. A risk within `tolerance`
 # of 0 or 1 is on that bound, and its cause is then the outcomes, not the
 # augmentation.

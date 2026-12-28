@@ -475,7 +475,7 @@ test_that("propensity registers no methods on a dose basis subclass", {
 })
 
 test_that("ipw() rejects an unsupported model with propensity's error class", {
-  # `ipw.default()` is the upward neighbour of the methods that move, and its
+  # `ipw.default()` is the upward neighbor of the methods that move, and its
   # only current coverage is a snapshot. Snapshots report as skips under
   # `--as-cran`, so the error class needs an ordinary assertion too.
   expect_error(

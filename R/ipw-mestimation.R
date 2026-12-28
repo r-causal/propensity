@@ -3704,8 +3704,12 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
   if (is.null(attempt)) {
     return(solve_directly())
   }
-  for (cnd in held$warnings) {
-    warning(cnd)
+  # An attempt no step resolves is refused, and what its steps raised goes
+  # with it.
+  if (!isTRUE(attempt$imprecise)) {
+    for (cnd in held$warnings) {
+      warning(cnd)
+    }
   }
   attempt
 }
@@ -3817,6 +3821,29 @@ ipw_summed_derivative <- function(psi, theta, j, step) {
   (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step)
 }
 
+# The derivatives of the equations at a step away from the point they were
+# solved at, or `NULL` where the equations cannot be evaluated there. The
+# equations can be evaluated at the root, and a step long enough to move the
+# parameters to where they cannot, such as where a conditional density is zero
+# or a variance is negative, only fails to resolve them. An error raised there
+# belongs to that step, not to the fit, and so does a warning from base R about
+# a value it could not compute, such as the square root of a negative variance. The reports the
+# equations themselves raise, such as an undefined contrast, are left to reach
+# the caller, since the equations raise each of them only once.
+ipw_at_step <- function(expr) {
+  tryCatch(
+    withCallingHandlers(
+      expr,
+      warning = function(cnd) {
+        if (!inherits(cnd, "propensity_warning")) {
+          rlang::cnd_muffle(cnd)
+        }
+      }
+    ),
+    error = function(cnd) NULL
+  )
+}
+
 # The derivatives the coordinates of `ipw_solve_balanced()` are built from,
 # taken at the initial values with the step deli takes, as
 # `ipw_summed_jacobian()` takes them.
@@ -3832,7 +3859,7 @@ ipw_summed_derivative <- function(psi, theta, j, step) {
 # direction undetermined. Such a column is taken again with the step deli
 # would take for a parameter of the size of its equation's terms, and then
 # with steps ten times as long, a hundred, and so on up to a hundred million
-# times that, until two neighbouring steps give columns that agree to within
+# times that, until two neighboring steps give columns that agree to within
 # `tolerance` of their largest entry and resolve the equation's own entry, and
 # the longer of the two, which carries less rounding, is used. The coordinates
 # need only be near the ones the derivatives define, since the estimates and
@@ -3851,11 +3878,13 @@ ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
   for (j in unresolved) {
     start <- max(step[[j]], 1e4 * .Machine$double.eps * terms[[j]])
     resolved <- function(column) {
-      all(is.finite(column)) && column[[j]] != 0
+      !is.null(column) && all(is.finite(column)) && column[[j]] != 0
     }
     previous <- NULL
     for (stretch in 10^(0:8)) {
-      column <- ipw_summed_derivative(psi, theta, j, stretch * start)
+      column <- ipw_at_step(
+        ipw_summed_derivative(psi, theta, j, stretch * start)
+      )
       if (
         !is.null(previous) &&
           resolved(previous) &&
@@ -3882,10 +3911,10 @@ ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
 # from them can be off in its leading digits with nothing in it to say so. The
 # variance is therefore rebuilt with steps ten times as long, then a hundred,
 # and so on up to a hundred million. Rounding shrinks as the step grows and the
-# curvature of the equations weighs more, so two neighbouring steps whose
-# standard errors agree to within half a percent have resolved the equations
-# to about that, and the longer of the two, which carries less rounding, is
-# used. In a healthy fit the pair is deli's own step and ten times it, and the
+# curvature of the equations weighs more, so two neighboring steps whose
+# standard errors agree to within half a percent are read as having resolved
+# the equations, and the longer of the two, which carries less rounding, is
+# used. The agreement is a check on the steps, not a bound on the error. In a healthy fit the pair is deli's own step and ten times it, and the
 # check costs one more set of derivatives. A ladder with no agreeing pair means
 # no step resolves the equations in double precision, and the fit is reported
 # as such rather than with standard errors that look like any others.
@@ -3981,7 +4010,7 @@ ipw_solve_variance <- function(
   # so a step of `h` along coordinate `j` moves the parameters by the
   # difference of two rounded points rather than by `2 h Tm[, j]`. A parameter
   # near 2e8 holds nothing finer than about 3e-8, and a step that moves it by
-  # less is dropped from it entirely, identically at neighbouring steps, so
+  # less is dropped from it entirely, identically at neighboring steps, so
   # that both read the equations as if it had not moved. The moves made are
   # known exactly, `Tm %*% taken` in the coordinates, and to first order the
   # derivatives along the moves meant are those along the moves made times
@@ -3993,12 +4022,27 @@ ipw_solve_variance <- function(
   # and nothing outside the equations can measure or undo it. A step counts
   # only where the drift of every compared standard error is at most
   # `dropped`, so that rounding is a perturbation of the differences rather
-  # than a share of them, which neighbouring steps can agree on.
+  # than a share of them, which neighboring steps can agree on.
+  #
+  # The equations were evaluated without error at the root, so an error they
+  # raise at a longer step, such as a conditional density that is zero at
+  # parameters moved that far, says only that the step does not resolve them
+  # (see `ipw_at_step()`).
   at_step <- function(stretch) {
     raw <- if (stretch == 1) {
       fit@bread
     } else {
-      -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) / fit@n_obs
+      ipw_at_step(
+        -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) / fit@n_obs
+      )
+    }
+    if (is.null(raw)) {
+      return(list(
+        bread = NULL,
+        asymptotic_variance = NULL,
+        se = NULL,
+        counts = FALSE
+      ))
     }
     shortfall <- vapply(
       seq_along(phi),

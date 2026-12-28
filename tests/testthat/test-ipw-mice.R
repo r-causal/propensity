@@ -9,7 +9,7 @@
 # What pooling needs from the table is a row per estimate, an `estimate` and a
 # `std.error` column, and a column naming the rows so that the same estimate
 # from different imputations is combined with itself rather than with its
-# neighbour. mice keys rows on `term` and, where a table has one, `contrast`,
+# neighbor. mice keys rows on `term` and, where a table has one, `contrast`,
 # both of which the tidier reports. A categorical exposure is where that matters:
 # its rows repeat the same three effect measures once per contrast, so `term`
 # alone would collapse six estimates into three groups of twice the imputations.

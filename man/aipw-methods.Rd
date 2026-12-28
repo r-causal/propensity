@@ -221,11 +221,27 @@ without weights, so its score equations do not involve the propensity score
 model's coefficients, and that block is the outcome model's own robust
 sandwich variance. With a canonical link (the identity link for a gaussian
 model, the logit link for a binomial or quasibinomial one), it equals the HC0
-estimator that \code{sandwich::vcovHC(outcome_mod, type = "HC0")} computes. With
+estimator that \code{sandwich::vcovHC(outcome_mod, type = "HC0")} computes, for
+every coefficient whose standard error is reported (see below). With
 another link the two differ: the block's bread is the derivative of the score
 equations, the observed information, where HC0 uses the expected information.
 Under every link, the block carries no uncertainty from the propensity score
 model; the augmented effects of the marginal reading do.
+
+A coefficient of either model whose variance cannot be computed reliably is
+reported with a missing standard error: its row and column of \code{vcov()} on
+that model are \code{NA}, and so are its standard error, test statistic, and
+interval in the conditional reading. This happens when a covariate is far
+from zero compared with its spread, such as one near 1e5 that varies by 1,
+and when the outcome never varies within an exposure group, which drives the
+outcome model's coefficients for that group toward infinity. A coefficient
+whose standard error collapses to zero keeps the value that was computed.
+In both cases \code{aipw()} warns with class
+\code{propensity_aipw_component_se_warning} and names the coefficients. The
+standard errors of the augmented effects are checked separately, as in
+\code{\link[=ipw]{ipw()}}: they are reported when two neighboring step sizes agree on them to
+within about half a percent, which is a check that the steps agree rather
+than a bound on the error.
 }
 
 \section{Trimming}{
@@ -269,9 +285,9 @@ as different samples or the same rows in a different order, error with class
 \code{propensity_aipw_rows_mismatch_error}. The usual cause is a missing outcome:
 the outcome model drops that row, and the propensity score model keeps it.
 Models that read a variable they share as two types, such as a number in one
-and a factor in the other, error with the same class. A covariate recoded one
-to one in one fit, such as one centered or relabeled, is read as the same
-covariate, as in \code{\link[=ipw]{ipw()}}. A propensity score
+and a factor in the other, error with the same class. A covariate that one
+fit recodes one to one, for example by centering or relabeling it, is read
+as the same covariate, as in \code{\link[=ipw]{ipw()}}. A propensity score
 model fit with an offset errors with class \code{propensity_ipw_offset_error}. An
 outcome model whose data can no longer be reached errors with class
 \code{propensity_ipw_data_error}. A \code{.data} whose rows are not the ones the models

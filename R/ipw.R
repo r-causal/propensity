@@ -1016,15 +1016,19 @@
 #' additive dose model is stacked at its penalized score instead, as described
 #' under **Continuous propensity score models**.
 #'
-#' Data far from zero beside its spread, such as an outcome measured in large
-#' units or a covariate near a million that varies by a few units, puts the
-#' stacked equations on very different scales, and M-estimation solves them on
-#' a balanced scale so that its standard errors are in the units of the data. Where
-#' double precision still cannot resolve the derivatives the sandwich is built
-#' from, it refuses with class `propensity_ipw_precision_error` rather than
-#' report standard errors wrong in their leading digits. Centering or rescaling
-#' such a covariate, and centering such an outcome or offset, before fitting
-#' both models leaves the weights unchanged and resolves the equations.
+#' Data far from zero compared with its spread, such as an outcome shifted far
+#' from zero or a covariate near a million that varies by a few units, puts the
+#' stacked equations on very different scales. M-estimation solves them on a
+#' balanced scale, so that its standard errors are in the units of the data,
+#' and computes the derivatives the sandwich is built from at several step
+#' sizes. It reports the standard errors when two neighboring step sizes agree
+#' on each of them to within about half a percent, which is a check that the
+#' steps agree rather than a bound on the error. When no two step sizes agree,
+#' it stops with an error of class `propensity_ipw_precision_error` instead of
+#' reporting standard errors that could be wrong in their leading digits.
+#' Centering or rescaling such a covariate, and centering such an outcome or
+#' offset, before fitting both models leaves the weights unchanged and resolves
+#' the equations.
 #'
 #' M-estimation standard errors for a categorical exposure allocate memory
 #' roughly linearly in the number of observations, on the order of 70 to 90
