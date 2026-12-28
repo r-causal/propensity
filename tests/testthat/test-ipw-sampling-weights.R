@@ -1071,6 +1071,44 @@ test_that("the sampling weights follow `.data` to the refusal of rows the outcom
   )
 })
 
+test_that("the refusal of rows the outcome dropped offers no linearization to sampled weights", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  dat$y[c(10, 60, 90)] <- NA
+  # A column of `.data`, so that the linearization below reads the case weights
+  # from its rows.
+  dat$w_fit <- dat$s
+  ps_mod <- ipw_sampling_ps(data = dat)
+
+  # Plain numbers equal to the balancing weights times the case weights record
+  # nothing about sampling weights, but they agree with the weights M-estimation
+  # rebuilds, which makes the case weights sampling weights. The linearization
+  # refuses such weights, so the refusal of the rows the outcome model dropped
+  # does not point to it.
+  dat$wts <- as.numeric(wt_ate(ps_mod, .sampling_weights = dat$s))
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, estimand = "ate"),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  expect_no_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "linearization",
+    fixed = TRUE
+  )
+  expect_error(
+    ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      estimand = "ate",
+      se_method = "linearization"
+    ),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
 test_that("the two readers of case weights from `.data` agree", {
   # M-estimation reads a propensity score model's case weights off the fit,
   # padded under `na.exclude` and restricted to the rows of `.data` the models
