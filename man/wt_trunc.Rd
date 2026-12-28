@@ -93,6 +93,19 @@ sensitive an analysis is to its bound rather than as the bound itself. An
 method leaves a missing weight missing.
 }
 
+\subsection{Censoring weights}{
+
+\code{\link[=wt_cens]{wt_cens()}} gives a censored unit a weight of exactly 0, and weights whose
+estimand names \code{"uncensored"}, such as \code{wt_ate() * wt_cens()}, carry those
+zeros. In such weights a zero is read as a censored unit: \code{"pctl"} and
+\code{"count"} read their bounds from the weights of the other units, and no
+method raises a zero to a \code{lower} bound. \code{"adaptive"} still counts every
+weight present, censored units included, since the censoring weights
+describe the whole sample rather than the uncensored part of it. A plain
+numeric vector records no estimand, so a zero in one is read as a weight
+like any other.
+}
+
 \subsection{One-sided by default}{
 
 Each method bounds only the upper tail unless \code{lower} is supplied, and

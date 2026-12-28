@@ -2602,76 +2602,41 @@ joint_numerator_data_fits <- function(dat, outcome_rhs = "a * e") {
   c(fits, list(num_a = num_a, num_e = num_e))
 }
 
-test_that("a component's numerator design is restricted to the rows .data keeps", {
+test_that("the joint route refuses component numerators over a frame the outcome model dropped rows of", {
   dat <- sim_joint_continuous_numerator_gap()
   fits <- joint_numerator_data_fits(dat, outcome_rhs = "a * e + w")
   kept <- !is.na(dat$w)
 
-  # Supplying the frame the fits were given and supplying the rows `ipw()`
-  # restricts it to are the same request, so they report the same thing. Each
-  # component's numerator design is one of the designs that restriction is for.
-  res_given <- muffle_coverage_warning(ipw(
-    fits$models,
-    fits$outcome_mod,
-    .data = dat
-  ))
-  res_kept <- muffle_coverage_warning(ipw(
-    fits$models,
-    fits$outcome_mod,
-    .data = dat[kept, ]
-  ))
-
-  expect_s3_class(res_given, "ipw")
-  expect_equal(
-    res_given$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-8
+  # The treatment and numerator models kept the rows the outcome model dropped.
+  # Solving their equations again over the rows with an outcome would estimate
+  # other models than the ones the weights came from, so supplying the frame
+  # the fits were given and supplying the rows the outcome model kept are both
+  # refused.
+  expect_error(
+    muffle_coverage_warning(ipw(fits$models, fits$outcome_mod, .data = dat)),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res_given$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-8
+  expect_error(
+    muffle_coverage_warning(ipw(
+      fits$models,
+      fits$outcome_mod,
+      .data = dat[kept, ]
+    )),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res_given$estimates$std.err)))
 })
 
-test_that("the stacked numerator blocks solve over the rows .data keeps", {
+test_that("the joint route refuses to solve the numerator blocks again over the rows .data keeps", {
   dat <- sim_joint_continuous_numerator_gap()
   fits <- joint_numerator_data_fits(dat, outcome_rhs = "a * e + w")
   kept <- !is.na(dat$w)
 
-  # Each component's numerator contributes a block that reads no parameter from
-  # anywhere else in the stack: the binary one is its own binomial score, which
-  # is exactly identified, and the dose's is its least-squares score together
-  # with the second moment of its residuals, whose root is the normal equations
-  # of the design the block carries followed by the mean square of the residuals
-  # those coefficients leave. Both roots are unique, so the rows each design
-  # carries are the rows its solved block is the fit over. The numerators
-  # arrived fit to the whole frame and the system reads them over the rows the
-  # outcome model kept, so what they solve to are the refits on those rows
-  # rather than the coefficients they came with. Both differ by more than the
-  # tolerance, which is what makes the pins say anything.
-  res <- muffle_coverage_warning(ipw(
-    fits$models,
-    fits$outcome_mod,
-    .data = dat
-  ))
+  # The numerators arrived fit to the whole frame. Their blocks solved over the
+  # rows the outcome model kept would be the refits on those rows, which differ
+  # from the coefficients the weights were built at, so the stacked system
+  # refuses rather than report the estimate of those other models.
   refit_a <- glm(a ~ vb, data = dat[kept, ], family = binomial())
   refit_e <- lm(e ~ vd, data = dat[kept, ])
-
-  theta <- coef(res$fit)
-  names_a <- paste0("stab_a_", names(coef(refit_a)))
-  names_e <- paste0("stab_e_", names(coef(refit_e)))
-
-  expect_true(all(c(names_a, names_e, "stab_e_sigma2") %in% names(theta)))
-  expect_equal(unname(theta[names_a]), unname(coef(refit_a)), tolerance = 1e-6)
-  expect_equal(unname(theta[names_e]), unname(coef(refit_e)), tolerance = 1e-6)
-  expect_equal(
-    unname(theta[["stab_e_sigma2"]]),
-    mean(residuals(refit_e)^2),
-    tolerance = 1e-6
-  )
-
   expect_false(isTRUE(all.equal(
     unname(coef(refit_a)),
     unname(coef(fits$num_a)),
@@ -2682,6 +2647,11 @@ test_that("the stacked numerator blocks solve over the rows .data keeps", {
     unname(coef(fits$num_e)),
     tolerance = 1e-6
   )))
+
+  expect_error(
+    muffle_coverage_warning(ipw(fits$models, fits$outcome_mod, .data = dat)),
+    class = "propensity_ipw_rows_mismatch_error"
+  )
 })
 
 # ---- a numerator covariate `.data` supplies as another type -----------------
@@ -2809,7 +2779,7 @@ sim_joint_continuous_grid_gap <- function(seed = 8811, n = 700) {
   dat
 }
 
-test_that("a dose component's integrated numerator survives the rows .data drops", {
+test_that("a dose component's integrated numerator over the rows .data drops reaches the fewer-rows refusal", {
   dat <- sim_joint_continuous_grid_gap()
   kept <- !is.na(dat$w)
   fits <- fit_joint_continuous(
@@ -2818,26 +2788,18 @@ test_that("a dose component's integrated numerator survives the rows .data drops
     numerator = "integrated"
   )
 
-  # The grid's upper end moves under the restriction, which is what makes the
-  # agreement below a statement about which rows the numerator was read over.
+  # The numerator is read over the fit's own rows, so nothing about it is
+  # refused, and the treatment models, fit to the rows the outcome model
+  # dropped, are what is refused, by either way of supplying the frame.
   expect_gt(max(dat$e), max(dat$e[kept]))
-
-  res <- ipw(fits$models, fits$outcome_mod, .data = dat)
-  res_kept <- ipw(fits$models, fits$outcome_mod, .data = dat[kept, ])
-
-  expect_s3_class(res, "ipw")
-  expect_equal(
-    res$estimates$estimate,
-    res_kept$estimates$estimate,
-    tolerance = 1e-10
+  expect_error(
+    ipw(fits$models, fits$outcome_mod, .data = dat),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_equal(
-    res$estimates$std.err,
-    res_kept$estimates$std.err,
-    tolerance = 1e-10
+  expect_error(
+    ipw(fits$models, fits$outcome_mod, .data = dat[kept, ]),
+    class = "propensity_ipw_rows_mismatch_error"
   )
-  expect_true(all(is.finite(res$estimates$std.err)))
-  expect_true(all(res$estimates$std.err > 0))
 })
 
 test_that("the dose numerator the joint route rebuilds is the one its weights carry", {

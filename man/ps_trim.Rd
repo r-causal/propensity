@@ -38,7 +38,10 @@ closed interval for a categorical matrix and is the repair; see
 \code{.pred_class} column, which a fitted tidymodels classification model
 returns when no prediction type is named, carries predicted levels rather
 than probabilities and is refused with an error of class
-\code{propensity_df_class_column_error}.}
+\code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trunc]{ps_trunc()}} already
+truncated are trimmed as the values they hold, and the result carries only
+the trim record, which replaces the truncation record; a record that the
+scores were calibrated is kept.}
 
 \item{method}{Trimming method. One of:
 \itemize{

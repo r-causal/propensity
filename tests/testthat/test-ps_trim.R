@@ -3769,3 +3769,22 @@ test_that("ps_trim() hands its own call to exposure-type detection", {
 
   expect_identical(seen$detection_call, quote(outer_caller()))
 })
+
+# Trimming scores that were already truncated --------------------------------
+
+# Truncated scores are trimmed as the values they hold. The result is a trim
+# and nothing else: the truncation record is replaced rather than carried
+# alongside, and no calibration is recorded for scores that were never
+# calibrated.
+test_that("ps_trim() trims truncated scores as the values they hold", {
+  withr::local_seed(43)
+  ps <- runif(50, 0.05, 0.95)
+  truncated <- ps_trunc(ps)
+
+  trimmed <- ps_trim(truncated, lower = 0.15)
+
+  expect_s3_class(trimmed, "ps_trim")
+  expect_false(is_ps_truncated(trimmed))
+  expect_null(ps_trim_meta(trimmed)$calibrated)
+  expect_identical(trimmed, ps_trim(as.numeric(truncated), lower = 0.15))
+})

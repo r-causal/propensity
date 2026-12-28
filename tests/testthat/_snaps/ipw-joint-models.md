@@ -61,3 +61,27 @@
       x The cell means and every contrast built from them are parameters of the stacked estimating equations, and the robust path solves no such system.
       i Use `se_method = "mestimation"` for a joint treatment model.
 
+# the joint refusal reads as it is written
+
+    Code
+      ipw(mods, outcome_mod)
+    Condition
+      Error in `ipw()`:
+      ! `wt_mod` and `outcome_mod` must be fit to the same rows.
+      x Both were fit to 300 observations, but "z" differs between them in 40 of those rows.
+      x "z" takes more than one value in `outcome_mod` on rows where it takes one value in `wt_mod`.
+      i The two fits must hold the same units in the same order, with each treatment coded so that each of its levels holds one value of its own in the outcome model. The usual causes are rows sorted differently or a different sample of the same size. Another is a treatment recoded in one fit, so that a level holds two values in the outcome model or labels stand for other levels in each fit.
+      i Fit both models to the same data frame, or supply as `.data` the data frame the outcome model was fit to.
+
+---
+
+    Code
+      ipw(mods, outcome_mod, .data = d)
+    Condition
+      Error in `ipw()`:
+      ! `wt_mod` and `outcome_mod` must be fit to the same rows.
+      x Both were fit to 300 observations, but "z" differs between them in 40 of those rows.
+      x "z" takes more than one value in `outcome_mod` on rows where it takes one value in `wt_mod`.
+      i The two fits must hold the same units in the same order, with each treatment coded so that each of its levels holds one value of its own in the outcome model. The usual causes are rows sorted differently or a different sample of the same size. Another is a treatment recoded in one fit, so that a level holds two values in the outcome model or labels stand for other levels in each fit.
+      i Refit `outcome_mod` on each treatment as `wt_mod` and `.data` code it.
+

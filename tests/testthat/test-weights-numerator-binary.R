@@ -187,11 +187,17 @@ test_that("censoring weights reach the binary numerator model route too", {
     stabilize = binary_numerator_model
   )
 
+  # The exposure is read as the censoring indicator, so a unit at 1 is censored
+  # and weighted zero, and the others keep the stabilized ATE weight.
   expect_identical(estimand(weights), "uncensored")
   expect_true(is_stabilized(weights))
   expect_equal(
     as.numeric(weights),
-    binary_unstabilized_wt() * binary_numerator_score(),
+    ifelse(
+      binary_numerator_dat$z == 1,
+      0,
+      binary_unstabilized_wt() * binary_numerator_score()
+    ),
     tolerance = 1e-12
   )
   expect_identical(numerator_model(weights), binary_numerator_model)
