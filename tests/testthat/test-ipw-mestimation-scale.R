@@ -258,6 +258,72 @@ test_that("M-estimation inference follows an outcome shifted far from zero, or s
   }
 })
 
+test_that("M-estimation inference follows an outcome shifted by up to 2e8", {
+  # The test above also passes for a fit that is refused at every shift. Up to
+  # 2e8 the longer steps resolve the equations, so the binary and continuous
+  # fits are reported, with no warning that the solve failed, and with the
+  # standard errors of the unshifted fit to within the agreement the steps are
+  # held to.
+  for (seed in c(1, 3, 5)) {
+    d <- scale_data(seed)
+    for (route in c("binary", "continuous")) {
+      r <- scale_shift_routes[[route]]
+      reference <- as.data.frame(r$fit(d)$estimates)
+      for (shift in c(1e8, 1.5e8, 2e8)) {
+        label <- paste0(route, ", seed ", seed, ", outcome plus ", shift)
+        dk <- d
+        dk[[r$outcome]] <- dk[[r$outcome]] + shift
+        attempt <- scale_attempt(r$fit, dk)
+        expect_false(inherits(attempt$out, "error"), label = label)
+        if (inherits(attempt$out, "error")) {
+          next
+        }
+        solver <- vapply(
+          attempt$warnings,
+          inherits,
+          logical(1),
+          "propensity_ipw_solver_warning"
+        )
+        expect_false(any(solver), label = label)
+        got <- as.data.frame(attempt$out$estimates)
+        expect_lt(
+          max(abs(got$std.err / reference$std.err - 1)),
+          5e-3,
+          label = label
+        )
+      }
+    }
+  }
+})
+
+test_that("an error the equations raise at a longer step is not the fit's error", {
+  # A continuous exposure with a covariate near 3e4 that varies by 1. The
+  # conditional density is positive at the fit, but at the longest steps the
+  # ladder takes it is zero, and the equations stop there. Such a step does
+  # not resolve the equations, so the fit is reported or refused for want of
+  # precision, and is never refused for a density the fit does not have.
+  check <- function(seed, shift) {
+    d <- scale_data(seed)
+    d$x <- d$x + shift
+    label <- paste0("seed ", seed, ", covariate plus ", shift)
+    attempt <- scale_attempt(scale_specs$continuous$fit, d)
+    for (cnd in attempt$warnings) {
+      expect_s3_class(cnd, "propensity_warning")
+    }
+    if (inherits(attempt$out, "error")) {
+      expect_s3_class(attempt$out, "propensity_ipw_precision_error")
+      expect_false(
+        inherits(attempt$out, "propensity_density_error"),
+        label = label
+      )
+    }
+  }
+  check(1, 3e4)
+  for (seed in 1:5) {
+    check(seed, 1e5)
+  }
+})
+
 test_that("the unsolved-equations warning names data far from zero as a cause", {
   d <- scale_data()
   d$y <- d$y + 1e14
