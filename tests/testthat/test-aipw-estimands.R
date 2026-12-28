@@ -231,6 +231,35 @@ test_that("an arm whose outcome never varies reports its collapsed standard erro
   expect_snapshot(writeLines(conditionMessage(component)))
 })
 
+test_that("a collapsed mean is reported as zero whichever side of zero its rounding falls", {
+  # The focal mean of the atu is fixed at 0, so its variance is zero up to
+  # rounding, and the order of the rows decides the sign of that rounding. In
+  # the rows' own order it comes out negative on some platforms and positive on
+  # others, and in these shuffles it comes out positive on some. The standard
+  # error is reported as exactly zero either way, and the row is named as one
+  # whose standard error carries no information.
+  dat <- aipw_bound_data("atu")
+  for (shuffle in c(0, 3, 5, 9, 10, 12)) {
+    rows <- if (shuffle == 0) {
+      seq_len(nrow(dat))
+    } else {
+      withr::with_seed(shuffle, sample(nrow(dat)))
+    }
+    atu <- aipw_bound_fit(dat[rows, ], "atu")
+    est <- atu$res$estimates
+    focal <- est$effect == "mean" & est$contrast == "0"
+    label <- paste("shuffle", shuffle)
+    expect_identical(est$std.err[focal], 0, label = label)
+    expect_true(all(est$std.err[!focal] > 1e-3, na.rm = TRUE), label = label)
+    degenerate <- aipw_raised(
+      atu$raised,
+      "propensity_ipw_degenerate_se_warning"
+    )
+    expect_s3_class(degenerate, "propensity_ipw_degenerate_se_warning")
+    expect_match(conditionMessage(degenerate), '"mean for 0"', fixed = TRUE)
+  }
+})
+
 test_that("every estimand is the stack written from deli's own functions", {
   skip_on_cran()
   fx <- aipw_estimands_fixture()

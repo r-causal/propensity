@@ -131,6 +131,83 @@ test_that("aipw() follows an outcome multiplied far past 1e9, or says it cannot"
   }
 })
 
+test_that("a small standard error that is resolved is not read as collapsed", {
+  # An outcome in units of 1e-12 gives standard errors near 1e-13. They are
+  # small, but the steps resolve them, and they are of the same size as the
+  # estimates beside them. They are reported as computed, with no warning
+  # that they carry no information.
+  dat <- aipw_sim_data()
+  ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = dat)
+  reference <- aipw(ps_mod, lm(y ~ z * (x1 + x2), data = dat))
+  dat$y_tiny <- dat$y * 1e-12
+  tiny <- expect_no_warning(
+    aipw(ps_mod, lm(y_tiny ~ z * (x1 + x2), data = dat))
+  )
+  expect_true(all(tiny$estimates$std.err > 0))
+  expect_lt(
+    max(abs(tiny$estimates$std.err / 1e-12 / reference$estimates$std.err - 1)),
+    1e-6
+  )
+
+  ipw_reference <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    {
+      dat$w <- wt_ate(ps_mod)
+      ipw(ps_mod, lm(y ~ z, data = dat, weights = w))
+    }
+  )
+  ipw_tiny <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    expect_no_warning(ipw(ps_mod, lm(y_tiny ~ z, data = dat, weights = w)))
+  )
+  expect_true(all(ipw_tiny$estimates$std.err > 0))
+  expect_lt(
+    max(abs(
+      ipw_tiny$estimates$std.err / 1e-12 / ipw_reference$estimates$std.err - 1
+    )),
+    1e-6
+  )
+})
+
+test_that("a standard error the degenerate report names is kept where the steps resolve it", {
+  # An outcome shifted far from zero reports standard errors below what the
+  # degenerate report reads as informative beside estimates near the shift.
+  # The steps still resolve them, so they are reported as computed rather
+  # than as zero, and they keep the values of the unshifted fit.
+  dat <- aipw_sim_data()
+  ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = dat)
+  reference <- aipw(ps_mod, lm(y ~ z * (x1 + x2), data = dat))$estimates
+  named <- 0
+  for (shift in c(1e9, 1e10, 1e11)) {
+    label <- paste("outcome shifted by", shift)
+    dat$y_far <- dat$y + shift
+    attempt <- aipw_scale_attempt(
+      aipw(ps_mod, lm(y_far ~ z * (x1 + x2), data = dat))
+    )
+    if (inherits(attempt$out, "error")) {
+      expect_s3_class(attempt$out, "propensity_error")
+      next
+    }
+    for (cnd in attempt$warnings) {
+      expect_s3_class(cnd, "propensity_warning")
+    }
+    raised <- function(class) {
+      any(vapply(attempt$warnings, inherits, logical(1), class))
+    }
+    if (
+      raised("propensity_ipw_solver_warning") ||
+        !raised("propensity_ipw_degenerate_se_warning")
+    ) {
+      next
+    }
+    named <- named + 1
+    std.err <- attempt$out$estimates$std.err
+    expect_true(all(std.err > 0), label = label)
+    expect_lt(max(abs(std.err / reference$std.err - 1)), 1e-4, label = label)
+  }
+  expect_gt(named, 0)
+})
+
 test_that("aipw() scales with the outcome on a trimmed sample", {
   fx <- aipw_scale_fixture()
   trimmed <- ps_trim(fitted(fx$ps_mod), lower = 0.2, upper = 0.8)
