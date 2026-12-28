@@ -3708,10 +3708,21 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   meat <- R_inv %*% fit@meat %*% t(R_inv)
   dimnames(bread) <- dims
   dimnames(meat) <- dims
-  asymptotic_variance <- ipw_settle_unresolved(
-    transform_variance(resolved$asymptotic_variance),
-    resolve
-  )
+  asymptotic_variance <- transform_variance(resolved$asymptotic_variance)
+
+  # The parameters the solve did not compare can have a variance of zero, which
+  # the product above leaves as rounding of either sign. Each one's rounding is
+  # measured against the terms its entry is summed from, before they cancel.
+  if (!is.null(resolve) && !is.null(asymptotic_variance)) {
+    rounding_scale <- diag(
+      abs(Tm) %*% abs(resolved$asymptotic_variance) %*% t(abs(Tm))
+    )
+    asymptotic_variance <- ipw_settle_unresolved(
+      asymptotic_variance,
+      others = setdiff(seq_len(p), resolve),
+      scale = rounding_scale
+    )$variance
+  }
 
   # The fit is handed on in the coordinates the equations were written in, so
   # that everything downstream reads it as it would a direct solve.
@@ -3838,38 +3849,40 @@ ipw_solve_variance <- function(
   NULL
 }
 
-# The variance of a solve that compared only the parameters in `resolve`, with
-# the diagonal of the others settled. Those parameters can have a variance of
-# zero, as a clustered stack's can, and the solve leaves such a variance as
-# rounding of either sign. The variance is read back from the coordinates it
-# was solved in as a product of matrices, so its rounding is relative to the
-# largest variance in the product rather than to its own size. A diagonal
-# entry negative by no more than `tolerance` times that largest variance is
-# stored as zero, so that the covariance of the propensity score model reads
-# as a covariance. One that is negative beyond that, or not finite, is not a
-# variance any step resolved, and its row and column are stored as missing
-# rather than as a number nothing supports. `NULL` in `resolve` compared every
-# parameter, and the variance is returned as it was.
+# Settle the variances of the parameters a solve did not compare, at the
+# positions `others`. Such a parameter can have a variance of zero, as one in a
+# clustered stack can, and reading the variance back from the coordinates it
+# was solved in leaves that zero as rounding of either sign. `scale` holds, for
+# every parameter, the size of the terms its diagonal entry is summed from
+# before they cancel, `diag(abs(T) %*% abs(V) %*% t(abs(T)))` for a variance
+# `V` read back through `T`, and its rounding is relative to that size. It does
+# not depend on the units of the parameter or of any other.
+#
+# An entry within `tolerance` times its scale of zero, of either sign, is
+# stored as zero, along with the rest of its row and column, so that the
+# matrix stays a covariance: a parameter with no variance has no covariance
+# with any other. An entry that is negative beyond that, or not finite, is not
+# a variance any step resolved. Its row and column are stored as missing rather
+# than as numbers nothing supports, and its position is returned in
+# `unsettled`. The compared parameters are left as they are.
 ipw_settle_unresolved <- function(
-  v,
-  resolve,
+  variance,
+  others,
+  scale,
   tolerance = 1e3 * .Machine$double.eps
 ) {
-  if (is.null(resolve) || is.null(v)) {
-    return(v)
-  }
+  v <- diag(variance)[others]
+  floor <- tolerance * abs(scale[others])
+  zero <- is.finite(v) & is.finite(floor) & abs(v) <= floor
+  unsettled <- others[!is.finite(v) | (!zero & v < 0)]
+  settled <- others[zero]
 
-  others <- setdiff(seq_len(nrow(v)), resolve)
-  d <- diag(v)
-  largest <- max(0, abs(d[is.finite(d)]))
-  settled <- d[others]
-  rounding <- is.finite(settled) & settled < 0 & -settled <= tolerance * largest
-  settled[rounding] <- 0
-  broken <- !is.finite(settled) | settled < 0
-  diag(v)[others[!broken]] <- settled[!broken]
-  v[others[broken], ] <- NA_real_
-  v[, others[broken]] <- NA_real_
-  v
+  variance[settled, ] <- 0
+  variance[, settled] <- 0
+  variance[unsettled, ] <- NA_real_
+  variance[, unsettled] <- NA_real_
+
+  list(variance = variance, unsettled = unsettled)
 }
 
 # The coordinates `ipw_solve_balanced()` solves in. Rows and columns are balanced
