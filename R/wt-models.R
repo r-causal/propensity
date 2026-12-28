@@ -1602,10 +1602,25 @@ wt_models_fitted_response <- function(model) {
   wt_models_unpadded(model, as.vector(stats::fitted(model)))
 }
 
-# Values the fit padded back to the length of its data, with the rows it
-# omitted taken out. Values of any other length are returned as they are, so
-# that a later check, and not an empty vector, reports the mismatch.
+# Takes the rows a fit omitted out of values padded to the length of its data,
+# as `na.exclude` pads them. An `lm()`, `glm()`, `gam()`, `rlm()`, or
+# `multinom()` fit records the rows it omitted and holds one residual for each
+# row it was fit to, so the padded length is read from the fit itself. The data
+# of a fit made with `model = FALSE` may have changed since the fit, and a frame
+# rebuilt from it would give another count. A mixed model's frame is stored in
+# the fit, so its omitted rows are read from there. Values of any other length
+# are returned unchanged, so that the mismatch is reported by the check that
+# compares the counts rather than hidden by an empty vector.
 wt_models_unpadded <- function(model, x) {
+  if (!isS4(model) && !is.null(model[["residuals"]])) {
+    omitted <- model[["na.action"]]
+    padded <- length(x) == NROW(model[["residuals"]]) + length(omitted)
+    if (is.null(omitted) || !padded) {
+      return(x)
+    }
+    return(x[-as.integer(omitted)])
+  }
+
   n_fit <- wt_models_n_rows(model)
   if (length(x) == n_fit) {
     return(x)

@@ -289,8 +289,8 @@
 
 * `augment()` now works with an outcome model fit under
   `na.action = na.exclude`. In 0.2.0, such a fit was refused with an error of
-  class `propensity_augment_alignment_error`. `augment()` returns the rows it
-  returns for the model fit under `na.omit`.
+  class `propensity_augment_alignment_error`. `augment()` returns the same rows
+  as for the model fit under `na.omit`.
 
 ## Documentation
 

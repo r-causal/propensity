@@ -553,9 +553,10 @@ with those weights as \code{.sampling_weights}, and fit every model with them.
 Case weights that are the same for every row change no coefficient. On a
 record with censoring models, \code{ipw()} sets them aside. On a record with no
 censoring models, \code{ipw()} is called on the treatment model, which reads its
-case weights as sampling weights. Outcome weights built from the record,
-such as \code{wt_ate(mods)}, then differ from the ones \code{ipw()} rebuilds, and are
-refused with an error of class \code{propensity_ipw_weights_mismatch_error}.
+case weights as sampling weights. If those case weights are the same for
+every row but not 1, outcome weights built from the record, such as
+\code{wt_ate(mods)}, differ from the ones \code{ipw()} rebuilds, and are refused with
+an error of class \code{propensity_ipw_weights_mismatch_error}.
 
 The outcome model must be fit to the uncensored units, in one of three
 ways: to the record's data with the outcome missing for the censored units,

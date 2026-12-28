@@ -947,9 +947,10 @@ check_ipw_censoring_exposure <- function(
 #' Case weights that are the same for every row change no coefficient. On a
 #' record with censoring models, `ipw()` sets them aside. On a record with no
 #' censoring models, `ipw()` is called on the treatment model, which reads its
-#' case weights as sampling weights. Outcome weights built from the record,
-#' such as `wt_ate(mods)`, then differ from the ones `ipw()` rebuilds, and are
-#' refused with an error of class `propensity_ipw_weights_mismatch_error`.
+#' case weights as sampling weights. If those case weights are the same for
+#' every row but not 1, outcome weights built from the record, such as
+#' `wt_ate(mods)`, differ from the ones `ipw()` rebuilds, and are refused with
+#' an error of class `propensity_ipw_weights_mismatch_error`.
 #'
 #' The outcome model must be fit to the uncensored units, in one of three
 #' ways: to the record's data with the outcome missing for the censored units,
