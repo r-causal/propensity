@@ -281,7 +281,7 @@ test_that("stabilized weights from the adaptive bound are capped per arm", {
 
 # ---- weights built from the result -------------------------------------------
 
-test_that("weights from adaptive scores are labelled as built from truncated scores", {
+test_that("weights from adaptive scores are labeled as built from truncated scores", {
   bounded <- ps_trunc(adaptive_ps, method = "adaptive")
 
   ate <- wt_ate(bounded, .exposure = adaptive_z, .focal_level = 1)

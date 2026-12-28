@@ -55,7 +55,7 @@ joint_wt_models_fixture <- function(dat) {
     d_marginal = lm(d ~ x1, data = dat),
     d2 = lm(d2 ~ d + x1, data = dat),
     # A model whose response is not the treatment it would be named for.
-    mislabelled = glm(e ~ a * x1, data = dat, family = binomial())
+    mislabeled = glm(e ~ a * x1, data = dat, family = binomial())
   )
 }
 
@@ -172,7 +172,7 @@ test_that("the component weights and treatment models are what the guardrails re
   expect_identical(responses(fx$mods$e), "e")
   expect_identical(responses(fx$mods$d), "d")
   expect_identical(responses(multinom_mods$g), "g")
-  expect_identical(responses(fx$mods$mislabelled), "e")
+  expect_identical(responses(fx$mods$mislabeled), "e")
 
   # Which models read the first treatment and which do not, which is the whole
   # of the factorization check.
@@ -1638,10 +1638,10 @@ test_that("joint_wt_models() refuses a model whose response is not its treatment
   # crossing of two treatments one of which nothing models, and the
   # factorization check above would then look for the wrong variable.
   expect_error(
-    joint_wt_models(a = fx$mods$mislabelled, e = fx$mods$e),
+    joint_wt_models(a = fx$mods$mislabeled, e = fx$mods$e),
     class = "propensity_wt_joint_response_error"
   )
   expect_propensity_error(
-    joint_wt_models(a = fx$mods$mislabelled, e = fx$mods$e)
+    joint_wt_models(a = fx$mods$mislabeled, e = fx$mods$e)
   )
 })

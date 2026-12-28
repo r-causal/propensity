@@ -169,7 +169,7 @@ test_that("the binary weights name the numerator model where the continuous ones
   )
 
   # A continuous set of weights prints the model's formula under its values,
-  # labelled by the argument the model arrived in. A binary set records the same
+  # labeled by the argument the model arrived in. A binary set records the same
   # model and names it the same way, since the reader's question is the same
   # one: which numerator are these weights divided by.
   printed <- capture.output(print(weights))

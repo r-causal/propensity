@@ -1025,8 +1025,11 @@
 #' on each of them to within about half a percent, which is a check that the
 #' steps agree rather than a bound on the error. When no two step sizes agree,
 #' it stops with an error of class `propensity_ipw_precision_error` instead of
-#' reporting standard errors that could be wrong in their leading digits.
-#' Centering or rescaling such a covariate, and centering such an outcome or
+#' reporting standard errors that could be wrong in their leading digits. A
+#' system that cannot be solved on the balanced scale, such as one whose
+#' equations leave a direction undetermined, is solved directly instead, and
+#' its standard errors are not compared between step sizes. Centering or
+#' rescaling a covariate far from zero, and centering such an outcome or
 #' offset, before fitting both models leaves the weights unchanged and resolves
 #' the equations.
 #'

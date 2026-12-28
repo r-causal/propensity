@@ -277,7 +277,7 @@ test_that("the categorical weights name the numerator model where the binary one
   skip_if_not_installed("nnet")
 
   # A binary set of weights prints the model's formula under its values,
-  # labelled by the argument the model arrived in. A categorical set records the
+  # labeled by the argument the model arrived in. A categorical set records the
   # same model and names it the same way, since the reader's question is the
   # same one: which numerator are these weights divided by.
   printed <- capture.output(print(categorical_modeled_wt()))

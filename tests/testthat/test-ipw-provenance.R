@@ -487,7 +487,7 @@ test_that("ipw() rejects an unsupported model with propensity's error class", {
 
 # ---- behavior that must survive the change of owner -------------------------
 
-test_that("an ipw result prints its labelled sections and model calls", {
+test_that("an ipw result prints its labeled sections and model calls", {
   # testthat 3e pins the output width but not the number of significant digits,
   # and `printCoefmat()` wraps the estimates table past the console width, which
   # splits the rows this test reads by position. The row labels name the effect
@@ -650,7 +650,7 @@ test_that("exponentiating an ipw result transforms only the estimate and bounds"
   ratio <- log_scale$term %in% c("log(rr)", "log(or)")
 
   # The mean rows are counterfactual risks rather than ratios, so they are
-  # neither exponentiated nor relabelled.
+  # neither exponentiated nor relabeled.
   expect_identical(exp_scale$term, c("mean", "mean", "rd", "rr", "or"))
   expect_equal(exp_scale$estimate[ratio], exp(log_scale$estimate[ratio]))
   expect_equal(exp_scale$conf.low[ratio], exp(log_scale$conf.low[ratio]))

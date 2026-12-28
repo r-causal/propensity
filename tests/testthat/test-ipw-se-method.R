@@ -3046,7 +3046,7 @@ test_that("omitting ps_link deprecates nothing on either path", {
 # The binary path has no focal level of its own: it codes the second sorted
 # exposure level as 1, and the estimand derivatives assume that coding. att
 # weights targeting the first sorted level are numerically identical to atu
-# weights targeting the second, so weights labelled att but built the other way
+# weights targeting the second, so weights labeled att but built the other way
 # round reach the linearization path and are corrected with the treated and
 # control roles mirrored, producing standard errors for an estimand nobody asked
 # for. The mestimation path rejects the same weights, but only through the

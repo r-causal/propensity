@@ -665,8 +665,8 @@ test_that("as.data.frame(exponentiate = TRUE) relabels ratios per contrast", {
     c("term", "contrast", "estimate", "std.error", "statistic", "p.value")
   )
 
-  # the ratio rows are relabelled while the contrast column is preserved, and
-  # the mean rows are neither exponentiated nor relabelled
+  # the ratio rows are relabeled while the contrast column is preserved, and
+  # the mean rows are neither exponentiated nor relabeled
   expect_equal(
     df$term,
     c(rep("mean", 3), rep(c("rd", "rr", "or"), times = 2))

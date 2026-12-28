@@ -13,7 +13,7 @@ skip_on_cran()
 # second surface that resembles it: the four counterfactual cell risks under the
 # effect label "mean", the simple effects keyed by the level the other treatment
 # is held at, and the interaction on each collapsible scale. Fourteen rows for a
-# binary outcome, nine for a continuous one, labelled identically. The
+# binary outcome, nine for a continuous one, labeled identically. The
 # expectations below are written out against those conventions rather than
 # imported from the joint-exposure file, which keeps this file readable on its
 # own and makes a divergence between the two routes show up as a disagreement
@@ -1635,7 +1635,7 @@ test_that("a joint treatment fit on the order its values imply is accepted", {
 # they do not, the weight-consistency preflight is the check that matters,
 # because it compares the weights the rebuilt column produces rather than the
 # names it produces them under.
-joint_models_relabelled_fits <- function(dat, ps_a) {
+joint_models_relabeled_fits <- function(dat, ps_a) {
   ps_e <- glm(e ~ a * x1 + x2, data = dat, family = binomial())
 
   wts <- withr::with_options(
@@ -1667,7 +1667,7 @@ test_that("a joint treatment model that relabels its response agrees with the fi
     data = dat,
     family = binomial()
   )
-  fits <- joint_models_relabelled_fits(dat, ps_a)
+  fits <- joint_models_relabeled_fits(dat, ps_a)
 
   # `.data` here is the frame every model was fit to. The labels the response
   # transform assigned are the ones the column's sorted values carry, so the
@@ -1698,7 +1698,7 @@ test_that("a joint treatment model that relabels its response the other way roun
     data = dat,
     family = binomial()
   )
-  fits <- joint_models_relabelled_fits(dat, ps_a)
+  fits <- joint_models_relabeled_fits(dat, ps_a)
 
   cnd <- tryCatch(
     ipw(fits$models, fits$outcome_mod, .data = dat),

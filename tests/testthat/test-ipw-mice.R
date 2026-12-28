@@ -655,7 +655,7 @@ test_that("pool_ipw() keys grouped binary results by effect and subgroup", {
   expect_identical(pooled$pooling$contrast, first$contrast)
   expect_identical(pooled$pooling$group, first$group)
 
-  # The pooled covariance is labelled the way every other surface labels these
+  # The pooled covariance is labeled the way every other surface labels these
   # rows: the measure, the contrast, and the subgroup together.
   labels <- paste(first$effect, first$contrast, first$group)
   expect_identical(
