@@ -61,6 +61,7 @@
   ps_link = NULL,
   conf_level = 0.95,
   se_method = c("mestimation", "linearization", "robust"),
+  .focal_level = NULL,
   effects = c("marginal", "conditional")
 )
 
@@ -334,7 +335,8 @@ records no covariance of either kind, so \code{\link[stats:vcov]{stats::vcov()}}
 the coefficients under a note saying the standard errors are not reported
 rather than beside the ones the outcome model computed for itself.}
 
-\item{.focal_level}{For the categorical (\code{multinom}) method with the \code{att}
+\item{.focal_level}{For the categorical (\code{multinom}) method, and the
+\code{wt_models} method on a record of a categorical treatment, with the \code{att}
 or \code{atu} estimand, the focal exposure level. If \code{NULL}, it is taken from
 the \code{focal_category} attribute of the weights in \code{outcome_mod}. An explicit
 value overrides the attribute.}
@@ -519,13 +521,26 @@ records the basis the model was fit with, so the rebuilt columns are the
 fitted ones.
 
 The \code{wt_models} method estimates causal effects from a \code{\link[=wt_models]{wt_models()}} record
-of a binary treatment and the censoring models of each follow-up interval,
-and an outcome model fit to the uncensored units with weights built from the
+of a treatment and the censoring models of each follow-up interval, and an
+outcome model fit to the uncensored units with weights built from the
 record, such as \code{wt_ate(mods)}. The treatment model, every censoring model,
 the outcome model, and the effects are estimated together in one stacked
 system, so the standard errors account for having estimated the censoring
 models as well as the treatment model. The estimand is reported as the
 treatment estimand followed by \code{"uncensored"}, such as \code{"ate, uncensored"}.
+
+The treatment may be binary, categorical, or continuous, and the result
+reports what the method for its treatment model reports: the \code{glm} method
+for a binary treatment, the \code{multinom} method for a categorical one, and the
+\code{lm} method for a continuous one. A categorical treatment's focal level for
+the \code{att} or \code{atu} estimand is read from the weights or given as
+\code{.focal_level}, which is refused with an error of class
+\code{propensity_focal_level_error} on a record of any other treatment. A
+continuous treatment's numerator, whether its marginal density, a numerator
+model, or \code{numerator = "integrated"}, is stacked as the \code{lm} method stacks
+it, and the \code{lm} method's refusals apply: \code{.by} is refused with an error of
+class \code{propensity_ipw_by_exposure_error}, and an estimand other than \code{"ate"}
+with an error of class \code{propensity_ipw_estimand_error}.
 
 The data and the sampling weights are read from the record. Supplying a
 \code{.data} other than the record's own is refused with an error of class
@@ -537,12 +552,9 @@ holds an \code{lme4::glmer()} treatment or censoring model is refused with the
 same class, since the stacked system has no score for its random effects.
 Refit such a model as a \code{\link[stats:glm]{stats::glm()}} with the cluster as a fixed effect,
 or with the cluster means of its covariates (a Mundlak model), or use a
-cluster bootstrap. A record of a categorical or continuous treatment is not
-yet supported, and is refused with an error of class
-\code{propensity_ipw_censoring_exposure_error}. A censoring model fit with an
-offset is refused with an error of class \code{propensity_ipw_offset_error},
-since the stacked system does not carry the offset into the censoring
-model's score. Every column the outcome model reads must be in the record's
+cluster bootstrap. A censoring model fit with an offset is refused with an
+error of class \code{propensity_ipw_offset_error}, since the stacked system does
+not carry the offset into the censoring model's score. Every column the outcome model reads must be in the record's
 data, or the call is refused with an error of class
 \code{propensity_columns_exist_error}.
 
@@ -1861,12 +1873,13 @@ from \code{\link[=wt_cens]{wt_cens()}}, such as \code{wt_ate(ps_mod) * wt_cens(c
 \code{"ate, uncensored"}. The outcome model is fit to the units that remained
 uncensored: either with the censored units dropped, as a missing outcome
 drops them, or with every unit kept and the censored units at weight 0. Both
-give the same result. \code{ipw()} reads such weights for a binary or a
-categorical exposure, under M-estimation or as the robust diagnostic, and
-reports the label \code{"<estimand>, uncensored"}. Weights for a continuous
-exposure are refused with an error of class
-\code{propensity_ipw_censoring_exposure_error}, and the linearization with an
-error of class \code{propensity_ipw_se_method_unavailable_error}.
+give the same result. \code{ipw()} reads such weights for a binary, a
+categorical, or a continuous exposure under M-estimation, and for a binary
+exposure as the robust diagnostic as well, and reports the label
+\code{"<estimand>, uncensored"}. The linearization is refused with an error of
+class \code{propensity_ipw_se_method_unavailable_error}, and such weights for the
+joint treatment of a \code{\link[=joint_wt_models]{joint_wt_models()}} container with an error of class
+\code{propensity_ipw_censoring_exposure_error}.
 
 The counterfactual means are averaged over every unit the propensity score
 model was fit to, censored units included, since the target population is

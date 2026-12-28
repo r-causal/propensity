@@ -1484,12 +1484,13 @@
 #' `"ate, uncensored"`. The outcome model is fit to the units that remained
 #' uncensored: either with the censored units dropped, as a missing outcome
 #' drops them, or with every unit kept and the censored units at weight 0. Both
-#' give the same result. `ipw()` reads such weights for a binary or a
-#' categorical exposure, under M-estimation or as the robust diagnostic, and
-#' reports the label `"<estimand>, uncensored"`. Weights for a continuous
-#' exposure are refused with an error of class
-#' `propensity_ipw_censoring_exposure_error`, and the linearization with an
-#' error of class `propensity_ipw_se_method_unavailable_error`.
+#' give the same result. `ipw()` reads such weights for a binary, a
+#' categorical, or a continuous exposure under M-estimation, and for a binary
+#' exposure as the robust diagnostic as well, and reports the label
+#' `"<estimand>, uncensored"`. The linearization is refused with an error of
+#' class `propensity_ipw_se_method_unavailable_error`, and such weights for the
+#' joint treatment of a [joint_wt_models()] container with an error of class
+#' `propensity_ipw_censoring_exposure_error`.
 #'
 #' The counterfactual means are averaged over every unit the propensity score
 #' model was fit to, censored units included, since the target population is
@@ -2550,6 +2551,12 @@ ipw.glm <- function(
 # the same request for every fit but one: an exposure entering the outcome
 # model through several columns records the conditional reading whichever way
 # it was asked for, and only the unnamed request is announced.
+#
+# `record` is a `wt_models()` record whose treatment model is `wt_mod`, or
+# `NULL`. With one, the censoring models it holds are stacked with the rest,
+# and `.data` is the record's own. Without one, weights labeled
+# "<estimand>, uncensored" are read with their censoring factor treated as
+# known.
 ipw_continuous_estimate <- function(
   wt_mod,
   outcome_mod,
@@ -2559,6 +2566,7 @@ ipw_continuous_estimate <- function(
   conf_level = 0.95,
   se_method = "mestimation",
   effects = NULL,
+  record = NULL,
   call = rlang::caller_env()
 ) {
   # Before the class guard below, which reports a matrix-response fit as the
@@ -2601,7 +2609,18 @@ ipw_continuous_estimate <- function(
   # modified propensity score is detected before any estimand parsing.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts, call = call)
-  check_ipw_censoring_exposure(wts, "continuous", call = call)
+  censoring <- if (is.null(record)) {
+    ipw_censoring_route(
+      wts,
+      wt_mod,
+      outcome_mod,
+      .data = .data,
+      se_method = se_method,
+      call = call
+    )
+  } else {
+    ipw_wt_models_route(record)
+  }
   check_ipw_stabilizer_coverage(wts, outcome_mod, call = call)
   check_ipw_outcome_convergence(outcome_mod, wts, call = call)
 
@@ -2611,8 +2630,13 @@ ipw_continuous_estimate <- function(
     .data = .data,
     estimand = estimand,
     ps_model = ps_model,
+    censoring = censoring,
     call = call
   )
+  if (!is.null(record)) {
+    spec <- ipw_wt_models_spec(spec, record, call = call)
+    check_ipw_censoring_separation(spec, call = call)
+  }
 
   # The readings the result declares and the one it records, settled before
   # anything is solved so that a request for a reading the fit does not have is
@@ -2636,8 +2660,8 @@ ipw_continuous_estimate <- function(
   # A dose-basis fit declares the one reading it has, so the result class
   # refuses the other wherever it is asked for and this package adds no methods
   # of its own to carry that refusal.
-  new_ipw(
-    estimand = spec$estimand,
+  result <- new_ipw(
+    estimand = if (is.null(censoring)) spec$estimand else spec$estimand_label,
     wt_mod = components$wt_mod,
     outcome_mod = components$outcome_mod,
     estimates = fit$estimates,
@@ -2646,6 +2670,16 @@ ipw_continuous_estimate <- function(
     effects = effects,
     readings = readings
   )
+  result <- ipw_censoring_result(
+    result,
+    censoring,
+    spec$censoring$kept,
+    call = call
+  )
+  if (!is.null(record)) {
+    result$censoring_mods <- ipw_censoring_models(record, fit$censoring_vcov)
+  }
+  result
 }
 
 # The exposure a fitted propensity score model implies is read off its family:

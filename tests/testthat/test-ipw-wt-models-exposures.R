@@ -938,7 +938,7 @@ test_that("a continuous treatment agrees with WeightIt's censoring weights", {
     expect_equal(
       result$estimates$std.err,
       unname(sqrt(stats::vcov(fit)["dose", "dose"])),
-      tolerance = 1e-4
+      tolerance = 1e-6
     )
   }
 })

@@ -137,6 +137,7 @@ ipw.joint_wt_models <- function(
   # container names, which nothing downstream would otherwise notice.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
+  check_ipw_censoring_exposure(wts, "joint")
   check_ipw_joint_models_weights(wts)
   check_ipw_stabilizer_coverage(wts, outcome_mod)
 

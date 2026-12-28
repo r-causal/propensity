@@ -195,15 +195,16 @@
   sampling-weighted weights.
 
 * `ipw()` accepts weights labeled `"<estimand>, uncensored"`, such as
-  `wt_ate(ps) * wt_cens(cm)`, for a binary or a categorical exposure, with
-  `se_method = "mestimation"` or `"robust"`. It stacks the treatment model as
-  before and reads the censoring factor from the censoring record, treating it
-  as known, and says so once per call with a warning
-  (`propensity_ipw_censoring_known_warning`). `estimand` may be given bare,
-  `"ate"`, or as the full label, and the result is labeled with the full
-  label. `se_method = "linearization"` is refused
-  (`propensity_ipw_se_method_unavailable_error`), as are such weights for a
-  continuous exposure (`propensity_ipw_censoring_exposure_error`).
+  `wt_ate(ps) * wt_cens(cm)`, for a binary, a categorical, or a continuous
+  exposure, with `se_method = "mestimation"`, and for a binary exposure with
+  `"robust"` as well. It stacks the treatment model as before and reads the
+  censoring factor from the censoring record, treating it as known, and says
+  so once per call with a warning (`propensity_ipw_censoring_known_warning`).
+  `estimand` may be given bare, `"ate"`, or as the full label, and the result
+  is labeled with the full label. `se_method = "linearization"` is refused
+  (`propensity_ipw_se_method_unavailable_error`), as are such weights for the
+  joint treatment of a `joint_wt_models()` container
+  (`propensity_ipw_censoring_exposure_error`).
 
 * On this route, the outcome model may be fit to every unit, with censored
   units at weight 0, or to the uncensored units alone, in which case `.data`
@@ -226,8 +227,9 @@
   the treatment weights are, so `wt_ate(ps) * wt_cens(ps_trunc(cs))` is not
   marked truncated, and its record names the truncation.
 
-* `ipw()` gains a method for a `wt_models()` record of a binary treatment and
-  the censoring models of one or more follow-up intervals. It estimates the
+* `ipw()` gains a method for a `wt_models()` record of a binary, a
+  categorical, or a continuous treatment and the censoring models of one or
+  more follow-up intervals. It estimates the
   treatment model, every censoring model, the outcome model, and the effects
   in one stacked system, so the standard errors account for having estimated
   the censoring models as well. The data and the sampling weights are read
@@ -237,13 +239,16 @@
   The result is labeled `"<estimand>, uncensored"`, holds each censoring
   model with its block of the covariance in `censoring_mods`, and reports
   `n_units` and `n_censored` in `glance()`. A record with no censoring models
-  gives the result of `ipw()` on its treatment model.
+  gives the result of `ipw()` on its treatment model. A categorical
+  treatment's focal level may be given as `.focal_level`, and a continuous
+  treatment's numerator, whether its marginal density, a numerator model, or
+  `numerator = "integrated"`, is stacked as it is without censoring.
 
 * On a `wt_models()` record, `ipw()` refuses `se_method = "linearization"`
   and `"robust"`, and a record holding an `lme4::glmer()` model
   (`propensity_ipw_se_method_unavailable_error`); a `.data` other than the
-  record's (`propensity_ipw_data_error`); a categorical or continuous
-  treatment, for now (`propensity_ipw_censoring_exposure_error`); outcome
+  record's (`propensity_ipw_data_error`); `.focal_level` on a record of a
+  binary or a continuous treatment (`propensity_focal_level_error`); outcome
   weights other than the ones built from the record
   (`propensity_ipw_weights_mismatch_error`); a censoring model fit with an
   offset (`propensity_ipw_offset_error`); a model fit with case weights that

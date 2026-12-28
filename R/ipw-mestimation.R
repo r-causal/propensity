@@ -1097,6 +1097,7 @@ ipw_extract_ps_design <- function(
       .data,
       exposure_name = exposure_name,
       exposure_type = exposure_type,
+      counterfactual = counterfactual,
       check_exposure_levels = check_exposure_levels,
       ps_design = ps_design,
       numerator_mod = numerator_mod,
@@ -2946,6 +2947,7 @@ ipw_spec_continuous <- function(
   estimand = NULL,
   stacked = TRUE,
   ps_model = NULL,
+  censoring = NULL,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, c("glm", "lm"))
@@ -3037,7 +3039,14 @@ ipw_spec_continuous <- function(
     ps_X = ps_model$design,
     numerator_mod = numerator_mod,
     integrated = integrated,
-    outcome_rows = if (stacked) "refuse" else "ignore",
+    outcome_rows = if (!is.null(censoring)) {
+      "uncensored"
+    } else if (stacked) {
+      "refuse"
+    } else {
+      "ignore"
+    },
+    censoring = censoring,
     call = call
   )
   exposure <- as.double(extracted$exposure)
@@ -3117,12 +3126,20 @@ ipw_spec_continuous <- function(
   # that on this path too. The restriction below says the estimand asked for is
   # not available here, which of a value that is not an estimand anywhere read
   # as though it were one and merely unsupported for this exposure type.
-  check_estimand_known(estimand, from_weights = FALSE, call = call)
+  #
+  # Weights with a censoring factor may be asked for by their whole label, such
+  # as `"ate, uncensored"`, so it is the treatment part of the label that is
+  # checked here.
+  requested <- estimand
+  if (!is.null(censoring) && is.character(estimand) && length(estimand) == 1L) {
+    requested <- split_censoring_estimand(estimand)$treatment
+  }
+  check_estimand_known(requested, from_weights = FALSE, call = call)
 
   # A continuous exposure supports only the ate estimand. This guard fires before
   # check_estimand() so an unsupported request errors with its own class rather
   # than as an estimand-versus-weights mismatch.
-  if (!is.null(estimand) && !identical(estimand, "ate")) {
+  if (!is.null(requested) && !identical(requested, "ate")) {
     abort(
       c(
         "{.fun ipw} only supports the {.val ate} estimand for a continuous \\
@@ -3135,7 +3152,12 @@ ipw_spec_continuous <- function(
       call = call
     )
   }
-  estimand <- check_estimand(wts, estimand, call = call)
+  estimand <- check_estimand(
+    wts,
+    estimand,
+    call = call,
+    censoring = !is.null(censoring)
+  )
 
   # Marginal structural model term detection. Every term of the outcome model
   # that reads the exposure must read the exposure and nothing else. What such a
@@ -3176,7 +3198,7 @@ ipw_spec_continuous <- function(
     out_link <- outcome_mod$family$link
   }
 
-  ipw_spec_rows_check(
+  spec <- ipw_spec_rows_check(
     list(
       exposure_type = "continuous",
       estimand = estimand,
@@ -3233,6 +3255,7 @@ ipw_spec_continuous <- function(
     ),
     extracted
   )
+  ipw_censoring_spec(spec, extracted, censoring, outcome, wts)
 }
 
 # The rows a single-treatment continuous fit reports, which is one per exposure

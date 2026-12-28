@@ -368,12 +368,17 @@ check_ipw_censored_weights <- function(
 # the marginal means predict over all of them, and the outcome has to be known
 # for every uncensored unit. Each is refused here rather than left to
 # `model.frame()`, which would drop the row.
+#
+# `counterfactual` is as for `ipw_extract_ps_design()`: a continuous exposure
+# rebuilds no outcome design at other exposure values, so the check that each
+# value rebuilds one is not made for it.
 ipw_extract_censored_design <- function(
   ps_mod,
   outcome_mod,
   .data,
   exposure_name,
   exposure_type,
+  counterfactual = TRUE,
   check_exposure_levels = FALSE,
   ps_design = TRUE,
   numerator_mod = NULL,
@@ -437,14 +442,16 @@ ipw_extract_censored_design <- function(
   if (check_exposure_levels) {
     check_ipw_exposure_levels(exposure, ps_mod, exposure_name, call = call)
   }
-  check_ipw_exposure_rebuild(
-    outcome_mod,
-    exposure_name,
-    exposure,
-    data_n,
-    rebuilt = TRUE,
-    call = call
-  )
+  if (counterfactual) {
+    check_ipw_exposure_rebuild(
+      outcome_mod,
+      exposure_name,
+      exposure,
+      data_n,
+      rebuilt = TRUE,
+      call = call
+    )
+  }
 
   outcome_frame <- stats::model.frame(outcome_mod)
   outcome <- fmla_eval_left(outcome_mod, data_n)
@@ -885,8 +892,8 @@ ipw_censoring_result <- function(
   result
 }
 
-# The refusal of censoring weights on an exposure type this route does not
-# read yet.
+# The refusal of censoring weights on an exposure type no censoring route reads
+# yet: the joint treatment of a `joint_wt_models()` container.
 check_ipw_censoring_exposure <- function(
   wts,
   exposure_type,
@@ -901,8 +908,8 @@ check_ipw_censoring_exposure <- function(
     c(
       "{.fun ipw} does not yet support weights labeled {.val {label}} for a \\
       {exposure_type} exposure.",
-      i = "Weights with a censoring factor are read for a binary or a \\
-      categorical exposure."
+      i = "Weights with a censoring factor are read for a binary, a \\
+      categorical, or a continuous exposure."
     ),
     error_class = "propensity_ipw_censoring_exposure_error",
     call = call
@@ -913,13 +920,26 @@ check_ipw_censoring_exposure <- function(
 
 #' @description
 #' The `wt_models` method estimates causal effects from a [wt_models()] record
-#' of a binary treatment and the censoring models of each follow-up interval,
-#' and an outcome model fit to the uncensored units with weights built from the
+#' of a treatment and the censoring models of each follow-up interval, and an
+#' outcome model fit to the uncensored units with weights built from the
 #' record, such as `wt_ate(mods)`. The treatment model, every censoring model,
 #' the outcome model, and the effects are estimated together in one stacked
 #' system, so the standard errors account for having estimated the censoring
 #' models as well as the treatment model. The estimand is reported as the
 #' treatment estimand followed by `"uncensored"`, such as `"ate, uncensored"`.
+#'
+#' The treatment may be binary, categorical, or continuous, and the result
+#' reports what the method for its treatment model reports: the `glm` method
+#' for a binary treatment, the `multinom` method for a categorical one, and the
+#' `lm` method for a continuous one. A categorical treatment's focal level for
+#' the `att` or `atu` estimand is read from the weights or given as
+#' `.focal_level`, which is refused with an error of class
+#' `propensity_focal_level_error` on a record of any other treatment. A
+#' continuous treatment's numerator, whether its marginal density, a numerator
+#' model, or `numerator = "integrated"`, is stacked as the `lm` method stacks
+#' it, and the `lm` method's refusals apply: `.by` is refused with an error of
+#' class `propensity_ipw_by_exposure_error`, and an estimand other than `"ate"`
+#' with an error of class `propensity_ipw_estimand_error`.
 #'
 #' The data and the sampling weights are read from the record. Supplying a
 #' `.data` other than the record's own is refused with an error of class
@@ -931,12 +951,9 @@ check_ipw_censoring_exposure <- function(
 #' same class, since the stacked system has no score for its random effects.
 #' Refit such a model as a [stats::glm()] with the cluster as a fixed effect,
 #' or with the cluster means of its covariates (a Mundlak model), or use a
-#' cluster bootstrap. A record of a categorical or continuous treatment is not
-#' yet supported, and is refused with an error of class
-#' `propensity_ipw_censoring_exposure_error`. A censoring model fit with an
-#' offset is refused with an error of class `propensity_ipw_offset_error`,
-#' since the stacked system does not carry the offset into the censoring
-#' model's score. Every column the outcome model reads must be in the record's
+#' cluster bootstrap. A censoring model fit with an offset is refused with an
+#' error of class `propensity_ipw_offset_error`, since the stacked system does
+#' not carry the offset into the censoring model's score. Every column the outcome model reads must be in the record's
 #' data, or the call is refused with an error of class
 #' `propensity_columns_exist_error`.
 #'
@@ -997,11 +1014,17 @@ ipw.wt_models <- function(
   ps_link = NULL,
   conf_level = 0.95,
   se_method = c("mestimation", "linearization", "robust"),
+  .focal_level = NULL,
   effects = c("marginal", "conditional")
 ) {
   rlang::check_dots_empty()
   .by <- rlang::enquo(.by)
   se_method <- rlang::arg_match(se_method)
+  # Read before `arg_match()` resolves the default, as `ipw.lm()` reads it: a
+  # continuous treatment entering the outcome model through several columns
+  # records the conditional reading, and announces it only when no reading was
+  # named.
+  effects_named <- !missing(effects) && length(effects) == 1L
   effects <- rlang::arg_match(effects)
   assert_class(outcome_mod, c("glm", "lm"))
 
@@ -1010,11 +1033,29 @@ ipw.wt_models <- function(
   check_ipw_wt_models_mixed(wt_mod)
   check_ipw_wt_models_offset(wt_mod)
   check_ipw_wt_models_unweighted(wt_mod)
-  check_ipw_wt_models_treatment(wt_mod)
+  check_ipw_wt_models_focal_level(wt_mod, .focal_level)
   check_ipw_wt_models_columns(wt_mod, outcome_mod)
 
   treatment <- wt_mod$treatment
+  type <- wt_mod$treatment_type
   if (length(wt_mod$censoring) == 0) {
+    # The readings are passed on as they were named, so that a method reading
+    # whether one was named reads the same answer.
+    readings <- if (effects_named) effects else c("marginal", "conditional")
+    if (identical(type, "categorical")) {
+      return(ipw(
+        treatment,
+        outcome_mod,
+        .data = wt_mod$data,
+        .by = !!.by,
+        estimand = estimand,
+        ps_link = ps_link,
+        conf_level = conf_level,
+        se_method = se_method,
+        .focal_level = .focal_level,
+        effects = readings
+      ))
+    }
     return(ipw(
       treatment,
       outcome_mod,
@@ -1024,43 +1065,80 @@ ipw.wt_models <- function(
       ps_link = ps_link,
       conf_level = conf_level,
       se_method = se_method,
-      effects = effects
+      effects = readings
     ))
   }
 
-  # The guards `ipw.glm()` runs on a binary treatment model and on the weights
-  # that fit the outcome model, in the same order.
-  check_ipw_model_family(treatment)
-  check_ipw_ps_convergence(treatment)
-  if (!is.null(ps_link)) {
-    lifecycle::deprecate_warn(
-      "0.2.0",
-      "ipw(ps_link)",
-      details = "The link is always read from `wt_mod`, so `ps_link` can be \\
-      dropped."
-    )
+  if (identical(type, "continuous")) {
+    check_ipw_by_exposure(.by)
+    return(ipw_continuous_estimate(
+      treatment,
+      outcome_mod,
+      .data = wt_mod$data,
+      estimand = estimand,
+      ps_link = ps_link,
+      conf_level = conf_level,
+      se_method = se_method,
+      effects = if (effects_named) effects,
+      record = wt_mod
+    ))
   }
-  wts <- extract_weights(outcome_mod)
-  check_ipw_weights(wts)
-  check_ipw_binary_focal(
-    wts,
-    treatment,
-    .data = wt_mod$data,
-    estimand = estimand
-  )
-  check_ipw_stabilizer_coverage(wts, outcome_mod)
-  check_ipw_outcome_convergence(outcome_mod, wts)
 
   censoring <- ipw_wt_models_route(wt_mod)
-  spec <- ipw_spec_binary(
-    treatment,
-    outcome_mod,
-    .data = wt_mod$data,
-    estimand = estimand,
-    ps_link = ps_link,
-    .by = .by,
-    censoring = censoring
-  )
+  if (identical(type, "binary")) {
+    # The guards `ipw.glm()` runs on a binary treatment model and on the
+    # weights that fit the outcome model, in the same order.
+    check_ipw_model_family(treatment)
+    check_ipw_ps_convergence(treatment)
+    if (!is.null(ps_link)) {
+      lifecycle::deprecate_warn(
+        "0.2.0",
+        "ipw(ps_link)",
+        details = "The link is always read from `wt_mod`, so `ps_link` can \\
+        be dropped."
+      )
+    }
+    wts <- extract_weights(outcome_mod)
+    check_ipw_weights(wts)
+    check_ipw_binary_focal(
+      wts,
+      treatment,
+      .data = wt_mod$data,
+      estimand = estimand
+    )
+    check_ipw_stabilizer_coverage(wts, outcome_mod)
+    check_ipw_outcome_convergence(outcome_mod, wts)
+
+    spec <- ipw_spec_binary(
+      treatment,
+      outcome_mod,
+      .data = wt_mod$data,
+      estimand = estimand,
+      ps_link = ps_link,
+      .by = .by,
+      censoring = censoring
+    )
+  } else {
+    # The guards `ipw.multinom()` runs on a categorical treatment model and on
+    # the weights that fit the outcome model, in the same order.
+    check_ipw_ps_link_absent(ps_link, "multinomial")
+    check_multinom_response(treatment, arg = "wt_mod")
+    check_ipw_multinom_levels(treatment)
+    wts <- extract_weights(outcome_mod)
+    check_ipw_weights(wts)
+    check_ipw_stabilizer_coverage(wts, outcome_mod)
+    check_ipw_outcome_convergence(outcome_mod, wts)
+
+    spec <- ipw_spec_categorical(
+      treatment,
+      outcome_mod,
+      .data = wt_mod$data,
+      estimand = estimand,
+      .focal_level = .focal_level,
+      .by = .by,
+      censoring = censoring
+    )
+  }
   spec <- ipw_wt_models_spec(spec, wt_mod)
   check_ipw_censoring_separation(spec)
 
@@ -1244,20 +1322,33 @@ check_ipw_wt_models_unweighted <- function(x, call = rlang::caller_env()) {
   )
 }
 
-check_ipw_wt_models_treatment <- function(x, call = rlang::caller_env()) {
-  type <- x$treatment_type
-  if (identical(type, "binary")) {
+# `.focal_level` names a level of a categorical treatment. A binary treatment's
+# focal level is read from the weights, and a continuous one has none.
+check_ipw_wt_models_focal_level <- function(
+  x,
+  .focal_level,
+  call = rlang::caller_env()
+) {
+  if (is.null(.focal_level) || identical(x$treatment_type, "categorical")) {
     return(invisible(TRUE))
   }
 
+  type <- x$treatment_type
   abort(
     c(
-      "{.fun ipw} does not yet support a {.cls wt_models} record of a {type} \\
-      treatment.",
-      i = "A record of a binary treatment is stacked with its censoring \\
-      models."
+      "{.arg .focal_level} applies only to a {.cls wt_models} record of a \\
+      categorical treatment.",
+      x = "The record holds a model of a {type} treatment.",
+      i = if (identical(type, "binary")) {
+        "The focal level of a binary treatment is read from the weights the \\
+        outcome model was fit with. Build them with {.arg .focal_level}, such \\
+        as {.code wt_att(mods, .focal_level = 1)}, and leave it out here."
+      } else {
+        "A continuous treatment has no focal level. Leave {.arg .focal_level} \\
+        out."
+      }
     ),
-    error_class = "propensity_ipw_censoring_exposure_error",
+    error_class = "propensity_focal_level_error",
     call = call
   )
 }
@@ -1315,7 +1406,7 @@ ipw_wt_models_route <- function(x) {
   )
 }
 
-# The spec of a binary treatment on the censoring route, with the record's
+# The spec of a treatment on the censoring route, with the record's
 # sampling weights and one block per censoring model: the design rebuilt from
 # the record's data over the units at risk in its interval, the indicator it
 # was fit to, its link and coefficients, and which units are at risk. A
@@ -1332,7 +1423,7 @@ ipw_wt_models_spec <- function(spec, x, call = rlang::caller_env()) {
     )
   }
 
-  # The sampling weights are the record's own. `ipw_spec_binary()` reads a
+  # The sampling weights are the record's own. The spec builders read a
   # treatment model's case weights as sampling weights, so on a record without
   # them, where the treatment model's case weights can only be the same for
   # every row, those are set aside.

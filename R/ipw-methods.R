@@ -22,7 +22,8 @@
 #' matrix response records no levels at all, since [nnet::multinom()] reads a
 #' matrix as counts; refit it with the exposure factor on the left-hand side.
 #'
-#' @param .focal_level For the categorical (`multinom`) method with the `att`
+#' @param .focal_level For the categorical (`multinom`) method, and the
+#'   `wt_models` method on a record of a categorical treatment, with the `att`
 #'   or `atu` estimand, the focal exposure level. If `NULL`, it is taken from
 #'   the `focal_category` attribute of the weights in `outcome_mod`. An explicit
 #'   value overrides the attribute.
