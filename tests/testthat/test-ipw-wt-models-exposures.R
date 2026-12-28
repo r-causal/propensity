@@ -136,6 +136,9 @@ ix_risk_sets <- function(d) {
 }
 
 ix_censored <- function(k, d = ix_data) {
+  if (k == 0) {
+    return(rep(FALSE, nrow(d)))
+  }
   risk <- ix_risk_sets(d)
   indicators <- list(d$c1, d$c2, d$c3)
   Reduce(
@@ -762,7 +765,7 @@ ix_announce <- function(expr) {
   })
   list(
     value = value,
-    announced = any(grepl(
+    announced = sum(grepl(
       "only the conditional reading",
       messages,
       fixed = TRUE
@@ -772,7 +775,7 @@ ix_announce <- function(expr) {
 
 # The coefficients of a dose-response fit, the conditional reading, against the
 # hand system's outcome block.
-ix_expect_dose_response <- function(result, hand, om) {
+ix_expect_dose_response <- function(result, hand) {
   idx <- hand$idx
   expect_identical(result$effects, "conditional")
   expect_equal(
@@ -803,15 +806,15 @@ test_that("a dose-response outcome model of a record with censoring models is re
 
   # No reading named announces the conditional one once.
   once <- ix_announce(ipw(mods, om))
-  expect_true(once$announced)
+  expect_identical(once$announced, 1L)
   result <- once$value
-  ix_expect_dose_response(result, hand, om)
+  ix_expect_dose_response(result, hand)
 
   # Naming it is silent and gives the same result.
   silent <- ix_announce(ipw(mods, om, effects = "conditional"))
-  expect_false(silent$announced)
+  expect_identical(silent$announced, 0L)
   named <- silent$value
-  ix_expect_dose_response(named, hand, om)
+  ix_expect_dose_response(named, hand)
   expect_equal(named$estimates, result$estimates)
 
   # The marginal reading is not available for a curve.
@@ -828,17 +831,19 @@ test_that("a dose-response outcome model of a record with no censoring models is
   mods <- wt_models(ps, .data = d)
   om <- glm(ydose ~ dose + I(dose^2), data = d, weights = wt_ate(mods))
   plain <- ipw(ps, om)
+  hand <- ix_hand_continuous(d, ydose ~ dose + I(dose^2), 0, ps, om, list())
 
   once <- ix_announce(ipw(mods, om))
-  expect_true(once$announced)
+  expect_identical(once$announced, 1L)
   result <- once$value
-  expect_identical(result$effects, "conditional")
+  ix_expect_dose_response(result, hand)
   expect_equal(result$estimates, plain$estimates)
   expect_equal(stats::vcov(result), stats::vcov(plain))
 
   silent <- ix_announce(ipw(mods, om, effects = "conditional"))
-  expect_false(silent$announced)
+  expect_identical(silent$announced, 0L)
   named <- silent$value
+  ix_expect_dose_response(named, hand)
   expect_equal(named$estimates, plain$estimates)
 
   expect_error(
