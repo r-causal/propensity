@@ -1357,9 +1357,14 @@ check_ipw_continuous_density <- function(
 # The remedy both unavailable-method refusals point to. The package computes no
 # standard error for these fits, but resampling asks the weights for nothing but
 # their value, so a bootstrap written by hand reaches what a stacked score
-# cannot describe.
+# cannot describe. Units nested in clusters are resampled a cluster at a time,
+# since resampling the rows one by one breaks up the correlation within a
+# cluster that the bootstrap has to reproduce. The hint says so whether or not
+# the call named the clusters, because one that leaves `.cluster` out may still
+# have them.
 ipw_continuous_resample_hint <- function() {
   "propensity has no resampling method; bootstrap the whole fit yourself:
-   resample the rows, refit the propensity score model, rebuild the weights with
-   {.fn wt_ate}, and refit the outcome model on each resample."
+   resample the rows, or whole clusters when the units are clustered, refit the
+   propensity score model, rebuild the weights with {.fn wt_ate}, and refit the
+   outcome model on each resample."
 }

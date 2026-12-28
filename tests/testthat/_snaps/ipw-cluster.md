@@ -124,3 +124,14 @@
       
       Clustered standard errors: 40 clusters, CR1 correction; intervals and p-values use t(39)
 
+# a refusal that points to a bootstrap says to resample whole clusters
+
+    Code
+      expr
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` stacks a binary propensity score model at the unpenalized score of a `stats::glm()`.
+      x `wt_mod` has class <gam/glm/lm>, whose coefficients are the root of a penalized score instead, so every standard error here would describe a model that was not fit.
+      i Refit `wt_mod` as a `stats::glm()`, writing the shape each smooth term carries out as columns of the formula.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+

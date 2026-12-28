@@ -67,7 +67,7 @@
       ! `ipw()` cannot write the equation this <rlm/lm> propensity score model of a continuous exposure is the root of.
       x `wt_mod` was fit with a psi function this path cannot recognize.
       i Refit `wt_mod` with `MASS::psi.huber()`, `MASS::psi.bisquare()`, or `MASS::psi.hampel()`, whose constants `ipw()` reads off the fit.
-      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # the MM refusal names the method and the psi it finishes on
 
@@ -78,7 +78,7 @@
       ! `ipw()` cannot write the equation this <rlm/lm> propensity score model of a continuous exposure is the root of.
       x `wt_mod` was fit with `method = "MM"`, whose high-breakdown start decides which root of `MASS::psi.bisquare()` the fit finishes at and supplies the scale it clips at, and neither of those is an equation this system writes, so a sandwich read at those coefficients would not describe how the fit behaves across samples.
       i Refit `wt_mod` with the default `method = "M"`, whose psi score `ipw()` writes.
-      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # ipw() refuses the MM method whose psi it cannot name
 
@@ -89,7 +89,7 @@
       ! `ipw()` cannot write the equation this <rlm/lm> propensity score model of a continuous exposure is the root of.
       x `wt_mod` was fit with `method = "MM"`, whose high-breakdown start decides which root the fit finishes at and supplies the scale it clips at, and neither of those is an equation this system writes.
       i Refit `wt_mod` with the default `method = "M"`, whose psi score `ipw()` writes.
-      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # the robust convergence refusal names the arguments that fix it
 
@@ -140,7 +140,7 @@
       Error in `ipw()`:
       ! `ipw()` cannot build a sandwich variance for weights built with a "kernel" density.
       x The bandwidth of a kernel estimate is chosen from the residuals of the propensity score model, so the weights are not a differentiable function of that model's parameters.
-      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # ipw() refuses a numerator model whose score it cannot write
 
@@ -151,7 +151,7 @@
       ! `ipw()` cannot write the equation this <rlm/lm> numerator model of a continuous exposure is the root of.
       x `stabilize` was fit with a psi function this path cannot recognize.
       i Refit `stabilize` with `MASS::psi.huber()`, `MASS::psi.bisquare()`, or `MASS::psi.hampel()`, whose constants `ipw()` reads off the fit.
-      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # ipw() refuses a numerator model fit with case weights
 
