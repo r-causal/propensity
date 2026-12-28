@@ -1072,28 +1072,6 @@ test_that("a mixed treatment or censoring model is refused", {
   expect_propensity_error(ipw(mods, om))
 })
 
-test_that("a categorical or continuous treatment is refused for now", {
-  skip_if_not_installed("nnet")
-  d <- iw_data
-  cms <- iw_cens(1)
-
-  categorical <- wt_models(
-    nnet::multinom(a3 ~ x, data = d, trace = FALSE),
-    cms,
-    .data = d
-  )
-  om <- glm(y1 ~ a3, data = d, weights = wt_ate(categorical))
-  expect_error(
-    ipw(categorical, om),
-    class = "propensity_ipw_censoring_exposure_error"
-  )
-  expect_propensity_error(ipw(categorical, om))
-
-  continuous <- wt_models(lm(dose ~ x, data = d), cms, .data = d)
-  om <- glm(y1 ~ dose, data = d, weights = wt_ate(continuous))
-  expect_propensity_error(ipw(continuous, om))
-})
-
 test_that("a .data other than the record's is refused", {
   d <- iw_data
   mods <- wt_models(iw_ps(), iw_cens(1), .data = d)

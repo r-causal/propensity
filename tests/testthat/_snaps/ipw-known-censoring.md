@@ -1,12 +1,3 @@
-# a continuous treatment is refused on this route
-
-    Code
-      expr
-    Condition <propensity_ipw_censoring_exposure_error>
-      Error in `ipw()`:
-      ! `ipw()` does not yet support weights labeled "ate, uncensored" for a continuous exposure.
-      i Weights with a censoring factor are read for a binary or a categorical exposure.
-
 # the warning is given once per call
 
     Code

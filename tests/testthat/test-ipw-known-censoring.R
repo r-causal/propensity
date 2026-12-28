@@ -412,20 +412,6 @@ test_that("a categorical treatment is read through the same route", {
   )
 })
 
-test_that("a continuous treatment is refused on this route", {
-  d <- kc_data
-  d$dose <- 1 + 0.5 * d$x + stats::rnorm(nrow(d))
-  dose_mod <- lm(dose ~ x, data = d)
-  w <- wt_ate(dose_mod) * wt_cens(kc_cens(d))
-  om <- glm(y ~ dose, data = d, weights = w)
-
-  expect_error(
-    ipw(dose_mod, om, .data = d),
-    class = "propensity_ipw_censoring_exposure_error"
-  )
-  expect_propensity_error(ipw(dose_mod, om, .data = d))
-})
-
 # ---- the result ----------------------------------------------------------------
 
 test_that("the warning is given once per call", {

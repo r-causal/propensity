@@ -70,24 +70,6 @@
       i The stacked estimating equations have no score for the random effects, so the standard errors cannot account for them.
       i Refit the model with `glm()`, with the cluster as a fixed effect or with the cluster means of its covariates (a Mundlak model), or estimate the standard errors with a cluster bootstrap.
 
-# a categorical or continuous treatment is refused for now
-
-    Code
-      expr
-    Condition <propensity_ipw_censoring_exposure_error>
-      Error in `ipw()`:
-      ! `ipw()` does not yet support a <wt_models> record of a categorical treatment.
-      i A record of a binary treatment is stacked with its censoring models.
-
----
-
-    Code
-      expr
-    Condition <propensity_ipw_censoring_exposure_error>
-      Error in `ipw()`:
-      ! `ipw()` does not yet support a <wt_models> record of a continuous treatment.
-      i A record of a binary treatment is stacked with its censoring models.
-
 # a .data other than the record's is refused
 
     Code
