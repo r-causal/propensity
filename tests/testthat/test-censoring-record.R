@@ -459,6 +459,8 @@ expect_exposure_records <- function(out, treatment) {
       label = attribute
     )
   }
+  expect_identical(joint_wt_meta(out), joint_wt_meta(treatment))
+  expect_identical(stabilization_score(out), stabilization_score(treatment))
   expect_identical(is_stabilized(out), is_stabilized(treatment))
 }
 
@@ -537,6 +539,59 @@ test_that("a categorical treatment stabilized on a model keeps it in a censoring
 
   out <- expect_silent(treatment * cr_cens1())
   expect_exposure_records(out, treatment)
+})
+
+test_that("a joint treatment keeps its joint record in a censoring product", {
+  d <- censoring_record_data
+  withr::with_seed(20270103, {
+    p_e <- stats::plogis(-0.2 + 0.5 * d$a)
+    e <- stats::rbinom(nrow(d), 1, p_e)
+  })
+  first <- cr_ate(stabilize = TRUE)
+  second <- wt_ate(p_e, e, exposure_type = "binary", stabilize = TRUE)
+  treatment <- wt_joint(first, second)
+  expect_false(is.null(joint_wt_meta(treatment)))
+
+  for (out in list(
+    expect_silent(treatment * cr_cens1()),
+    expect_silent(cr_cens1() * treatment),
+    expect_silent(cr_cens1() * treatment * cr_cens2())
+  )) {
+    expect_exposure_records(out, treatment)
+    expect_identical(estimand(out), "ate, uncensored")
+    expect_false(is.null(censoring_meta(out)))
+  }
+})
+
+test_that("weights with no estimand multiply censoring weights alike in every order", {
+  d <- censoring_record_data
+  plain <- psw(1 + d$x^2)
+  expect_null(estimand(plain))
+  stab <- cr_cens1(stabilize = TRUE)
+
+  # With no estimand the weights name no treatment, so no operand stands for
+  # the treatment and the general rules settle what the product records.
+  for (pair in list(
+    list(plain * cr_cens1(), cr_cens1() * plain),
+    list(plain * stab, stab * plain)
+  )) {
+    expect_identical(attributes(pair[[1]]), attributes(pair[[2]]))
+    expect_identical(exposure_type(pair[[1]]), "binary")
+    expect_false(is_stabilized(pair[[1]]))
+  }
+
+  orders <- list(
+    plain * cr_cens1() * cr_cens2(),
+    cr_cens1() * plain * cr_cens2(),
+    cr_cens1() * cr_cens2() * plain
+  )
+  for (out in orders[-1]) {
+    expect_identical(attributes(out), attributes(orders[[1]]))
+    expect_equal(vec_data(out), vec_data(orders[[1]]))
+  }
+  expect_identical(exposure_type(orders[[1]]), "binary")
+  expect_identical(estimand(orders[[1]]), "uncensored")
+  expect_identical(censoring_meta(orders[[1]])$intervals, 2L)
 })
 
 test_that("a binary treatment keeps its exposure type in a censoring product", {
