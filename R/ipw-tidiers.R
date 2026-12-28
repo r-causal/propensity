@@ -59,10 +59,11 @@
 #'   rather than the level `x` was fit at. When the two differ, the bounds are
 #'   recomputed as the normal approximation
 #'   `estimate +/- qnorm(1 - (1 - conf.level) / 2) * std.error`, which is the
-#'   interval [ipw()] itself reports, or, for a result estimated with
-#'   `.cluster`, on the t distribution with one fewer degree of freedom than
-#'   there are clusters, which is the interval such a result reports. Not used
-#'   when `conf.int` is `FALSE`, though it must still be a valid level.
+#'   interval [ipw()] itself reports. For the marginal estimates of a result
+#'   estimated with `.cluster`, the quantile of the t distribution with one
+#'   fewer degree of freedom than there are clusters replaces the normal one,
+#'   as in the interval such a result reports. Not used when `conf.int` is
+#'   `FALSE`, though it must still be a valid level.
 #' @param exponentiate Logical. Should the estimate and its bounds be
 #'   exponentiated on the rows reported on the log scale? Defaults to `FALSE`.
 #'   This behaves exactly as it does in
@@ -135,9 +136,9 @@
 #'   \item{`std.error`}{The standard error of the estimate.}
 #'   \item{`statistic`}{The z statistic, the estimate over its standard error.}
 #'   \item{`p.value`}{The two-sided p-value of that statistic, from the
-#'     standard normal, or for a result estimated with `.cluster` from the
-#'     t distribution with one fewer degree of freedom than there are
-#'     clusters.}
+#'     standard normal, or, for the marginal estimates of a result estimated
+#'     with `.cluster`, from the t distribution with one fewer degree of
+#'     freedom than there are clusters.}
 #'   \item{`conf.low`, `conf.high`}{The interval bounds. Present only when
 #'     `conf.int` is `TRUE`.}
 #' }
@@ -373,16 +374,14 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #' observations are the outcome model's and there is no count to subtract from
 #' them.
 #'
-#' A result estimated with `.cluster` reports the number of clusters less one
-#' as its residual degrees of freedom under every method, the degrees of
-#' freedom its marginal intervals and p-values are referred to, and the number
-#' of clusters in a column of its own. Under M-estimation it solves the same
-#' system with each cluster's estimating functions summed into one, so the
-#' system is solved on one column per cluster, but `nobs` still counts the
-#' observations. Subtracting the parameters from the clusters would give a
-#' count that is negative whenever the parameters outnumber the clusters, as
-#' they do for a propensity score model with a fixed effect per cluster; see
-#' [`df.residual()`][df.residual.ipw_clustered()].
+#' A result estimated with `.cluster` reports the number of clusters in
+#' `n_clusters`, and the number of clusters less one in `df.residual` under
+#' every method, the degrees of freedom of its marginal intervals and p-values.
+#' Under M-estimation the estimating functions are summed within each cluster,
+#' but `nobs` still counts the observations. Subtracting the parameters from
+#' the clusters would give a negative count whenever the parameters outnumber
+#' the clusters, as they do for a propensity score model with a fixed effect
+#' per cluster; see [`df.residual()`][df.residual.ipw_clustered()].
 #'
 #' The columns and their types are the same on every route [ipw()] takes, so the
 #' rows of several results stack into one table. The one exception is
@@ -397,17 +396,17 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'   \item{`nobs`}{The number of observations the outcome model was fit on,
 #'     which is also what the stacked estimating equations are solved on under
 #'     M-estimation without `.cluster`. A result estimated with `.cluster`
-#'     solves them on one column per cluster and still reports the number of
-#'     observations here. Reported by [stats::nobs()].}
+#'     still reports the number of observations here. Reported by
+#'     [stats::nobs()].}
 #'   \item{`df.residual`}{The residual degrees of freedom of the stacked
 #'     estimating equations, `nobs` less the number of parameters the system
-#'     solves for. `NA` under linearization and the robust diagnostic, which
-#'     record no parameter count. A result estimated with `.cluster` reports
-#'     the number of clusters less one under every method, the degrees of
-#'     freedom its marginal intervals and p-values are referred to. Reported by
-#'     [stats::df.residual()].}
-#'   \item{`n_clusters`}{The number of clusters the standard errors were summed
-#'     over. Present only for a result estimated with `.cluster`; see
+#'     solves for. Without `.cluster`, `NA` under linearization and the robust
+#'     diagnostic, which record no parameter count. A result estimated with
+#'     `.cluster` reports the number of clusters less one under every method,
+#'     the degrees of freedom of its marginal intervals and p-values. Reported
+#'     by [stats::df.residual()].}
+#'   \item{`n_clusters`}{The number of clusters in the cluster-robust
+#'     variance. Present only for a result estimated with `.cluster`; see
 #'     **Clustered data** in [ipw()].}
 #' }
 #'

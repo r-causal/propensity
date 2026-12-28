@@ -227,28 +227,30 @@ gains a \code{group} column naming the subgroup each row belongs to. See
 
 \item{.cluster}{The cluster each observation belongs to, for cluster-robust
 standard errors, or \code{NULL} (the default) to treat the observations as
-independent. Supply either a column, unquoted, as a string, or as a
-string held in a variable, or a vector with one value per observation. A
-column is looked up where \code{.by} looks up its modifier: in \code{.data} when you
-supply one and in the outcome model's own model frame otherwise, so a
-cluster variable neither model reads needs \code{.data} or the vector form. A
-vector may have one value per observation the models were fit to, one per
-row of the data the outcome model was given, in which case the rows the
-model dropped for missing values are dropped from it too, or one per row
-of \code{.data}, in which case the rows the models did not read are dropped
-from it. Under \code{se_method = "linearization"} with \code{.data} supplied, where
-the propensity score model kept rows the outcome model dropped, the
-observations are every row the propensity score model was fit to, so a
-vector must match that model's rows, the rows it was given, or the rows of
-\code{.data}, rather than the outcome model's. The
-cluster must have no missing values on the observations the models were
-fit to and must name at least two clusters. Every standard error method
-supports it and applies the CR1 small-sample correction. The marginal
-reading refers its intervals and p-values to the t distribution with one
-fewer degree of freedom than there are clusters, while the conditional
-reading, which causalgenerics builds from the outcome model's
-coefficients, as with \code{effects = "conditional"} or a dose basis, refers
-them to the standard normal; see \strong{Clustered data}.}
+independent. Supply a column, unquoted, as a string, or as a string held
+in a variable, or supply a vector with one value per observation. A column
+is looked up where \code{.by} looks up its modifier: in \code{.data} when you supply
+one, and in the outcome model's model frame otherwise, so a cluster
+variable that neither model uses needs \code{.data} or the vector form.
+
+A vector may have one value per observation the models were fit to, one
+per row of the data the outcome model was given, or one per row of
+\code{.data}. In the last two cases, the values for rows the models did not
+use, such as rows dropped for missing values, are dropped. Under
+\code{se_method = "linearization"} with \code{.data} supplied, where the propensity
+score model used rows the outcome model dropped, the observations are
+every row the propensity score model was fit to, so a vector must match
+that model's rows, the rows it was given, or the rows of \code{.data}, rather
+than the outcome model's.
+
+The cluster must have no missing values on the observations the models
+were fit to and must identify at least two clusters. Every standard error
+method supports it and applies the CR1 small-sample correction. Marginal
+intervals and p-values use the t distribution with one fewer degree of
+freedom than there are clusters. Conditional ones, which causalgenerics
+builds from the outcome model's coefficients, as with
+\code{effects = "conditional"} or a dose basis, use the standard normal; see
+\strong{Clustered data}.}
 
 \item{estimand}{A character string specifying the causal estimand: one of
 \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. The available
@@ -376,13 +378,13 @@ estimand parameters. It is \code{NULL} under \code{"linearization"} and
 A result estimated with \code{.cluster} carries one further component and one
 further class:
 \describe{
-\item{\code{n_clusters}}{The number of clusters the standard errors were summed
-over, as an integer. Absent from a result estimated without \code{.cluster}.}
+\item{\code{n_clusters}}{The number of clusters in the cluster-robust variance,
+as an integer. Absent from a result estimated without \code{.cluster}.}
 \item{class \code{ipw_clustered}}{Placed ahead of \code{ipw}, so that
 \code{\link[stats:df.residual]{stats::df.residual()}} reports the number of clusters less one,
-\code{\link[stats:confint]{stats::confint()}}, \code{as.data.frame()}, and \code{\link[=tidy.ipw]{tidy()}} build
-an interval at another level on the same t distribution, and \code{print()}
-names the clusters; see
+\code{\link[stats:confint]{stats::confint()}}, \code{as.data.frame()}, and \code{\link[=tidy.ipw]{tidy()}} use
+the same t distribution for a marginal interval at another level, and
+\code{print()} reports the number of clusters; see
 \code{\link[=df.residual.ipw_clustered]{df.residual()}}.}
 }
 
@@ -567,17 +569,17 @@ The \code{default} method refuses a \code{wt_mod} of any other class with an err
 class \code{propensity_method_error} naming the classes the other methods accept.
 
 The \code{merMod} method refuses a random-effects propensity score model, one fit
-with \code{\link[lme4:glmer]{lme4::glmer()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, and the error is of class
+with \code{\link[lme4:glmer]{lme4::glmer()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, with an error of class
 \code{propensity_ipw_se_method_unavailable_error}, which also inherits from
-\code{propensity_method_error}. The stacked estimating equations reproduce the
-propensity score model's fit, and the random effects such a model predicts
-are the root of none that the system can write, so no standard error here
-would account for them. The weight functions do read a binomial
-\code{\link[lme4:glmer]{lme4::glmer()}} fit, so the weights themselves are available; for a standard
-error, fit the propensity score model with \code{\link[stats:glm]{stats::glm()}} instead, with a
-fixed effect for each cluster or with the cluster means of the covariates
-(a Mundlak model), and pass the clusters to \code{.cluster}, or bootstrap the
-whole analysis by resampling clusters. See \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.
+\code{propensity_method_error}. The stacked estimating equations have no
+equation for the random effects such a model predicts, so no standard error
+from \code{\link[=ipw]{ipw()}} would account for them. The weight functions accept a binomial
+\code{\link[lme4:glmer]{lme4::glmer()}} fit, so the weights themselves are available. For a
+standard error from \code{\link[=ipw]{ipw()}}, fit the propensity score model with
+\code{\link[stats:glm]{stats::glm()}} instead, with a fixed effect for each cluster or with the
+cluster means of the covariates (a Mundlak model), and pass the clusters to
+\code{.cluster}. To keep the random-effects model, bootstrap the whole analysis
+by resampling clusters. See \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.
 }
 \section{Workflow}{
 \code{ipw()} is designed around a three-step workflow:
@@ -1578,9 +1580,10 @@ when the units are clustered, refit the propensity score model, rebuild the
 weights with \code{\link[=wt_ate]{wt_ate()}}, and refit the outcome model on each resample, then
 read the spread of the coefficient across the resamples. Doing it that way
 rather than inside \code{ipw()} keeps what each replicate re-estimates, such as a
-kernel bandwidth, under the writer's control. It is also how to carry a smoothing choice that the additive route
-conditions on: a bootstrap that refits the \code{\link[mgcv:gam]{mgcv::gam()}} each time re-chooses
-the smoothing parameters along with everything else.
+kernel bandwidth, under the writer's control. It is also how to carry a
+smoothing choice that the additive route conditions on: a bootstrap that
+refits the \code{\link[mgcv:gam]{mgcv::gam()}} each time re-chooses the smoothing parameters along
+with everything else.
 }
 
 \subsection{Standard errors by linearization}{
@@ -1668,95 +1671,104 @@ diagnostic ones is the method it records, \code{se_method = "robust"}.
 
 \subsection{Clustered data}{
 
-Observations nested in clusters, such as patients in hospitals, are usually
+Observations nested in clusters, such as patients in hospitals, are often
 correlated within a cluster, and a variance that treats every observation as
-independent is then too small. Naming the clusters in \code{.cluster} sums each
-observation's contribution within its cluster before the contributions are
-squared, which is the cluster-robust sandwich with an independence working
-correlation. The estimating equations are the ones solved without
-\code{.cluster}, so the point estimates are unchanged and only the standard errors
-move. Under \code{se_method = "mestimation"} the stacked estimating functions are
-summed within clusters, which covers every exposure type, \code{.by}, and the
-joint treatment routes; under \code{"linearization"} and \code{"robust"} the influence
-functions are, and the robust diagnostic is then the delta-method reading of
-\code{sandwich::vcovCL(outcome_mod, type = "HC1")}. A result estimated with
-\code{.cluster} records the number of clusters as \code{n_clusters}, which
-\code{\link[=glance.ipw]{glance()}} reports.
+independent can then be too small. Naming the clusters in \code{.cluster} sums
+each observation's contribution within its cluster before the contributions
+are squared, which is the cluster-robust sandwich with an independence
+working correlation. The estimating equations are the ones solved without
+\code{.cluster}, so the point estimates are unchanged; the standard errors and,
+as described below, the reference distribution are what change. Under
+\code{se_method = "mestimation"} the stacked estimating functions are summed
+within clusters, which covers every exposure type, \code{.by}, and joint
+treatments. Under \code{"linearization"} and \code{"robust"} the influence functions
+are summed instead, and the robust diagnostic then applies the delta method
+to \code{sandwich::vcovCL(outcome_mod, type = "HC1")} computed on the same
+clusters. A result estimated with \code{.cluster} records the number of clusters
+as \code{n_clusters}, which \code{\link[=glance.ipw]{glance()}} reports.
 
 Every clustered variance takes the CR1 small-sample correction. With G
-clusters formed from n observations and p parameters, the sandwich is
-multiplied by \eqn{G / (G - 1) \times (n - 1) / (n - p)}, the convention of
-\code{sandwich::vcovCL(type = "HC1")} and of the \code{regress} command in Stata, and
-the confidence intervals and p-values are referred to the t distribution with
-\eqn{G - 1} degrees of freedom rather than to the standard normal. The \code{z}
-column still holds the estimate over its standard error. What p counts
-depends on the method. Under M-estimation it is every parameter of the
-stacked system: the propensity score model's coefficients, the outcome
-model's, the counterfactual means, and the effects, which is the correction
-deli applies to estimating functions summed with
-\code{\link[deli:aggregate_efuncs]{deli::aggregate_efuncs()}}. Under \code{"robust"} it is the outcome model's
-coefficients, which makes the diagnostic \code{vcovCL()} itself. Under
-\code{"linearization"} it is the outcome model's coefficients and the propensity
-score model's, the correction applied to the route's own reading of the
-influence functions as their sample covariance, so that n is the number of
-rows the influence functions span: every row the propensity score model was
-fit to where the route reads the propensity score equations over rows the
-outcome model dropped. With one observation per cluster the correction is
-\eqn{n / (n - p)}, the HC1 rescaling of the variance computed without
-\code{.cluster}. The correction is defined whenever there are at least two
-clusters and more observations than parameters, so a propensity score model
-with a fixed effect per cluster is supported, including one with more
-coefficients than there are clusters. So is a parameter whose influence
-sums to zero within every cluster, whose clustered variance is then 0, such
-as the coefficient on a unit covariate beside its own cluster mean under a
-treatment that every unit in a cluster shares. That coefficient is 0 in every
-sample and leaves the weights as they are without it, so the covariate is
-redundant, and such a treatment is modeled with cluster-level covariates
-alone. M-estimation checks that the standard errors it reports, those of the
-outcome model's coefficients, the counterfactual means, and the effects, are
-resolved in double precision, and holds the other parameters of a clustered
-stack to no such check. The variance of one of those other parameters that
-is zero up to rounding, judged against the size of the terms it is computed
-from, is stored as 0, with no covariance with any other parameter, in the
-covariance that \code{vcov()} reports for \code{wt_mod} and for the fit. One that is
-negative by more than rounding is not a variance, and its row and column
-are stored as \code{NA}.
+clusters, n observations, and p parameters, the sandwich is multiplied by
+\eqn{G / (G - 1) \times (n - 1) / (n - p)}, the variance correction used by
+\code{sandwich::vcovCL(type = "HC1")} and by the \code{regress} command in Stata with
+clustered standard errors. Marginal confidence intervals and p-values use the
+t distribution with \eqn{G - 1} degrees of freedom rather than the standard
+normal. The \code{z} column still holds the estimate divided by its standard
+error. What p counts depends on the method:
+\itemize{
+\item Under M-estimation, p counts every parameter of the stacked system: the
+propensity score model's coefficients, the outcome model's, the
+counterfactual means, and the effects. This is the correction deli applies
+to estimating functions summed with \code{\link[deli:aggregate_efuncs]{deli::aggregate_efuncs()}}.
+\item Under \code{"robust"}, p counts the outcome model's coefficients, so the
+covariance of those coefficients is the one \code{vcovCL()} reports.
+\item Under \code{"linearization"}, p counts the outcome model's coefficients and the
+propensity score model's, and the correction is applied to the sample
+covariance of the influence functions. Here n is the number of rows the
+influence functions span, which is every row the propensity score model
+was fit to when the propensity score equations cover rows the outcome
+model dropped.
+}
 
-The correction and the t reference make the intervals wider than the
-uncorrected sandwich would, but the sandwich is still consistent only as the
-number of clusters grows. With few clusters, say fewer than 30 to 50, the
-standard errors remain biased downward and the intervals are still too
-narrow, the more so the fewer and the more unequal in size the clusters
-are. A clustered result reports \eqn{G - 1} from \code{\link[stats:df.residual]{stats::df.residual()}},
-which \code{\link[=pool_ipw]{pool_ipw()}} and \code{mice::pool()} read as the complete-data degrees of
-freedom, and \code{\link[=tidy.ipw]{tidy()}} and \code{\link[stats:confint]{stats::confint()}} build an interval
-at another level on the same t distribution; see
-\code{\link[=df.residual.ipw_clustered]{df.residual()}}. The conditional reading of
-the outcome model's coefficients refers its intervals and p-values to the
-standard normal, and a dose-basis result, whose only reading that is, stores
-its estimates on the standard normal as well. The clusters change how the
-variance is estimated and nothing else: the weights, the propensity score
-model, and the outcome model are the ones supplied.
+With one observation per cluster the correction is \eqn{n / (n - p)}, the
+HC1 rescaling of the variance computed without \code{.cluster}. The correction is
+defined whenever there are at least two clusters and more observations than
+parameters, so a propensity score model with a fixed effect per cluster is
+supported, including one with more coefficients than there are clusters.
+
+A parameter whose influence sums to zero within every cluster is supported
+too, and its clustered variance is 0. One example is the coefficient on a
+unit covariate beside its own cluster mean when every unit in a cluster
+shares the treatment. When the propensity score model is fit without
+weights and its estimates are finite and unique, that coefficient is 0 and
+leaves the weights as they would be without it, so the covariate is
+redundant, and such a treatment is modeled with cluster-level covariates
+alone.
+
+M-estimation checks that the standard errors it reports, those of the
+outcome model's coefficients, the counterfactual means, and the effects, are
+resolved in double precision, and does not check the other parameters of a
+clustered stack. If the variance of one of those other parameters is zero up
+to rounding, judged against the size of the terms it is computed from, it is
+stored as 0, with no covariance with any other parameter, in the covariance
+that \code{vcov()} reports for \code{wt_mod} and for the fit. If it is negative by more
+than rounding, it is not a variance, and its row and column are stored as
+\code{NA}.
+
+The correction and the t reference make the marginal intervals wider than
+the uncorrected sandwich and the standard normal would, but cluster-robust
+inference still relies on having enough clusters. With few clusters, the
+standard errors can still be too small and the intervals too narrow,
+especially when the clusters differ in size; 30 to 50 clusters is a common
+rough guideline. A clustered result reports \eqn{G - 1} from
+\code{\link[stats:df.residual]{stats::df.residual()}}, which \code{\link[=pool_ipw]{pool_ipw()}} and \code{mice::pool()} use as the
+complete-data degrees of freedom, and \code{\link[=tidy.ipw]{tidy()}} and
+\code{\link[stats:confint]{stats::confint()}} use the same t distribution for a marginal interval at
+another level; see \code{\link[=df.residual.ipw_clustered]{df.residual()}}. The
+conditional estimates of the outcome model's coefficients have intervals and
+p-values on the standard normal, as does a dose-basis result, which reports
+only conditional estimates. The clusters leave the weights, the propensity
+score model, and the outcome model as they were supplied.
 
 A random-effects propensity score model, a \code{glmerMod} from \code{\link[lme4:glmer]{lme4::glmer()}}
-or an \code{lmerMod} from \code{\link[lme4:lmer]{lme4::lmer()}}, is refused with an
-error of class \code{propensity_ipw_se_method_unavailable_error}. The weight
-functions read a binomial \code{\link[lme4:glmer]{lme4::glmer()}} fit, but the random effects it
-predicts are not the root of an estimating equation the stacked system can
-write, so no standard error here would account for them. A random-effects
-fit from another package whose class extends neither \code{glm} nor \code{lm} has no
-method of its own and reaches the default method's error, of class
-\code{propensity_method_error}. One whose class does extend them reaches that
-method instead: an \code{\link[mgcv:gam]{mgcv::gam()}} propensity score model of a binary exposure
-with a random-effect smooth, such as \code{s(cluster, bs = "re")}, reaches the
-\code{glm} method, which refuses every \code{\link[mgcv:gam]{mgcv::gam()}} model of a binary exposure
-with an error of class \code{propensity_ipw_se_method_unavailable_error}, since
-its coefficients are the root of a penalized score rather than of the
-unpenalized one the stacked system writes. Two routes keep the variance: a
+or an \code{lmerMod} from \code{\link[lme4:lmer]{lme4::lmer()}}, is refused with an error of class
+\code{propensity_ipw_se_method_unavailable_error}. The weight functions accept a
+binomial \code{\link[lme4:glmer]{lme4::glmer()}} fit, but the stacked estimating equations have no
+equation for the random effects it predicts, so no standard error from
+\code{ipw()} would account for them. A random-effects fit from another package
+whose class extends neither \code{glm} nor \code{lm} has no method of its own and
+reaches the default method's error, of class \code{propensity_method_error}. One
+whose class does extend them reaches that method instead. For example, an
+\code{\link[mgcv:gam]{mgcv::gam()}} propensity score model of a binary exposure with a
+random-effect smooth, such as \code{s(cluster, bs = "re")}, reaches the \code{glm}
+method, which refuses every \code{\link[mgcv:gam]{mgcv::gam()}} model of a binary exposure with an
+error of class \code{propensity_ipw_se_method_unavailable_error}, because its
+coefficients solve a penalized score rather than the unpenalized one the
+stacked system uses. For a standard error from \code{ipw()}, fit a
 \code{\link[stats:glm]{stats::glm()}} propensity score model with a fixed effect for each cluster,
-or one with the cluster means of the covariates added to the formula (a
-Mundlak model), either passed with \code{.cluster}; or a bootstrap of the whole
-analysis that resamples clusters, written by hand.
+or with the cluster means of the covariates added to the formula (a Mundlak
+model), and pass the clusters to \code{.cluster}. To keep the random-effects
+model, bootstrap the whole analysis by resampling clusters.
 }
 }
 
@@ -1809,9 +1821,9 @@ the subgroup is named \code{component}. That table is sorted by \code{term}, the
 \code{contrast}, then \code{component}, each in the order its values first appear,
 rather than kept in the order the result reports its rows, so a grouped table
 lists every subgroup's mean of one level before the next level's. A result
-that records no complete-data degrees of freedom of its own, a fit under
-\code{se_method = "linearization"} or \code{se_method = "robust"} without \code{.cluster}
-among them, leaves the pooled degrees of freedom missing unless \code{dfcom} is
+that records no complete-data degrees of freedom of its own, such as a fit
+under \code{se_method = "linearization"} or \code{se_method = "robust"} without
+\code{.cluster}, leaves the pooled degrees of freedom missing unless \code{dfcom} is
 passed explicitly, as in
 \code{mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))}.
 Every result of that kind has to be told, where \code{\link[=pool_ipw]{pool_ipw()}} reads the

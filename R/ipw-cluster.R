@@ -502,47 +502,47 @@ ipw_cluster_restamp <- function(x, level) {
 #' Methods for a clustered inverse probability weighted result
 #'
 #' A result of [ipw()] estimated with `.cluster` takes the CR1 small-sample
-#' correction and refers its confidence intervals and p-values to the
+#' correction, and its marginal confidence intervals and p-values use the
 #' t distribution with \eqn{G - 1} degrees of freedom, where G is the number of
 #' clusters; see **Clustered data** in [ipw()]. Such a result carries the class
-#' `ipw_clustered` ahead of `ipw`, and these methods keep the surfaces that
-#' report on it on that reference. Everything else about the result is what any
-#' [ipw()] result reports.
+#' `ipw_clustered` ahead of `ipw`, and these methods keep the intervals,
+#' p-values, and degrees of freedom they report on that distribution. In every
+#' other respect, the result reports what any [ipw()] result reports.
 #'
-#' `df.residual()` reports \eqn{G - 1}, the degrees of freedom the intervals
-#' and p-values are referred to, rather than the number of observations less
-#' the number of parameters. Under M-estimation the stacked estimating
-#' functions are summed into one column per cluster, so that count would be
-#' the number of clusters less the number of parameters, which a propensity
-#' score model with a fixed effect per cluster makes negative. [pool_ipw()] and
-#' [mice::pool()] read this count as the complete-data degrees of freedom.
+#' `df.residual()` reports \eqn{G - 1}, the degrees of freedom of the marginal
+#' intervals and p-values, rather than the number of observations less the
+#' number of parameters. Under M-estimation the stacked estimating functions
+#' are summed into one column per cluster, so subtracting the parameters would
+#' give the number of clusters less the number of parameters, which is
+#' negative for a propensity score model with a fixed effect per cluster.
+#' [pool_ipw()] and [mice::pool()] use \eqn{G - 1} as the complete-data degrees
+#' of freedom.
 #'
 #' `confint()` and `as.data.frame()`, and through it [`tidy()`][tidy.ipw()],
-#' build an interval at a level other than the one the result was fit at on
-#' the same t distribution as the stored one. The conditional reading, which
-#' reports the outcome model's coefficients, is built by causalgenerics and
-#' refers its intervals and p-values to the standard normal. A result whose
-#' only reading is the conditional one, such as a continuous exposure entering
-#' the outcome model through a basis like `poly()`, stores its estimates on the
-#' standard normal too, so that the table it keeps is the one it reports.
+#' use the same t distribution for a marginal interval at a level other than
+#' the one the result was fit at. The conditional estimates, the outcome
+#' model's coefficients, come from causalgenerics, and their intervals and
+#' p-values use the standard normal. So do those of a result that reports only
+#' conditional estimates, such as one whose continuous exposure enters the
+#' outcome model through a basis like `poly()`.
 #'
-#' `print()` writes what it writes for any [ipw()] result and then one line
-#' naming the number of clusters and the correction, and the reference the
-#' printed table is read against: t on \eqn{G - 1} degrees of freedom for the
-#' marginal reading, and the standard normal for the conditional one. A
-#' conditional reading that reports no standard errors, as under
-#' `se_method = "linearization"` or `"robust"`, gains no line.
+#' `print()` prints what it prints for any [ipw()] result, then one line giving
+#' the number of clusters, the correction, and the reference distribution:
+#' t on \eqn{G - 1} degrees of freedom for marginal estimates, and the standard
+#' normal for conditional ones. Conditional estimates with no standard errors,
+#' as under `se_method = "linearization"` or `"robust"`, get no such line.
 #'
 #' @param object,x An `ipw` result estimated with `.cluster`.
 #' @param parm,level Passed to the next method. `level` is the confidence level
 #'   of the interval.
 #' @param row.names,optional Passed to the next method.
-#' @param ... Passed to the next method. A `conf.level` among them is read for
-#'   the level of the interval.
+#' @param ... Passed to the next method. `as.data.frame()` reads `conf.level`
+#'   from them as the confidence level of the interval.
 #'
 #' @return `df.residual()` returns the number of clusters less one, as an
-#'   integer. `confint()` and `as.data.frame()` return what they return for any
-#'   [ipw()] result. `print()` returns `x`, invisibly.
+#'   integer. `confint()` and `as.data.frame()` return the same structures as
+#'   for any [ipw()] result, with the marginal intervals on the t distribution.
+#'   `print()` returns `x`, invisibly.
 #'
 #' @examples
 #' set.seed(4)

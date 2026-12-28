@@ -395,17 +395,17 @@ wt_cens.glmerMod <- function(
 
 #' @description
 #' The `merMod` method refuses a random-effects propensity score model, one fit
-#' with [lme4::glmer()] or [lme4::lmer()], and the error is of class
+#' with [lme4::glmer()] or [lme4::lmer()], with an error of class
 #' `propensity_ipw_se_method_unavailable_error`, which also inherits from
-#' `propensity_method_error`. The stacked estimating equations reproduce the
-#' propensity score model's fit, and the random effects such a model predicts
-#' are the root of none that the system can write, so no standard error here
-#' would account for them. The weight functions do read a binomial
-#' [lme4::glmer()] fit, so the weights themselves are available; for a standard
-#' error, fit the propensity score model with [stats::glm()] instead, with a
-#' fixed effect for each cluster or with the cluster means of the covariates
-#' (a Mundlak model), and pass the clusters to `.cluster`, or bootstrap the
-#' whole analysis by resampling clusters. See **Clustered data** in [ipw()].
+#' `propensity_method_error`. The stacked estimating equations have no
+#' equation for the random effects such a model predicts, so no standard error
+#' from [ipw()] would account for them. The weight functions accept a binomial
+#' [lme4::glmer()] fit, so the weights themselves are available. For a
+#' standard error from [ipw()], fit the propensity score model with
+#' [stats::glm()] instead, with a fixed effect for each cluster or with the
+#' cluster means of the covariates (a Mundlak model), and pass the clusters to
+#' `.cluster`. To keep the random-effects model, bootstrap the whole analysis
+#' by resampling clusters. See **Clustered data** in [ipw()].
 #'
 #' @name ipw-methods
 #' @exportS3Method causalgenerics::ipw merMod

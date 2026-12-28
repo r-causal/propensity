@@ -494,20 +494,19 @@ censored.
 
 ### Clustered data
 
-Patients treated in the same hospital share more than their own covariates:
-the hospital's staff, protocols, and resources shape both which patients are
-treated and how they fare. When such a hospital-level confounder goes
+A hospital's staff, protocols, and resources can affect both which patients
+are treated and how they fare. When such a hospital-level confounder is
 unmeasured, a propensity score model of the patient covariates alone leaves it
 out, and ignoring the clustering in both the propensity score model and the
 outcome model can leave bias from it (Li, Zaslavsky, and Landrum, 2013). The
-clustering matters for the standard errors too. Patients in the same hospital
-are correlated, and a sandwich variance that treats every patient as
-independent is then too small.
+clustering matters for the standard errors too. Outcomes of patients in the
+same hospital are often correlated, and a sandwich variance that treats every
+patient as independent can then be too small.
 
-The data below hold 30 hospitals of 20 patients each, which sits at the edge
-of the few-cluster caution below. Every hospital has an unmeasured quality that
-raises both the chance of treatment and the outcome, and a patient's severity,
-`x`, partly reflects it. Treatment raises the outcome by 1:
+The data below have 30 hospitals of 20 patients each. Every hospital has an
+unmeasured quality that raises both the chance of treatment and the outcome,
+and a patient's severity, `x`, partly reflects it. Treatment raises the outcome
+by 1:
 
 ```{r cluster-data}
 set.seed(11)
@@ -519,12 +518,14 @@ hosp$y <- 2 + hosp$trt + 0.5 * hosp$x + quality + rnorm(600)
 ```
 
 A propensity score model with a fixed effect for each hospital absorbs the
-observed and unobserved hospital-level covariates, so the weights balance
-hospital-level confounders in expectation, though the model suffers when the
-clusters are small (Arpino and Mealli, 2011; Li, Zaslavsky, and Landrum,
-2013). It is an ordinary `glm()`, so `ipw()` stacks it like any other
-propensity score model. Name the clusters in `.cluster`. The outcome model
-does not read `hospital`, so `.data` supplies the column:
+effect of every hospital-level covariate, measured or not, on the log odds of
+treatment. When the rest of the model is correctly specified, the weights then
+balance hospital-level confounders in expectation, though the fixed effects are
+poorly estimated when the hospitals are small (Arpino and Mealli, 2011; Li,
+Zaslavsky, and Landrum, 2013). It is an ordinary `glm()`, so `ipw()` accounts
+for its estimation like any other propensity score model. Name the clusters in
+`.cluster`. The outcome model does not use `hospital`, so `.data` supplies the
+column:
 
 ```{r cluster-fixed-effects}
 ps_fe <- glm(trt ~ x + factor(hospital), data = hosp, family = binomial())
@@ -536,13 +537,14 @@ result_fe
 ```
 
 The last line of the output marks the standard errors as clustered. Each
-patient's contribution to the variance is summed within the hospital before it
-is squared, the variance takes the CR1 small-sample correction,
-`G / (G - 1) * (n - 1) / (n - p)` for `G` clusters, `n` observations, and `p`
-parameters, and the intervals and p-values are referred to the t distribution
-with `G - 1 = 29` degrees of freedom. The point estimates are those `ipw()`
-gives without `.cluster`; only the standard errors change. Treating the
-patients as independent understates them:
+patient's contribution to the estimating functions is summed within the
+hospital before the sandwich variance is computed. The variance takes the CR1
+small-sample correction, `G / (G - 1) * (n - 1) / (n - p)` for `G` clusters,
+`n` observations, and `p` parameters of the stacked estimating equations, and
+the marginal intervals and p-values use the t distribution with `G - 1 = 29`
+degrees of freedom. The point estimates are those `ipw()` gives without
+`.cluster`. Here, the standard errors that treat the patients as independent
+are smaller:
 
 ```{r cluster-se}
 cbind(
@@ -555,11 +557,12 @@ cbind(
 `df.residual()` reports `G - 1`, which `pool_ipw()` reads when it pools
 clustered results across imputations.
 
-A fixed-effect model spends a parameter on every hospital. A cluster-mean
-model, a standard device from econometrics (Mundlak, 1978), instead adds each
-hospital's mean of the patient covariates to the formula. It uses far fewer
-parameters, and it captures the hospital-level confounding only to the extent
-that the confounding travels with those means. `ave()` computes the means:
+A fixed-effect model estimates a coefficient for every hospital. A
+cluster-mean model, a standard device from econometrics (Mundlak, 1978),
+instead adds each hospital's mean of the patient covariates to the formula. It
+uses far fewer parameters, but it accounts for the hospital-level confounding
+only to the extent that those means capture it: here, only to the extent that
+a hospital's mean severity reflects its quality. `ave()` computes the means:
 
 ```{r cluster-mundlak}
 hosp$x_bar <- ave(hosp$x, hosp$hospital)
@@ -576,8 +579,9 @@ result_mundlak <- ipw(
 result_mundlak
 ```
 
-In these data, where the true effect is 1, a propensity score model of `x`
-alone overstates the effect, and both models of the hospitals come closer:
+In these data, where the true effect is 1, the estimate from a propensity
+score model of `x` alone is too large, and the estimates from the fixed-effect
+and cluster-mean models are closer to 1:
 
 ```{r cluster-compare}
 ps_naive <- glm(trt ~ x, data = hosp, family = binomial())
@@ -592,47 +596,63 @@ c(
 )
 ```
 
-One data set says little about bias. Over 500 data sets drawn the same way, the
-three estimates average about 1.44, 1.01, and 1.09. The fixed-effect model is
-close to unbiased here, and the cluster-mean model, which sees a hospital's
-quality only through the mean severity of its patients, keeps some of the
+One data set says little about bias. Over 500 data sets drawn the same way,
+the three estimates average about 1.44 (ignoring the hospitals), 1.01 (fixed
+effects), and 1.09 (cluster means). In that simulation, the fixed-effect model
+was close to unbiased, and the cluster-mean model, which reflects a hospital's
+quality only through the mean severity of its patients, kept some of the
 bias.
 
 A few cautions apply:
 
 - A hospital in which every patient is treated, or none is, offers no
   comparison within it. Its fixed effect has no finite estimate, so the fitted
-  propensity scores of its patients sit near the treatment they all received:
-  near 1 in a hospital where all are treated, and near 0 in one where none is.
-  Their weights are near 1 rather than extreme; the problem is positivity,
+  propensity scores of its patients approach the treatment they all received:
+  1 in a hospital where all are treated, and 0 in one where none is. Their ATE
+  weights approach 1 rather than becoming extreme. The problem is overlap,
   since those patients have no counterpart in the other arm within their
   hospital, and `ipw()` warns that the estimating equations have no unique
   root. Overlap weights, from `wt_ato()`, give those patients a weight near 0,
   which in effect restricts the analysis to the hospitals where both
   treatments occur. For a standard error from `ipw()`, fit the model to those
   hospitals alone and report the estimate as describing them, or use the
-  cluster-mean model, which estimates no coefficient per hospital.
+  cluster-mean model, which estimates no coefficient per hospital but relies
+  on the means to capture the hospital-level confounding.
 - The cluster-robust variance is consistent only as the number of clusters
-  grows. With fewer than roughly 30 to 50 clusters, the standard errors are
-  still too small and the intervals too narrow, even with the CR1 correction
-  and the t reference, and more so when the clusters differ in size.
+  grows. With few clusters, the standard errors can be too small and the
+  intervals too narrow, even with the CR1 correction and the t reference,
+  especially when the clusters differ in size; 30 to 50 clusters is a common
+  rough guideline. In a small simulation of a similar design, with 20
+  patients per hospital, an unmeasured hospital quality, and a fixed-effect
+  propensity score model, 95% intervals from the uncorrected clustered
+  standard errors covered the true effect in 93.0% and 93.2% of about 1,000
+  data sets with 15 and 30 hospitals. Intervals with the CR1 correction and
+  the t reference covered it in 95.8% and 95.4%. With 100 hospitals, the
+  fixed-effect model was fit only to the 371 of 500 data sets in which every
+  hospital had both treated and untreated patients, and there the two covered
+  it in 96.5% and 97.3%, so both were somewhat conservative. So in that
+  design, the uncorrected intervals were too narrow with 30 or fewer
+  hospitals, and the corrected ones were near 95%. Each coverage has a Monte
+  Carlo standard error of 1 percentage point or less, and other designs, such
+  as clusters of unequal size, may give different results.
 - When the treatment is assigned to whole hospitals, so that every patient in
   a hospital shares it, a fixed effect per hospital would predict the
   treatment perfectly, and the propensity score model cannot include one.
   Model the treatment with hospital-level covariates alone, such as measured
   hospital characteristics and the cluster means of the patient covariates.
-  A patient covariate beside its own cluster mean is redundant there: under a
-  treatment the whole hospital shares, its coefficient is exactly 0, so it
-  changes neither the propensity scores nor the weights. The patients are
-  still correlated within hospitals, so pass `.cluster` all the same.
+  A patient covariate beside its own cluster mean is redundant there: when
+  the model is fit without weights and its estimates are finite, the
+  coefficient of that covariate is exactly 0, so it changes neither the
+  propensity scores nor the weights. The outcomes can still be correlated within
+  hospitals, so pass `.cluster` all the same.
 
 A random-intercept model is another common choice (Arpino and Mealli, 2011),
 and Fuentes, Lüdtke, and Robitzsch (2022) compare propensity score weighting
 strategies under cluster-level confounding, including fixed-effect and
 random-effect models.
-The weight functions read a binomial `lme4::glmer()` fit and build the weights
-from its cluster-specific fitted probabilities, which include each hospital's
-predicted random effect:
+The weight functions accept a binomial `lme4::glmer()` fit and build the
+weights from its cluster-specific fitted probabilities, which include each
+hospital's predicted random effect:
 
 ```{r cluster-random-effects, eval = requireNamespace("lme4", quietly = TRUE)}
 ps_re <- lme4::glmer(
@@ -643,12 +663,13 @@ ps_re <- lme4::glmer(
 summary(wt_ate(ps_re))
 ```
 
-`ipw()` refuses such a model, as does `ps_refit()`. The predicted random
-effects are not the root of an estimating equation that the stacked system can
-write, so no standard error from it would account for them. For a standard
-error, use the fixed-effect or cluster-mean model above, or bootstrap the whole
-analysis by resampling hospitals: in each resample, refit the propensity score
-model, rebuild the weights, and refit the outcome model.
+`ipw()` refuses such a model, as does `ps_refit()`. The stacked estimating
+equations have no equation for the predicted random effects, so no standard
+error from `ipw()` would account for them. For a standard error, use the
+fixed-effect or cluster-mean model above, or bootstrap the whole analysis by
+resampling hospitals. In each resample, give each drawn hospital its own
+identifier, even when a hospital is drawn more than once, then refit the
+propensity score model, rebuild the weights, and refit the outcome model.
 
 The studies cited in this section:
 

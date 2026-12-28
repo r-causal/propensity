@@ -229,18 +229,24 @@
 * `ipw()` gains `.cluster`, which names the cluster each observation belongs
   to and gives cluster-robust standard errors under every `se_method`, with an
   independence working correlation and the CR1 small-sample correction,
-  `G / (G - 1) * (n - 1) / (n - p)`. Marginal intervals and p-values are
-  referred to the t distribution with `G - 1` degrees of freedom, a clustered
-  result reports `G - 1` from `df.residual()`, which `pool_ipw()` and
-  `mice::pool()` read, and `glance()` reports `n_clusters`. The correction
-  under M-estimation requires deli 0.1.0.9000 or later.
+  `G / (G - 1) * (n - 1) / (n - p)` for `G` clusters, `n` observations, and
+  `p` parameters. Marginal confidence intervals and p-values use the t
+  distribution with `G - 1` degrees of freedom. A clustered result reports
+  `G - 1` from `df.residual()`, which `pool_ipw()` and `mice::pool()` use as
+  the complete-data degrees of freedom, and `glance()` reports `n_clusters`.
+  The correction under M-estimation requires deli 0.1.0.9000 or later. In a
+  small simulation with a fixed-effect propensity score model, 95% intervals
+  from the uncorrected clustered standard errors covered the true effect about
+  93% of the time with 15 or 30 clusters, and CR1 intervals on the t
+  distribution covered it about 95% to 96% of the time; see
+  `vignette("propensity")`.
 
 * `ipw()` refuses a random-effects propensity score model from
-  `lme4::glmer()` or `lme4::lmer()`
-  (`propensity_ipw_se_method_unavailable_error`), since the predicted random
-  effects are the root of no estimating equation it can stack, and
-  `ps_refit()` refuses to refit one. The `ipw()` error names the fixed-effect
-  and cluster-mean models and a cluster bootstrap as alternatives.
+  `lme4::glmer()` or `lme4::lmer()` with an error of class
+  `propensity_ipw_se_method_unavailable_error`, because its stacked estimating
+  equations have no equation for the predicted random effects, and
+  `ps_refit()` refuses to refit one. The `ipw()` error suggests a fixed-effect
+  model, a cluster-mean model, or a cluster bootstrap instead.
 
 * `ipw()` gains `se_method = "robust"`, a diagnostic that treats the weights
   as known.
@@ -394,10 +400,10 @@
 * New `vignette("effect-modification")` separates effect modification from
   interaction.
 
-* `vignette("propensity")` gains a Clustered data section on propensity score
-  models with a fixed effect for each cluster or with the cluster means of the
-  covariates (a Mundlak model), the supported routes for multilevel data, and
-  on `.cluster`.
+* `vignette("propensity")` gains a Clustered data section on `.cluster` and on
+  propensity score models with a fixed effect for each cluster or with the
+  cluster means of the covariates (a Mundlak model), the two approaches to
+  multilevel data that `ipw()` gives standard errors for.
 
 * `wt_entropy()` is documented as computing entropy weights, not entropy
   balancing weights.

@@ -18,17 +18,17 @@ A one-row \link[tibble:tibble]{tibble} with the columns:
 \item{\code{nobs}}{The number of observations the outcome model was fit on,
 which is also what the stacked estimating equations are solved on under
 M-estimation without \code{.cluster}. A result estimated with \code{.cluster}
-solves them on one column per cluster and still reports the number of
-observations here. Reported by \code{\link[stats:nobs]{stats::nobs()}}.}
+still reports the number of observations here. Reported by
+\code{\link[stats:nobs]{stats::nobs()}}.}
 \item{\code{df.residual}}{The residual degrees of freedom of the stacked
 estimating equations, \code{nobs} less the number of parameters the system
-solves for. \code{NA} under linearization and the robust diagnostic, which
-record no parameter count. A result estimated with \code{.cluster} reports
-the number of clusters less one under every method, the degrees of
-freedom its marginal intervals and p-values are referred to. Reported by
-\code{\link[stats:df.residual]{stats::df.residual()}}.}
-\item{\code{n_clusters}}{The number of clusters the standard errors were summed
-over. Present only for a result estimated with \code{.cluster}; see
+solves for. Without \code{.cluster}, \code{NA} under linearization and the robust
+diagnostic, which record no parameter count. A result estimated with
+\code{.cluster} reports the number of clusters less one under every method,
+the degrees of freedom of its marginal intervals and p-values. Reported
+by \code{\link[stats:df.residual]{stats::df.residual()}}.}
+\item{\code{n_clusters}}{The number of clusters in the cluster-robust
+variance. Present only for a result estimated with \code{.cluster}; see
 \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.}
 }
 }
@@ -48,16 +48,14 @@ and the robust diagnostic stack nothing and record no parameter count, so the
 observations are the outcome model's and there is no count to subtract from
 them.
 
-A result estimated with \code{.cluster} reports the number of clusters less one
-as its residual degrees of freedom under every method, the degrees of
-freedom its marginal intervals and p-values are referred to, and the number
-of clusters in a column of its own. Under M-estimation it solves the same
-system with each cluster's estimating functions summed into one, so the
-system is solved on one column per cluster, but \code{nobs} still counts the
-observations. Subtracting the parameters from the clusters would give a
-count that is negative whenever the parameters outnumber the clusters, as
-they do for a propensity score model with a fixed effect per cluster; see
-\code{\link[=df.residual.ipw_clustered]{df.residual()}}.
+A result estimated with \code{.cluster} reports the number of clusters in
+\code{n_clusters}, and the number of clusters less one in \code{df.residual} under
+every method, the degrees of freedom of its marginal intervals and p-values.
+Under M-estimation the estimating functions are summed within each cluster,
+but \code{nobs} still counts the observations. Subtracting the parameters from
+the clusters would give a negative count whenever the parameters outnumber
+the clusters, as they do for a propensity score model with a fixed effect
+per cluster; see \code{\link[=df.residual.ipw_clustered]{df.residual()}}.
 
 The columns and their types are the same on every route \code{\link[=ipw]{ipw()}} takes, so the
 rows of several results stack into one table. The one exception is
