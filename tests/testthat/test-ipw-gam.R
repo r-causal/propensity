@@ -1861,9 +1861,25 @@ test_that("the score check refuses a smoothing floor at any case weight scale", 
   # in absolute terms and above it per unit of weight; under weights of 50 it
   # is above it either way. An offset in a `bam()` is refused alike at both
   # scales, under the wider tolerance a `bam()` is held to.
+  #
+  # A binomial fit warns that weights of 0.02 make its counts of successes
+  # non-integer, which is the fixture working as intended, so that warning and
+  # no other is muffled.
+  muffle_non_integer <- function(expr) {
+    withCallingHandlers(
+      expr,
+      warning = function(w) {
+        if (
+          grepl("non-integer #successes", conditionMessage(w), fixed = TRUE)
+        ) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    )
+  }
   for (weight in c(50, 0.02)) {
     dat$wc <- weight
-    fits <- list(
+    fits <- muffle_non_integer(list(
       min.sp = mgcv::gam(
         z ~ s(x1) + s(x2) + x3,
         data = dat,
@@ -1878,7 +1894,7 @@ test_that("the score check refuses a smoothing floor at any case weight scale", 
         family = binomial(),
         weights = wc
       )
-    )
+    ))
 
     for (name in names(fits)) {
       label <- paste(name, "at weight", weight)
