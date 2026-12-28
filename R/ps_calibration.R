@@ -137,7 +137,7 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   exposure never takes is an error. Automatically detected if not supplied.
 #' @param .treated `r lifecycle::badge("deprecated")` Use `.focal_level` instead.
 #' @param .untreated `r lifecycle::badge("deprecated")` Use `.reference_level` instead.
-#' @param ... Additional arguments passed to methods.
+#' @param ... Not used; must be empty.
 #' @param ps `r lifecycle::badge("deprecated")` Use `.propensity` instead. A
 #'   call that names `ps` must name the arguments after it as well, since a
 #'   positional argument binds to `.propensity`.
@@ -184,11 +184,13 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'
 #' **Sampling weights:**
 #' `ps_calibrate()` does not accept sampling weights, and the calibration is
-#' fit in the sample. Scores that [ps_trim()] trimmed with `.sampling_weights`
-#' have cutoffs set in the population the sampling weights describe, and the
-#' calibration keeps the trim's record that it used them, so the weight
-#' functions require `.sampling_weights` for the calibrated scores, as they do
-#' for the trim itself, and raise an error of class
+#' fit in the sample. Passing `.sampling_weights` raises an error of class
+#' `propensity_sampling_weights_unsupported_error`, which also has class
+#' `propensity_sampling_weights_error`. Scores that [ps_trim()] trimmed with
+#' `.sampling_weights` have cutoffs set in the population the sampling weights
+#' describe, and the calibration keeps the trim's record that it used them, so
+#' the weight functions require `.sampling_weights` for the calibrated scores,
+#' as they do for the trim itself, and raise an error of class
 #' `propensity_sampling_weights_trim_error` without them. A calibration keeps
 #' no record of units, so the sampling weights are then checked for presence
 #' but not compared with the ones the trim used. See **Sampling weights** in
@@ -301,6 +303,7 @@ ps_calibrate.default <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_ps_method(.propensity, call = call)
   method <- rlang::arg_match(method, error_call = call)
@@ -548,6 +551,7 @@ ps_calibrate.data.frame <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_predicted_class_column(.propensity, call = call)
 
@@ -563,7 +567,6 @@ ps_calibrate.data.frame <- function(
     smooth = smooth,
     .focal_level = .focal_level,
     .reference_level = .reference_level,
-    ...,
     .treated = .treated,
     .untreated = .untreated,
     user_env = rlang::caller_env(),
@@ -591,6 +594,7 @@ ps_calibrate.glm <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   calibrate_from_model(
@@ -626,6 +630,7 @@ ps_calibrate.multinom <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_multinom_response(.propensity, call = call)
 
@@ -641,6 +646,32 @@ ps_calibrate.multinom <- function(
     call = call,
     user_env = rlang::caller_env()
   )
+}
+
+# Every method takes the arguments the generic names and nothing else, so an
+# argument it does not know is refused rather than dropped. Sampling weights are
+# named on their own: the weight functions and `ps_trim()` take them, and a
+# caller who passes them here expects them read, while the calibration curve is
+# fit in the sample whatever they are.
+check_calibrate_dots <- function(..., call = rlang::caller_env()) {
+  if (".sampling_weights" %in% ...names()) {
+    abort(
+      c(
+        "{.fun ps_calibrate} does not take {.arg .sampling_weights}.",
+        x = "The calibration is fit in the sample, so sampling weights would
+             not change it.",
+        i = "Calibrate without them, and pass the sampling weights to the
+             weight function the calibrated scores are given to."
+      ),
+      error_class = c(
+        "propensity_sampling_weights_unsupported_error",
+        "propensity_sampling_weights_error"
+      ),
+      call = call
+    )
+  }
+
+  rlang::check_dots_empty(call = call)
 }
 
 # Calibration reads one propensity score for each unit and the exposure those

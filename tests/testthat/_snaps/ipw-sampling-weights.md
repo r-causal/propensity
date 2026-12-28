@@ -153,6 +153,27 @@
       i `wt_mod` was fit with case weights of mean 1000, and weights that large can make the iterations of `glm()` diverge.
       i Divide the sampling weights by their mean, refit `wt_mod` with the rescaled weights, and pass the same rescaled vector to `.sampling_weights`. No estimate or standard error changes.
 
+# a binomial outcome model that diverged is reported as divergence
+
+    Code
+      expr
+    Condition <propensity_ipw_convergence_error>
+      Error in `ipw()`:
+      ! `outcome_mod` must be an outcome model that converged.
+      x The deviance of `outcome_mod` exceeds its null deviance, so `glm()` stopped at coefficients that fit the outcome worse than an intercept alone. A fit at a maximum of the likelihood never does, even one that reports `converged = TRUE`.
+      i `outcome_mod` was fit with weights of mean 223, and weights that large can make the iterations of `glm()` diverge.
+      i Divide the sampling weights by their mean, refit `wt_mod` with the rescaled weights, pass the same rescaled vector to `.sampling_weights`, and refit `outcome_mod` with the weights that result. No estimate or standard error changes.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_convergence_error>
+      Error:
+      ! `outcome_mod` must be an outcome model that converged.
+      x The deviance of `outcome_mod` exceeds its null deviance, so `glm()` stopped at coefficients that fit the outcome worse than an intercept alone. A fit at a maximum of the likelihood never does, even one that reports `converged = TRUE`.
+      i Refit `outcome_mod` until it converges, for example from starting values supplied through `start`.
+
 # linearization and robust errors refuse sampling-weighted outcome weights
 
     Code

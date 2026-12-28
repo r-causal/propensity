@@ -121,7 +121,11 @@ truncated, which is recorded apart from whether the propensity scores they
 were built from were.
 \item \code{is_sampling_weighted()} returns \code{TRUE} if the weights include sampling
 weights, that is, if the balancing weights have already been multiplied by
-the sampling weights. See \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}.
+the sampling weights. See \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}. A sum or
+difference of two sets of sampling-weighted weights is sampling-weighted
+too. A product carries the sampling weights twice and a ratio not at all,
+so neither is marked. Nor is the result of arithmetic with weights that
+carry no sampling weights.
 \item \code{stabilization_score()} returns the user-supplied stabilization score, or
 \code{NULL} when none was recorded or when a per-observation score was dropped
 because an operation changed the length of the weights.

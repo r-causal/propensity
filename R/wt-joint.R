@@ -548,7 +548,10 @@ check_wt_joint_sampling_weights <- function(
            each component that did.",
       i = "Build both components without {.arg .sampling_weights}."
     ),
-    error_class = "propensity_sampling_weights_unsupported_error",
+    error_class = c(
+      "propensity_sampling_weights_unsupported_error",
+      "propensity_sampling_weights_error"
+    ),
     call = call
   )
 }

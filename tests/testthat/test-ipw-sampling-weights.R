@@ -13,7 +13,7 @@
 # A binary and a three-level treatment confounded by the covariates, an outcome
 # that depends on the binary one, and sampling weights that depend on the
 # covariates too, rescaled to a mean of 3 so that a result that silently
-# normalised them would show. The reference numbers below were computed with
+# normalized them would show. The reference numbers below were computed with
 # WeightIt 2.2.0 on exactly this design.
 ipw_sampling_data <- local({
   withr::local_seed(2026)
@@ -1642,12 +1642,10 @@ test_that("a binomial outcome model that diverged is reported as divergence", {
   expect_gt(outcome_mod$deviance, outcome_mod$null.deviance)
 
   expect_propensity_error(ipw(ps_mod, outcome_mod))
-  for (se_method in c("mestimation", "linearization")) {
-    expect_error(
-      ipw(ps_mod, outcome_mod, se_method = se_method),
-      class = "propensity_ipw_convergence_error"
-    )
-  }
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_convergence_error"
+  )
   expect_identical(condition_call_name(ipw(ps_mod, outcome_mod)), "ipw")
 
   # The remedy the message gives: the same sampling weights divided by their

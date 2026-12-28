@@ -2082,6 +2082,7 @@ check_sampling_weights_density <- function(
     ),
     error_class = c(
       "propensity_sampling_weights_density_error",
+      "propensity_sampling_weights_error",
       "propensity_density_error"
     ),
     call = call
@@ -2143,7 +2144,7 @@ sampling_weighted_quantile <- function(x, probs, weights = NULL) {
   # magnitude larger, a small weight is below the spacing of the doubles, and
   # the middles of the values that follow it coincide. Tied positions are a
   # step in the quantile function, which `ties = "ordered"` reads as one,
-  # interpolating towards the first of the tied values from below and away from
+  # interpolating toward the first of the tied values from below and away from
   # the last of them above, so the largest value is still read at 1. `cummax()`
   # holds the positions to the order that reading assumes, which rounding can
   # otherwise break by the last digit.
@@ -2223,7 +2224,10 @@ check_model_sampling_weights <- function(
            population.",
       i = "Refit the model with {.code weights} set to the sampling weights."
     ),
-    error_class = "propensity_sampling_weights_model_error",
+    error_class = c(
+      "propensity_sampling_weights_model_error",
+      "propensity_sampling_weights_error"
+    ),
     call = call
   )
 }
@@ -2284,6 +2288,7 @@ check_model_rlm_case_weights <- function(
     ),
     error_class = c(
       "propensity_sampling_weights_model_error",
+      "propensity_sampling_weights_error",
       if (numerator) "propensity_numerator_error"
     ),
     call = call

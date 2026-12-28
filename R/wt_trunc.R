@@ -365,7 +365,10 @@ check_wt_trunc_sampling_weights <- function(.weights, call) {
            multiply the result by the sampling weights yourself if that is the
            truncation you want."
     ),
-    error_class = "propensity_sampling_weights_unsupported_error",
+    error_class = c(
+      "propensity_sampling_weights_unsupported_error",
+      "propensity_sampling_weights_error"
+    ),
     call = call
   )
 }

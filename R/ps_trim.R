@@ -314,7 +314,8 @@
 #'
 #' `"ps"` uses fixed bounds and estimates nothing, so the sampling weights do
 #' not change it, and they do not change a `"resid"` trim at a supplied
-#' `.sigma` either.
+#' `.sigma` either. Neither records that it was given them, so either combines
+#' with the same trim made without them.
 #'
 #' The sampling-weighted quantile generalizes the type 7 quantile that
 #' [stats::quantile()] uses by default. With the scores sorted, the score in
@@ -515,10 +516,13 @@
 #'   `sigma_kind` (`"pooled"`, `"mle"`, or `"supplied"`), `density` (the
 #'   density specification), `keep_idx`, `trimmed_idx`, and `n_obs`.
 #'
-#'   A trim given `.sampling_weights` also records `sampling_weighted = TRUE`
-#'   and `sampling_weights`, the vector it used, one value per observation.
-#'   The vector is re-indexed and dropped along with `keep_idx` and
-#'   `trimmed_idx`; `sampling_weighted` is kept with the method and cutoffs.
+#'   A trim given `.sampling_weights` by a rule that reads them also records
+#'   `sampling_weighted = TRUE` and `sampling_weights`, the vector it used, one
+#'   value per observation. The vector is re-indexed and dropped along with
+#'   `keep_idx` and `trimmed_idx`; `sampling_weighted` is kept with the method
+#'   and cutoffs. A `"ps"` trim, or a `"resid"` trim at a supplied `.sigma`,
+#'   records neither, since its record is the one the trim would have without
+#'   them.
 #'
 #' @references
 #' Branson, Z., Kennedy, E. H., Balakrishnan, S., & Wasserman, L. (2024).
@@ -572,6 +576,15 @@
 #' trimmed <- ps_trim(ps, method = "adaptive")
 #' refitted <- ps_refit(trimmed, fit)
 #' wt_ate(refitted, .exposure = z)
+#'
+#' # With sampling weights, an estimated cutoff is set in the population they
+#' # describe. Pass the same vector to ps_trim(), ps_refit(), and the weight
+#' # function.
+#' dat <- data.frame(z, x, s = runif(n, 0.5, 2))
+#' fit_s <- glm(z ~ x, data = dat, family = quasibinomial, weights = s)
+#' trimmed_s <- ps_trim(fit_s, method = "adaptive", .sampling_weights = dat$s)
+#' refitted_s <- ps_refit(trimmed_s, fit_s, .sampling_weights = dat$s)
+#' wt_ate(refitted_s, .exposure = z, .sampling_weights = dat$s)
 #'
 #' # Trim the scores a fitted model reports, reading the exposure off the model
 #' ps_trim(fit, method = "cr")
@@ -808,7 +821,9 @@ ps_trim.default <- function(
   # whether the retained scores are that probability or its complement.
   meta_list$focal_inverted <- focal_inverted
 
-  if (!is.null(.sampling_weights)) {
+  # A rule that reads nothing the sampling weights change makes the trim it
+  # would make without them, so it records the trim it would make without them.
+  if (!is.null(.sampling_weights) && trim_reads_sampling_weights(meta_list)) {
     meta_list$sampling_weighted <- TRUE
   }
 
@@ -955,7 +970,7 @@ ps_trim.default <- function(
         trimmed_idx = trimmed_idx,
         n_obs = n
       ),
-      trim_sampling_record(.sampling_weights)
+      trim_sampling_record(meta_list, .sampling_weights)
     )
   )
 }
@@ -973,12 +988,7 @@ trim_population <- function(units, sampling_weights = NULL) {
   }
 
   units <- units & sampling_weights > 0
-  weights <- sampling_weights[units]
-  if (length(weights) == 0 || all(weights == weights[[1]])) {
-    weights <- NULL
-  }
-
-  list(units = units, weights = weights)
+  list(units = units, weights = equal_weights_as_none(sampling_weights[units]))
 }
 
 # The mean of `x`, each value counting for its weight when there are weights.
@@ -996,9 +1006,9 @@ trim_mean <- function(x, weights = NULL) {
 # read with, one per unit, beside the positions. It is per-unit, so it is
 # re-indexed with the positions and dropped with them. The flag that the trim
 # was read with sampling weights is part of the description and stays when the
-# vector goes.
-trim_sampling_record <- function(sampling_weights) {
-  if (is.null(sampling_weights)) {
+# vector goes. A trim whose rule read no sampling weights records neither.
+trim_sampling_record <- function(meta, sampling_weights) {
+  if (!isTRUE(meta$sampling_weighted)) {
     return(list())
   }
 
@@ -1112,7 +1122,7 @@ ps_trim.matrix <- function(
 
   # Initialize metadata
   meta_list <- list(method = method, is_matrix = TRUE)
-  if (!is.null(.sampling_weights)) {
+  if (!is.null(.sampling_weights) && trim_reads_sampling_weights(meta_list)) {
     meta_list$sampling_weighted <- TRUE
   }
 
@@ -1250,7 +1260,7 @@ ps_trim.matrix <- function(
         trimmed_idx = trimmed_idx,
         n_obs = n
       ),
-      trim_sampling_record(.sampling_weights)
+      trim_sampling_record(meta_list, .sampling_weights)
     )
   )
 }
@@ -1898,25 +1908,29 @@ ps_trim_dose <- function(
 
   # Every field is named whichever method made the record, and the bound a
   # method does not read is `NULL`, so that two records compare field by field.
+  meta_list <- list(
+    method = method,
+    lower = if (method == "density") lower,
+    upper = if (method == "resid") upper,
+    threshold = threshold,
+    sigma = sigma,
+    sigma_kind = density_sigma_source(.sigma, density),
+    density = density
+  )
+  if (!is.null(.sampling_weights) && trim_reads_sampling_weights(meta_list)) {
+    meta_list$sampling_weighted <- TRUE
+  }
+
   new_trimmed_ps(
     x = values,
     ps_trim_meta = c(
-      list(
-        method = method,
-        lower = if (method == "density") lower,
-        upper = if (method == "resid") upper,
-        threshold = threshold,
-        sigma = sigma,
-        sigma_kind = density_sigma_source(.sigma, density),
-        density = density
-      ),
-      if (!is.null(.sampling_weights)) list(sampling_weighted = TRUE),
+      meta_list,
       list(
         keep_idx = keep_idx,
         trimmed_idx = trimmed_idx,
         n_obs = n
       ),
-      trim_sampling_record(.sampling_weights)
+      trim_sampling_record(meta_list, .sampling_weights)
     )
   )
 }

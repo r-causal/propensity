@@ -546,9 +546,10 @@ joint treatment whose components are modeled separately
 modeled by one `nnet::multinom()` over its cells is a categorical exposure to
 `ipw()` and is supported. `ps_trim()` takes `.sampling_weights` and sets its
 cutoffs in the population. `ps_refit()` takes them too, checks them against
-the trim, and re-estimates a dose trim's spread with them. Pass both the same
-vector as the weight function. `ps_trunc()` and `ps_calibrate()` take no
-`.sampling_weights`: their bounds and calibrations are computed in the sample.
+the trim, and re-estimates a dose trim's spread with them. Give `ps_trim()`,
+`ps_refit()`, and the weight function the same sampling weights.
+`ps_trunc()` and `ps_calibrate()` take no `.sampling_weights`, and refuse
+them: their bounds and calibrations are computed in the sample.
 The weight functions accept `.sampling_weights` for the scores they return.
 For the details, see the **Sampling weights** sections of `?wt_ate`,
 `?ps_trim`, and `help("ipw-methods")`.

@@ -40,7 +40,9 @@
   scores trimmed without them and given some, and sampling weights that are
   not a constant multiple of the ones the trim used
   (`propensity_sampling_weights_trim_error`). A `"ps"` trim, and a `"resid"`
-  trim at a supplied `.sigma`, estimate nothing and accept either. After
+  trim at a supplied `.sigma`, estimate nothing, accept either, and record
+  nothing about sampling weights, so either is the trim made without them and
+  combines with it. After
   `vctrs::vec_slice()`, a dplyr verb, or `c()`, the trim keeps only the flag
   that it used sampling weights, so they are checked for presence but not
   compared. `ps_trunc()` and `ps_calibrate()` still take no sampling weights,
@@ -73,11 +75,24 @@
   (`propensity_sampling_weights_unsupported_error`), and a kernel density
   refuses sampling weights (`propensity_sampling_weights_density_error`).
 
+* `ps_calibrate()` refuses `.sampling_weights`, since the calibration is fit
+  in the sample (`propensity_sampling_weights_unsupported_error`), and
+  refuses any other argument it does not take. 0.2.0 ignored both.
+
+* The classes `propensity_sampling_weights_model_error`,
+  `propensity_sampling_weights_density_error`,
+  `propensity_sampling_weights_trim_error`, and
+  `propensity_sampling_weights_unsupported_error` each also have class
+  `propensity_sampling_weights_error`.
+
 * `psw()` and `new_psw()` gain a `sampling_weighted` argument. Use the new
   `is_sampling_weighted()` to check whether a `psw` vector includes sampling
   weights. The printed type includes `sampling-weighted`. Combining vectors
   with different `sampling_weighted` values returns a numeric vector with a
-  warning (`propensity_coercion_warning`).
+  warning (`propensity_coercion_warning`). A sum or difference of two
+  sampling-weighted vectors is sampling-weighted, while a product, which
+  carries the sampling weights twice, and a ratio, which carries none, are
+  not.
 
 * `ipw()` accepts sampling weights with `se_method = "mestimation"` for a
   binary exposure fit with `glm()`, a categorical exposure fit with
@@ -153,7 +168,11 @@
   otherwise. Survey weights with a large mean are the usual cause under
   `glm(family = quasibinomial())`, and the message then suggests dividing the
   sampling weights by their mean before fitting, which changes no estimate or
-  standard error. A separated fit is still reported as separation.
+  standard error. A separated fit is still reported as separation. A
+  `glm()` outcome model whose iterations diverged, such as a binomial
+  outcome model fit with weights built from survey weights of a large mean,
+  is refused the same way, with the same remedy when its weights carry
+  sampling weights.
 
 ## Documentation
 

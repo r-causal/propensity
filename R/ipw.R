@@ -2068,6 +2068,7 @@ ipw.glm <- function(
   # After the refusal above, so that the one path a fitted numerator cannot be
   # estimated on is refused rather than warned about and then refused.
   check_ipw_stabilizer_coverage(wts, outcome_mod)
+  check_ipw_outcome_convergence(outcome_mod, wts)
 
   if (identical(se_method, "mestimation")) {
     spec <- ipw_spec_binary(
@@ -2497,6 +2498,7 @@ ipw_continuous_estimate <- function(
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts, call = call)
   check_ipw_stabilizer_coverage(wts, outcome_mod, call = call)
+  check_ipw_outcome_convergence(outcome_mod, wts, call = call)
 
   spec <- ipw_spec_continuous(
     wt_mod,
@@ -3003,16 +3005,7 @@ abort_ipw_sampled_outcome_weights <- function(
 # estimate and standard error unchanged and the fit converges, so that is the
 # remedy offered when the weights are that large.
 check_ipw_ps_convergence <- function(wt_mod, call = rlang::caller_env()) {
-  epsilon <- wt_mod$control$epsilon
-  if (!is.numeric(epsilon) || length(epsilon) != 1 || !is.finite(epsilon)) {
-    epsilon <- stats::glm.control()$epsilon
-  }
-  tolerance <- max(1e-6, 100 * epsilon)
-  null_deviance <- wt_mod$null.deviance
-  diverged <- isTRUE(
-    wt_mod$deviance - null_deviance > tolerance * (abs(null_deviance) + 0.1)
-  )
-  if (!diverged) {
+  if (!ipw_glm_diverged(wt_mod)) {
     return(invisible(TRUE))
   }
 
@@ -3039,6 +3032,75 @@ check_ipw_ps_convergence <- function(wt_mod, call = rlang::caller_env()) {
       "{.arg wt_mod} must be a propensity score model that converged.",
       x = "The deviance of {.arg wt_mod} exceeds its null deviance, so \\
       {.fun glm} stopped at coefficients that fit the exposure worse than an \\
+      intercept alone. A fit at a maximum of the likelihood never does, even \\
+      one that reports {.code converged = TRUE}.",
+      remedy
+    ),
+    error_class = "propensity_ipw_convergence_error",
+    call = call
+  )
+}
+
+# Whether a `glm` fit diverged, read off its deviance as the comment above
+# `check_ipw_ps_convergence()` describes: at a maximum of the likelihood the
+# deviance is no larger than the null deviance, apart from rounding and the
+# slack of the convergence criterion.
+ipw_glm_diverged <- function(fit) {
+  epsilon <- fit$control$epsilon
+  if (!is.numeric(epsilon) || length(epsilon) != 1 || !is.finite(epsilon)) {
+    epsilon <- stats::glm.control()$epsilon
+  }
+  tolerance <- max(1e-6, 100 * epsilon)
+  null_deviance <- fit$null.deviance
+  isTRUE(fit$deviance - null_deviance > tolerance * (abs(null_deviance) + 0.1))
+}
+
+# Refuse an outcome model whose iterations diverged, read the way a propensity
+# score model's are. A binomial outcome model fit with weights that carry
+# sampling weights of survey scale starts its iterations as far out as such a
+# propensity score model does, and can diverge even when the propensity score
+# model converged, because the weights it is fit with are the balancing weights
+# times the sampling weights. Its coefficients can then be so large that the
+# stacked estimating equations cannot be evaluated at them, which would surface
+# as a failure of the solver rather than as the fit it comes from.
+#
+# Only a `glm` has a deviance to read, and an `lm` fit has no iterations to
+# diverge. The rescaling remedy is offered when the weights carry sampling
+# weights and are large, since rescaling the sampling weights is what rescales
+# them; weights of any other kind are left to be refit.
+check_ipw_outcome_convergence <- function(
+  outcome_mod,
+  wts,
+  call = rlang::caller_env()
+) {
+  if (!inherits(outcome_mod, "glm") || !ipw_glm_diverged(outcome_mod)) {
+    return(invisible(TRUE))
+  }
+
+  weights <- ipw_model_prior_weights(outcome_mod)
+  mean_weight <- if (is.null(weights)) 1 else mean(weights)
+  remedy <- if (is_sampling_weighted(wts) && mean_weight > 10) {
+    c(
+      i = "{.arg outcome_mod} was fit with weights of mean \\
+      {.val {signif(mean_weight, 3)}}, and weights that large can make the \\
+      iterations of {.fun glm} diverge.",
+      i = "Divide the sampling weights by their mean, refit {.arg wt_mod} \\
+      with the rescaled weights, pass the same rescaled vector to \\
+      {.arg .sampling_weights}, and refit {.arg outcome_mod} with the weights \\
+      that result. No estimate or standard error changes."
+    )
+  } else {
+    c(
+      i = "Refit {.arg outcome_mod} until it converges, for example from \\
+      starting values supplied through {.arg start}."
+    )
+  }
+
+  abort(
+    c(
+      "{.arg outcome_mod} must be an outcome model that converged.",
+      x = "The deviance of {.arg outcome_mod} exceeds its null deviance, so \\
+      {.fun glm} stopped at coefficients that fit the outcome worse than an \\
       intercept alone. A fit at a maximum of the likelihood never does, even \\
       one that reports {.code converged = TRUE}.",
       remedy

@@ -1101,9 +1101,15 @@ test_that("subsetting a sampling-weighted trim re-indexes its sampling weights",
 
 test_that("combining trims holds their sampling weights to one description", {
   ps <- fitted(trim_sw_glm())
-  s <- trim_sw_data$s
-  weighted <- ps_trim(ps, method = "ps", .sampling_weights = s)
-  unweighted <- ps_trim(ps, method = "ps")
+  # Equal sampling weights set the cutoffs the unweighted trim sets, so the two
+  # trims differ only in whether they were read with sampling weights.
+  s <- rep(2, length(ps))
+  weighted <- ps_trim(ps, method = "adaptive", .sampling_weights = s)
+  unweighted <- ps_trim(ps, method = "adaptive")
+  expect_identical(
+    without_sampling_record(ps_trim_meta(weighted)),
+    ps_trim_meta(unweighted)
+  )
 
   combined <- c(weighted[1:5], weighted[6:10])
   expect_s3_class(combined, "ps_trim")

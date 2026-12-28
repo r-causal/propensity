@@ -650,6 +650,7 @@ check_numerator_model <- function(
         ),
         error_class = c(
           "propensity_sampling_weights_model_error",
+          "propensity_sampling_weights_error",
           "propensity_numerator_error"
         ),
         call = call
@@ -872,13 +873,33 @@ density_scale_estimate <- function(
 # the mean rather than multiplied by its weight: a value of it can be infinite,
 # such as the square of a residual far out in the tail, and zero times an
 # infinite value is undefined. This is the rule the t scale's estimator follows.
+# The units that remain are then read as unweighted units when their weights
+# are all equal, so that sampling weights of one, or of any one constant,
+# reproduce the unweighted mean exactly rather than to rounding.
 sampling_weighted_mean <- function(x, weights = NULL) {
   if (is.null(weights)) {
     return(mean(x, na.rm = TRUE))
   }
 
   sampled <- weights != 0
-  stats::weighted.mean(x[sampled], weights[sampled], na.rm = TRUE)
+  weights <- equal_weights_as_none(weights[sampled])
+  if (is.null(weights)) {
+    return(mean(x[sampled], na.rm = TRUE))
+  }
+
+  stats::weighted.mean(x[sampled], weights, na.rm = TRUE)
+}
+
+# Weights that are all equal weight every unit alike, which is no weighting at
+# all, so they are returned as none. Every estimator that takes sampling weights
+# reads `NULL` as the unweighted estimator it was before sampling weights
+# existed.
+equal_weights_as_none <- function(weights) {
+  if (length(weights) == 0 || all(weights == weights[[1]])) {
+    return(NULL)
+  }
+
+  weights
 }
 
 # The moments the marginal density of a continuous exposure is read at: the
@@ -987,7 +1008,9 @@ density_sigma_source <- function(.sigma, density) {
 # sampling weight, and every bound below holds with the weighted root mean
 # square and the weighted share of residuals that are not zero in place of the
 # unweighted ones. A unit of sampling weight zero counts for no one and is
-# dropped with the missing residuals, so it cannot move the bracket either.
+# dropped with the missing residuals, so it cannot move the bracket either, and
+# weights that are then all equal are read as none, which gives the unweighted
+# scale of the units that remain exactly.
 t_sigma_mle <- function(
   residuals,
   df,
@@ -997,7 +1020,7 @@ t_sigma_mle <- function(
   present <- !is.na(residuals)
   if (!is.null(weights)) {
     present <- present & weights > 0
-    weights <- weights[present]
+    weights <- equal_weights_as_none(weights[present])
   }
   residuals <- residuals[present]
   rms <- sqrt(sampling_weighted_mean(residuals^2, weights))
@@ -1464,6 +1487,10 @@ continuous_numerator_integrated <- function(
     ),
     nrow = length(grid)
   )
+
+  # Equal weights average the units alike, so they are read as none and give
+  # the unweighted average exactly rather than to rounding.
+  avg_weights <- equal_weights_as_none(avg_weights)
   on_grid <- if (is.null(avg_weights)) {
     rowMeans(conditional)
   } else {

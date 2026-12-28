@@ -360,10 +360,12 @@
 #'
 #' Survey weights with a large mean, for example 1,000 or 90,000, can make the
 #' iterations of `glm(family = quasibinomial())` diverge, even in a fit that
-#' reports `converged = TRUE`. [ipw()] rejects such a fit with an error of class
-#' `propensity_ipw_convergence_error`. To avoid this problem, divide the
-#' sampling weights by their mean before fitting, and pass the same rescaled
-#' vector to the model's `weights` and to `.sampling_weights`. This rescaling
+#' reports `converged = TRUE`. The same can happen to a binomial outcome model
+#' fit with the weights those sampling weights give. [ipw()] rejects either fit
+#' with an error of class `propensity_ipw_convergence_error`. To avoid this
+#' problem, divide the sampling weights by their mean before fitting, pass the
+#' same rescaled vector to the model's `weights` and to `.sampling_weights`,
+#' and fit the outcome model with the weights that result. This rescaling
 #' changes no estimate.
 #'
 #' The weight functions accept propensity score and numerator models fit
@@ -396,7 +398,8 @@
 #'
 #' [ps_trunc()] and [ps_calibrate()] do not accept `.sampling_weights`:
 #' [ps_trunc()] computes quantile-based or adaptive bounds in the sample, and
-#' [ps_calibrate()] fits the calibration in the sample. Weights built from
+#' [ps_calibrate()] fits the calibration in the sample and raises an error of
+#' class `propensity_sampling_weights_unsupported_error` if given them. Weights built from
 #' either with `.sampling_weights` treat the units the modification bounded or
 #' calibrated as they would without sampling weights, times the sampling
 #' weights. [wt_trunc()],
@@ -406,6 +409,14 @@
 #' differs from truncating the balancing weights, and a product of two such
 #' components would carry the sampling weights twice. [is_sampling_weighted()]
 #' says whether a set of weights was built with them.
+#'
+#' The error classes `propensity_sampling_weights_model_error`,
+#' `propensity_sampling_weights_density_error`,
+#' `propensity_sampling_weights_trim_error`, and
+#' `propensity_sampling_weights_unsupported_error` each also have class
+#' `propensity_sampling_weights_error`, the class of every other error the
+#' weight functions, [ps_trim()], and [ps_refit()] raise about sampling
+#' weights, so one handler catches them all.
 #'
 #' ## Handling extreme weights
 #'
@@ -1011,6 +1022,15 @@
 #'
 #' # Exposure is extracted from the model automatically
 #' wt_ate(ps_model)
+#'
+#' # -- Sampling weights ------------------------------------------------
+#' # Fit the model with the sampling weights as case weights and pass the same
+#' # vector to `.sampling_weights`. The result is the balancing weights times
+#' # the sampling weights.
+#' s <- runif(100, 0.5, 2)
+#' ps_model_s <- glm(trt2 ~ x1 + x2, family = quasibinomial, weights = s)
+#' w_s <- wt_ate(ps_model_s, .sampling_weights = s)
+#' is_sampling_weighted(w_s)
 #'
 #' # -- Continuous exposure from a fitted model -------------------------
 #' dose <- 1 + 0.5 * x1 - 0.3 * x2 + rnorm(100)

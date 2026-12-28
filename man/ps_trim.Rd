@@ -213,10 +213,13 @@ on the conditional density), \code{sigma} (the scale it was read at),
 \code{sigma_kind} (\code{"pooled"}, \code{"mle"}, or \code{"supplied"}), \code{density} (the
 density specification), \code{keep_idx}, \code{trimmed_idx}, and \code{n_obs}.
 
-A trim given \code{.sampling_weights} also records \code{sampling_weighted = TRUE}
-and \code{sampling_weights}, the vector it used, one value per observation.
-The vector is re-indexed and dropped along with \code{keep_idx} and
-\code{trimmed_idx}; \code{sampling_weighted} is kept with the method and cutoffs.
+A trim given \code{.sampling_weights} by a rule that reads them also records
+\code{sampling_weighted = TRUE} and \code{sampling_weights}, the vector it used, one
+value per observation. The vector is re-indexed and dropped along with
+\code{keep_idx} and \code{trimmed_idx}; \code{sampling_weighted} is kept with the method
+and cutoffs. A \code{"ps"} trim, or a \code{"resid"} trim at a supplied \code{.sigma},
+records neither, since its record is the one the trim would have without
+them.
 }
 \description{
 Trim observations with extreme propensity scores by replacing them with \code{NA},
@@ -388,7 +391,8 @@ does not support sampling weights and raises an error of class
 
 \code{"ps"} uses fixed bounds and estimates nothing, so the sampling weights do
 not change it, and they do not change a \code{"resid"} trim at a supplied
-\code{.sigma} either.
+\code{.sigma} either. Neither records that it was given them, so either combines
+with the same trim made without them.
 
 The sampling-weighted quantile generalizes the type 7 quantile that
 \code{\link[stats:quantile]{stats::quantile()}} uses by default. With the scores sorted, the score in
@@ -595,6 +599,15 @@ ps_trim(ps, method = "pctl")
 trimmed <- ps_trim(ps, method = "adaptive")
 refitted <- ps_refit(trimmed, fit)
 wt_ate(refitted, .exposure = z)
+
+# With sampling weights, an estimated cutoff is set in the population they
+# describe. Pass the same vector to ps_trim(), ps_refit(), and the weight
+# function.
+dat <- data.frame(z, x, s = runif(n, 0.5, 2))
+fit_s <- glm(z ~ x, data = dat, family = quasibinomial, weights = s)
+trimmed_s <- ps_trim(fit_s, method = "adaptive", .sampling_weights = dat$s)
+refitted_s <- ps_refit(trimmed_s, fit_s, .sampling_weights = dat$s)
+wt_ate(refitted_s, .exposure = z, .sampling_weights = dat$s)
 
 # Trim the scores a fitted model reports, reading the exposure off the model
 ps_trim(fit, method = "cr")

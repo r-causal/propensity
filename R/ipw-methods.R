@@ -78,6 +78,7 @@ ipw.multinom <- function(
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
   check_ipw_stabilizer_coverage(wts, outcome_mod)
+  check_ipw_outcome_convergence(outcome_mod, wts)
 
   spec <- ipw_spec_categorical(
     wt_mod,

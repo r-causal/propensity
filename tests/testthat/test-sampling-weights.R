@@ -17,7 +17,7 @@
 # A binary and a three-level treatment, both confounded by the covariates, and
 # sampling weights that depend on the covariates too, so that weighting the
 # propensity score model by them changes its fit. The sampling weights are
-# rescaled to a mean of 3 rather than 1, so a result that silently normalised
+# rescaled to a mean of 3 rather than 1, so a result that silently normalized
 # them would show.
 sampling_data <- local({
   withr::local_seed(2026)

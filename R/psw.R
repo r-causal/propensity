@@ -28,7 +28,11 @@
 #'   were built from were.
 #' * `is_sampling_weighted()` returns `TRUE` if the weights include sampling
 #'   weights, that is, if the balancing weights have already been multiplied by
-#'   the sampling weights. See **Sampling weights** in [wt_ate()].
+#'   the sampling weights. See **Sampling weights** in [wt_ate()]. A sum or
+#'   difference of two sets of sampling-weighted weights is sampling-weighted
+#'   too. A product carries the sampling weights twice and a ratio not at all,
+#'   so neither is marked. Nor is the result of arithmetic with weights that
+#'   carry no sampling weights.
 #' * `stabilization_score()` returns the user-supplied stabilization score, or
 #'   `NULL` when none was recorded or when a per-observation score was dropped
 #'   because an operation changed the length of the weights.
@@ -1211,7 +1215,12 @@ vec_arith.psw.psw <- function(op, x, y, ...) {
 
   # The same rule for sampling weights: a result only one of whose operands
   # carried them is not a set of weights in the sampling-weighted population.
-  sampling_weighted <- is_sampling_weighted(x) && is_sampling_weighted(y)
+  # Nor is a result of two operands that both carried them, other than a sum or
+  # a difference: each is its balancing weights times the sampling weights, so
+  # a product carries the sampling weights twice and a ratio not at all.
+  sampling_weighted <- is_sampling_weighted(x) &&
+    is_sampling_weighted(y) &&
+    op %in% c("+", "-")
 
   # For trimmed/truncated/calibrated: if either has the property, result has it
   trimmed <- is_ps_trimmed(x) || is_ps_trimmed(y)
