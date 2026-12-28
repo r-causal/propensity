@@ -1386,7 +1386,14 @@
 #' `.cluster`. The correction is defined whenever there are at least two
 #' clusters and more observations than parameters, so a propensity score model
 #' with a fixed effect per cluster is supported, including one with more
-#' coefficients than there are clusters.
+#' coefficients than there are clusters. A parameter the clusters carry no
+#' information about is not: where its influence sums to zero within every
+#' cluster, its clustered variance is not defined, and M-estimation refuses the
+#' fit with an error of class `propensity_ipw_cluster_unidentified_error` that
+#' names the parameter. The usual cause is a treatment that every unit in a
+#' cluster shares, modeled on a unit covariate beside its own cluster mean,
+#' whose coefficient is then 0 in every sample; model such a treatment with
+#' cluster-level covariates alone.
 #'
 #' The correction and the t reference make the intervals wider than the
 #' uncorrected sandwich would, but the sandwich is still consistent only as the

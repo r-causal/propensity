@@ -3524,6 +3524,12 @@ ipw_mestimation <- function(
     abort_ipw_no_variance(spec, call = call)
   }
   if (isTRUE(solved$imprecise)) {
+    check_ipw_cluster_identified(
+      build_ipw_psi(spec, layout, call = call),
+      spec,
+      layout,
+      call = call
+    )
     abort_ipw_imprecise(call = call)
   }
 

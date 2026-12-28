@@ -374,6 +374,116 @@ influence_cluster_covariance <- function(influence, n, exact, cluster) {
   crossprod(sums) / denominator * cluster$factor
 }
 
+# ---- parameters the clusters cannot identify --------------------------------
+
+# The parameters of the stacked system whose influence sums to zero within
+# every cluster.
+#
+# A parameter's clustered variance is the spread of its influence, the inverse
+# of the bread applied to the estimating functions, summed within each cluster.
+# When those sums vanish in every cluster, the clusters carry no information
+# about the parameter, and its clustered standard error is zero up to rounding.
+# The usual case is a treatment assigned to whole clusters, modeled on a unit
+# covariate beside its own cluster mean: the exposure is constant within a
+# cluster, so the coefficient on the covariate is exactly 0 in every sample, and
+# within every cluster its score sums to the score of the cluster mean. The
+# variance the solve builds is then rounding in that coordinate, which the step
+# ladder in `ipw_solve_variance()` reads as a failure of precision.
+#
+# A parameter counts when its influence summed within clusters is below
+# `tolerance` times its influence over the units. The units' influence carries
+# the parameter's own scale, so the ratio is free of the data's units, and it
+# stays well above the tolerance for the coefficients of a fixed effect per
+# cluster, whose cluster sums are small but not zero. Only a fit the solve has
+# already refused is read here, so the question is which cause to name rather
+# than whether to refuse. `NULL` where the derivatives cannot be inverted, which
+# leaves the refusal to the report it would have had.
+ipw_cluster_unidentified <- function(psi, cluster, theta, tolerance = 1e-5) {
+  units <- psi(theta)
+  sums <- deli::aggregate_efuncs(units, cluster$id)
+  jacobian <- ipw_summed_jacobian(psi, theta)
+  inverse <- if (all(is.finite(jacobian))) {
+    tryCatch(solve(jacobian), error = function(e) NULL)
+  }
+  if (is.null(inverse)) {
+    return(NULL)
+  }
+
+  unit_norm <- sqrt(rowSums((inverse %*% units)^2))
+  cluster_norm <- sqrt(rowSums((inverse %*% sums)^2))
+  which(
+    is.finite(unit_norm) &
+      is.finite(cluster_norm) &
+      unit_norm > 0 &
+      cluster_norm <= tolerance * unit_norm
+  )
+}
+
+# How the error names a parameter of the stacked system: a coefficient by the
+# model it belongs to, and any other parameter by its name in the layout.
+ipw_cluster_parameter_label <- function(position, layout) {
+  name <- names(layout$init)[[position]]
+  model <- if (position %in% layout$idx$ps) {
+    "`wt_mod`"
+  } else if (position %in% layout$idx$out) {
+    "`outcome_mod`"
+  } else if (position %in% layout$idx$stab) {
+    name <- sub("^stab_", "", name)
+    "the numerator model"
+  }
+
+  if (is.null(model)) {
+    return(paste0("`", name, "`"))
+  }
+
+  paste0("the coefficient on `", name, "` in ", model)
+}
+
+# Refuse a clustered fit whose clusters leave a parameter without a variance,
+# naming the parameter and the usual cause, ahead of the precision report the
+# solve would otherwise give, which blames the scale of the data and advises
+# centering it. Nothing happens without clusters, or where no parameter is
+# unidentified, and the precision report follows as before.
+check_ipw_cluster_identified <- function(
+  psi,
+  spec,
+  layout,
+  call = rlang::caller_env()
+) {
+  if (is.null(spec$cluster)) {
+    return(invisible(TRUE))
+  }
+
+  unidentified <- ipw_cluster_unidentified(psi, spec$cluster, layout$init)
+  if (length(unidentified) == 0) {
+    return(invisible(TRUE))
+  }
+
+  labels <- vapply(
+    unidentified,
+    ipw_cluster_parameter_label,
+    character(1),
+    layout = layout
+  )
+
+  abort(
+    c(
+      "Can't compute clustered standard errors for this fit.",
+      x = "The influence of {.and {labels}} sums to zero within every \\
+      cluster, so the clusters carry no information about \\
+      {cli::qty(length(labels))}{?it/them} and the clustered variance is not \\
+      defined.",
+      i = "A unit-level covariate entered beside its own cluster mean, under \\
+      a treatment that every unit in a cluster shares, is one cause: its \\
+      coefficient is 0 in every sample.",
+      i = "Model a treatment assigned to whole clusters with cluster-level \\
+      covariates alone, such as the cluster means of the unit covariates."
+    ),
+    error_class = "propensity_ipw_cluster_unidentified_error",
+    call = call
+  )
+}
+
 # ---- the reference distribution ---------------------------------------------
 
 # The degrees of freedom of the t distribution a clustered result's intervals
