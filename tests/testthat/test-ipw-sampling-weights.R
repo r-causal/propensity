@@ -1308,12 +1308,76 @@ test_that("the unsampled outcome weights hint names the linearization only for t
   }
 })
 
-test_that("the unsampled outcome weights hint leaves the linearization out for a numerator model", {
-  # The linearization refuses weights stabilized on a numerator model, so the
-  # hint does not offer it for them. Such weights are refused before the
-  # comparison is reached, which is why the hint is read directly.
+test_that("the unsampled outcome weights hint leaves the linearization out for a call it refuses", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  dat$wts <- wt_ate(ps_mod)
+
+  # Each of these outcome models, and a `.by`, is one the linearization
+  # refuses, so naming it would send the reader back to M-estimation.
+  expect_hint_omits <- function(err) {
+    msg <- cli::ansi_strip(conditionMessage(err))
+    expect_match(msg, "through `.sampling_weights`", fixed = TRUE)
+    expect_no_match(msg, "linearization", fixed = TRUE)
+  }
+
+  refused <- list(
+    adjusted = lm(y ~ z + x1, data = dat, weights = wts),
+    # A factor exposure, whose no-intercept coding M-estimation reads.
+    no_intercept = lm(
+      y ~ 0 + z,
+      data = transform(dat, z = factor(z)),
+      weights = wts
+    )
+  )
+  for (outcome_mod in refused) {
+    expect_hint_omits(expect_error(
+      ipw(ps_mod, outcome_mod),
+      class = "propensity_ipw_weights_mismatch_error"
+    ))
+    expect_error(
+      ipw(ps_mod, outcome_mod, se_method = "linearization"),
+      class = "propensity_method_error"
+    )
+  }
+
+  outcome_mod <- lm(y ~ z * g, data = dat, weights = wts)
+  expect_hint_omits(expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .by = g),
+    class = "propensity_ipw_weights_mismatch_error"
+  ))
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .by = g, se_method = "linearization"),
+    class = "propensity_ipw_by_method_error"
+  )
+})
+
+test_that("the linearization is offered exactly where it accepts the call", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- glm(z ~ x1 + x2 + x3, data = dat, family = quasibinomial())
+
+  dat$wts <- wt_ate(ps_mod)
+  plain <- lm(y ~ z, data = dat, weights = wts)
+  expect_true(ipw_linearization_accepts(ps_mod, plain))
+
+  # The linearization refuses weights stabilized on a numerator model, which
+  # cannot reach the hint through `ipw()`: such weights are refused before the
+  # comparison is made.
+  numerator <- glm(z ~ 1, data = dat, family = quasibinomial())
+  dat$wts <- wt_ate(ps_mod, stabilize = numerator)
+  stabilized <- lm(y ~ z, data = dat, weights = wts)
+  expect_error(
+    ipw(ps_mod, stabilized, se_method = "linearization"),
+    class = "propensity_method_error"
+  )
+  expect_false(ipw_linearization_accepts(ps_mod, stabilized))
+  expect_false(ipw_linearization_accepts(ps_mod, plain, .by = rlang::quo(g)))
+
+  # The hint names the linearization only on that answer.
   observed <- c(1, 2, 4)
-  hint <- function(...) {
+  hint <- function(accepts) {
     ipw_sampling_weights_hint(
       unsampled = observed,
       recomputed = observed * c(2, 3, 5),
@@ -1321,20 +1385,11 @@ test_that("the unsampled outcome weights hint leaves the linearization out for a
       sampling_weights = c(2, 3, 5),
       sampled_outcome = FALSE,
       exposure_type = "binary",
-      ...
+      linearization_accepts = function() accepts
     )
   }
-
-  expect_match(
-    hint(estimand = "ate", numerator_model = FALSE),
-    "linearization",
-    fixed = TRUE
-  )
-  expect_no_match(
-    hint(estimand = "ate", numerator_model = TRUE),
-    "linearization",
-    fixed = TRUE
-  )
+  expect_match(hint(TRUE), "linearization", fixed = TRUE)
+  expect_no_match(hint(FALSE), "linearization", fixed = TRUE)
 })
 
 test_that("sampling-weighted outcome weights on an unweighted model are diagnosed", {

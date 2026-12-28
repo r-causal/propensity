@@ -1221,3 +1221,161 @@ test_that("truncating a categorical trim read with sampling weights keeps their 
     "psw"
   )
 })
+
+test_that("truncating a data frame of a categorical trim keeps its record", {
+  skip_if_not_installed("nnet")
+  fit <- trim_sw_multinom()
+  s <- trim_sw_data$s
+  zm <- trim_sw_data$zm
+  trimmed <- ps_trim(fit, method = "optimal", .sampling_weights = s)
+
+  # The frame stands for the trimmed matrix it was made from, as it does for
+  # the weight functions.
+  truncated <- ps_trunc(as.data.frame(trimmed), .exposure = zm)
+  expect_true(ps_trunc_meta(truncated)$trim_sampling_weighted)
+  expect_error(
+    wt_ate(truncated, .exposure = zm),
+    class = "propensity_sampling_weights_trim_error"
+  )
+  expect_s3_class(
+    wt_ate(truncated, .exposure = zm, .sampling_weights = s),
+    "psw"
+  )
+
+  # A frame of plain scores is truncated as before.
+  plain <- as.data.frame(unclass(fitted(fit)))
+  expect_identical(
+    ps_trunc_meta(ps_trunc(plain, .exposure = zm)),
+    ps_trunc_meta(ps_trunc(as.matrix(plain), .exposure = zm))
+  )
+})
+
+test_that("a missing subscript leaves the sampling weights compared where they are known", {
+  fit <- trim_sw_glm()
+  s <- trim_sw_data$s
+  z <- trim_sw_data$z
+  trimmed <- ps_refit(
+    ps_trim(fit, method = "adaptive", .sampling_weights = s),
+    fit,
+    .sampling_weights = s
+  )
+  truncated <- ps_trunc(trimmed, method = "ps")
+  i <- c(1, NA, 3)
+
+  for (scores in list(trimmed[i], truncated[i])) {
+    # The record holds no sampling weight for the unit the missing subscript
+    # made, and the comparison reads the units it does hold.
+    expect_s3_class(
+      wt_ate(scores, .exposure = z[1:3], .sampling_weights = s[1:3]),
+      "psw"
+    )
+    expect_error(
+      wt_ate(scores, .exposure = z[1:3], .sampling_weights = c(s[1], 1, s[2])),
+      class = "propensity_sampling_weights_trim_error"
+    )
+  }
+})
+
+test_that("scores trimmed with sampling weights and then modified are not trimmed again", {
+  skip_if_not_installed("nnet")
+  fit <- trim_sw_glm()
+  s <- trim_sw_data$s
+  z <- trim_sw_data$z
+  trimmed <- ps_trim(fit, method = "adaptive", .sampling_weights = s)
+
+  # Trimming again would replace the record of the first trim, whose cutoffs
+  # were set in the population, as `ps_trim()` already declines to trim a trim.
+  for (modified in list(
+    ps_trunc(trimmed, method = "ps"),
+    ps_calibrate(trimmed, z, smooth = FALSE)
+  )) {
+    for (method in c("ps", "adaptive")) {
+      expect_error(
+        ps_trim(modified, method = method),
+        class = "propensity_sampling_weights_trim_error"
+      )
+      expect_error(
+        ps_trim(modified, method = method, .sampling_weights = s),
+        class = "propensity_sampling_weights_error"
+      )
+    }
+    expect_identical(condition_call_name(ps_trim(modified)), "ps_trim")
+  }
+  expect_propensity_error(ps_trim(ps_trunc(trimmed, method = "ps")))
+
+  # So is a categorical one, as a matrix or a data frame.
+  mfit <- trim_sw_multinom()
+  zm <- trim_sw_data$zm
+  mtruncated <- ps_trunc(
+    ps_trim(mfit, method = "optimal", .sampling_weights = s),
+    .exposure = zm
+  )
+  expect_error(
+    ps_trim(mtruncated, .exposure = zm),
+    class = "propensity_sampling_weights_trim_error"
+  )
+  expect_error(
+    ps_trim(as.data.frame(mtruncated), .exposure = zm),
+    class = "propensity_sampling_weights_trim_error"
+  )
+
+  # Scores trimmed without sampling weights, or by a fixed bound, are trimmed
+  # again as before.
+  for (first in list(
+    ps_trim(fit, method = "adaptive"),
+    ps_trim(fit, method = "ps", .sampling_weights = s)
+  )) {
+    modified <- ps_trunc(first, method = "ps")
+    expect_identical(
+      ps_trim_meta(ps_trim(modified, method = "ps")),
+      ps_trim_meta(ps_trim(as.numeric(modified), method = "ps"))
+    )
+  }
+})
+
+test_that("taking every column of a modified score matrix keeps its record", {
+  skip_if_not_installed("nnet")
+  fit <- trim_sw_multinom()
+  s <- trim_sw_data$s
+  zm <- trim_sw_data$zm
+  trimmed <- ps_refit(
+    ps_trim(fit, method = "optimal", .sampling_weights = s),
+    fit,
+    .sampling_weights = s
+  )
+  truncated <- ps_trunc(trimmed, .exposure = zm)
+
+  # Every column is still a score matrix the weights can be built from, so it
+  # is the same scores with the same record.
+  for (scores in list(trimmed, truncated)) {
+    every <- scores[, seq_len(ncol(scores))]
+    expect_s3_class(every, class(scores)[[1]])
+    expect_identical(unclass(every)[], unclass(scores)[])
+    expect_error(
+      wt_ate(every, .exposure = zm),
+      class = "propensity_sampling_weights_trim_error"
+    )
+    expect_s3_class(wt_ate(every, .exposure = zm, .sampling_weights = s), "psw")
+
+    # Fewer columns are no score matrix for this exposure, and no weights are
+    # built from them.
+    fewer <- scores[, 1:2]
+    expect_false(inherits(fewer, "ps_trim") || inherits(fewer, "ps_trunc"))
+    expect_error(wt_ate(fewer, .exposure = zm), class = "propensity_error")
+  }
+})
+
+test_that("the weighted quantile reads weights near the largest double", {
+  x <- c(4, 1, 3, 2)
+  w <- c(1, 1, 1, 3)
+  # The cumulative sum of such weights overflows, so they are read relative to
+  # the largest of them, which is the same quantile.
+  big <- w * (.Machine$double.xmax / 4)
+  expect_false(is.finite(sum(big)))
+  for (p in c(0, 0.2, 0.5, 0.9, 1)) {
+    expect_equal(
+      sampling_weighted_quantile(x, p, big),
+      sampling_weighted_quantile(x, p, w)
+    )
+  }
+})
