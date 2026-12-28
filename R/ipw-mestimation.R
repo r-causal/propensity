@@ -3612,6 +3612,7 @@ ipw_mestimation_solve <- function(
     layout,
     conf_level,
     unresolved = solved$unresolved,
+    collapsed = solved$collapsed,
     call = call
   )
 
@@ -3793,6 +3794,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   fit@variance <- asymptotic_variance / fit@n_obs
   solved$fit <- fit
   solved$unresolved <- resolved$unresolved
+  solved$collapsed <- resolved$collapsed
   solved$unsettled <- resolved$unsettled
   solved$compared <- TRUE
   solved
@@ -3955,7 +3957,8 @@ ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
 # compared at the pair the ladder settles on without refusing the fit, and the
 # positions of those that disagree come back as `unsettled`. The compared
 # standard errors too small beside the parameters to be held to the tolerance
-# come back as `unresolved`.
+# come back as `unresolved`, and those of them on which the two steps also
+# disagree come back as `collapsed`.
 ipw_solve_variance <- function(
   psi_phi,
   fit,
@@ -4140,6 +4143,13 @@ ipw_solve_variance <- function(
   out <- current[c("bread", "asymptotic_variance")]
   below <- pmax(partner$se, current$se) <= floor_at(partner$se, current$se)
   out$unresolved <- resolve[below]
+
+  # Below the floor, a standard error that the two steps still give to within
+  # the tolerance has a spread they both see. One that they disagree on, or
+  # that is zero at both, is what rounding left of a parameter with no spread.
+  larger <- pmax(partner$se, current$se)
+  agree <- larger > 0 & abs(partner$se - current$se) <= tolerance * larger
+  out$collapsed <- resolve[below & !agree]
 
   # The parameters that were not compared are compared now, at the pair the
   # ladder settled on, but cannot refuse the fit: the variance of each one
@@ -4673,6 +4683,7 @@ ipw_mestimation_estimates <- function(
   layout,
   conf_level,
   unresolved = integer(),
+  collapsed = integer(),
   call = rlang::caller_env()
 ) {
   co <- stats::coef(fit)
@@ -4724,15 +4735,14 @@ ipw_mestimation_estimates <- function(
     abort_ipw_imprecise(call = call)
   }
 
-  # Where it does name it, the row has no spread, and its variance is rounding
-  # whose sign and size depend on the order the arithmetic ran in: reordering
-  # the rows, or running on another build of R, gives a different small value
-  # of either sign. Its standard error is reported as exactly zero. Both tests
-  # are relative: the steps resolve a standard error beside the parameters it
-  # was solved with, and the degenerate report reads it beside the estimates
-  # of its own table. A small standard error that the steps resolve is
-  # reported as computed, whatever the degenerate report says about it.
-  std.err[idx %in% unresolved & degenerate] <- 0
+  # Where it does name it and the two step sizes also disagree on it (see
+  # `ipw_solve_variance()`), the standard error is rounding left of a row with
+  # no spread. Its sign and size depend on the order the arithmetic ran in, so
+  # reordering the rows, or running on another build of R, gives a different
+  # small value of either sign. It is reported as exactly zero. One that the
+  # two step sizes give to within the tolerance has a spread, however small
+  # beside the estimates, and is reported as computed.
+  std.err[idx %in% collapsed & degenerate] <- 0
 
   out <- ipw_estimates_frame(
     effect = effect,

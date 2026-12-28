@@ -62,7 +62,9 @@
   A standard error too small next to the largest parameter of the fit to be
   compared this way is reported only when the warning of class
   `propensity_ipw_degenerate_se_warning` names it, and `ipw()` stops with the
-  same error otherwise. Standard errors for an outcome in large units, such as
+  same error otherwise. Such a standard error is reported as exactly zero when
+  two neighboring step sizes also fail to agree on it to within about half a
+  percent, and as computed when they do agree. Standard errors for an outcome in large units, such as
   1e9, already matched those of the outcome in its original units to about
   3e-5 in relative terms, and now match them to better than 1e-6.
 
