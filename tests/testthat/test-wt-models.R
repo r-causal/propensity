@@ -573,6 +573,23 @@ test_that("wt_models() refuses a censoring model fit to its risk set in another 
   )
 })
 
+test_that("a censoring model that reads a covariate outside .data is refused by name", {
+  d <- wm_data
+  # `xe` holds a value for every row of `.data`, while the later-interval model
+  # is fit to its risk set alone, so its rows cannot be rebuilt from `.data`.
+  xe <- d$x
+  cms <- wm_cens()
+  cms[[2]] <- glm(c2 ~ xe + l2, data = d, family = binomial())
+
+  expect_no_warning(
+    expect_error(
+      wt_models(wm_ps(), cms, .data = d),
+      class = "propensity_wt_models_rows_error"
+    )
+  )
+  expect_propensity_error(wt_models(wm_ps(), cms, .data = d))
+})
+
 test_that("wt_models() refuses indicators that are not monotone", {
   d <- wm_data
   # Two units censored in the first interval that are uncensored in the second.
