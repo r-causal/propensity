@@ -2745,6 +2745,45 @@ test_that("a product or ratio of sampling-weighted weights is not marked", {
   expect_no_warning(w * w)
 })
 
+test_that("arithmetic with a number keeps the flag only for a constant multiple", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  s <- sampling_data$s
+  w <- wt_ate(e, z, stabilize = TRUE, .sampling_weights = s)
+
+  # Multiplying by a number, or dividing by one, leaves the weights a constant
+  # multiple of the balancing weights times the sampling weights.
+  kept <- list(2 * w, w * 2, w / 3, w * 2L, 2L * w, -w, +w)
+  for (result in kept) {
+    expect_s3_class(result, "psw")
+    expect_true(is_sampling_weighted(result))
+  }
+
+  # Every other operation leaves weights that are no such multiple: a power
+  # carries the sampling weights to that power, a number divided by the
+  # weights carries their inverse, and a shift or a remainder carries no
+  # multiple at all. The result is still a psw, with every other record kept.
+  dropped <- list(
+    w^2,
+    w^2L,
+    2^w,
+    w %% 2,
+    w %/% 2,
+    3 / w,
+    w + 1,
+    1 - w,
+    w - 1L
+  )
+  for (result in dropped) {
+    expect_s3_class(result, "psw")
+    expect_false(is_sampling_weighted(result))
+    expect_true(is_stabilized(result))
+    expect_identical(estimand(result), estimand(w))
+  }
+  expect_identical(as.numeric(w^2), as.numeric(w)^2)
+  expect_no_warning(w^2)
+})
+
 test_that("combining needs every input to agree on the flag", {
   w <- psw(c(1, 2), estimand = "ate", sampling_weighted = TRUE)
   w2 <- psw(c(3, 4), estimand = "ate", sampling_weighted = TRUE)

@@ -1138,6 +1138,48 @@ test_that("the weights carry the trim's sampling weights in their record", {
 
 # ---- truncating a trim ------------------------------------------------------
 
+test_that("ps_trunc() refuses sampling weights on every route", {
+  skip_if_not_installed("nnet")
+  fit <- trim_sw_glm()
+  s <- trim_sw_data$s
+  z <- trim_sw_data$z
+  zm <- trim_sw_data$zm
+  e <- unname(fitted(fit))
+  fit_m <- trim_sw_multinom()
+  pm <- fitted(fit_m)
+
+  routes <- list(
+    default = function(...) ps_trunc(e, ...),
+    matrix = function(...) ps_trunc(pm, .exposure = zm, ...),
+    binary_frame = function(...) {
+      ps_trunc(data.frame(.pred_0 = 1 - e, .pred_1 = e), ...)
+    },
+    categorical_frame = function(...) {
+      ps_trunc(as.data.frame(pm), .exposure = zm, ...)
+    },
+    glm = function(...) ps_trunc(fit, ...),
+    lm = function(...) ps_trunc(trim_sw_lm(), ...),
+    multinom = function(...) ps_trunc(fit_m, ...),
+    truncated = function(...) ps_trunc(ps_trunc(e), ...)
+  )
+
+  for (route in names(routes)) {
+    truncate <- routes[[route]]
+    cnd <- rlang::catch_cnd(truncate(.sampling_weights = s), classes = "error")
+    expect_s3_class(cnd, "propensity_sampling_weights_unsupported_error")
+    expect_s3_class(cnd, "propensity_sampling_weights_error")
+    expect_identical(
+      condition_call_name(truncate(.sampling_weights = s)),
+      "ps_trunc"
+    )
+
+    # Any other argument the methods do not take is still refused.
+    expect_error(truncate(foo = 1), class = "rlib_error_dots_nonempty")
+  }
+
+  expect_propensity_error(ps_trunc(e, .sampling_weights = s))
+})
+
 test_that("truncating a trim read with sampling weights keeps their record", {
   fit <- trim_sw_glm()
   s <- trim_sw_data$s
