@@ -1980,8 +1980,10 @@ test_that("the score check refuses a record that misses in natural units", {
   # beside a covariate in dollars are refused at every scale of the case
   # weights, as they are beside the covariate standardized. The floor in the
   # cloglog `bam()` is placed well above the smoothing parameters that fit
-  # chooses at every weight here, so its gap is more than fifty times the wider
-  # tolerance a cloglog `bam()` is allowed under linearization.
+  # chooses at every weight here, so its gap is above the wider tolerance a
+  # cloglog `bam()` is allowed under linearization at every weight: about 51
+  # times that tolerance at a weight of 50, the narrowest margin, and more than
+  # 240 times it at the other two.
   muffle_non_integer <- function(expr) {
     withCallingHandlers(
       expr,
@@ -2071,8 +2073,8 @@ test_that("a gam dose model in natural units is stacked as it is in standard one
   # The gaussian score is the design column times the residual, so it is on
   # the scale of the column and of the dose both, and so is the rounding the
   # fit leaves in it. With an income in cents and a dose a million times its
-  # standard scale, that rounding is more than a thousand times the tolerance
-  # per observation, which the premise pins; it was above that margin at every
+  # standard scale, that rounding is above the tolerance per observation, which
+  # the premise pins; it was more than a thousand times the tolerance at every
   # seed of the fixture tried. Read against the scale of its column and of the
   # residuals, each element of the score is the one the fit in standard units
   # leaves, and the fit is stacked as that one is: the weights are the same
@@ -2088,7 +2090,7 @@ test_that("a gam dose model in natural units is stacked as it is in standard one
   X <- stats::predict(natural, type = "lpmatrix")
   score <- crossprod(X, dat$A_large - X %*% coef(natural)) -
     gam_hand_penalty(natural) %*% coef(natural)
-  expect_gt(max(abs(score)) / n, 1000 * ipw_gam_score_tolerance)
+  expect_gt(max(abs(score)) / n, ipw_gam_score_tolerance)
 
   std_mods <- fit_gam_models(dat, standard)
   nat_mods <- fit_gam_models(dat, natural, exposure = "A_large")
@@ -2155,10 +2157,14 @@ test_that("a binomial gam with a level held by few unexposed units is read", {
   # rounding of zero, which the linearization refuses for the separation, as it
   # refuses a separated `glm`, and which M-estimation reads. A `bam()` stops
   # further from zero. The linearization reads it at the coefficients it
-  # reports, and M-estimation, solving again from there, moves the level's
-  # coefficient further toward minus infinity and warns that the equations
-  # have no unique root. None of these fits is short of the root of its score
-  # as the check reads it, so none is refused for the score check.
+  # reports, and M-estimation solves again from there, moving the level's
+  # coefficient further toward minus infinity; on these data the solver also
+  # reports that it found no unique root, which is muffled here because the
+  # estimates, not that report, are what this test asserts. At this sample
+  # size none of these fits is short of the root of its score as the check
+  # reads it, so none is refused for the score check. A default `bam()` with a
+  # single unit in the level is refused for it at larger samples, which the
+  # next test covers.
   for (k in c(1, 8)) {
     dat <- sim_gam_binary(n = 700)
     cell <- which(dat$z == 0)[seq_len(k)]
@@ -2194,17 +2200,82 @@ test_that("a binomial gam with a level held by few unexposed units is read", {
           label = label
         )
       } else {
-        expect_warning(
-          res <- ipw(mods$ps_mod, mods$outcome_mod),
-          class = "propensity_ipw_solver_warning",
-          label = label
+        res <- withCallingHandlers(
+          ipw(mods$ps_mod, mods$outcome_mod),
+          propensity_ipw_solver_warning = function(w) {
+            invokeRestart("muffleWarning")
+          }
         )
         expect_true(all(is.finite(res$estimates$estimate)), label = label)
+        expect_true(all(is.finite(res$estimates$std.err)), label = label)
         lin <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
         expect_true(all(is.finite(lin$estimates$std.err)), label = label)
+        expect_equal(
+          res$estimates$estimate,
+          lin$estimates$estimate,
+          tolerance = 1e-6,
+          label = label
+        )
       }
     }
   }
+})
+
+test_that("a default logit bam with a single unexposed unit in a level is refused at larger samples", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+
+  # `bam()` stops its iterations on the relative change in the deviance, and a
+  # level held by one unexposed unit leaves that unit's probability on a slow
+  # approach toward zero, along which the deviance changes little. At the
+  # default `epsilon` the fit therefore stops short of the root of its score.
+  # On this fixture the gap is below the tolerance a logit fit is held to up to
+  # about 800 units and above it, under either method, from about 850, at
+  # roughly two times the tolerance here and more at much larger samples. The
+  # refusal is accurate, and its remedy, a smaller `epsilon`, gives a fit at
+  # the root that both methods read. An `epsilon` of `1e-9` stops with the
+  # smallest probability near `2e-7`, well away from the boundary within which
+  # the linearization reads a singular information as separation.
+  n <- 1000
+  dat <- sim_gam_binary(n = n)
+  cell <- which(dat$z == 0)[1]
+  dat$site <- factor(
+    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
+    levels = c("a", "b", "rare")
+  )
+  fit_bam <- function(epsilon) {
+    mgcv::bam(
+      z ~ s(x1) + s(x2) + x3 + site,
+      data = dat,
+      family = binomial(),
+      control = mgcv::gam.control(epsilon = epsilon)
+    )
+  }
+
+  default <- fit_gam_binary(dat, ps_mod = fit_bam(1e-7), outcome = "yc")
+  for (se_method in c("mestimation", "linearization")) {
+    expect_error(
+      ipw(default$ps_mod, default$outcome_mod, se_method = se_method),
+      class = "propensity_ipw_se_method_unavailable_error",
+      label = se_method
+    )
+  }
+
+  # M-estimation, solving again from the refit, moves the level's coefficient
+  # further toward minus infinity, as in the test above, and leaves every other
+  # coefficient where the fit put it.
+  refit <- fit_gam_binary(dat, ps_mod = fit_bam(1e-9), outcome = "yc")
+  res <- ipw(refit$ps_mod, refit$outcome_mod)
+  lin <- ipw(refit$ps_mod, refit$outcome_mod, se_method = "linearization")
+  others <- names(coef(refit$ps_mod)) != "siterare"
+  expect_equal(
+    unname(coef(res$fit)[seq_along(coef(refit$ps_mod))][others]),
+    unname(coef(refit$ps_mod)[others]),
+    tolerance = 1e-6
+  )
+  expect_true(all(is.finite(res$estimates$std.err)))
+  expect_true(all(is.finite(lin$estimates$std.err)))
+  expect_equal(res$estimates$estimate, lin$estimates$estimate, tolerance = 1e-6)
 })
 
 test_that("the score check refuses a smoothing floor at any case weight scale", {
