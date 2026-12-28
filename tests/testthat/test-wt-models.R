@@ -257,6 +257,32 @@ test_that("fits under na.exclude give the weights of fits under na.omit", {
   )
 })
 
+test_that("a treatment model under na.exclude ignores sampling weights on its dropped rows", {
+  d <- wm_data
+  d$x[c(2, 7)] <- NA
+  d$s_gap <- d$s
+  d$s_gap[c(2, 7)] <- c(NA, -1)
+  excluded <- glm(
+    a ~ x + z,
+    data = d,
+    family = binomial(),
+    weights = s_gap,
+    na.action = na.exclude
+  )
+  omitted <- glm(a ~ x + z, data = d, family = binomial(), weights = s_gap)
+  cm <- glm(c1 ~ x + a, data = d, family = binomial(), weights = s_gap)
+
+  from_excluded <- wt_models(excluded, cm, .data = d, .sampling_weights = s_gap)
+  from_omitted <- wt_models(omitted, cm, .data = d, .sampling_weights = s_gap)
+
+  expect_equal(wt_ate(from_excluded), wt_ate(from_omitted))
+  expect_equal(
+    wt_ate(from_excluded, stabilize = TRUE),
+    wt_ate(from_omitted, stabilize = TRUE)
+  )
+  expect_true(all(is.na(wt_ate(from_excluded)[c(2, 7)])))
+})
+
 test_that("sampling weights are read from a column or a vector", {
   d <- wm_data
   ps <- wm_ps("s")
@@ -395,6 +421,35 @@ test_that("a refused row count names the rows a censoring model has too many or 
     wt_models(wm_ps(), cms, .data = missing_covariate),
     class = "propensity_wt_models_rows_error"
   )
+
+  # A model fit to a frame of another size, whose rows `.data` cannot place.
+  expect_propensity_error(wt_models(
+    wm_ps(),
+    glm(c1 ~ x + a, data = d[1:200, ], family = binomial()),
+    .data = d
+  ))
+})
+
+test_that("wt_models() refuses a .data whose indicators differ from the fits", {
+  d <- wm_data
+  ps <- glm(a ~ x + z, data = d, family = binomial())
+
+  # The treatment of two units recoded after the fit, with every covariate
+  # unchanged, so only the responses differ.
+  recoded_treatment <- d
+  recoded_treatment$a[c(10, 11)] <- 1 - recoded_treatment$a[c(10, 11)]
+  expect_error(
+    wt_models(ps, .data = recoded_treatment),
+    class = "propensity_wt_models_rows_error"
+  )
+
+  cm <- glm(c1 ~ x, data = d, family = binomial())
+  recoded_censoring <- d
+  recoded_censoring$c1[c(10, 11)] <- 1 - recoded_censoring$c1[c(10, 11)]
+  expect_error(
+    wt_models(ps, cm, .data = recoded_censoring),
+    class = "propensity_wt_models_rows_error"
+  )
 })
 
 test_that("a censoring model with an aliased coefficient is accepted", {
@@ -421,6 +476,23 @@ test_that("a censoring model with an aliased coefficient is accepted", {
     1 / ((1 - fitted(cm1)) * (1 - p2))
   )
   expect_equal(vec_data(wt_ate(mods)), unname(vec_data(wt_ate(ps)) * factor))
+})
+
+test_that("a treatment model with an aliased coefficient is accepted without a warning", {
+  d <- wm_data
+  d$x2 <- 2 * d$x
+  continuous <- lm(dose ~ x + x2, data = d)
+  binary <- glm(a ~ x + x2 + z, data = d, family = binomial())
+  expect_true(anyNA(coef(continuous)))
+  expect_true(anyNA(coef(binary)))
+
+  expect_no_warning(mods <- wt_models(continuous, wm_cens(), .data = d))
+  expect_equal(
+    vec_data(wt_ate(mods)),
+    vec_data(wt_ate(continuous)) *
+      wm_reference_factor(wm_cens(), list(d$c1, d$c2, d$c3))
+  )
+  expect_no_warning(wt_models(binary, .data = d))
 })
 
 test_that("wt_models() refuses a treatment model fit to its rows in another order", {
@@ -700,6 +772,11 @@ test_that("wt_models() refuses invalid sampling weights", {
     wt_models(ps, .data = d, .sampling_weights = as.character(d$s))
   )
   expect_propensity_error(wt_models(ps, .data = d, .sampling_weights = nope))
+  # An expression that evaluates to `NULL` is a mistake rather than a request
+  # for no sampling weights, which is written `NULL` itself.
+  expect_propensity_error(
+    wt_models(ps, .data = d, .sampling_weights = d$typo)
+  )
 
   several <- d$s
   several[c(3, 9, 12, 20, 31, 44, 50)] <- -1
@@ -997,6 +1074,43 @@ test_that("mixed models are read through their fitted probabilities", {
     vec_data(att_untreated),
     unname(ifelse(a == 0, 1, (1 - e) / e) * factor)
   )
+})
+
+test_that("mixed models under na.exclude give the weights of fits under na.omit", {
+  skip_if_not_installed("lme4")
+  skip_on_cran()
+  withr::local_seed(41)
+  n <- 400
+  g <- factor(sample(seq_len(20), n, replace = TRUE))
+  u <- stats::rnorm(20, sd = 0.8)[g]
+  x <- stats::rnorm(n)
+  a <- stats::rbinom(n, 1, stats::plogis(0.2 + 0.6 * x + u))
+  c1 <- stats::rbinom(n, 1, stats::plogis(-1.5 + 0.4 * x + u))
+  d <- data.frame(g, x, a, c1)
+  d$x[c(3, 9)] <- NA
+
+  ps_exclude <- lme4::glmer(
+    a ~ x + (1 | g),
+    data = d,
+    family = binomial(),
+    na.action = na.exclude
+  )
+  cm_exclude <- lme4::glmer(
+    c1 ~ x + (1 | g),
+    data = d,
+    family = binomial(),
+    na.action = na.exclude
+  )
+  ps_omit <- lme4::glmer(a ~ x + (1 | g), data = d, family = binomial())
+  cm_omit <- lme4::glmer(c1 ~ x + (1 | g), data = d, family = binomial())
+
+  excluded <- wt_models(ps_exclude, cm_exclude, .data = d)
+  omitted <- wt_models(ps_omit, cm_omit, .data = d)
+  w <- wt_ate(excluded)
+
+  expect_equal(w, wt_ate(omitted))
+  expect_true(all(is.na(w[c(3, 9)])))
+  expect_false(anyNA(vec_data(w)[-c(3, 9)]))
 })
 
 # ---- printing ---------------------------------------------------------------
