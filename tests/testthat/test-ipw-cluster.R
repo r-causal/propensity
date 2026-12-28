@@ -1779,45 +1779,105 @@ test_that("pool_ipw() reads G - 1 as the complete-data degrees of freedom", {
   }
 })
 
-# ---- parameters the clusters cannot identify ------------------------------
+# ---- parameters with no clustered variance --------------------------------
 
-# A treatment assigned to whole clusters, drawn from the cluster means of the
-# confounder, with the unit-level confounder and its cluster mean both at hand.
-sim_cluster_treatment <- function(seed = 4111, n_clusters = 30, size = 20) {
-  dat <- sim_cluster(seed = seed, n_clusters = n_clusters, size = size)
-  withr::local_seed(seed + 1)
-  dat$x1_bar <- stats::ave(dat$x1, dat$cl)
-  cluster_mean <- dat$x1_bar[!duplicated(dat$cl)]
-  dat$z <- rbinom(n_clusters, 1, plogis(0.8 * cluster_mean))[dat$cl]
-  dat$yc <- 1 + 0.6 * dat$z + 0.5 * dat$x1 + rnorm(nrow(dat))
-  dat
+# Some parameters of a clustered stack have a clustered variance of zero: their
+# influence sums to zero within every cluster. The coefficients of a fixed
+# effect per cluster come close to that, and the coefficient on a unit covariate
+# beside its cluster mean under a treatment the whole cluster shares is exactly
+# there. Their standard errors are rounding at any step, so the check that the
+# variance is resolved reads only the parameters a clustered result reports.
+
+# Small clusters with a binary covariate, a cluster effect in the treatment and
+# the outcome, and the clusters with a single arm dropped, so that every fixed
+# effect has a finite estimate.
+sim_cluster_fe <- function(seed, n_clusters = 60, size = 5) {
+  withr::local_seed(seed)
+  cl <- rep(seq_len(n_clusters), each = size)
+  u <- rnorm(n_clusters)[cl]
+  b <- rbinom(length(cl), 1, 0.5)
+  z <- rbinom(length(cl), 1, plogis(-0.2 + 0.4 * b + 0.6 * u))
+  y <- 1 + 0.5 * z + 0.3 * b + u + rnorm(length(cl))
+  dat <- data.frame(cl, b, z, y)
+  share <- stats::ave(dat$z, dat$cl)
+  dat[share > 0 & share < 1, ]
 }
 
-test_that("a unit covariate beside its cluster mean under a cluster-level treatment is named", {
+fit_cluster_fe <- function(dat, wt_fn = wt_ate) {
+  ps_mod <- glm(z ~ b + factor(cl), data = dat, family = binomial())
+  dat$w <- wt_fn(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+  ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+}
+
+expect_finite_effect_se <- function(result, label = NULL) {
+  se <- result$estimates$std.err
+  expect_true(all(is.finite(se)), label = label)
+  expect_true(all(se > 0), label = label)
+}
+
+test_that("a fixed-effect propensity model of small clusters has clustered standard errors", {
+  for (seed in c(1, 2, 4, 5)) {
+    result <- fit_cluster_fe(sim_cluster_fe(seed))
+    expect_s3_class(result, "ipw_clustered")
+    expect_finite_effect_se(result, label = paste("seed", seed))
+  }
+})
+
+test_that("ATT and ATO weights from a fixed-effect model have clustered standard errors", {
+  for (seed in c(1, 2)) {
+    dat <- sim_cluster_fe(seed)
+    for (wt_fn in list(att = wt_att, ato = wt_ato)) {
+      result <- fit_cluster_fe(dat, wt_fn)
+      expect_s3_class(result, "ipw_clustered")
+      expect_finite_effect_se(result, label = paste("seed", seed))
+    }
+  }
+})
+
+# A treatment assigned to whole clusters, drawn from the cluster means of a
+# covariate on the scale of an age, with the covariate and its cluster mean
+# both at hand.
+sim_cluster_treatment <- function(seed = 4111, n_clusters = 30, size = 20) {
+  withr::local_seed(seed)
+  cl <- rep(seq_len(n_clusters), each = size)
+  u <- rnorm(n_clusters)[cl]
+  age <- 50 + 10 * (0.5 * u + rnorm(length(cl)))
+  age_bar <- stats::ave(age, cl)
+  z <- rbinom(n_clusters, 1, plogis((age_bar[!duplicated(cl)] - 50) / 5))[cl]
+  y <- 1 + 0.6 * z + 0.05 * age + u + rnorm(length(cl))
+  data.frame(cl, age, age_bar, z, y)
+}
+
+test_that("a unit covariate beside its cluster mean under a cluster-level treatment is redundant", {
   dat <- sim_cluster_treatment()
-  ps_mod <- glm(z ~ x1 + x1_bar, data = dat, family = binomial())
-  outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
+  ps_mod <- glm(z ~ age + age_bar, data = dat, family = binomial())
+  outcome_mod <- lm(y ~ z, data = dat, weights = wt_ate(ps_mod))
 
   # Every unit in a cluster shares the treatment, so the coefficient on the
   # unit covariate beside its cluster mean is 0, and its score sums to 0 within
   # every cluster.
-  expect_lt(abs(stats::coef(ps_mod)[["x1"]]), 1e-10)
+  expect_lt(abs(stats::coef(ps_mod)[["age"]]), 1e-10)
 
-  expect_error(
-    ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl),
-    class = "propensity_ipw_cluster_unidentified_error"
-  )
-  expect_propensity_error(ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl))
+  result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+  expect_s3_class(result, "ipw_clustered")
+  expect_finite_effect_se(result)
 
-  # Without the clusters the fit is what it always was.
-  expect_s3_class(ipw(ps_mod, outcome_mod), "ipw")
+  # The weights are those of the cluster mean alone, and so is every effect's
+  # clustered influence. The standard errors differ only by the parameter the
+  # CR1 correction counts, n - p in its denominator.
+  ps_bar <- glm(z ~ age_bar, data = dat, family = binomial())
+  outcome_bar <- lm(y ~ z, data = dat, weights = wt_ate(ps_bar))
+  result_bar <- ipw(ps_bar, outcome_bar, .data = dat, .cluster = cl)
 
-  # Cluster-level covariates alone identify every parameter.
-  ps_bar <- glm(z ~ x1_bar, data = dat, family = binomial())
-  outcome_bar <- lm(yc ~ z, data = dat, weights = wt_ate(ps_bar))
-  expect_s3_class(
-    ipw(ps_bar, outcome_bar, .data = dat, .cluster = cl),
-    "ipw_clustered"
+  n <- nrow(dat)
+  p_big <- length(stats::coef(result$fit))
+  p_small <- length(stats::coef(result_bar$fit))
+  expect_identical(p_big, p_small + 1L)
+  expect_equal(
+    (result$estimates$std.err / result_bar$estimates$std.err)^2,
+    rep((n - p_small) / (n - p_big), nrow(result$estimates)),
+    tolerance = 1e-6
   )
 })
 

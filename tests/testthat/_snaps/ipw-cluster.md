@@ -124,14 +124,3 @@
       
       Clustered standard errors: 40 clusters, CR1 correction; intervals and p-values use t(39)
 
-# a unit covariate beside its cluster mean under a cluster-level treatment is named
-
-    Code
-      expr
-    Condition <propensity_ipw_cluster_unidentified_error>
-      Error in `ipw()`:
-      ! Can't compute clustered standard errors for this fit.
-      x The influence of the coefficient on `x1` in `wt_mod` sums to zero within every cluster, so the clusters carry no information about it and the clustered variance is not defined.
-      i A unit-level covariate entered beside its own cluster mean, under a treatment that every unit in a cluster shares, is one cause: its coefficient is 0 in every sample.
-      i Model a treatment assigned to whole clusters with cluster-level covariates alone, such as the cluster means of the unit covariates.
-
