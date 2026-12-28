@@ -630,9 +630,9 @@ A few cautions apply:
   the t reference covered it in 95.8% and 95.4%. With 100 hospitals, the
   fixed-effect model was fit only to the 371 of 500 data sets in which every
   hospital had both treated and untreated patients, and there the two covered
-  it in 96.5% and 97.3%, so both were somewhat conservative. So in that
-  design, the uncorrected intervals were too narrow with 30 or fewer
-  hospitals, and the corrected ones were near 95%. Each coverage has a Monte
+  it in 96.5% and 97.3%, so both were somewhat conservative. In that design,
+  then, the uncorrected intervals were too narrow with 30 or fewer hospitals,
+  and the corrected ones were near 95%. Each coverage has a Monte
   Carlo standard error of 1 percentage point or less, and other designs, such
   as clusters of unequal size, may give different results.
 - When the treatment is assigned to whole hospitals, so that every patient in
