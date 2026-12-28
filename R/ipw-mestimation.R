@@ -1613,8 +1613,8 @@ ipw_linearization_offered <- function(
 }
 
 # Whether `se_method = "linearization"` supports this outcome model: one of the
-# exposure alone, with an intercept, as `check_ipw_linearization_outcome()`
-# requires.
+# exposure alone, with an intercept. `check_ipw_linearization_outcome()` refuses
+# exactly the models this rejects.
 ipw_linearization_takes_outcome <- function(outcome_mod, exposure_name) {
   outcome_terms <- stats::terms(outcome_mod)
   identical(attr(outcome_terms, "term.labels"), exposure_name) &&
@@ -3448,10 +3448,14 @@ ipw_weights_at_init <- function(spec, layout, call = rlang::caller_env()) {
 # `layout` defaults to the layout the spec implies, so a caller holding one
 # already passes it rather than paying for a second identical partition of the
 # same spec.
+#
+# `linearization_accepts` is handed on to the hint below: a function answering
+# whether `se_method = "linearization"` accepts the call, or `NULL`.
 ipw_check_weight_consistency <- function(
   spec,
   observed_wts,
   layout = ipw_theta_layout(spec, call = call),
+  linearization_accepts = NULL,
   call = rlang::caller_env()
 ) {
   # The weights the system rebuilds are the balancing weights times the
@@ -3499,8 +3503,7 @@ ipw_check_weight_consistency <- function(
         spec$sampling_weights,
         sampled_outcome = isTRUE(spec$outcome$sampling_weighted),
         exposure_type = spec$exposure_type,
-        estimand = spec$estimand,
-        numerator_model = !is.null(spec$stab$model)
+        linearization_accepts = linearization_accepts
       )
     },
     call = call
@@ -3580,8 +3583,7 @@ ipw_weights_without_sampling <- function(
 #   weights it builds then stabilize by the unweighted share of each level,
 #   which is what `unsampled` holds. Such weights can also be meant for the
 #   unweighted sample, which the linearization reads for a binary exposure
-#   where it accepts the call: one of the estimands it has influence functions
-#   for, and a stabilizer that is not a fitted numerator model;
+#   where it accepts the call, as `linearization_accepts()` answers;
 # * the outcome weights are a constant multiple of the rebuilt ones: the weight
 #   function was handed sampling weights proportional to the case weights,
 #   which it accepts, while `ipw()` reads the case weights themselves;
@@ -3599,8 +3601,10 @@ ipw_sampling_weights_hint <- function(
   sampling_weights,
   sampled_outcome,
   exposure_type,
-  estimand = NULL,
-  numerator_model = FALSE
+  # A function answering whether `se_method = "linearization"` accepts the
+  # call, or `NULL` on a route that has no such call to offer. It is asked only
+  # once the outcome weights read as the unweighted sample.
+  linearization_accepts = NULL
 ) {
   observed <- as.double(observed)
   agrees <- function(rebuilt) {
@@ -3613,13 +3617,12 @@ ipw_sampling_weights_hint <- function(
     if (agrees(unsampled)) {
       # Weights without the case weights describe the unweighted sample, which
       # is an analysis of its own rather than a mistake, and for a binary
-      # exposure the linearization reads it. The linearization refuses the atu
-      # and entropy estimands and weights stabilized on a numerator model, each
-      # with a pointer back to M-estimation, so it is named only where it would
-      # accept the call.
+      # exposure the linearization reads it. The linearization refuses a good
+      # many calls, each with a pointer back to M-estimation, so it is named
+      # only where it would accept this one.
       linearization_reads <- identical(exposure_type, "binary") &&
-        isTRUE(estimand %in% c("ate", "att", "ato", "atm")) &&
-        !isTRUE(numerator_model)
+        is.function(linearization_accepts) &&
+        isTRUE(linearization_accepts())
       unweighted_sample <- if (linearization_reads) {
         " To describe the unweighted sample instead, keep these weights and \\
         use {.code se_method = \"linearization\"}, which carries the case \\
@@ -3840,9 +3843,14 @@ ipw_compare_weights <- function(
 
 # ---- engine -----------------------------------------------------------------
 
+# `linearization_accepts` is a function answering whether the same call with
+# `se_method = "linearization"` would run, which a refusal of the outcome
+# weights reads before pointing to it; see `ipw_linearization_accepts()`. Routes
+# with no such call leave it `NULL`.
 ipw_mestimation <- function(
   spec,
   conf_level = 0.95,
+  linearization_accepts = NULL,
   call = rlang::caller_env()
 ) {
   # The outcome model's turn at the rank guard the propensity model gets during
@@ -3861,6 +3869,7 @@ ipw_mestimation <- function(
       spec,
       spec$outcome$weights,
       layout = layout,
+      linearization_accepts = linearization_accepts,
       call = call
     )
   }

@@ -2078,7 +2078,21 @@ ipw.glm <- function(
       ps_link = ps_link,
       .by = .by
     )
-    fit <- ipw_mestimation(spec, conf_level = conf_level)
+    fit <- ipw_mestimation(
+      spec,
+      conf_level = conf_level,
+      linearization_accepts = function() {
+        ipw_linearization_accepts(
+          wt_mod,
+          outcome_mod,
+          .data = .data,
+          .by = .by,
+          estimand = estimand,
+          ps_link = ps_link,
+          conf_level = conf_level
+        )
+      }
+    )
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
     return(new_ipw(
       estimand = spec$estimand,
@@ -4138,6 +4152,10 @@ check_ipw_linearization_outcome <- function(
   se_method = "linearization",
   call = rlang::caller_env()
 ) {
+  if (ipw_linearization_takes_outcome(outcome_mod, exposure_name)) {
+    return(invisible(TRUE))
+  }
+
   outcome_terms <- stats::terms(outcome_mod)
   term_labels <- attr(outcome_terms, "term.labels")
 
@@ -4191,6 +4209,50 @@ check_ipw_linearization_outcome <- function(
   }
 
   invisible(TRUE)
+}
+
+# Whether `se_method = "linearization"` accepts the call M-estimation was
+# handed, for a refusal that would point to it. The linearization refuses a
+# good many calls, on the outcome model, the estimand, the stabilizer, `.by`,
+# the exposure coding, and the rows each model was fit to, and a list of those
+# conditions kept here would drift from the checks that make them. So the
+# call is made: the linearization is cheap beside the stacked solve, this runs
+# only on the way to a refusal, and the answer is whether it returned. Its
+# result is discarded, and so are its warnings and messages, which describe a
+# fit nobody asked for. `.by` is refused by the linearization before anything
+# else, so it is answered here without the call.
+ipw_linearization_accepts <- function(
+  wt_mod,
+  outcome_mod,
+  .data = NULL,
+  .by = NULL,
+  estimand = NULL,
+  ps_link = NULL,
+  conf_level = 0.95
+) {
+  if (!ipw_by_absent(.by)) {
+    return(FALSE)
+  }
+
+  tryCatch(
+    withCallingHandlers(
+      {
+        ipw.glm(
+          wt_mod,
+          outcome_mod,
+          .data = .data,
+          estimand = estimand,
+          ps_link = ps_link,
+          conf_level = conf_level,
+          se_method = "linearization"
+        )
+        TRUE
+      },
+      warning = function(w) invokeRestart("muffleWarning"),
+      message = function(m) invokeRestart("muffleMessage")
+    ),
+    error = function(e) FALSE
+  )
 }
 
 #' @description

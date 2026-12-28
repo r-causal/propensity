@@ -27,9 +27,10 @@
 #'   `propensity_df_class_column_error`. Scores that [ps_trim()] already
 #'   trimmed are truncated as the values they hold, and the result carries
 #'   only the truncation record, which replaces the trim record; a record that
-#'   the scores were calibrated is kept, and so is the record of a trim set
-#'   with sampling weights, which the weight functions check as they check
-#'   the trim's (see **Sampling weights** in [ps_trim()]).
+#'   the scores were calibrated is kept, and so is the part of the record of
+#'   a trim set with sampling weights that is about the sampling weights,
+#'   which the weight functions check as they check the trim's (see
+#'   **Sampling weights** in [ps_trim()]).
 #' @param .exposure An exposure vector. Required for method `"cr"` (binary
 #'   exposure vector) and for categorical exposures (factor or character vector)
 #'   with any method.
@@ -280,6 +281,9 @@
 #' `unique()`, and `rep()` know where the units went and re-index the record,
 #' and `[<-` and `is.na<-` move no unit and keep it, so reorder with `[`, or
 #' put the propensity scores in the order you want before truncating them.
+#' Selecting columns of a matrix of scores with every row, as in `x[, j]`,
+#' keeps the class and the record when every column is kept, and returns a
+#' plain matrix or vector otherwise.
 #'
 #' Casting a numeric vector into a `ps_trunc` with [vctrs::vec_cast()] is a type
 #' operation and not a truncation. The result is described by the method and
@@ -888,7 +892,15 @@ ps_trunc.data.frame <- function(
       call = call
     )
     if (exposure_type == "categorical") {
-      ps_matrix <- as.matrix(.propensity)
+      # A frame of trimmed or truncated score columns is the matrix it was made
+      # from, as it is to the weight functions, so its record reaches the
+      # matrix method rather than being dropped with the class.
+      modified <- frame_as_modified_score_matrix(.propensity, call = call)
+      ps_matrix <- if (is.null(modified)) {
+        as.matrix(.propensity)
+      } else {
+        modified$scores
+      }
       # The focal arguments travel on so that the matrix method refuses them.
       # Dropping them here would leave the caller believing the truncation
       # honored a coding the categorical path never reads.
@@ -1614,9 +1626,17 @@ as_tibble.ps_trunc_matrix <- function(x, ...) {
     return(unclass(x)[i])
   }
 
-  # Handle missing i (all rows) - bypass ps_trunc method
+  # Handle missing i (all rows) - bypass ps_trunc method. Every row with every
+  # column is still a score matrix for the same exposure, which the weights can
+  # be built from, so it keeps the class and the record, which describes the
+  # same rows. Fewer columns describe no such matrix and come back plain.
   if (missing(i)) {
-    return(unclass(x)[, j, ..., drop = drop])
+    result <- unclass(x)[, j, ..., drop = drop]
+    if (is.matrix(result) && identical(ncol(result), ncol(x))) {
+      attr(result, "ps_trunc_meta") <- meta
+      class(result) <- class(x)
+    }
+    return(result)
   }
 
   # For single element extraction, call base method directly to avoid ps_trunc method

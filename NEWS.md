@@ -46,7 +46,9 @@
   compared. `ps_trunc()` and `ps_calibrate()` still take no sampling weights,
   but either one applied to scores trimmed with sampling weights keeps the
   trim's record, and the weight functions check it the same way;
-  `ps_calibrate()` keeps only the flag.
+  `ps_calibrate()` keeps only the flag. `ps_trim()` refuses scores trimmed
+  with sampling weights and then truncated or calibrated, since a second trim
+  would replace that record (`propensity_sampling_weights_trim_error`).
 
 * A unit of sampling weight zero gets a weight of exactly zero, unless its
   exposure, fitted mean, or per-observation `.sigma` is missing, which gives a
@@ -107,11 +109,12 @@
 * `ipw(se_method = "mestimation")` refuses outcome weights that leave the
   case weights of the propensity score model out, or that carry sampling
   weights while the propensity score model has no case weights, with a hint
-  saying so (`propensity_ipw_weights_mismatch_error`). For a binary exposure
-  and the ATE, ATT, ATO, or ATM, the hint for outcome weights that leave the
-  case weights out also names `se_method = "linearization"`, which describes
-  the unweighted sample, unless the weights are stabilized on a numerator
-  model, which the linearization refuses.
+  saying so (`propensity_ipw_weights_mismatch_error`). For a binary exposure,
+  the hint for outcome weights that leave the case weights out also names
+  `se_method = "linearization"`, which describes the unweighted sample, when
+  the linearization accepts the same call: among other conditions, the ATE,
+  ATT, ATO, or ATM, an outcome model of the exposure alone with an intercept,
+  no `.by`, and weights not stabilized on a numerator model.
 
 * `ipw()` with `se_method = "linearization"` or `se_method = "robust"`
   refuses outcome weights equal to the balancing weights times the case
@@ -129,6 +132,11 @@
   (`propensity_ipw_ps_weights_error`).
 
 ## Minor improvements and fixes
+
+* Selecting every column of a trimmed or truncated categorical score matrix
+  with every row, as in `x[, 1:3]`, keeps the `ps_trim` or `ps_trunc` class
+  and its record. 0.2.0 returned a plain matrix, from which weights were
+  built as from untrimmed scores.
 
 * `ipw()` refuses a binary propensity score model whose iterations diverged,
   one whose deviance exceeds its null deviance, whether or not it reports

@@ -126,3 +126,13 @@
       x The trim with method "adaptive" set its cutoffs with `.sampling_weights`, and none are supplied here.
       i The trim describes the population the sampling weights stand for, and weights built without them would describe the sample. Pass the same sampling weights to `.sampling_weights`.
 
+# scores trimmed with sampling weights and then modified are not trimmed again
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_trim_error>
+      Error in `ps_trim()`:
+      ! `.propensity` was already trimmed with sampling weights, so it cannot be trimmed again.
+      x The trim with method "adaptive" set its cutoffs with `.sampling_weights`, and a second trim would replace its record.
+      i Trim the original propensity scores once, with the rule and the sampling weights you want, and truncate or calibrate the trimmed scores afterwards.
+

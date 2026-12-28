@@ -39,9 +39,10 @@ than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trim]{ps_trim()}} already
 trimmed are truncated as the values they hold, and the result carries
 only the truncation record, which replaces the trim record; a record that
-the scores were calibrated is kept, and so is the record of a trim set
-with sampling weights, which the weight functions check as they check
-the trim's (see \strong{Sampling weights} in \code{\link[=ps_trim]{ps_trim()}}).}
+the scores were calibrated is kept, and so is the part of the record of
+a trim set with sampling weights that is about the sampling weights,
+which the weight functions check as they check the trim's (see
+\strong{Sampling weights} in \code{\link[=ps_trim]{ps_trim()}}).}
 
 \item{method}{One of \code{"ps"}, \code{"adaptive"}, \code{"pctl"}, or \code{"cr"}:
 \itemize{
@@ -323,6 +324,9 @@ units, and \code{\link[=is_unit_truncated]{is_unit_truncated()}} refuses it. Sub
 \code{unique()}, and \code{rep()} know where the units went and re-index the record,
 and \verb{[<-} and \verb{is.na<-} move no unit and keep it, so reorder with \code{[}, or
 put the propensity scores in the order you want before truncating them.
+Selecting columns of a matrix of scores with every row, as in \code{x[, j]},
+keeps the class and the record when every column is kept, and returns a
+plain matrix or vector otherwise.
 
 Casting a numeric vector into a \code{ps_trunc} with \code{\link[vctrs:vec_cast]{vctrs::vec_cast()}} is a type
 operation and not a truncation. The result is described by the method and

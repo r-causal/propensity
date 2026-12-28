@@ -422,10 +422,17 @@ the flag is kept, so the sampling weights are then checked for presence but
 not compared.
 
 \code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_calibrate]{ps_calibrate()}} replace the record of a trim they modify,
-but keep the part that says the trim used sampling weights, so weights built
-from the truncated or calibrated scores are checked the same way. A
-calibration keeps only the flag. A truncation or calibration of a trim set
-without sampling weights, or of a \code{"ps"} trim, reads as any other does.
+but keep the part about sampling weights, so weights built from the
+truncated or calibrated scores are checked the same way. A truncation keeps
+the flag and the sampling weights the trim used, one per unit, and compares
+them as the trim does; a calibration keeps only the flag, so the sampling
+weights are then checked for presence but not compared. A truncation or
+calibration of a trim set without sampling weights, or of a \code{"ps"} trim,
+reads as any other does. Scores trimmed with sampling weights and then
+truncated or calibrated cannot be trimmed again, since a second trim would
+replace that record: \code{ps_trim()} raises an error of class
+\code{propensity_sampling_weights_trim_error}. Trim the original scores once and
+truncate or calibrate afterwards.
 
 Combining a trim set with sampling weights and one set without them is a
 combination of different trimming parameters, which warns and returns a
@@ -507,6 +514,11 @@ of one \code{ps_trim} returns it unchanged, record included, but
 \code{vctrs::vec_c(x)}, \code{dplyr::bind_rows(df)}, \code{vctrs::vec_rbind(df)}, and an
 ungrouped \code{dplyr::reframe()} rebuild the column, so a later \code{\link[=ps_refit]{ps_refit()}} or
 \code{\link[=is_unit_trimmed]{is_unit_trimmed()}} on the result refuses it.
+
+Selecting columns of a matrix of scores with every row, as in \code{x[, j]},
+keeps the class and the record when every column is kept, since the result
+is still a matrix of scores for the same exposure. Fewer columns describe no
+such matrix and return a plain matrix or vector.
 
 \code{\link[=unique]{unique()}} keeps one element for each distinct value, or one row for each
 distinct row of a matrix of scores, and that element or row stands for every

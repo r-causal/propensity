@@ -348,10 +348,17 @@
 #' not compared.
 #'
 #' [ps_trunc()] and [ps_calibrate()] replace the record of a trim they modify,
-#' but keep the part that says the trim used sampling weights, so weights built
-#' from the truncated or calibrated scores are checked the same way. A
-#' calibration keeps only the flag. A truncation or calibration of a trim set
-#' without sampling weights, or of a `"ps"` trim, reads as any other does.
+#' but keep the part about sampling weights, so weights built from the
+#' truncated or calibrated scores are checked the same way. A truncation keeps
+#' the flag and the sampling weights the trim used, one per unit, and compares
+#' them as the trim does; a calibration keeps only the flag, so the sampling
+#' weights are then checked for presence but not compared. A truncation or
+#' calibration of a trim set without sampling weights, or of a `"ps"` trim,
+#' reads as any other does. Scores trimmed with sampling weights and then
+#' truncated or calibrated cannot be trimmed again, since a second trim would
+#' replace that record: `ps_trim()` raises an error of class
+#' `propensity_sampling_weights_trim_error`. Trim the original scores once and
+#' truncate or calibrate afterwards.
 #'
 #' Combining a trim set with sampling weights and one set without them is a
 #' combination of different trimming parameters, which warns and returns a
@@ -430,6 +437,11 @@
 #' `vctrs::vec_c(x)`, `dplyr::bind_rows(df)`, `vctrs::vec_rbind(df)`, and an
 #' ungrouped `dplyr::reframe()` rebuild the column, so a later [ps_refit()] or
 #' [is_unit_trimmed()] on the result refuses it.
+#'
+#' Selecting columns of a matrix of scores with every row, as in `x[, j]`,
+#' keeps the class and the record when every column is kept, since the result
+#' is still a matrix of scores for the same exposure. Fewer columns describe no
+#' such matrix and return a plain matrix or vector.
 #'
 #' [unique()] keeps one element for each distinct value, or one row for each
 #' distinct row of a matrix of scores, and that element or row stands for every
@@ -652,6 +664,7 @@ ps_trim.default <- function(
   rlang::check_dots_empty(call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_ps_method(.propensity, call = call)
+  check_trim_not_sampled_trim(.propensity, call = call)
 
   # A calibrated score is a propensity score, so this reads the scores it holds
   # the way the weight functions do rather than refusing a vector of numbers
@@ -1017,6 +1030,7 @@ ps_trim.matrix <- function(
   check_call_arg(call)
   rlang::check_dots_empty(call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
+  check_trim_not_sampled_trim(.propensity, call = call)
 
   # The generic offers every method, so match against that full set and then
   # reject the ones the categorical path does not define.
@@ -1275,7 +1289,15 @@ ps_trim.data.frame <- function(
       call = call
     )
     if (exposure_type == "categorical") {
-      ps_matrix <- as.matrix(.propensity)
+      # A frame of trimmed or truncated score columns is the matrix it was made
+      # from, as it is to the weight functions, so its record reaches the
+      # matrix method rather than being dropped with the class.
+      modified <- frame_as_modified_score_matrix(.propensity, call = call)
+      ps_matrix <- if (is.null(modified)) {
+        as.matrix(.propensity)
+      } else {
+        modified$scores
+      }
       # The focal arguments travel on so that the matrix method refuses them.
       # Dropping them here would leave the caller believing the trimming honored
       # a coding the categorical path never reads.
@@ -2189,6 +2211,41 @@ trim_reads_sampling_weights <- function(meta) {
   isTRUE(method %in% c("adaptive", "pctl", "pref", "cr", "optimal", "density"))
 }
 
+# A trim replaces the record the scores it is handed carry. Scores a trim read
+# with sampling weights set its cutoffs on, and that were then truncated or
+# calibrated, keep the part of that trim's record about sampling weights, and a
+# second trim would replace it: weights built from the result would no longer
+# be held to the sampling weights the first trim's cutoffs were set with.
+# `ps_trim()` already declines to trim a trim again, so these scores are
+# refused, and so is a trim that reaches a matrix or vector method through a
+# data frame. Scores whose trim read no sampling weights, or used a rule they
+# do not change, carry no such record and are trimmed as before.
+check_trim_not_sampled_trim <- function(x, call = rlang::caller_env()) {
+  record <- kept_trim_sampling_record(x)
+  if (is.null(record)) {
+    return(invisible(NULL))
+  }
+
+  method <- record$trim_method
+  abort(
+    c(
+      "{.arg .propensity} was already trimmed with sampling weights, so it
+       cannot be trimmed again.",
+      x = "The trim with method {.val {method}} set its cutoffs with
+           {.arg .sampling_weights}, and a second trim would replace its
+           record.",
+      i = "Trim the original propensity scores once, with the rule and the
+           sampling weights you want, and truncate or calibrate the trimmed
+           scores afterwards."
+    ),
+    error_class = c(
+      "propensity_sampling_weights_trim_error",
+      "propensity_sampling_weights_error"
+    ),
+    call = call
+  )
+}
+
 # A trim read with sampling weights describes the population they stand for,
 # and one read without them describes the sample, so a refit or a set of
 # weights read in the other population would mix the two. Both directions are
@@ -2220,11 +2277,16 @@ check_trim_sampling_weights <- function(
   )
 
   if (recorded && supplied) {
+    # A subscript holding `NA` adds a unit the record holds no sampling weight
+    # for, and its score is missing too, so the comparison reads the units the
+    # record does hold.
     record <- meta$sampling_weights
+    known <- !is.na(record)
     if (
       is.null(record) ||
         length(record) != length(sampling_weights) ||
-        sampling_weights_proportional(sampling_weights, record)
+        !any(known) ||
+        sampling_weights_proportional(sampling_weights[known], record[known])
     ) {
       return(invisible(NULL))
     }
@@ -2460,9 +2522,17 @@ as_tibble.ps_trim_matrix <- function(x, ...) {
     return(unclass(x)[i])
   }
 
-  # Handle missing i (all rows) - bypass ps_trim method
+  # Handle missing i (all rows) - bypass ps_trim method. Every row with every
+  # column is still a score matrix for the same exposure, which the weights can
+  # be built from, so it keeps the class and the record, which describes the
+  # same rows. Fewer columns describe no such matrix and come back plain.
   if (missing(i)) {
-    return(unclass(x)[, j, ..., drop = drop])
+    result <- unclass(x)[, j, ..., drop = drop]
+    if (is.matrix(result) && identical(ncol(result), ncol(x))) {
+      attr(result, "ps_trim_meta") <- meta
+      class(result) <- class(x)
+    }
+    return(result)
   }
 
   # For single element extraction, call base method directly to avoid ps_trim method

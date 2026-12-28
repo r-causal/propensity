@@ -2129,6 +2129,13 @@ sampling_weighted_quantile <- function(x, probs, weights = NULL) {
   ord <- order(x)
   x <- x[ord]
   weights <- weights[ord]
+  # Positions are ratios of weights, so the same weights read relative to the
+  # largest of them give the same quantile. Only weights whose total overflows
+  # are rescaled, which leaves every other set of weights read exactly as it
+  # is.
+  if (!is.finite(sum(weights))) {
+    weights <- weights / max(weights)
+  }
   middles <- cumsum(weights) - weights / 2
   positions <- (middles - middles[[1]]) / (middles[[length(x)]] - middles[[1]])
 
