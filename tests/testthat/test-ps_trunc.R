@@ -2218,3 +2218,56 @@ test_that("ps_trunc() bounds a binomial additive fit like the equivalent glm", {
     0
   )
 })
+
+# Truncating scores that were already trimmed --------------------------------
+
+# Trimmed scores are truncated as the values they hold. The result is a
+# truncation and nothing else: the trim record is replaced rather than carried
+# alongside, and no calibration is recorded for scores that were never
+# calibrated.
+test_that("ps_trunc() truncates trimmed scores as the values they hold", {
+  withr::local_seed(41)
+  ps <- runif(50, 0.05, 0.95)
+  trimmed <- ps_trim(ps, lower = 0.1)
+
+  truncated <- ps_trunc(trimmed)
+
+  expect_s3_class(truncated, "ps_trunc")
+  expect_false(is_ps_trimmed(truncated))
+  expect_null(ps_trunc_meta(truncated)$calibrated)
+  expect_identical(truncated, ps_trunc(as.numeric(trimmed)))
+})
+
+# A score modified twice is still a modified score, and the weights built from
+# it are refused by `ipw()` under the record the second modification left.
+test_that("ipw() refuses weights from scores trimmed and truncated in turn", {
+  withr::local_seed(45)
+  n <- 300
+  dat <- data.frame(x = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(0.8 * dat$x))
+  dat$y <- dat$z + dat$x + rnorm(n)
+  ps_mod <- glm(z ~ x, family = binomial(), data = dat)
+  ps <- fitted(ps_mod)
+
+  # Trimmed scores that were never refit are reported as such.
+  expect_warning(
+    dat$w_trimmed <- wt_ate(
+      ps_trim(ps_trunc(ps), lower = 0.15),
+      .exposure = dat$z
+    ),
+    class = "propensity_no_refit_warning"
+  )
+  dat$w_truncated <- wt_ate(
+    ps_trunc(ps_trim(ps, lower = 0.1)),
+    .exposure = dat$z
+  )
+
+  expect_error(
+    ipw(ps_mod, lm(y ~ z, data = dat, weights = w_trimmed)),
+    class = "propensity_ipw_trimmed_error"
+  )
+  expect_error(
+    ipw(ps_mod, lm(y ~ z, data = dat, weights = w_truncated)),
+    class = "propensity_ipw_truncated_error"
+  )
+})

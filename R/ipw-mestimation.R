@@ -158,9 +158,7 @@ check_ipw_binary_exposure_coding <- function(
   categorical <- !is.na(fit_class) &&
     identical(ipw_design_coding(fit_class[[1]]), "categorical")
 
-  if (
-    !categorical || is.factor(exposure_values) || is.logical(exposure_values)
-  ) {
+  if (!categorical || !is.character(exposure_values)) {
     return(invisible(TRUE))
   }
 
@@ -181,6 +179,97 @@ check_ipw_binary_exposure_coding <- function(
     error_class = "propensity_ipw_data_error",
     call = call
   )
+}
+
+# The values a counterfactual design writes for each level of an exposure, in
+# the coding the outcome model holds it under, read in level order from
+# `exposure_values`, the sorted values of `exposure`. Each one is the value the
+# outcome model's frame holds on the rows where `exposure` takes that level, as
+# `rows_exposure_pairing()` pairs them, so the value the row checks accepted
+# the pair on is the value written, and no label or position is read to find
+# it. A factor is written on the outcome model's levels, which with the
+# contrasts it recorded reproduces its coding; writing the propensity score
+# model's value instead would hand `model.matrix()` a factor for a numeric
+# term, coded under the contrasts in force at the call.
+#
+# Rows that do not pair are refused, with `propensity_ipw_rows_mismatch_error`
+# as `check_model_rows()` refuses them. `refuse = FALSE` defers that on the
+# binary route when `.data` was supplied: the row checks made once the weights
+# are compared refuse such a pair then, by the same pairing, so a `.data` with a
+# fault of its own is told about that fault first, and the designs are built in
+# the meantime from the outcome model's own values in level order, which
+# nothing reads: the list carries `placeholder = TRUE`, and the solve refuses
+# designs built from it should the later check ever let them through. The
+# joint route has no later check and refuses here.
+#
+# The binary route accepts only the codings its other routes read right as
+# well, since the same check guards them. `values_only` accepts any pair whose
+# levels each hold one value of their own in the outcome model's frame, such
+# as 0/1 against -1/1 or against 1 - z, for a route that reads the exposure
+# only through these designs, as the joint route does. Labels both fits hold
+# but give to different arms are refused either way.
+#
+# An exposure the outcome model reads only through a call, such as
+# `factor(z)`, has no column of its own in the frame to pair with; its value
+# is written as it is and the call evaluated at it, which
+# `check_ipw_exposure_rebuild()` vets.
+ipw_counterfactual_exposure_values <- function(
+  outcome_mod,
+  exposure_name,
+  exposure,
+  exposure_values,
+  data_supplied,
+  refuse = !data_supplied,
+  values_only = FALSE,
+  call = rlang::caller_env()
+) {
+  fitted <- stats::model.frame(outcome_mod)[[exposure_name]]
+  if (is.null(fitted)) {
+    return(lapply(seq_along(exposure_values), function(k) exposure_values[k]))
+  }
+
+  pairing <- rows_exposure_pairing(exposure, fitted, by_label = data_supplied)
+  values <- pairing$values
+  accepted <- if (values_only) {
+    !is.null(values) && !pairing$relabeled
+  } else {
+    pairing$accepted
+  }
+  paired <- accepted && identical(length(values), length(exposure_values))
+  if (!paired && refuse) {
+    abort_model_rows_differ(
+      exposure_name,
+      NROW(exposure),
+      pairing$n_differ,
+      is_exposure = TRUE,
+      error_class = "propensity_ipw_rows_mismatch_error",
+      data_supplied = data_supplied,
+      problem = pairing$problem,
+      route = if (values_only) "joint" else "binary",
+      call = call
+    )
+  }
+  placeholder <- !paired
+  if (is.null(values) || !identical(length(values), length(exposure_values))) {
+    own <- if (is.factor(fitted) || is.character(fitted)) {
+      sort(unique(as.character(fitted[!is.na(fitted)])))
+    } else {
+      sort(unique(fitted[!is.na(fitted)]))
+    }
+    values <- as.list(rep_len(own, length(exposure_values)))
+  }
+
+  if (!is.factor(fitted) && !is.character(fitted)) {
+    return(structure(values, placeholder = placeholder))
+  }
+  levs <- outcome_mod$xlevels[[exposure_name]]
+  if (is.null(levs)) {
+    levs <- if (is.factor(fitted)) levels(fitted) else sort(unique(fitted))
+  }
+  values <- lapply(values, function(value) {
+    factor(as.character(value), levels = levs, ordered = is.ordered(fitted))
+  })
+  structure(values, placeholder = placeholder)
 }
 
 # Index pair of the first two designs that agree in every entry, or NULL if all
@@ -251,8 +340,16 @@ ipw_spec_binary <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "binary",
     check_exposure_levels = TRUE,
     numerator_mod = numerator_mod,
+    linearization_hint = ipw_linearization_offered(
+      outcome_mod,
+      exposure_name,
+      wts,
+      estimand = estimand,
+      .by = .by
+    ),
     call = call
   )
   exposure <- extracted$exposure
@@ -346,7 +443,20 @@ ipw_spec_binary <- function(
   # so it has to reproduce the coding those coefficients were fit under.
   # `contrasts.arg` carries it: setting the exposure column drops any contrasts
   # attribute it had, and a factor-free fit records NULL, which is the default.
+  #
+  # The value written is the exposure level in the outcome model's own coding
+  # rather than the propensity score model's, so that a factor written where
+  # the fit read a number does not take whatever contrasts the session has in
+  # force at the call.
   out_terms <- stats::delete.response(stats::terms(outcome_mod))
+  counterfactual_values <- ipw_counterfactual_exposure_values(
+    outcome_mod,
+    exposure_name,
+    exposure,
+    exposure_values,
+    data_supplied = !is.null(.data),
+    call = call
+  )
   counterfactual_mm <- function(value) {
     d <- mm_data
     d[[exposure_name]] <- value
@@ -358,8 +468,8 @@ ipw_spec_binary <- function(
       call = call
     )
   }
-  x1 <- counterfactual_mm(exposure_values[[2]])
-  x0 <- counterfactual_mm(exposure_values[[1]])
+  x1 <- counterfactual_mm(counterfactual_values[[2]])
+  x0 <- counterfactual_mm(counterfactual_values[[1]])
 
   check_ipw_outcome_design_width(list(x0, x1), outcome_mod, call = call)
   check_ipw_counterfactual_designs(
@@ -396,50 +506,56 @@ ipw_spec_binary <- function(
     call = call
   )
 
-  list(
-    exposure_type = "binary",
-    estimand = estimand,
-    n = length(z),
-    exposure = z,
-    # The levels the exposure was coded on, reference first. The reported rows
-    # name them: one counterfactual mean per level, and the pair the contrast
-    # rows compare.
-    exposure_levels = as.character(exposure_values),
-    ps = list(
-      X = ps_X,
-      link = ps_link,
-      coefs = stats::coef(ps_mod),
-      k = 2L
+  ipw_spec_rows_check(
+    list(
+      exposure_type = "binary",
+      estimand = estimand,
+      n = length(z),
+      exposure = z,
+      # The levels the exposure was coded on, reference first. The reported rows
+      # name them: one counterfactual mean per level, and the pair the contrast
+      # rows compare.
+      exposure_levels = as.character(exposure_values),
+      ps = list(
+        X = ps_X,
+        link = ps_link,
+        coefs = stats::coef(ps_mod),
+        k = 2L
+      ),
+      stab = list(
+        stabilized = is_stabilized(wts),
+        score = stabilization_score(wts),
+        # A numerator estimated by a model of the caller's is estimated again in
+        # the stacked system, so the block carries the model's design, its score,
+        # and the coefficients it was fit at rather than the probabilities they
+        # evaluate to.
+        model = numerator_block
+      ),
+      outcome = list(
+        X = model.matrix(outcome_mod),
+        y = ipw_outcome_numeric(outcome),
+        family = family,
+        link = out_link,
+        coefs = stats::coef(outcome_mod),
+        X_counterfactual = structure(
+          list(X1 = x1, X0 = x0),
+          placeholder = isTRUE(attr(counterfactual_values, "placeholder"))
+        ),
+        weights = as.double(wts)
+      ),
+      contrasts = contrasts,
+      by = by,
+      cluster = ipw_resolve_cluster(
+        .cluster,
+        mm_data,
+        outcome_mod,
+        from_data = !is.null(.data),
+        call = call
+      ),
+      focal_level = NULL,
+      reference_level = NULL
     ),
-    stab = list(
-      stabilized = is_stabilized(wts),
-      score = stabilization_score(wts),
-      # A numerator estimated by a model of the caller's is estimated again in
-      # the stacked system, so the block carries the model's design, its score,
-      # and the coefficients it was fit at rather than the probabilities they
-      # evaluate to.
-      model = numerator_block
-    ),
-    outcome = list(
-      X = model.matrix(outcome_mod),
-      y = ipw_outcome_numeric(outcome),
-      family = family,
-      link = out_link,
-      coefs = stats::coef(outcome_mod),
-      X_counterfactual = list(X1 = x1, X0 = x0),
-      weights = as.double(wts)
-    ),
-    contrasts = contrasts,
-    by = by,
-    cluster = ipw_resolve_cluster(
-      .cluster,
-      mm_data,
-      outcome_mod,
-      from_data = !is.null(.data),
-      call = call
-    ),
-    focal_level = NULL,
-    reference_level = NULL
+    extracted
   )
 }
 
@@ -754,6 +870,10 @@ check_ipw_categorical_numerator_levels <- function(
 # supplied the design is rebuilt from the model terms so no re-evaluation is
 # needed.
 #
+# `exposure_type` is the route's: `"binary"`, `"categorical"`, or
+# `"continuous"`. The row checks pair a binary or categorical exposure level by
+# level, and compare a continuous one by value, since a dose has no levels.
+#
 # `counterfactual` says whether the caller goes on to rebuild the outcome design
 # at each exposure value. The continuous path does not: it reports a coefficient
 # from the fitted marginal structural model, so it writes no counterfactual
@@ -784,14 +904,19 @@ ipw_extract_ps_design <- function(
   outcome_mod,
   .data,
   exposure_name,
+  exposure_type,
   counterfactual = TRUE,
   check_exposure_levels = FALSE,
   ps_design = TRUE,
   ps_X = NULL,
   numerator_mod = NULL,
   integrated = FALSE,
+  outcome_rows = c("refuse", "stack", "ignore"),
+  linearization_hint = FALSE,
   call = rlang::caller_env()
 ) {
+  outcome_rows <- rlang::arg_match(outcome_rows)
+
   # First, and independent of `.data`: the propensity model has to have a
   # coefficient for every column of the design that follows. Both routes below
   # produce the full design, and everything downstream multiplies the two
@@ -808,6 +933,9 @@ ipw_extract_ps_design <- function(
     ps_X <- NULL
   }
   recover_design <- ps_design && is.null(ps_X)
+
+  ps_rows <- NULL
+  rows_check <- NULL
 
   if (is.null(.data)) {
     ps_extract <- tryCatch(
@@ -851,6 +979,34 @@ ipw_extract_ps_design <- function(
     exposure <- ps_extract$exposure
     if (recover_design) {
       ps_X <- ps_extract$ps_X
+    }
+
+    # Without `.data` each model is read off its own fit, and the two are paired
+    # row by row, so they have to hold the same units in the same order. A fit
+    # that keeps no frame of its own has had it rebuilt just above, and that
+    # one is read rather than rebuilt again.
+    check_model_rows(
+      ps_mod,
+      outcome_mod,
+      error_class = "propensity_ipw_rows_mismatch_error",
+      exposure_type = exposure_type,
+      wt_frame = ps_extract$frame,
+      call = call
+    )
+
+    # Fits to different numbers of rows cannot be paired without a frame that
+    # says which rows each kept. A route that would read the propensity score
+    # model over the outcome model's rows refuses the pair outright, as it does
+    # with `.data`; the others report the lengths further on.
+    n_ps <- NROW(ps_mod$fitted.values)
+    n_out <- NROW(outcome_mod$fitted.values)
+    if (!identical(n_ps, n_out) && identical(outcome_rows, "refuse")) {
+      abort_ipw_fewer_outcome_rows(
+        n_ps,
+        n_out,
+        linearization = linearization_hint,
+        call = call
+      )
     }
 
     # The outcome model's frame gets the same treatment. Every public `ipw()`
@@ -911,6 +1067,7 @@ ipw_extract_ps_design <- function(
     # for it here cannot fail on its own.
     outcome_frame <- stats::model.frame(outcome_mod)
     n_fitted <- nrow(outcome_frame)
+    data_full <- .data
 
     # A model fit to data holding a missing value in a column it reads analyzed
     # fewer rows than it was given, and the frame the caller has is the one the
@@ -986,6 +1143,28 @@ ipw_extract_ps_design <- function(
     # values in it, so they keep their place and this one covers what is left.
     check_ipw_data_complete(.data, required, call = call)
 
+    # The frame now holds the rows the outcome model was fit to, and it has to
+    # hold them in the order the fit holds them: every design below is read
+    # against the coefficients the fits estimated, row by row. The check is
+    # made once the weights have been compared with the scores rebuilt from
+    # `.data`, so that a frame whose content moves the weights stays the weight
+    # problem it is reported as, and this one reports the rows that disagree
+    # with the outcome model alone.
+    #
+    # The exposure is compared on its own as well, against the outcome model's
+    # frame: a coding of another type leaves the predictions with nothing to
+    # compare, and the counterfactual designs would be written in a coding the
+    # outcome model never read.
+    rows_check <- list(
+      outcome_mod = outcome_mod,
+      data = .data,
+      outcome = outcome,
+      exposure_name = exposure_name,
+      exposure_type = exposure_type,
+      exposure = exposure,
+      fitted_exposure = outcome_frame[[exposure_name]]
+    )
+
     ps_X <- NULL
     if (ps_design) {
       ps_X <- ipw_rebuild_design(
@@ -996,9 +1175,285 @@ ipw_extract_ps_design <- function(
       )
       check_ipw_design_width(ps_X, ps_mod, call = call)
     }
+
+    # A propensity score model fit to more rows than the outcome model, as when
+    # the outcome is missing for some units, solved its equations over rows the
+    # analysis has no outcome for. A route that stacks those equations reads
+    # them over every row the model was fit to; one that would solve them again
+    # over the rows with an outcome would report the estimate of another model,
+    # and is refused. So is one fit to fewer rows than the outcome model, on
+    # either route: its equations would be solved, or stacked, over rows it
+    # never read, and the stacked variance would be too small. The refusal is
+    # made with the row check, after every guard on what `.data` and the
+    # weights supply, so that a frame with a fault of its own is told about
+    # that fault.
+    n_ps <- NROW(ps_mod$fitted.values)
+    if (n_ps != n_fitted && identical(outcome_rows, "refuse")) {
+      rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
+      rows_check$linearization <- linearization_hint
+    } else if (n_ps < n_fitted && identical(outcome_rows, "stack")) {
+      rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
+      rows_check$se_method <- "linearization"
+    } else if (n_ps > n_fitted && identical(outcome_rows, "stack")) {
+      ps_rows <- ipw_ps_rows(
+        ps_mod,
+        data_full,
+        required,
+        exposure_name = exposure_name,
+        n_ps = n_ps,
+        n_fitted = n_fitted,
+        ps_design = ps_design,
+        call = call
+      )
+    }
   }
 
-  list(exposure = exposure, outcome = outcome, ps_X = ps_X, mm_data = mm_data)
+  list(
+    exposure = exposure,
+    outcome = outcome,
+    ps_X = ps_X,
+    mm_data = mm_data,
+    ps_rows = ps_rows,
+    rows_check = rows_check
+  )
+}
+
+# Carries the `.data` row check the design extraction prepared to the point the
+# stacked system has compared the weights, as an attribute so that the spec's
+# own fields stay the ones every reader of it expects.
+ipw_spec_rows_check <- function(spec, extracted) {
+  attr(spec, "rows_check") <- extracted$rows_check
+  spec
+}
+
+# The `.data` row checks prepared by the design extraction, made on their own
+# terms: an outcome model fit to fewer rows than the propensity score model, on
+# a route that refuses one, a `.data` whose rows are not the outcome model's,
+# and an exposure `.data` holds in a coding the outcome model was not fit to.
+# `rows_check` is `NULL` when no `.data` was supplied.
+ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
+  if (is.null(rows_check)) {
+    return(invisible(TRUE))
+  }
+
+  counts <- rows_check$fewer_outcome_rows
+  if (!is.null(counts)) {
+    abort_ipw_fewer_outcome_rows(
+      counts[[1]],
+      counts[[2]],
+      linearization = isTRUE(rows_check$linearization),
+      se_method = if (is.null(rows_check$se_method)) {
+        "mestimation"
+      } else {
+        rows_check$se_method
+      },
+      call = call
+    )
+  }
+
+  if (is.null(rows_check$outcome_mod)) {
+    return(invisible(TRUE))
+  }
+
+  # An exposure whose rows pair level by level, but in a coding the outcome
+  # model was not fit to, is refused as the coding it is before the predictions
+  # are compared, which would report every row as differing. One whose rows do
+  # not pair at all is more likely a frame in another order, which the
+  # predictions report on those terms, and is refused after them.
+  check_data_exposure_coding(
+    rows_check$exposure,
+    rows_check$fitted_exposure,
+    rows_check$exposure_name,
+    error_class = "propensity_ipw_rows_mismatch_error",
+    exposure_type = rows_check$exposure_type,
+    paired_only = TRUE,
+    call = call
+  )
+
+  check_outcome_data_rows(
+    rows_check$outcome_mod,
+    rows_check$data,
+    rows_check$outcome,
+    error_class = "propensity_ipw_data_mismatch_error",
+    call = call
+  )
+
+  check_data_exposure_coding(
+    rows_check$exposure,
+    rows_check$fitted_exposure,
+    rows_check$exposure_name,
+    error_class = "propensity_ipw_rows_mismatch_error",
+    exposure_type = rows_check$exposure_type,
+    call = call
+  )
+}
+
+# The rows of `.data` a propensity score model fit to more rows than the
+# outcome model was fit to, and which of them the outcome model kept. A fit
+# drops the rows missing a value it reads, so its rows are those complete over
+# the columns it reads, the columns its case weights are read from among them;
+# the outcome model's are those complete over every column the analysis reads,
+# which is how `.data` was restricted to them. Those have to be among the
+# propensity score model's, and the counts have to be the fits' own, or `.data`
+# is not the frame the fits were made to.
+ipw_ps_rows <- function(
+  ps_mod,
+  data_full,
+  required,
+  exposure_name,
+  n_ps,
+  n_fitted,
+  ps_design = TRUE,
+  call = rlang::caller_env()
+) {
+  ps_columns <- intersect(
+    unique(c(
+      all.vars(stats::terms(ps_mod)),
+      all.vars(ps_mod$call$weights)
+    )),
+    names(data_full)
+  )
+  ps_complete <- stats::complete.cases(data_full[ps_columns])
+  analysis <- stats::complete.cases(
+    data_full[intersect(required, names(data_full))]
+  )
+
+  placed <- identical(sum(ps_complete), as.integer(n_ps)) &&
+    identical(sum(analysis), as.integer(n_fitted)) &&
+    !any(analysis & !ps_complete)
+  if (!placed) {
+    n_rows <- nrow(data_full)
+    abort(
+      c(
+        "{.arg .data} must hold every row {.arg wt_mod} was fit to.",
+        x = "{.arg wt_mod} was fit to {n_ps} observations and \\
+        {.arg outcome_mod} to {n_fitted}; {.arg .data} has {n_rows} rows.",
+        i = "The propensity score equations are read over every row \\
+        {.arg wt_mod} was fit to, the rows with no outcome among them, so \\
+        {.arg .data} has to hold those rows as well.",
+        i = "Supply the data frame {.arg wt_mod} was fit to."
+      ),
+      error_class = "propensity_ipw_data_error",
+      call = call
+    )
+  }
+
+  ps_data <- data_full[ps_complete, , drop = FALSE]
+  X <- NULL
+  if (ps_design) {
+    X <- ipw_rebuild_design(
+      ps_mod,
+      stats::delete.response(stats::terms(ps_mod)),
+      ps_data,
+      call = call
+    )
+    check_ipw_design_width(X, ps_mod, call = call)
+  }
+
+  list(
+    data = ps_data,
+    exposure = ps_data[[exposure_name]],
+    X = X,
+    observed = analysis[ps_complete]
+  )
+}
+
+# The refusal for a route that would solve the propensity score equations again
+# over the rows the outcome model was fit to, when those are not the rows the
+# propensity score model was fit to. Its estimate would be that of a propensity
+# score model fit to the outcome model's rows, which is not the model the
+# weights came from, and its variance would be that other model's. Fewer rows
+# are what a missing outcome leaves; more are what weights predicted for rows
+# the propensity score model never read leave. `linearization` says whether
+# `se_method = "linearization"` could take the call, as
+# `ipw_linearization_offered()` reads it, and only when the outcome model has
+# fewer rows. `se_method` is the
+# route refusing the call, which for the linearization is only ever one whose
+# outcome model has more rows.
+abort_ipw_fewer_outcome_rows <- function(
+  n_ps,
+  n_fitted,
+  linearization = FALSE,
+  se_method = "mestimation",
+  call = rlang::caller_env()
+) {
+  fewer <- n_fitted < n_ps
+  abort(
+    c(
+      if (fewer) {
+        "{.arg outcome_mod} must be fit to every row {.arg wt_mod} was fit to \\
+        for {.val {se_method}} standard errors."
+      } else {
+        "{.arg wt_mod} must be fit to every row {.arg outcome_mod} was fit to \\
+        for {.val {se_method}} standard errors."
+      },
+      x = "{.arg wt_mod} was fit to {n_ps} observations and \\
+      {.arg outcome_mod} to {n_fitted}.",
+      i = if (fewer) {
+        "A missing outcome is the usual cause: the outcome model drops the \\
+        row, and the propensity score model, which does not read the outcome, \\
+        keeps it. Solving the propensity score equations again over the rows \\
+        with an outcome would estimate another model than the one the weights \\
+        came from."
+      } else if (identical(se_method, "linearization")) {
+        "Weights predicted from {.arg wt_mod} for rows it was not fit to are \\
+        the usual cause. The linearization would read the propensity score \\
+        equations over every row the outcome model was fit to, rows \\
+        {.arg wt_mod} never read, and report standard errors that are too \\
+        small."
+      } else {
+        "Weights predicted from {.arg wt_mod} for rows it was not fit to are \\
+        the usual cause. Solving the propensity score equations over every row \\
+        the outcome model was fit to would estimate another model than the one \\
+        the weights came from."
+      },
+      i = if (fewer && linearization) {
+        "{.code se_method = \"linearization\"}, with {.arg .data} holding \\
+        every row {.arg wt_mod} was fit to, reads the propensity score model \\
+        over its own rows."
+      },
+      i = "Refit {.arg wt_mod} on the rows {.arg outcome_mod} uses."
+    ),
+    error_class = "propensity_ipw_rows_mismatch_error",
+    call = call
+  )
+}
+
+# Whether a refusal may point to `se_method = "linearization"` for a binary
+# exposure whose outcome model dropped rows: only where that call would run.
+# It needs an outcome model it supports, no `.by`, an estimand it has influence
+# functions for, and weights that are not stabilized, which it cannot rebuild
+# over rows with no outcome. The estimand is read the way the call would read
+# it, and one that cannot be read, which the call would refuse, offers nothing.
+ipw_linearization_offered <- function(
+  outcome_mod,
+  exposure_name,
+  wts,
+  estimand = NULL,
+  .by = NULL
+) {
+  if (
+    !ipw_by_absent(.by) ||
+      is_stabilized(wts) ||
+      !is.null(numerator_model(wts)) ||
+      !ipw_linearization_takes_outcome(outcome_mod, exposure_name)
+  ) {
+    return(FALSE)
+  }
+  resolved <- tryCatch(
+    check_estimand(wts, estimand),
+    error = function(e) NULL
+  )
+  isTRUE(resolved %in% c("ate", "att", "ato", "atm"))
+}
+
+# Whether `se_method = "linearization"` supports this outcome model: one of the
+# exposure alone, with an intercept, as `check_ipw_linearization_outcome()`
+# requires.
+ipw_linearization_takes_outcome <- function(outcome_mod, exposure_name) {
+  outcome_terms <- stats::terms(outcome_mod)
+  identical(attr(outcome_terms, "term.labels"), exposure_name) &&
+    identical(attr(outcome_terms, "intercept"), 1L)
 }
 
 # The exposure and the propensity score design, read off the fit rather than
@@ -1028,6 +1483,7 @@ ipw_recover_ps_data.multinom <- function(ps_mod, ps_design = TRUE) {
 
   list(
     exposure = ps_frame[[1]],
+    frame = ps_frame,
     # The frame carries the terms it was built from, so the design comes out
     # of it without going back to the fitting call. The contrasts are the
     # fit's own, the way `model.matrix()` on a model that keeps its frame
@@ -1524,15 +1980,19 @@ abort_ipw_type_mismatch <- function(
 ) {
   fit_noun <- ipw_class_nouns[[fit_class]]
   fit_article <- ipw_class_articles[[fit_class]]
+  supplied_noun <- if (supplied_class %in% names(ipw_class_nouns)) {
+    ipw_class_nouns[[supplied_class]]
+  } else if (is.matrix(supplied) && identical(ncol(supplied), 1L)) {
+    "one-column matrix"
+  } else if (is.matrix(supplied)) {
+    paste("matrix with", ncol(supplied), "columns")
+  } else {
+    paste(class(supplied)[[1]], "vector")
+  }
   supplied_article <- if (supplied_class %in% names(ipw_class_articles)) {
     ipw_class_articles[[supplied_class]]
   } else {
-    paste("a", class(supplied)[[1]], "vector")
-  }
-  supplied_noun <- if (supplied_class %in% names(ipw_class_nouns)) {
-    ipw_class_nouns[[supplied_class]]
-  } else {
-    paste(class(supplied)[[1]], "vector")
+    paste("a", supplied_noun)
   }
 
   if (response) {
@@ -2031,6 +2491,7 @@ ipw_spec_categorical <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "categorical",
     numerator_mod = numerator_mod,
     call = call
   )
@@ -2208,48 +2669,51 @@ ipw_spec_categorical <- function(
     call = call
   )
 
-  list(
-    exposure_type = "categorical",
-    estimand = estimand,
-    n = length(exposure),
-    exposure = z_ind,
-    exposure_levels = levs,
-    ps = list(
-      X = ps_X,
-      link = NULL,
-      coefs = ps_coefs,
-      k = k
+  ipw_spec_rows_check(
+    list(
+      exposure_type = "categorical",
+      estimand = estimand,
+      n = length(exposure),
+      exposure = z_ind,
+      exposure_levels = levs,
+      ps = list(
+        X = ps_X,
+        link = NULL,
+        coefs = ps_coefs,
+        k = k
+      ),
+      stab = list(
+        stabilized = is_stabilized(wts),
+        score = stabilization_score(wts),
+        # A numerator estimated by a model of the caller's is estimated again in
+        # the stacked system, so the block carries the model's design, its
+        # coefficients, and the number of levels its softmax reads them over
+        # rather than the probabilities they evaluate to.
+        model = numerator_block
+      ),
+      outcome = list(
+        X = model.matrix(outcome_mod),
+        y = ipw_outcome_numeric(outcome),
+        family = family,
+        link = out_link,
+        coefs = stats::coef(outcome_mod),
+        X_counterfactual = x_cf,
+        weights = as.double(wts)
+      ),
+      contrasts = contrasts,
+      by = by,
+      cluster = ipw_resolve_cluster(
+        .cluster,
+        mm_data,
+        outcome_mod,
+        from_data = !is.null(.data),
+        call = call
+      ),
+      joint = joint,
+      focal_level = focal_level,
+      reference_level = levs[[1]]
     ),
-    stab = list(
-      stabilized = is_stabilized(wts),
-      score = stabilization_score(wts),
-      # A numerator estimated by a model of the caller's is estimated again in
-      # the stacked system, so the block carries the model's design, its
-      # coefficients, and the number of levels its softmax reads them over
-      # rather than the probabilities they evaluate to.
-      model = numerator_block
-    ),
-    outcome = list(
-      X = model.matrix(outcome_mod),
-      y = ipw_outcome_numeric(outcome),
-      family = family,
-      link = out_link,
-      coefs = stats::coef(outcome_mod),
-      X_counterfactual = x_cf,
-      weights = as.double(wts)
-    ),
-    contrasts = contrasts,
-    by = by,
-    cluster = ipw_resolve_cluster(
-      .cluster,
-      mm_data,
-      outcome_mod,
-      from_data = !is.null(.data),
-      call = call
-    ),
-    joint = joint,
-    focal_level = focal_level,
-    reference_level = levs[[1]]
+    extracted
   )
 }
 
@@ -2360,11 +2824,13 @@ ipw_spec_continuous <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "continuous",
     counterfactual = FALSE,
     ps_design = stacked,
     ps_X = ps_model$design,
     numerator_mod = numerator_mod,
     integrated = integrated,
+    outcome_rows = if (stacked) "refuse" else "ignore",
     call = call
   )
   exposure <- as.double(extracted$exposure)
@@ -2492,61 +2958,64 @@ ipw_spec_continuous <- function(
     out_link <- outcome_mod$family$link
   }
 
-  list(
-    exposure_type = "continuous",
-    estimand = estimand,
-    n = length(exposure),
-    exposure = exposure,
-    ps = list(
-      X = ps_X,
-      kind = ps_model$kind,
-      link = ps_model$link,
-      psi_loss = ps_model$psi_loss,
-      psi_k = ps_model$psi_k,
-      penalty = ps_model$penalty,
-      coefs = stats::coef(ps_mod),
-      fit_exposure = ps_fit_exposure,
-      fit_residuals = ps_fit_residuals,
-      fit_X = ps_fit_X,
-      k = NULL
+  ipw_spec_rows_check(
+    list(
+      exposure_type = "continuous",
+      estimand = estimand,
+      n = length(exposure),
+      exposure = exposure,
+      ps = list(
+        X = ps_X,
+        kind = ps_model$kind,
+        link = ps_model$link,
+        psi_loss = ps_model$psi_loss,
+        psi_k = ps_model$psi_k,
+        penalty = ps_model$penalty,
+        coefs = stats::coef(ps_mod),
+        fit_exposure = ps_fit_exposure,
+        fit_residuals = ps_fit_residuals,
+        fit_X = ps_fit_X,
+        k = NULL
+      ),
+      stab = list(
+        stabilized = is_stabilized(wts),
+        score = stabilization_score(wts),
+        # A numerator estimated by a model of the caller's is estimated again in
+        # the stacked system, so the block carries the model's design, its score,
+        # and the coefficients it was fit at rather than the numerator they
+        # evaluate to.
+        model = numerator_block
+      ),
+      density = ratio$density,
+      numerator = ratio$numerator,
+      sigma = ratio$sigma,
+      outcome = list(
+        X = out_X,
+        y = ipw_outcome_numeric(outcome),
+        family = family,
+        link = out_link,
+        coefs = stats::coef(outcome_mod),
+        X_counterfactual = NULL,
+        weights = as.double(wts)
+      ),
+      contrasts = NULL,
+      coefficients = ipw_continuous_coefficient_rows(
+        exposure_cols,
+        colnames(out_X),
+        out_link,
+        call = call
+      ),
+      cluster = ipw_resolve_cluster(
+        .cluster,
+        mm_data,
+        outcome_mod,
+        from_data = !is.null(.data),
+        call = call
+      ),
+      focal_level = NULL,
+      reference_level = NULL
     ),
-    stab = list(
-      stabilized = is_stabilized(wts),
-      score = stabilization_score(wts),
-      # A numerator estimated by a model of the caller's is estimated again in
-      # the stacked system, so the block carries the model's design, its score,
-      # and the coefficients it was fit at rather than the numerator they
-      # evaluate to.
-      model = numerator_block
-    ),
-    density = ratio$density,
-    numerator = ratio$numerator,
-    sigma = ratio$sigma,
-    outcome = list(
-      X = out_X,
-      y = ipw_outcome_numeric(outcome),
-      family = family,
-      link = out_link,
-      coefs = stats::coef(outcome_mod),
-      X_counterfactual = NULL,
-      weights = as.double(wts)
-    ),
-    contrasts = NULL,
-    coefficients = ipw_continuous_coefficient_rows(
-      exposure_cols,
-      colnames(out_X),
-      out_link,
-      call = call
-    ),
-    cluster = ipw_resolve_cluster(
-      .cluster,
-      mm_data,
-      outcome_mod,
-      from_data = !is.null(.data),
-      call = call
-    ),
-    focal_level = NULL,
-    reference_level = NULL
+    extracted
   )
 }
 
@@ -3000,8 +3469,12 @@ ipw_mestimation <- function(
 
   # Clustering sums each cluster's columns of the stacked equations into one,
   # which leaves their root and their bread where they were and forms the meat
-  # from the cluster sums.
-  psi <- ipw_cluster_psi(build_ipw_psi(spec, layout, call = call), spec$cluster)
+  # from the cluster sums. The sums are taken inside the equations every solve
+  # is handed, so the solve in balanced coordinates, which only rescales and
+  # recombines the rows, reads the same clustered system as the direct one.
+  build_psi <- function() {
+    ipw_cluster_psi(build_ipw_psi(spec, layout, call = call), spec$cluster)
+  }
 
   if (!is.null(spec$outcome$weights)) {
     ipw_check_weight_consistency(
@@ -3011,15 +3484,28 @@ ipw_mestimation <- function(
       call = call
     )
   }
+  ipw_run_rows_check(attr(spec, "rows_check"), call = call)
+  # Designs built from placeholder values, which the row checks refuse to let
+  # reach this point, would solve to the wrong arms without a sign of it.
+  if (isTRUE(attr(spec$outcome$X_counterfactual, "placeholder"))) {
+    abort(
+      "The counterfactual designs were built from placeholder values.",
+      error_class = "propensity_internal_error",
+      .internal = TRUE,
+      call = call
+    )
+  }
 
-  m <- deli::MEstimator(stacked_equations = psi, init = layout$init)
-  solved <- ipw_solve(m)
+  solved <- ipw_solve_scaled(build_psi, layout$init)
 
   # Before the estimates are read, because reading them is where a fit with no
   # variance dies: the standard errors come from the variance the solve did not
   # build.
   if (solved$no_variance) {
     abort_ipw_no_variance(spec, call = call)
+  }
+  if (isTRUE(solved$imprecise)) {
+    abort_ipw_imprecise(call = call)
   }
   solved$fit <- ipw_cluster_scale_fit(solved$fit, spec$cluster, spec$n)
 
@@ -3065,6 +3551,308 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
     outcome_mod = new_ipw_model(outcome_mod, fit$outcome_vcov)
   )
 }
+
+# The stacked system, solved in coordinates in which it is well conditioned and
+# read back in the ones it was written in.
+#
+# The equations mix quantities of every scale the data carry. An outcome in
+# dollars puts the outcome coefficients, the counterfactual means, and the rows
+# that solve for them near 1e5 while the propensity score rows stay near 1, and
+# a covariate near 1e6 puts its coefficient and the intercept beside it in near
+# cancellation. The matrix of derivatives the sandwich inverts is then singular
+# to working precision even though the equations pin every parameter down, and
+# a pseudo-inverse of it drops the small directions: the standard errors
+# collapse toward zero, and the solver, judging convergence on the raw scale,
+# reports equations it has in fact solved as unsolved.
+#
+# The remedy is a change of coordinates, which leaves the estimator what it
+# was. With the derivatives `B0` read at the initial values, rows and columns
+# are first balanced, `D_r B0 D_c`, and that balanced matrix is inverted where
+# it can be. The equations are then solved as `R psi(init + T phi) = 0` over
+# `phi`, with `R = D_r` and `T = D_c (D_r B0 D_c)^-1`, so that the derivatives
+# of the system in `phi` are near the identity whatever the data's scale. The
+# estimates and their variance are read back exactly: `theta = init + T phi`
+# and `Var(theta) = T Var(phi) T'`, which is the sandwich of the original
+# system, `B^-1 M B^-T`, computed where it can be computed. The derivatives in
+# `phi` are taken along the columns of `T`, so a direction the original
+# coordinates resolved only through cancellation is a single step here. Where
+# no step resolves them, as with a covariate far from zero beside its spread,
+# the fit is refused rather than reported (see `ipw_solve_variance()`).
+#
+# Where the balanced matrix cannot be inverted, or the solve in these
+# coordinates does not settle, as when the equations really do leave a
+# direction undetermined, the system is solved directly instead and reports
+# what it always reported about such a system.
+ipw_solve_scaled <- function(build_psi, init) {
+  solve_directly <- function() {
+    ipw_solve(deli::MEstimator(stacked_equations = build_psi(), init = init))
+  }
+
+  # The attempt in balanced coordinates evaluates the equations at points the
+  # direct solve never visits, and the reports they raise there are about those
+  # points. They are held until the attempt is kept, and dropped with it
+  # otherwise. The equations report each undefined contrast once, so the direct
+  # solve gets equations of its own, and reports what it always reported.
+  held <- new.env(parent = emptyenv())
+  held$warnings <- list()
+  attempt <- withCallingHandlers(
+    ipw_solve_balanced(build_psi(), init),
+    warning = function(cnd) {
+      held$warnings[[length(held$warnings) + 1L]] <- cnd
+      rlang::cnd_muffle(cnd)
+    }
+  )
+  if (is.null(attempt)) {
+    return(solve_directly())
+  }
+  for (cnd in held$warnings) {
+    warning(cnd)
+  }
+  attempt
+}
+
+# The solve in balanced coordinates, or `NULL` where it cannot stand in for the
+# direct one: a balanced matrix that cannot be inverted, or a solve that left
+# the equations unsolved, wandered to values that are not finite, or built no
+# variance. Those are systems whose equations leave a direction undetermined,
+# which the direct solve diagnoses and reports in the terms the user reads.
+ipw_solve_balanced <- function(psi, init) {
+  p <- length(init)
+  jacobian <- ipw_summed_jacobian(psi, init)
+  base <- unname(init)
+  coordinates <- ipw_solve_coordinates(jacobian)
+  if (!coordinates$inverted) {
+    return(NULL)
+  }
+  coordinates <- ipw_solve_steps(coordinates, base)
+  R <- coordinates$R
+  Tm <- coordinates$T
+
+  psi_phi <- function(phi) {
+    R %*% psi(base + drop(Tm %*% phi))
+  }
+  phi_init <- stats::setNames(rep(0, p), names(init))
+
+  m <- deli::MEstimator(stacked_equations = psi_phi, init = phi_init)
+  solved <- ipw_solve(m)
+  if (
+    solved$no_variance ||
+      solved$unsolved ||
+      !all(is.finite(solved$fit@theta)) ||
+      is.null(solved$fit@variance)
+  ) {
+    return(NULL)
+  }
+
+  fit <- solved$fit
+  resolved <- ipw_solve_variance(
+    psi_phi,
+    fit,
+    Tm,
+    theta = base + drop(Tm %*% fit@theta)
+  )
+  if (is.null(resolved)) {
+    solved$imprecise <- TRUE
+    return(solved)
+  }
+  theta <- base + drop(Tm %*% fit@theta)
+  names(theta) <- names(init)
+  dims <- list(names(init), names(init))
+  R_inv <- diag(1 / diag(R), nrow = p)
+  T_inv <- coordinates$T_inv
+  transform_variance <- function(v) {
+    if (is.null(v)) {
+      return(v)
+    }
+    out <- Tm %*% v %*% t(Tm)
+    dimnames(out) <- dims
+    out
+  }
+  bread <- R_inv %*% resolved$bread %*% T_inv
+  meat <- R_inv %*% fit@meat %*% t(R_inv)
+  dimnames(bread) <- dims
+  dimnames(meat) <- dims
+  asymptotic_variance <- transform_variance(resolved$asymptotic_variance)
+
+  # The fit is handed on in the coordinates the equations were written in, so
+  # that everything downstream reads it as it would a direct solve.
+  fit@stacked_equations <- psi
+  fit@init <- init
+  fit@theta <- theta
+  fit@bread <- bread
+  fit@meat <- meat
+  fit@asymptotic_variance <- asymptotic_variance
+  fit@variance <- asymptotic_variance / fit@n_obs
+  solved$fit <- fit
+  solved
+}
+
+# The derivatives of the summed estimating equations at `theta`, by central
+# differences, with the step deli takes by default: never smaller than ten
+# thousand units in the last place of the parameter it moves.
+ipw_summed_jacobian <- function(
+  psi,
+  theta,
+  step = pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
+) {
+  theta <- unname(theta)
+  p <- length(theta)
+  columns <- lapply(seq_len(p), function(j) {
+    upper <- theta
+    upper[[j]] <- upper[[j]] + step[[j]]
+    lower <- theta
+    lower[[j]] <- lower[[j]] - step[[j]]
+    (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step[[j]])
+  })
+  matrix(unlist(columns), nrow = p, ncol = p)
+}
+
+# The derivatives and variance of a solve in balanced coordinates, checked
+# against the same quantities taken with longer steps.
+#
+# deli differentiates with steps near `1e-9`, which resolve equations whose
+# parameters sit near the scale of their spread. Data far from zero beside its
+# spread, a covariate near `1e5` that varies by 1 or an outcome near `1e7`,
+# leaves differences that short partly made of rounding, and the variance built
+# from them can be off in its leading digits with nothing in it to say so. The
+# variance is therefore rebuilt with steps ten times as long, then a hundred,
+# and so on up to a hundred million. Rounding shrinks as the step grows and the
+# curvature of the equations weighs more, so two neighbouring steps whose
+# standard errors agree to within half a percent have resolved the equations
+# to about that, and the longer of the two, which carries less rounding, is
+# used. In a healthy fit the pair is deli's own step and ten times it, and the
+# check costs one more set of derivatives. A ladder with no agreeing pair means
+# no step resolves the equations in double precision, and the fit is reported
+# as such rather than with standard errors that look like any others.
+ipw_solve_variance <- function(psi_phi, fit, Tm, theta, tolerance = 5e-3) {
+  phi <- unname(fit@theta)
+  own_step <- pmax(1e-9, 1e4 * .Machine$double.eps * abs(phi))
+  sandwich <- function(bread) {
+    tryCatch(
+      {
+        inverse <- solve(bread)
+        inverse %*% fit@meat %*% t(inverse)
+      },
+      error = function(e) NULL
+    )
+  }
+  se <- function(v) {
+    if (is.null(v) || !all(is.finite(v))) {
+      return(NULL)
+    }
+    v <- diag(Tm %*% v %*% t(Tm))
+    if (any(v < 0)) {
+      return(NULL)
+    }
+    sqrt(v)
+  }
+  # A standard error that collapsed with the equations along some direction
+  # is rounding at any step, and is left to the degenerate report rather than
+  # read as a disagreement.
+  scale <- max(abs(theta))
+  agree <- function(a, b) {
+    if (is.null(a) || is.null(b)) {
+      return(FALSE)
+    }
+    floor <- 1e3 * .Machine$double.eps * max(scale, a, b)
+    reported <- pmax(a, b) > floor
+    !any(reported) ||
+      max(abs(a - b)[reported] / pmax(a, b)[reported]) <= tolerance
+  }
+  at_step <- function(stretch) {
+    if (stretch == 1) {
+      v <- fit@asymptotic_variance
+      return(list(bread = fit@bread, asymptotic_variance = v, se = se(v)))
+    }
+    bread <- -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) /
+      fit@n_obs
+    v <- sandwich(bread)
+    list(bread = bread, asymptotic_variance = v, se = se(v))
+  }
+
+  previous <- at_step(1)
+  for (stretch in 10^(1:8)) {
+    current <- at_step(stretch)
+    if (agree(previous$se, current$se)) {
+      return(current[c("bread", "asymptotic_variance")])
+    }
+    previous <- current
+  }
+  NULL
+}
+
+# The coordinates `ipw_solve_balanced()` solves in. Rows and columns are balanced
+# by repeated division by the square roots of their largest entries, which
+# brings every row and column of the result to a largest entry near 1 and is
+# exact in floating point up to the rounding of the scales themselves. The
+# balanced matrix is inverted when its reciprocal condition number leaves room
+# to; one that does not is a system whose equations leave a direction
+# undetermined, which is solved directly.
+ipw_solve_coordinates <- function(jacobian, iterations = 20L) {
+  p <- nrow(jacobian)
+  row_scale <- rep(1, p)
+  col_scale <- rep(1, p)
+  finite <- all(is.finite(jacobian))
+
+  if (finite) {
+    for (i in seq_len(iterations)) {
+      balanced <- row_scale * t(t(jacobian) * col_scale)
+      row_max <- apply(abs(balanced), 1, max)
+      row_max[row_max == 0] <- 1
+      row_scale <- row_scale / sqrt(row_max)
+      balanced <- row_scale * t(t(jacobian) * col_scale)
+      col_max <- apply(abs(balanced), 2, max)
+      col_max[col_max == 0] <- 1
+      col_scale <- col_scale / sqrt(col_max)
+    }
+  }
+
+  balanced <- row_scale * t(t(jacobian) * col_scale)
+  inverse <- NULL
+  if (finite && rcond(balanced) > ipw_solve_rcond_floor) {
+    inverse <- tryCatch(solve(balanced), error = function(e) NULL)
+  }
+
+  if (is.null(inverse)) {
+    return(list(inverted = FALSE))
+  }
+
+  list(
+    R = diag(row_scale, nrow = p),
+    T = col_scale * inverse,
+    T_inv = balanced %*% diag(1 / col_scale, nrow = p),
+    inverted = TRUE
+  )
+}
+
+# The coordinates rescaled so that the step deli differentiates by, `dx` in
+# each coordinate near zero, is one the differences can resolve.
+#
+# Two things set that step. A step along a column of `T` must move the
+# parameters by at least the `dx` deli would have stepped them by directly, or
+# the differences are made of rounding the original coordinates never had.
+# And a parameter near `1e8` is held only to about `1e-8`, which the
+# coordinates inherit as noise of about `eps |T^-1| |theta|` in each, so each
+# step is kept ten thousand times its coordinate's noise, the margin deli keeps
+# over a parameter's own rounding. Stretching columns changes no pivot the
+# solve of the derivatives makes, so the coordinates stay as well conditioned
+# as they were. What rounding the steps still leave is measured afterwards, by
+# `ipw_solve_variance()`.
+ipw_solve_steps <- function(coordinates, theta, dx = 1e-9) {
+  noise <- drop(abs(coordinates$T_inv) %*% abs(theta))
+  reach <- apply(abs(coordinates$T), 2, max)
+  reach[!is.finite(reach) | reach == 0] <- 1
+  step <- pmax(dx / reach, 1e4 * .Machine$double.eps * noise)
+  stretch <- step / dx
+  p <- length(stretch)
+  coordinates$T <- coordinates$T %*% diag(stretch, nrow = p)
+  coordinates$T_inv <- diag(1 / stretch, nrow = p) %*% coordinates$T_inv
+  coordinates
+}
+
+# The reciprocal condition number below which the balanced derivatives are read
+# as singular rather than inverted.
+ipw_solve_rcond_floor <- 1e-13
 
 # Run the solve, holding back the two reports deli makes about it in its own
 # vocabulary. The first is that it could not pin the solution down, signaled as
@@ -3147,12 +3935,18 @@ ipw_estimate_scale <- function(estimate, std.err) {
 # table comes from one pair of models fitted to one sample, so what the fit is
 # measured in is a property of the table.
 #
-# The threshold is the square root of machine epsilon, about 1.5e-8, applied to
-# that scale. Measured across the exposure types and both standard error paths,
-# healthy fits keep every standard error within a factor of 36 of the scale of
-# their own table, including outcomes rescaled by 1e-9; the degenerate fixtures
-# sit between 4.5e16 and 4.1e27 below theirs. The threshold clears the healthy
-# fits by six orders of magnitude and the degenerate ones by nine.
+# The threshold is a million units in the last place, about 2.2e-10, applied
+# to that scale. Measured across the exposure types and both standard
+# error paths, healthy fits keep every standard error within a factor of 36 of
+# the scale of their own table, including outcomes rescaled by 1e-9; the
+# degenerate fixtures sit between 4.5e16 and 4.1e27 below theirs, below a
+# single unit in the last place. An outcome shifted far from zero is the
+# healthy fit that comes nearest: an outcome near 1e7 that varies by 1 reports
+# counterfactual means near 1e7 with standard errors near 0.06, about 6e-9 of
+# the scale, which a threshold at the square root of machine epsilon reported
+# as carrying no information. The threshold clears that fit until the shift is
+# about 4.5e9 times its standard errors, the healthy fits above by eight orders
+# of magnitude, and the degenerate fixtures by seven.
 #
 # A standard error of exactly zero is degenerate whatever the estimate is, and
 # is taken on its own: it is what an outcome that is constant at zero in both
@@ -3162,7 +3956,7 @@ ipw_degenerate_se <- function(estimate, std.err) {
   scale <- ipw_estimate_scale(estimate[reported], std.err[reported])
 
   (reported & std.err == 0) |
-    (reported & std.err < scale * sqrt(.Machine$double.eps))
+    (reported & std.err < scale * 1e6 * .Machine$double.eps)
 }
 
 # The rows of an estimates table whose standard errors carry that signature,
@@ -3224,6 +4018,9 @@ warn_ipw_degenerate_se <- function(estimates, call = rlang::caller_env()) {
       its counterfactual mean, and any contrast built on that mean, is then a \\
       fixed value rather than a quantity with any spread. Check the outcome \\
       within each level of the exposure.",
+      i = "An outcome far from zero beside its spread is another: the \\
+      standard errors are then below what double precision resolves beside \\
+      the estimates. Center or rescale the outcome before fitting.",
       i = "The estimates are reported as they were computed."
     ),
     warning_class = "propensity_ipw_degenerate_se_warning",
@@ -3234,7 +4031,8 @@ warn_ipw_degenerate_se <- function(estimates, call = rlang::caller_env()) {
 }
 
 # Report a solve the equations do not pin down, naming the rows whose standard
-# errors came back degenerate. The estimates stay in the output: they are the
+# errors came back degenerate and saying that the others, read from the same
+# variance, are no more reliable. The estimates stay in the output: they are the
 # values the solver returned and remain the g-computation point estimates, and
 # it is the inference around them that is empty.
 #
@@ -3260,12 +4058,18 @@ warn_ipw_unsolved <- function(estimates, call = rlang::caller_env()) {
       "The estimating equations behind these estimates have no unique root at \\
       the values the solver returned.",
       degenerate_bullet,
+      x = "No standard error in the table is reliable, since every one of \\
+      them is read from the same variance.",
       i = "At least one direction in the parameter space leaves the equations \\
       unchanged, so the sandwich variance along it is not identified.",
       i = "An exposure level in which every outcome is an event, or none is, \\
       is one cause: the outcome model has no finite fit within it. Check the \\
       outcome within each level of the exposure, and both designs for columns \\
       that duplicate one another.",
+      i = "A covariate or outcome far from zero beside its spread is another: \\
+      double precision cannot then resolve the equations near their root. \\
+      Center or rescale such a covariate, and center such an outcome, before \\
+      fitting both models.",
       i = "The estimates are reported as the solver returned them."
     ),
     warning_class = "propensity_ipw_solver_warning",
@@ -3321,15 +4125,47 @@ ipw_degenerate_arm_label <- function(values, family) {
   paste0("holds the single outcome value ", format(value))
 }
 
+# Refuse a fit whose sandwich variance double precision cannot resolve. The
+# derivatives behind it moved in their leading digits with the length of the
+# step they were taken over, which is what data far from zero beside its spread
+# does to them, and what a few extreme outcome values can do. The remedy for a
+# covariate, centering or rescaling it, changes neither the weights nor the
+# effects; centering an outcome or an offset leaves the weights and the
+# contrasts of a linear outcome model alone but moves the means, so the report
+# claims nothing about the effects. An error, for the reason the no-variance
+# report below is one: standard errors that are wrong in their leading digits
+# look like any others once they are printed.
+abort_ipw_imprecise <- function(call = rlang::caller_env()) {
+  abort(
+    c(
+      "Can't compute standard errors for this fit in double precision.",
+      x = "The derivatives of the estimating equations change in their \\
+      leading digits with the step they are taken over, so the variance built \\
+      from them is not determined.",
+      i = "A variable whose values sit far from zero beside their spread is \\
+      the usual cause, such as a covariate near a million that varies by a few \\
+      units, or an outcome or an offset shifted far from zero.",
+      i = "Center or rescale such a covariate, and center such an outcome or \\
+      offset, before fitting both models, or check for extreme outcome values. \\
+      The weights are unchanged, and the equations become ones double \\
+      precision can resolve."
+    ),
+    error_class = "propensity_ipw_precision_error",
+    call = call
+  )
+}
+
 # Report a fit whose variance could not be built, in the terms of the fit the
-# user handed over rather than of the matrix deli could not invert. Two things
+# user handed over rather than of the matrix deli could not invert. Three things
 # arrive here. One is an outcome that never varies within an exposure arm, which
 # leaves the outcome model with no finite fit inside that arm and the equations
 # without a finite derivative at the solution; the fit carries that structure
-# and it is read off and named. The other is a design the fits kept every
+# and it is read off and named. Another is a design the fits kept every
 # coefficient for but that all but repeats itself, whose derivatives are not
-# finite at the solution without any arm being degenerate; nothing in the fit
-# names that, so the report says what is true of both and where to look.
+# finite at the solution without any arm being degenerate, and the third a
+# covariate so far from zero beside its spread that the same happens. Nothing
+# in the fit names either of those, so the report says what is true of all of
+# them and where to look.
 #
 # Only the first degenerate arm is named: the fix is to drop it or to remodel
 # the outcome, after which the fit runs again and finds the next.
@@ -3367,7 +4203,10 @@ abort_ipw_no_variance <- function(spec, call = rlang::caller_env()) {
       i = "Check the outcome within each level of the exposure, and both \\
       designs for columns that all but duplicate one another: a column the fit \\
       kept a coefficient for can still leave the equations flat enough here \\
-      that their derivatives are not finite."
+      that their derivatives are not finite.",
+      i = "A covariate far from zero beside its spread does the same, as the \\
+      intercept and its coefficient cancel. Center or rescale it before \\
+      fitting both models; the weights and the effects are unchanged."
     )
   }
 

@@ -1277,3 +1277,28 @@ test_that("the closed interval a categorical truncation reads is described", {
     lower = 0.01
   ))
 })
+
+test_that("trimming and truncating a matrix in turn keeps only the last record", {
+  withr::local_seed(123)
+  n <- 100
+  exposure <- factor(sample(c("A", "B", "C"), n, replace = TRUE))
+  ps_matrix <- matrix(runif(n * 3, 0.02, 0.8), nrow = n, ncol = 3)
+  ps_matrix <- ps_matrix / rowSums(ps_matrix)
+  colnames(ps_matrix) <- levels(exposure)
+
+  # Each operation reads the scores as the values they hold, so the record of
+  # the one before it describes scores that are no longer there.
+  trimmed <- ps_trim(ps_matrix, .exposure = exposure, lower = 0.05)
+  expect_gt(length(ps_trim_meta(trimmed)$trimmed_idx), 0)
+  truncated <- ps_trunc(trimmed, .exposure = exposure, lower = 0.1)
+  expect_null(attr(truncated, "ps_trim_meta"))
+  expect_false(is_ps_trimmed(truncated))
+  expect_true(is_ps_truncated(truncated))
+  expect_null(attr(truncated[1:10, ], "ps_trim_meta"))
+
+  bounded <- ps_trunc(ps_matrix, .exposure = exposure, lower = 0.05)
+  retrimmed <- ps_trim(bounded, .exposure = exposure, lower = 0.1)
+  expect_null(attr(retrimmed, "ps_trunc_meta"))
+  expect_false(is_ps_truncated(retrimmed))
+  expect_true(is_ps_trimmed(retrimmed))
+})

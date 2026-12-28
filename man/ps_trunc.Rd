@@ -36,7 +36,10 @@ truncation whose own computed bounds leave a score at an endpoint; see
 \code{.pred_class} column, which a fitted tidymodels classification model
 returns when no prediction type is named, carries predicted levels rather
 than probabilities and is refused with an error of class
-\code{propensity_df_class_column_error}.}
+\code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trim]{ps_trim()}} already
+trimmed are truncated as the values they hold, and the result carries
+only the truncation record, which replaces the trim record; a record that
+the scores were calibrated is kept.}
 
 \item{method}{One of \code{"ps"}, \code{"adaptive"}, \code{"pctl"}, or \code{"cr"}:
 \itemize{
