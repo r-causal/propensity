@@ -53,7 +53,10 @@ score model with a fixed effect per cluster makes negative. \code{\link[=pool_ip
 build an interval at a level other than the one the result was fit at on
 the same t distribution as the stored one. The conditional reading, which
 reports the outcome model's coefficients, is built by causalgenerics and
-refers its intervals and p-values to the standard normal.
+refers its intervals and p-values to the standard normal. A result whose
+only reading is the conditional one, such as a continuous exposure entering
+the outcome model through a basis like \code{poly()}, stores its estimates on the
+standard normal too, so that the table it keeps is the one it reports.
 
 \code{print()} writes what it writes for any \code{\link[=ipw]{ipw()}} result and then one line
 naming the number of clusters and the correction, and the reference the

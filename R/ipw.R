@@ -1399,9 +1399,10 @@
 #' at another level on the same t distribution; see
 #' [`df.residual()`][df.residual.ipw_clustered()]. The conditional reading of
 #' the outcome model's coefficients refers its intervals and p-values to the
-#' standard normal. The clusters change how the variance is estimated and
-#' nothing else: the weights, the propensity score model, and the outcome model
-#' are the ones supplied.
+#' standard normal, and a dose-basis result, whose only reading that is, stores
+#' its estimates on the standard normal as well. The clusters change how the
+#' variance is estimated and nothing else: the weights, the propensity score
+#' model, and the outcome model are the ones supplied.
 #'
 #' # Multiple imputation
 #'
@@ -2082,7 +2083,8 @@ ipw.glm <- function(
       .cluster,
       extracted$mm_data,
       outcome_mod,
-      from_data = !is.null(.data)
+      from_data = !is.null(.data),
+      data_rows = extracted$data_rows
     )
   } else {
     ipw_resolve_cluster(
@@ -2090,6 +2092,7 @@ ipw.glm <- function(
       extracted$ps_rows$data,
       wt_mod,
       from_data = TRUE,
+      data_rows = extracted$ps_rows$data_rows,
       model_name = "the propensity score model"
     )
   }
@@ -2463,6 +2466,14 @@ ipw_continuous_estimate <- function(
   fit <- ipw_mestimation(spec, conf_level = conf_level, call = call)
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
+  # The conditional reading is referred to the standard normal on every route,
+  # clustered or not, so a fit whose only reading it is stores its table on the
+  # same reference as the one every surface of the result reports.
+  estimates <- fit$estimates
+  if (dose_basis && !is.null(spec$cluster)) {
+    estimates <- ipw_estimates_on_normal(estimates)
+  }
+
   # A dose-basis fit declares the one reading it has, so the result class
   # refuses the other wherever it is asked for and this package adds no methods
   # of its own to carry that refusal.
@@ -2470,7 +2481,7 @@ ipw_continuous_estimate <- function(
     estimand = spec$estimand,
     wt_mod = components$wt_mod,
     outcome_mod = components$outcome_mod,
-    estimates = fit$estimates,
+    estimates = estimates,
     se_method = "mestimation",
     fit = fit$fit,
     effects = effects,

@@ -550,6 +550,7 @@ ipw_spec_binary <- function(
         mm_data,
         outcome_mod,
         from_data = !is.null(.data),
+        data_rows = extracted$data_rows,
         call = call
       ),
       focal_level = NULL,
@@ -936,6 +937,7 @@ ipw_extract_ps_design <- function(
 
   ps_rows <- NULL
   rows_check <- NULL
+  data_rows <- NULL
 
   if (is.null(.data)) {
     ps_extract <- tryCatch(
@@ -1078,7 +1080,11 @@ ipw_extract_ps_design <- function(
     # exposure, the outcome, and the weights are all sized to the rows the fits
     # used. A `.data` that is longer for any other reason has no such
     # restriction to make and keeps the report below.
-    .data <- restrict_ipw_data(.data, required, n_fitted)
+    restricted <- ipw_split_data_rows(
+      restrict_ipw_data(.data, required, n_fitted)
+    )
+    .data <- restricted$data
+    data_rows <- restricted$rows
 
     if (!identical(nrow(.data), n_fitted)) {
       abort(
@@ -1213,6 +1219,7 @@ ipw_extract_ps_design <- function(
     outcome = outcome,
     ps_X = ps_X,
     mm_data = mm_data,
+    data_rows = data_rows,
     ps_rows = ps_rows,
     rows_check = rows_check
   )
@@ -1338,11 +1345,7 @@ ipw_ps_rows <- function(
     )
   }
 
-  ps_data <- ipw_mark_data_rows(
-    data_full[ps_complete, , drop = FALSE],
-    nrow(data_full),
-    which(ps_complete)
-  )
+  ps_data <- data_full[ps_complete, , drop = FALSE]
   X <- NULL
   if (ps_design) {
     X <- ipw_rebuild_design(
@@ -1358,7 +1361,8 @@ ipw_ps_rows <- function(
     data = ps_data,
     exposure = ps_data[[exposure_name]],
     X = X,
-    observed = analysis[ps_complete]
+    observed = analysis[ps_complete],
+    data_rows = ipw_data_rows_record(nrow(data_full), which(ps_complete))
   )
 }
 
@@ -1557,9 +1561,9 @@ ipw_required_columns <- function(
 # ones swept here, so the rows dropped by the fit are among the rows dropped
 # here; equal counts make the two sets the same.
 #
-# The restricted frame records which rows of `.data` it holds, so that a
-# cluster vector as long as `.data` can be restricted to the same rows; see
-# `ipw_mark_data_rows()`.
+# The restricted frame carries a record of which rows of `.data` it holds, so
+# that a cluster vector as long as `.data` can be restricted to the same rows.
+# Callers take it off with `ipw_split_data_rows()`.
 restrict_ipw_data <- function(.data, columns, n_fitted) {
   if (identical(nrow(.data), n_fitted)) {
     return(.data)
@@ -2719,6 +2723,7 @@ ipw_spec_categorical <- function(
         mm_data,
         outcome_mod,
         from_data = !is.null(.data),
+        data_rows = extracted$data_rows,
         call = call
       ),
       joint = joint,
@@ -3022,6 +3027,7 @@ ipw_spec_continuous <- function(
         mm_data,
         outcome_mod,
         from_data = !is.null(.data),
+        data_rows = extracted$data_rows,
         call = call
       ),
       focal_level = NULL,

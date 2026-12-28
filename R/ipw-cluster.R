@@ -40,10 +40,11 @@ ipw_cluster_absent <- function(.cluster) {
 # missing values are dropped from the vector too. Those are the rows the model
 # frame records under its `na.action` attribute, for `na.omit` and `na.exclude`
 # alike. At the length of `.data`, the rows `.data` was restricted to are kept,
-# which `data` records; see `ipw_data_rows()`. Those are the rows every other
-# per-unit quantity here is restricted by. `model` is the outcome model, or the
-# propensity score model where the units are every row that model was fit to,
-# and `model_name` names it for the refusal.
+# which `data_rows` records when a restriction was made; see
+# `ipw_data_rows_record()`. Those are the rows every other per-unit quantity
+# here is restricted by. `model` is the outcome model, or the propensity score
+# model where the units are every row that model was fit to, and `model_name`
+# names it for the refusal.
 #
 # The result holds an integer code per unit, in the order the units are stacked
 # in, and the number of distinct clusters. A missing value is refused after the
@@ -54,6 +55,7 @@ ipw_resolve_cluster <- function(
   data,
   model,
   from_data = TRUE,
+  data_rows = NULL,
   model_name = "the outcome model",
   call = rlang::caller_env()
 ) {
@@ -68,7 +70,7 @@ ipw_resolve_cluster <- function(
     values,
     n,
     model,
-    data_rows = ipw_data_rows(data),
+    data_rows = data_rows,
     model_name = model_name,
     call = call
   )
@@ -208,12 +210,15 @@ ipw_align_cluster <- function(
     data_rows$kept
   }
 
-  fits_model <- !is.null(by_model) && identical(len, n_given)
-  fits_data <- !is.null(by_data) && identical(len, n_data)
+  # Both readings are read at the same length and keep different rows of it,
+  # so there is no saying which rows a vector of that length describes, and
+  # neither reading takes one.
+  ambiguous <- !is.null(by_model) &&
+    !is.null(by_data) &&
+    identical(n_given, n_data) &&
+    !identical(by_model, by_data)
 
-  # Both readings take a vector of this length, and they keep different rows
-  # of it, so there is no saying which rows the caller's values describe.
-  if (fits_model && fits_data && !identical(by_model, by_data)) {
+  if (ambiguous && identical(len, n_given)) {
     abort(
       c(
         "{.arg .cluster} must have one value per unit the models were fit to.",
@@ -228,19 +233,20 @@ ipw_align_cluster <- function(
     )
   }
 
-  if (fits_model) {
+  if (!is.null(by_model) && identical(len, n_given)) {
     return(values[by_model])
   }
-  if (fits_data) {
+  if (!is.null(by_data) && identical(len, n_data)) {
     return(values[by_data])
   }
 
+  # Each longer length is offered once, and an ambiguous one not at all.
   abort(
     c(
       "{.arg .cluster} must have one value per unit the models were fit to.",
       x = "{.arg .cluster} has length {len}.",
       i = "The models were fit to {n} unit{?s}.",
-      i = if (!is.null(by_model)) {
+      i = if (!is.null(by_model) && !ambiguous) {
         "A vector as long as the {n_given} rows {model_name} was given is \\
         also accepted, the rows it dropped being dropped from it too."
       },
@@ -254,20 +260,28 @@ ipw_align_cluster <- function(
   )
 }
 
-# The rows of the frame the caller supplied as `.data` that a frame restricted
-# from it holds, recorded on the restricted frame so that a cluster vector as
-# long as `.data` can be restricted to the same rows: `n` is the number of rows
-# `.data` had and `kept` the indices of the rows kept, in order. A frame that
-# carries no record is one no restriction was made to, whose rows are `.data`'s
-# own or are the outcome model's frame, and `ipw_data_rows()` returns `NULL`
-# for it.
+# The record of which rows of the frame the caller supplied as `.data` a frame
+# restricted from it holds, so that a cluster vector as long as `.data` can be
+# restricted to the same rows: `n` is the number of rows `.data` had and `kept`
+# the indices of the rows kept, in order. There is no record where no
+# restriction was made, and `ipw_align_cluster()` is then given `NULL`.
+ipw_data_rows_record <- function(n, kept) {
+  list(n = as.integer(n), kept = kept)
+}
+
+# `restrict_ipw_data()` returns the restricted frame with its record attached,
+# and its callers take the record off at once with `ipw_split_data_rows()`, so
+# the frames the fits read, and keep in the closures of a stored fit, carry
+# none.
 ipw_mark_data_rows <- function(data, n, kept) {
-  attr(data, "ipw_data_rows") <- list(n = as.integer(n), kept = kept)
+  attr(data, "ipw_data_rows") <- ipw_data_rows_record(n, kept)
   data
 }
 
-ipw_data_rows <- function(data) {
-  attr(data, "ipw_data_rows", exact = TRUE)
+ipw_split_data_rows <- function(data) {
+  rows <- attr(data, "ipw_data_rows", exact = TRUE)
+  attr(data, "ipw_data_rows") <- NULL
+  list(data = data, rows = rows)
 }
 
 check_ipw_cluster_missing <- function(values, call = rlang::caller_env()) {
@@ -409,6 +423,25 @@ ipw_p_value <- function(statistic, df = NULL) {
   2 * stats::pt(abs(statistic), df = df, lower.tail = FALSE)
 }
 
+# An estimates table with its intervals and p-values read against the standard
+# normal, at the level each row was built at. Only those columns move; the
+# estimates, the standard errors, the test statistics, and the covariance the
+# table carries are kept.
+ipw_estimates_on_normal <- function(estimates) {
+  half_width <- ipw_critical_value(estimates$conf.level) * estimates$std.err
+  estimates$ci.lower <- estimates$estimate - half_width
+  estimates$ci.upper <- estimates$estimate + half_width
+  estimates$p.value <- ipw_p_value(estimates$z)
+  estimates
+}
+
+# Whether a result reports the marginal reading at all. A dose-basis fit has
+# only the conditional one, which is referred to the standard normal, and
+# stores its table on that reference.
+ipw_has_marginal_reading <- function(x) {
+  is.null(x$readings) || "marginal" %in% x$readings
+}
+
 # ---- the record -------------------------------------------------------------
 
 # The number of clusters a clustered result was estimated over, kept on the
@@ -434,14 +467,15 @@ ipw_record_clusters <- function(result, cluster) {
 # the surfaces that rebuild an interval at a level other than the stored one,
 # which read the standard normal, find one stored at the level asked for. A
 # level that is not one is left for those surfaces to refuse in their own
-# words, and a result already stored at the level is returned as it is.
+# words, and a result already stored at the level is returned as it is, as is
+# one with no marginal reading, whose table is stored on the standard normal.
 ipw_cluster_restamp <- function(x, level) {
   valid <- is.numeric(level) &&
     length(level) == 1L &&
     !is.na(level) &&
     level > 0 &&
     level < 1
-  if (!valid || is.null(x$n_clusters)) {
+  if (!valid || is.null(x$n_clusters) || !ipw_has_marginal_reading(x)) {
     return(x)
   }
 
@@ -483,7 +517,10 @@ ipw_cluster_restamp <- function(x, level) {
 #' build an interval at a level other than the one the result was fit at on
 #' the same t distribution as the stored one. The conditional reading, which
 #' reports the outcome model's coefficients, is built by causalgenerics and
-#' refers its intervals and p-values to the standard normal.
+#' refers its intervals and p-values to the standard normal. A result whose
+#' only reading is the conditional one, such as a continuous exposure entering
+#' the outcome model through a basis like `poly()`, stores its estimates on the
+#' standard normal too, so that the table it keeps is the one it reports.
 #'
 #' `print()` writes what it writes for any [ipw()] result and then one line
 #' naming the number of clusters and the correction, and the reference the

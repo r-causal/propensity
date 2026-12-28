@@ -1702,9 +1702,10 @@ freedom, and \code{\link[=tidy.ipw]{tidy()}} and \code{\link[stats:confint]{stat
 at another level on the same t distribution; see
 \code{\link[=df.residual.ipw_clustered]{df.residual()}}. The conditional reading of
 the outcome model's coefficients refers its intervals and p-values to the
-standard normal. The clusters change how the variance is estimated and
-nothing else: the weights, the propensity score model, and the outcome model
-are the ones supplied.
+standard normal, and a dose-basis result, whose only reading that is, stores
+its estimates on the standard normal as well. The clusters change how the
+variance is estimated and nothing else: the weights, the propensity score
+model, and the outcome model are the ones supplied.
 }
 }
 

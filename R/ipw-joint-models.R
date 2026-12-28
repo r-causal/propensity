@@ -297,14 +297,15 @@ ipw_spec_joint_models <- function(
   wts <- extract_weights(outcome_mod)
   numerator_mods <- ipw_joint_models_numerator_models(wts, dose_idx)
 
-  mm_data <- ipw_joint_models_frame(
+  restricted <- ipw_split_data_rows(ipw_joint_models_frame(
     outcome_mod,
     .data,
     fits = fits,
     treatment_names = names,
     numerator_mods = numerator_mods,
     call = call
-  )
+  ))
+  mm_data <- restricted$data
   n <- nrow(mm_data)
 
   # With a `.data` the caller supplied, every design and every treatment column
@@ -699,6 +700,7 @@ ipw_spec_joint_models <- function(
       mm_data,
       outcome_mod,
       from_data = !is.null(.data),
+      data_rows = restricted$rows,
       call = call
     ),
     joint = joint,
@@ -1593,7 +1595,9 @@ ipw_joint_models_treatment <- function(fit, call = rlang::caller_env()) {
 # there before any of them goes looking, the frame has to describe the rows the
 # fits analyzed, the columns have to arrive under the coding the fits recorded,
 # and none of them may be missing a value, which `model.frame()` would drop a
-# row for while the weights kept it.
+# row for while the weights kept it. A frame restricted from `.data` carries the
+# record of the rows it holds, which the caller takes off with
+# `ipw_split_data_rows()`.
 ipw_joint_models_frame <- function(
   outcome_mod,
   .data,

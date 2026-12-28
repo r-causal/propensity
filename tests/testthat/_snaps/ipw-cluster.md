@@ -49,6 +49,37 @@
       i A cluster-robust variance sums each cluster's contributions before squaring them, and the contributions of the whole sample sum to zero, so a single cluster leaves no variance to estimate.
       i Omit `.cluster` if the units are independent.
 
+# a wrong-length vector is told a vector as long as .data is accepted
+
+    Code
+      expr
+    Condition <propensity_ipw_cluster_length_error>
+      Error in `ipw()`:
+      ! `.cluster` must have one value per unit the models were fit to.
+      x `.cluster` has length 319.
+      i The models were fit to 315 units.
+      i A vector as long as the 320 rows of `.data` is also accepted, the rows the models did not read being dropped from it too.
+
+# a vector both readings take but align differently is refused
+
+    Code
+      expr
+    Condition <propensity_ipw_cluster_length_error>
+      Error in `ipw()`:
+      ! `.cluster` must have one value per unit the models were fit to.
+      x `.cluster` has length 318, which is both the number of rows the outcome model was given and the number of rows of `.data`, and the two keep different rows.
+      i Supply one value per unit, 316 in all, or name a column of `.data`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_cluster_length_error>
+      Error in `ipw()`:
+      ! `.cluster` must have one value per unit the models were fit to.
+      x `.cluster` has length 317.
+      i The models were fit to 316 units.
+
 # a cluster vector of the wrong length over the propensity model's rows errors
 
     Code
