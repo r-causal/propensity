@@ -206,3 +206,134 @@ test_that("ipw() refuses a random-effects propensity score model", {
     class = "propensity_ipw_se_method_unavailable_error"
   )
 })
+
+test_that("a glmer route refuses a stray argument as the glm route does", {
+  skip_if_not_installed("lme4")
+  dat <- sim_glmer()
+  ps_mod <- fit_glmer(dat)
+  glm_mod <- stats::glm(z ~ x, data = dat, family = stats::binomial())
+
+  for (fn_name in names(glmer_weight_fns)) {
+    for (arg in c("model", "w", "fn_name", "weight_fn_numeric")) {
+      stray <- rlang::set_names(list(1), arg)
+      expect_error(
+        rlang::exec(glmer_weight_fns[[fn_name]], glm_mod, !!!stray),
+        class = "rlib_error_dots_nonempty"
+      )
+      expect_error(
+        rlang::exec(glmer_weight_fns[[fn_name]], ps_mod, !!!stray),
+        class = "rlib_error_dots_nonempty",
+        label = paste(fn_name, arg)
+      )
+    }
+  }
+})
+
+test_that("stabilized glmer weights under na.exclude match the padded numeric route", {
+  skip_if_not_installed("lme4")
+  dat <- sim_glmer()
+  dropped <- c(4L, 57L, 230L)
+  dat$x[dropped] <- NA
+  ps_mod <- fit_glmer(dat, na.action = stats::na.exclude)
+  exposure <- dat$z
+  exposure[dropped] <- NA
+
+  for (fn in list(wt_ate, wt_cens)) {
+    weights <- fn(ps_mod, stabilize = TRUE)
+    expect_identical(which(is.na(weights)), dropped)
+    expect_identical(
+      weights,
+      fn(
+        stats::fitted(ps_mod),
+        exposure,
+        exposure_type = "binary",
+        stabilize = TRUE
+      )
+    )
+  }
+})
+
+test_that("a glmer of a factor or logical exposure reads its levels", {
+  skip_if_not_installed("lme4")
+  dat <- sim_glmer()
+  dat$zf <- factor(
+    ifelse(dat$z == 1, "treated", "control"),
+    levels = c("control", "treated")
+  )
+  dat$zl <- dat$z == 1
+
+  for (response in c("zf", "zl")) {
+    ps_mod <- lme4::glmer(
+      stats::reformulate(c("x", "(1 | cl)"), response = response),
+      data = dat,
+      family = stats::binomial()
+    )
+    ps <- stats::fitted(ps_mod)
+
+    for (fn_name in names(glmer_weight_fns)) {
+      fn <- glmer_weight_fns[[fn_name]]
+      expect_identical(
+        fn(ps_mod),
+        fn(ps, dat[[response]], exposure_type = "binary"),
+        label = paste(fn_name, response)
+      )
+    }
+  }
+
+  ps_mod <- lme4::glmer(
+    zf ~ x + (1 | cl),
+    data = dat,
+    family = stats::binomial()
+  )
+  expect_identical(
+    wt_att(ps_mod, .focal_level = "control"),
+    wt_att(
+      1 - stats::fitted(ps_mod),
+      dat$zf,
+      exposure_type = "binary",
+      .focal_level = "control"
+    )
+  )
+})
+
+test_that("a glmer reads a named reference level", {
+  skip_if_not_installed("lme4")
+  dat <- sim_glmer()
+  ps_mod <- fit_glmer(dat)
+  ps <- stats::fitted(ps_mod)
+
+  # Naming 1 as the reference level makes 0 the focal level, so the numeric
+  # method is owed the probability of 0.
+  for (fn_name in names(glmer_weight_fns)) {
+    fn <- glmer_weight_fns[[fn_name]]
+    expect_identical(
+      fn(ps_mod, .reference_level = 1),
+      fn(1 - ps, dat$z, exposure_type = "binary", .reference_level = 1),
+      label = fn_name
+    )
+  }
+  expect_identical(
+    wt_ate(ps_mod, .reference_level = 0),
+    wt_ate(ps, dat$z, exposure_type = "binary", .reference_level = 0)
+  )
+})
+
+test_that("ps_refit() refuses a random-effects model", {
+  skip_if_not_installed("lme4")
+  dat <- sim_glmer()
+  ps_mod <- fit_glmer(dat)
+  glm_mod <- stats::glm(z ~ x, data = dat, family = stats::binomial())
+  trimmed <- ps_trim(stats::fitted(glm_mod), lower = 0.1, upper = 0.9)
+
+  expect_error(
+    ps_refit(trimmed, ps_mod),
+    class = "propensity_method_error"
+  )
+  expect_propensity_error(ps_refit(trimmed, ps_mod))
+
+  trimmed_glmer <- ps_trim(stats::fitted(ps_mod), lower = 0.1, upper = 0.9)
+  expect_error(
+    ps_refit(trimmed_glmer, ps_mod, .data = dat),
+    class = "propensity_method_error"
+  )
+})
