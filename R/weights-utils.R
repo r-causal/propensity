@@ -1538,7 +1538,7 @@ calculate_weight_from_modified_ps <- function(
     attr(base_wt, "calibrated") <- TRUE
   }
 
-  base_wt
+  note_censoring_modification(base_wt)
 }
 
 # The weights a density trim of a dose model describes. The record holds the

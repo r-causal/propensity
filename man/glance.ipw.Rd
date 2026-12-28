@@ -17,11 +17,17 @@ A one-row \link[tibble:tibble]{tibble} with the columns:
 \item{\code{estimand}}{The estimand the weights target, such as \code{"ate"}.}
 \item{\code{nobs}}{The number of observations the outcome model was fit on,
 which is also what the stacked estimating equations are solved on under
-M-estimation. Reported by \code{\link[stats:nobs]{stats::nobs()}}.}
+M-estimation, except for weights labeled \code{"<estimand>, uncensored"}, as
+described above. Reported by \code{\link[stats:nobs]{stats::nobs()}}.}
 \item{\code{df.residual}}{The residual degrees of freedom of the stacked
-estimating equations, \code{nobs} less the number of parameters the system
-solves for. \code{NA} under linearization, which records no parameter count.
-Reported by \code{\link[stats:df.residual]{stats::df.residual()}}.}
+estimating equations, the units in the stack less the number of
+parameters the system solves for. \code{NA} under linearization, which records
+no parameter count. Reported by \code{\link[stats:df.residual]{stats::df.residual()}}.}
+\item{\code{n_units}}{Only for weights labeled \code{"<estimand>, uncensored"}: the
+number of units the treatment model was fit to, censored units included,
+which is the number of units in the stack.}
+\item{\code{n_censored}}{Only for weights labeled \code{"<estimand>, uncensored"}:
+the number of those units that were censored.}
 }
 }
 \description{
@@ -41,7 +47,15 @@ observations are the outcome model's and there is no count to subtract from
 them.
 
 The columns and their types are the same on every route \code{\link[=ipw]{ipw()}} takes, so the
-rows of several results stack into one table.
+rows of several results stack into one table. The one exception is a result
+whose weights were labeled \code{"<estimand>, uncensored"}, which adds two counts
+of its own (see below).
+
+On that route the stacked system is solved over every unit the treatment
+model was fit to, censored units included, while the outcome model was fit
+to the uncensored units. \code{df.residual} is the stacked system's count over
+every unit in the stack, so there it relates to \code{n_units}, while \code{nobs}
+counts the uncensored units.
 }
 \examples{
 set.seed(123)

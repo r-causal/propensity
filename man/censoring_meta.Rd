@@ -23,7 +23,7 @@ unit's zero from a weight, and separate the censoring factor from the rest
 of a product.
 }
 \details{
-The record is a list of four fields:
+The record is a list of five fields:
 \itemize{
 \item \code{censored}: a logical vector with one value per unit, \code{TRUE} where the
 unit was censored and \code{NA} where its indicator is missing.
@@ -38,6 +38,10 @@ in the weights.
 \item \code{stabilized}: whether the censoring factor itself was stabilized.
 \item \code{intervals}: the number of censoring factors multiplied together, 1 for a
 single call to \code{wt_cens()}.
+\item \code{modified}: how the censoring scores were modified before the factor was
+built, a character vector holding any of \code{"trimmed"}, \code{"truncated"}, and
+\code{"calibrated"}, and empty for scores used as fitted. Censoring weights built
+from a \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}}, or \code{\link[=ps_calibrate]{ps_calibrate()}} object record it here.
 }
 
 A continuous \code{wt_cens()} censors no unit and records nothing.
@@ -53,7 +57,10 @@ printed footer nor \code{\link[=wt_trunc]{wt_trunc()}} reads the record there.
 When treatment weights are multiplied by censoring weights that have a
 record, the result has the same record. The result is the treatment
 weights times a censoring factor, so its stabilization, stabilization score,
-and numerator model are those of the treatment weights. The \code{stabilized}
+and numerator model are those of the treatment weights. So are the marks
+\code{\link[=is_ps_trimmed]{is_ps_trimmed()}}, \code{\link[=is_ps_truncated]{is_ps_truncated()}}, and \code{\link[=is_ps_calibrated]{is_ps_calibrated()}} read, and
+the records of the modification behind them: a modified censoring score is
+recorded in the \code{modified} field of the record instead. The \code{stabilized}
 field of the record still describes the censoring factor. The result also
 has the exposure type (\code{\link[=exposure_type]{exposure_type()}}), the density record
 (\code{\link[=density_meta]{density_meta()}}), the categorical attributes, and the joint record of the
@@ -73,14 +80,18 @@ either record does. Its factor is the product of the two factors, set to 0
 wherever either record lists the unit as censored, and its number of
 intervals is the sum of the two. If a unit was censored in one interval and
 its factor for the other interval is missing, the factor in the record is 0
-for that unit, although its weight is missing. The result is stabilized when
-both sets of weights are. If exactly one of them also names a treatment
-estimand, the result has the stabilization of that operand instead.
+for that unit, although its weight is missing. Its \code{modified} field lists
+every modification either record lists. The result is stabilized when both
+sets of weights are, and marked as built from trimmed, truncated, or
+calibrated scores when either is. If exactly one of them also names a
+treatment estimand, the result has the stabilization and those marks of that
+operand instead.
 
 Weights that name no estimand are not read as treatment weights. When they
 are multiplied by censoring weights, the result is stabilized only when both
-sets of weights are, and it is marked as sampling-weighted when exactly one
-of the two is. The general rules in \link{psw} apply to its other attributes.
+sets of weights are, it is marked as built from trimmed, truncated, or
+calibrated scores when either is, and it is marked as sampling-weighted when
+exactly one of the two is. The general rules in \link{psw} apply to its other attributes.
 The result is the same in either order of multiplication.
 
 A product has a censoring record only when every set of censoring weights

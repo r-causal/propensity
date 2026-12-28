@@ -440,6 +440,7 @@ ipw_spec_binary <- function(
   estimand = NULL,
   ps_link = NULL,
   .by = NULL,
+  censoring = NULL,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, "glm")
@@ -476,6 +477,8 @@ ipw_spec_binary <- function(
     check_exposure_levels = TRUE,
     numerator_mod = numerator_mod,
     linearization_hint = linearization_hint,
+    outcome_rows = if (!is.null(censoring)) "uncensored" else "refuse",
+    censoring = censoring,
     call = call
   )
   exposure <- extracted$exposure
@@ -533,7 +536,12 @@ ipw_spec_binary <- function(
     )
   }
 
-  estimand <- check_estimand(wts, estimand, call = call)
+  estimand <- check_estimand(
+    wts,
+    estimand,
+    call = call,
+    censoring = !is.null(censoring)
+  )
 
   # A numerator model joins the stack the way the propensity score model does,
   # so it goes through the same guards and is refused on the same terms. Its
@@ -591,7 +599,7 @@ ipw_spec_binary <- function(
   counterfactual_values <- ipw_counterfactual_exposure_values(
     outcome_mod,
     exposure_name,
-    exposure,
+    ipw_outcome_model_rows(exposure, extracted),
     exposure_values,
     data_supplied = !is.null(.data),
     call = call
@@ -653,7 +661,7 @@ ipw_spec_binary <- function(
     call = call
   )
 
-  ipw_spec_rows_check(
+  spec <- ipw_spec_rows_check(
     list(
       exposure_type = "binary",
       estimand = estimand,
@@ -701,6 +709,7 @@ ipw_spec_binary <- function(
     ),
     extracted
   )
+  ipw_censoring_spec(spec, extracted, censoring, outcome, wts)
 }
 
 # The stabilization block a binary exposure's numerator model contributes: the
@@ -1065,11 +1074,30 @@ ipw_extract_ps_design <- function(
   ps_X = NULL,
   numerator_mod = NULL,
   integrated = FALSE,
-  outcome_rows = c("refuse", "stack", "ignore"),
+  outcome_rows = c("refuse", "stack", "ignore", "uncensored"),
   linearization_hint = FALSE,
+  censoring = NULL,
   call = rlang::caller_env()
 ) {
   outcome_rows <- rlang::arg_match(outcome_rows)
+
+  # Weights times a censoring factor are read over every unit the treatment
+  # model was fit to, censored units included, with the outcome model's rows
+  # placed among them by the censoring record.
+  if (identical(outcome_rows, "uncensored") && !is.null(.data)) {
+    return(ipw_extract_censored_design(
+      ps_mod,
+      outcome_mod,
+      .data,
+      exposure_name = exposure_name,
+      exposure_type = exposure_type,
+      check_exposure_levels = check_exposure_levels,
+      ps_design = ps_design,
+      numerator_mod = numerator_mod,
+      censoring = censoring,
+      call = call
+    ))
+  }
 
   # First, and independent of `.data`: the propensity model has to have a
   # coefficient for every column of the design that follows. Both routes below
@@ -1449,6 +1477,8 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
     exposure_type = rows_check$exposure_type,
     call = call
   )
+
+  check_ipw_censoring_design(rows_check$censoring_design, call = call)
 }
 
 # The rows of `.data` a propensity score model fit to more rows than the
@@ -2603,6 +2633,7 @@ ipw_spec_categorical <- function(
   estimand = NULL,
   .focal_level = NULL,
   .by = NULL,
+  censoring = NULL,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, "multinom")
@@ -2651,6 +2682,8 @@ ipw_spec_categorical <- function(
     exposure_name = exposure_name,
     exposure_type = "categorical",
     numerator_mod = numerator_mod,
+    outcome_rows = if (!is.null(censoring)) "uncensored" else "refuse",
+    censoring = censoring,
     call = call
   )
   exposure <- extracted$exposure
@@ -2727,7 +2760,12 @@ ipw_spec_categorical <- function(
   # Estimand resolution mirrors the binary path: reconcile the psw estimand
   # attribute with an explicit `estimand` argument via check_estimand(), which
   # asks for `estimand` when the weights carry no attribute and none is supplied.
-  estimand <- check_estimand(wts, estimand, call = call)
+  estimand <- check_estimand(
+    wts,
+    estimand,
+    call = call,
+    censoring = !is.null(censoring)
+  )
 
   # Before the focal level is resolved, so a declared crossing is refused on the
   # estimand it was weighted for rather than on a focal level it would never
@@ -2847,7 +2885,7 @@ ipw_spec_categorical <- function(
     call = call
   )
 
-  ipw_spec_rows_check(
+  spec <- ipw_spec_rows_check(
     list(
       exposure_type = "categorical",
       estimand = estimand,
@@ -2888,6 +2926,7 @@ ipw_spec_categorical <- function(
     ),
     extracted
   )
+  ipw_censoring_spec(spec, extracted, censoring, outcome, wts)
 }
 
 # `stacked` says which route the spec is being built for. A route that stacks
@@ -3367,7 +3406,9 @@ ipw_weights_at_init <- function(spec, layout, call = rlang::caller_env()) {
   th_stab <- init[idx$stab]
   score <- spec$stab$score
 
-  switch(
+  # The censoring factor is the one factor beside the balancing weights a spec
+  # can carry here; the consistency check applies the sampling weights itself.
+  w <- switch(
     spec$exposure_type,
     binary = {
       inv_ps <- ipw_inv_link(spec$ps$link)
@@ -3443,6 +3484,7 @@ ipw_weights_at_init <- function(spec, layout, call = rlang::caller_env()) {
       weight_fn(inputs$mu, spec$exposure, inputs$extras)
     }
   )
+  ipw_censoring_factor(spec, init, w)
 }
 
 # `layout` defaults to the layout the spec implies, so a caller holding one
@@ -4485,17 +4527,18 @@ warn_ipw_unsolved <- function(estimates, call = rlang::caller_env()) {
 # derives nothing.
 ipw_exposure_arms <- function(spec) {
   y <- spec$outcome$y
+  read <- ipw_uncensored_units(spec)
 
   switch(
     spec$exposure_type,
     binary = list(
-      "the unexposed group" = y[spec$exposure == 0],
-      "the exposed group" = y[spec$exposure == 1]
+      "the unexposed group" = y[spec$exposure == 0 & read],
+      "the exposed group" = y[spec$exposure == 1 & read]
     ),
     categorical = stats::setNames(
       lapply(
         seq_len(ncol(spec$exposure)),
-        function(i) y[spec$exposure[, i] == 1]
+        function(i) y[spec$exposure[, i] == 1 & read]
       ),
       paste("the", colnames(spec$exposure), "level")
     ),

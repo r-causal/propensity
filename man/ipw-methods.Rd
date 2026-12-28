@@ -225,7 +225,9 @@ categorical exposure, \code{"att"} and \code{"atu"} require a focal level (see
 \code{.focal_level}). See the \strong{Estimands} section for the full support matrix.
 If \code{NULL}, the estimand is inferred from the weights in \code{outcome_mod}, which
 requires weights created with a propensity weight function such as
-\code{\link[=wt_ate]{wt_ate()}}.}
+\code{\link[=wt_ate]{wt_ate()}}. For weights labeled \code{"<estimand>, uncensored"} (see
+\strong{Censoring}), \code{estimand} may name the treatment estimand alone, such as
+\code{"ate"}, or the whole label, and either way it has to match the weights.}
 
 \item{ps_link}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} A character string
 specifying the link function used in the propensity score model: \code{"logit"},
@@ -1762,6 +1764,66 @@ without them. A \code{\link[causalgenerics:joint_exposure]{causalgenerics::joint
 one \code{\link[nnet:multinom]{nnet::multinom()}} over its cells is a categorical exposure here and is
 accepted with sampling weights; its cell means and their standard errors are
 the ones a plain factor over the same cells gives.
+}
+
+\section{Censoring}{
+Weights for a censored outcome are treatment weights times censoring weights
+from \code{\link[=wt_cens]{wt_cens()}}, such as \code{wt_ate(ps_mod) * wt_cens(cens_mod)}, labeled
+\code{"ate, uncensored"}. The outcome model is fit to the units that remained
+uncensored: either with the censored units dropped, as a missing outcome
+drops them, or with every unit kept and the censored units at weight 0. Both
+give the same result. \code{ipw()} reads such weights for a binary or a
+categorical exposure, under M-estimation or as the robust diagnostic, and
+reports the label \code{"<estimand>, uncensored"}. Weights for a continuous
+exposure are refused with an error of class
+\code{propensity_ipw_censoring_exposure_error}, and the linearization with an
+error of class \code{propensity_ipw_se_method_unavailable_error}.
+
+The counterfactual means are averaged over every unit the propensity score
+model was fit to, censored units included, since the target population is
+every unit, and the propensity score model's equations are read over all of
+them. The outcome model's equations are weighted by the treatment weights
+times the censoring factor, which is 0 for a censored unit, so a censored
+unit's outcome is never read. Each unit's censoring factor is read from the
+censoring record the weights carry (\code{\link[=censoring_meta]{censoring_meta()}}) and treated as
+known: the standard errors account for estimating the propensity score
+model, but not the censoring model. \code{ipw()} says so with a warning of class
+\code{propensity_ipw_censoring_known_warning}. \code{\link[=wt_models]{wt_models()}} records the
+censoring models with the treatment model, so that they can be stacked as
+well.
+
+The censoring record names the censored units, and \code{ipw()} reads it against
+the outcome model and \code{.data}:
+\itemize{
+\item The record has to cover every unit the propensity score model was fit to.
+A record shortened by \code{[}, and weights labeled \code{"uncensored"} that carry
+no record, such as a hand-built \code{\link[=psw]{psw()}}, are refused.
+\item The units the outcome model dropped have to be exactly the censored ones,
+and a censored unit it kept has to have weight 0. An uncensored unit with
+a missing outcome is refused, and so is a covariate of the outcome model
+that is missing for any unit, since the counterfactual means need a
+prediction for every unit. An outcome model fit with \verb{subset =} is
+refused.
+\item \code{.data} is required when the outcome model dropped the censored units.
+}
+
+A refusal of the record is an error of class
+\code{propensity_ipw_censoring_record_error}, and a refusal of missing values an
+error of class \code{propensity_ipw_censoring_rows_error}.
+
+A censoring score modified before the weights were built is part of the
+known censoring factor: a truncated or calibrated censoring score is
+accepted, and the label names the modification, such as
+\code{"ate, uncensored; truncated"}. A trimmed censoring score leaves the units
+it set aside without a weight, and is refused. The treatment weights are
+held to the same requirements as weights without censoring. With sampling
+weights, the propensity score model is fit with them as case weights, the
+treatment weights are built with \code{.sampling_weights}, and the censoring
+weights without them, so that the product carries the sampling weights
+once.
+
+\code{\link[=glance.ipw]{glance()}} reports the number of units and of censored
+units, and \code{\link[=augment.ipw]{augment()}} returns the outcome model's rows.
 }
 
 \section{Multiple imputation}{

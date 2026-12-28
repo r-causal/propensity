@@ -369,7 +369,15 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #' them.
 #'
 #' The columns and their types are the same on every route [ipw()] takes, so the
-#' rows of several results stack into one table.
+#' rows of several results stack into one table. The one exception is a result
+#' whose weights were labeled `"<estimand>, uncensored"`, which adds two counts
+#' of its own (see below).
+#'
+#' On that route the stacked system is solved over every unit the treatment
+#' model was fit to, censored units included, while the outcome model was fit
+#' to the uncensored units. `df.residual` is the stacked system's count over
+#' every unit in the stack, so there it relates to `n_units`, while `nobs`
+#' counts the uncensored units.
 #'
 #' @param x An `ipw` object, as returned by [ipw()].
 #' @param ... These dots are for future extensions and must be empty.
@@ -379,11 +387,17 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'   \item{`estimand`}{The estimand the weights target, such as `"ate"`.}
 #'   \item{`nobs`}{The number of observations the outcome model was fit on,
 #'     which is also what the stacked estimating equations are solved on under
-#'     M-estimation. Reported by [stats::nobs()].}
+#'     M-estimation, except for weights labeled `"<estimand>, uncensored"`, as
+#'     described above. Reported by [stats::nobs()].}
 #'   \item{`df.residual`}{The residual degrees of freedom of the stacked
-#'     estimating equations, `nobs` less the number of parameters the system
-#'     solves for. `NA` under linearization, which records no parameter count.
-#'     Reported by [stats::df.residual()].}
+#'     estimating equations, the units in the stack less the number of
+#'     parameters the system solves for. `NA` under linearization, which records
+#'     no parameter count. Reported by [stats::df.residual()].}
+#'   \item{`n_units`}{Only for weights labeled `"<estimand>, uncensored"`: the
+#'     number of units the treatment model was fit to, censored units included,
+#'     which is the number of units in the stack.}
+#'   \item{`n_censored`}{Only for weights labeled `"<estimand>, uncensored"`:
+#'     the number of those units that were censored.}
 #' }
 #'
 #' @examples
@@ -413,11 +427,20 @@ glance.ipw <- function(x, ...) {
   # number rather than two readings that agree by construction. The accessors
   # also settle what a result whose `fit` nothing can be read from reports: the
   # residual degrees of freedom are missing, and the rest of the summary stands.
-  tibble::tibble(
+  out <- tibble::tibble(
     estimand = x$estimand,
     nobs = stats::nobs(x),
     df.residual = stats::df.residual(x)
   )
+
+  # A result whose weights carry a censoring factor counts its units apart from
+  # the uncensored units the outcome model was fit to.
+  if (!is.null(x$censoring)) {
+    out$n_units <- as.integer(x$censoring$n_units)
+    out$n_censored <- as.integer(x$censoring$n_censored)
+  }
+
+  out
 }
 
 #' Tidy a pooled inverse probability weighted result
@@ -680,6 +703,12 @@ glance.ipw_pooled <- function(x, ...) {
 #' and is carried as it arrives, so a weight column they hold stays where they
 #' put it, whatever it is named.
 #'
+#' Weights labeled `"<estimand>, uncensored"` are read over every unit the
+#' propensity score model was fit to, and the outcome model over the uncensored
+#' units among them. `augment()` returns the outcome model's rows there: one
+#' row per uncensored unit, with the propensity score of that unit, placed by
+#' the censoring record the weights carry.
+#'
 #' A column is an answer per observation only while the fit it is read from and
 #' the frame it is carried on describe the same observations, so three things are
 #' refused rather than reported. A result whose propensity score model and
@@ -780,6 +809,12 @@ augment.ipw <- function(x, data = NULL, ...) {
   }
 
   propensity <- augment_propensity_columns(x$wt_mod)
+  # Weights with a censoring factor were read over every unit the treatment
+  # model was fit to, and the outcome model over the uncensored ones among
+  # them, whose positions the result records.
+  if (!is.null(x$censoring)) {
+    propensity <- lapply(propensity, function(p) p[x$censoring$rows])
+  }
   fitted <- unname(stats::predict(x$outcome_mod, type = "response"))
   check_augment_alignment(x$wt_mod, propensity, fitted, outcome_frame)
 

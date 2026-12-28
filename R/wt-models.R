@@ -10,7 +10,7 @@
 #' of a product.
 #'
 #' @details
-#' The record is a list of four fields:
+#' The record is a list of five fields:
 #'
 #' * `censored`: a logical vector with one value per unit, `TRUE` where the
 #'   unit was censored and `NA` where its indicator is missing.
@@ -25,6 +25,10 @@
 #' * `stabilized`: whether the censoring factor itself was stabilized.
 #' * `intervals`: the number of censoring factors multiplied together, 1 for a
 #'   single call to `wt_cens()`.
+#' * `modified`: how the censoring scores were modified before the factor was
+#'   built, a character vector holding any of `"trimmed"`, `"truncated"`, and
+#'   `"calibrated"`, and empty for scores used as fitted. Censoring weights built
+#'   from a [ps_trim()], [ps_trunc()], or [ps_calibrate()] object record it here.
 #'
 #' A continuous `wt_cens()` censors no unit and records nothing.
 #'
@@ -40,7 +44,10 @@
 #' When treatment weights are multiplied by censoring weights that have a
 #' record, the result has the same record. The result is the treatment
 #' weights times a censoring factor, so its stabilization, stabilization score,
-#' and numerator model are those of the treatment weights. The `stabilized`
+#' and numerator model are those of the treatment weights. So are the marks
+#' [is_ps_trimmed()], [is_ps_truncated()], and [is_ps_calibrated()] read, and
+#' the records of the modification behind them: a modified censoring score is
+#' recorded in the `modified` field of the record instead. The `stabilized`
 #' field of the record still describes the censoring factor. The result also
 #' has the exposure type ([exposure_type()]), the density record
 #' ([density_meta()]), the categorical attributes, and the joint record of the
@@ -60,14 +67,18 @@
 #' wherever either record lists the unit as censored, and its number of
 #' intervals is the sum of the two. If a unit was censored in one interval and
 #' its factor for the other interval is missing, the factor in the record is 0
-#' for that unit, although its weight is missing. The result is stabilized when
-#' both sets of weights are. If exactly one of them also names a treatment
-#' estimand, the result has the stabilization of that operand instead.
+#' for that unit, although its weight is missing. Its `modified` field lists
+#' every modification either record lists. The result is stabilized when both
+#' sets of weights are, and marked as built from trimmed, truncated, or
+#' calibrated scores when either is. If exactly one of them also names a
+#' treatment estimand, the result has the stabilization and those marks of that
+#' operand instead.
 #'
 #' Weights that name no estimand are not read as treatment weights. When they
 #' are multiplied by censoring weights, the result is stabilized only when both
-#' sets of weights are, and it is marked as sampling-weighted when exactly one
-#' of the two is. The general rules in [psw] apply to its other attributes.
+#' sets of weights are, it is marked as built from trimmed, truncated, or
+#' calibrated scores when either is, and it is marked as sampling-weighted when
+#' exactly one of the two is. The general rules in [psw] apply to its other attributes.
 #' The result is the same in either order of multiplication.
 #'
 #' A product has a censoring record only when every set of censoring weights
@@ -118,13 +129,47 @@ censoring_meta <- function(x) {
   attr(x, "psw_censoring_meta")
 }
 
-new_censoring_meta <- function(censored, factor, stabilized, intervals = 1L) {
+new_censoring_meta <- function(
+  censored,
+  factor,
+  stabilized,
+  intervals = 1L,
+  modified = character(0)
+) {
   list(
     censored = censored,
     factor = factor,
     stabilized = stabilized,
-    intervals = as.integer(intervals)
+    intervals = as.integer(intervals),
+    modified = modified
   )
+}
+
+# The modifications a censoring record names. A record written before the field
+# existed names none.
+censoring_record_modified <- function(meta) {
+  modified <- meta$modified
+  if (is.null(modified)) character(0) else modified
+}
+
+# Censoring weights built from a modified score, with the modification written
+# into their record. The marks on the weights name it as well, but a product
+# with treatment weights takes its marks from the treatment weights alone, so
+# the record is where the modification of the censoring score is kept.
+note_censoring_modification <- function(wts) {
+  meta <- censoring_meta(wts)
+  if (is.null(meta)) {
+    return(wts)
+  }
+
+  marks <- c(
+    trimmed = is_ps_trimmed(wts),
+    truncated = is_ps_truncated(wts),
+    calibrated = is_ps_calibrated(wts)
+  )
+  meta$modified <- union(censoring_record_modified(meta), names(marks)[marks])
+  attr(wts, "psw_censoring_meta") <- meta
+  wts
 }
 
 # The record `wt_cens()` leaves on weights for a binary indicator. `censored` is
@@ -231,7 +276,11 @@ multiply_censoring_records <- function(x, y) {
     censored = censored,
     factor = factor,
     stabilized = isTRUE(x$stabilized) && isTRUE(y$stabilized),
-    intervals = x$intervals + y$intervals
+    intervals = x$intervals + y$intervals,
+    modified = union(
+      censoring_record_modified(x),
+      censoring_record_modified(y)
+    )
   )
 }
 
@@ -263,14 +312,16 @@ estimand_factor_heads <- function(estimand) {
 #
 # The product of treatment weights and a censoring factor is the treatment
 # weights times that factor, so the treatment operand decides whether the
-# product is stabilized and on what. With one record, the other operand is the
+# product is stabilized and on what, and whether it is marked as built from a
+# trimmed, truncated, or calibrated score: those marks describe the treatment
+# weights, and a modified censoring score is named in the record instead. With one record, the other operand is the
 # treatment part when its label names a treatment estimand. With a record on
 # both sides, the treatment part is the one operand whose label names a
 # treatment estimand. When no operand is the treatment part, as for weights
 # that name no estimand, the product is stabilized only when both operands are,
-# the sampling-weight mark follows the rule below, and the general merge
-# decides the remaining attributes, so the order of the operands does not
-# change the result.
+# the modification marks are set when either operand's are, the sampling-weight
+# mark follows the rule below, and the general merge decides the remaining
+# attributes, so the order of the operands does not change the result.
 #
 # A censoring factor is a ratio of probabilities that carries no sampling
 # weights, so a product carries them once exactly when one operand does.
@@ -309,16 +360,21 @@ censoring_product <- function(op, x, y, n) {
     }
   }
 
-  stabilized <- if (is.null(treatment)) {
-    is_stabilized(x) && is_stabilized(y)
-  } else {
-    is_stabilized(treatment)
+  marks <- function(fn) {
+    if (is.null(treatment)) fn(x) || fn(y) else fn(treatment)
   }
 
   list(
     record = record,
     treatment = treatment,
-    stabilized = stabilized,
+    stabilized = if (is.null(treatment)) {
+      is_stabilized(x) && is_stabilized(y)
+    } else {
+      is_stabilized(treatment)
+    },
+    trimmed = marks(is_ps_trimmed),
+    truncated = marks(is_ps_truncated),
+    calibrated = marks(is_ps_calibrated),
     sampling_weighted = xor(is_sampling_weighted(x), is_sampling_weighted(y))
   )
 }
@@ -326,7 +382,8 @@ censoring_product <- function(op, x, y, n) {
 # The carried attributes of a censoring product: the record, and, from the
 # treatment operand, everything that describes the treatment in place of
 # whatever the merge of the two operands settled on: its stabilization score
-# and numerator model, and its exposure records, the exposure type, the
+# and numerator model, the records of a trimmed, truncated, or calibrated
+# treatment score, and its exposure records, the exposure type, the
 # density record, the categorical attributes, and the joint record. A
 # censoring factor records an exposure of its own, the binary censoring
 # indicator, which the product does not weight, so a disagreement about any of
@@ -357,6 +414,9 @@ apply_censoring_product <- function(attrs, conflicts, censoring, n) {
 # numerator model, which is read through `psw_numerator_record()`.
 censoring_treatment_attrs <- c(
   "stabilization_score",
+  "ps_trim_meta",
+  "ps_trunc_meta",
+  psw_calib_attr,
   setdiff(psw_exposure_attrs, "numerator_model"),
   psw_categorical_attrs,
   psw_joint_attr
@@ -1998,7 +2058,8 @@ wt_models_censoring_weights <- function(x) {
     censored = censored,
     factor = factor,
     stabilized = FALSE,
-    intervals = length(x$censoring)
+    intervals = length(x$censoring),
+    modified = character(0)
   )
   weights
 }

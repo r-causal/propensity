@@ -983,6 +983,7 @@ ipw_psi_binary <- function(
     # here and handed to both.
     h <- if (tilted) ps_tilt_binary(e, estimand) else NULL
     w <- weight_fn(e, z, list(stab_prob = stab_prob, score = score, tilt = h))
+    w <- ipw_censoring_factor(spec, theta, w)
 
     # The outcome model was fit with the balancing weights times the sampling
     # weights, so its coefficients are the root of the score weighted by both.
@@ -1201,6 +1202,7 @@ ipw_psi_categorical <- function(
         tilt = h
       )
     )
+    w <- ipw_censoring_factor(spec, theta, w)
 
     out_rows <- ipw_sampled_rows(
       ipw_outcome_rows(
@@ -1423,6 +1425,7 @@ ipw_psi_continuous <- function(
     }
 
     w <- weight_fn(inputs$mu, a, inputs$extras)
+    w <- ipw_censoring_factor(spec, theta, w)
 
     out_rows <- ipw_sampled_rows(
       ipw_outcome_rows(

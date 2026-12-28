@@ -159,7 +159,9 @@
 #'   `.focal_level`). See the **Estimands** section for the full support matrix.
 #'   If `NULL`, the estimand is inferred from the weights in `outcome_mod`, which
 #'   requires weights created with a propensity weight function such as
-#'   [wt_ate()].
+#'   [wt_ate()]. For weights labeled `"<estimand>, uncensored"` (see
+#'   **Censoring**), `estimand` may name the treatment estimand alone, such as
+#'   `"ate"`, or the whole label, and either way it has to match the weights.
 #' @param ps_link `r lifecycle::badge("deprecated")` A character string
 #'   specifying the link function used in the propensity score model: `"logit"`,
 #'   `"probit"`, or `"cloglog"`. The link is always read from `wt_mod`, so
@@ -1474,6 +1476,65 @@
 #' accepted with sampling weights; its cell means and their standard errors are
 #' the ones a plain factor over the same cells gives.
 #'
+#' # Censoring
+#'
+#' Weights for a censored outcome are treatment weights times censoring weights
+#' from [wt_cens()], such as `wt_ate(ps_mod) * wt_cens(cens_mod)`, labeled
+#' `"ate, uncensored"`. The outcome model is fit to the units that remained
+#' uncensored: either with the censored units dropped, as a missing outcome
+#' drops them, or with every unit kept and the censored units at weight 0. Both
+#' give the same result. `ipw()` reads such weights for a binary or a
+#' categorical exposure, under M-estimation or as the robust diagnostic, and
+#' reports the label `"<estimand>, uncensored"`. Weights for a continuous
+#' exposure are refused with an error of class
+#' `propensity_ipw_censoring_exposure_error`, and the linearization with an
+#' error of class `propensity_ipw_se_method_unavailable_error`.
+#'
+#' The counterfactual means are averaged over every unit the propensity score
+#' model was fit to, censored units included, since the target population is
+#' every unit, and the propensity score model's equations are read over all of
+#' them. The outcome model's equations are weighted by the treatment weights
+#' times the censoring factor, which is 0 for a censored unit, so a censored
+#' unit's outcome is never read. Each unit's censoring factor is read from the
+#' censoring record the weights carry ([censoring_meta()]) and treated as
+#' known: the standard errors account for estimating the propensity score
+#' model, but not the censoring model. `ipw()` says so with a warning of class
+#' `propensity_ipw_censoring_known_warning`. [wt_models()] records the
+#' censoring models with the treatment model, so that they can be stacked as
+#' well.
+#'
+#' The censoring record names the censored units, and `ipw()` reads it against
+#' the outcome model and `.data`:
+#'
+#' * The record has to cover every unit the propensity score model was fit to.
+#'   A record shortened by `[`, and weights labeled `"uncensored"` that carry
+#'   no record, such as a hand-built [psw()], are refused.
+#' * The units the outcome model dropped have to be exactly the censored ones,
+#'   and a censored unit it kept has to have weight 0. An uncensored unit with
+#'   a missing outcome is refused, and so is a covariate of the outcome model
+#'   that is missing for any unit, since the counterfactual means need a
+#'   prediction for every unit. An outcome model fit with `subset =` is
+#'   refused.
+#' * `.data` is required when the outcome model dropped the censored units.
+#'
+#' A refusal of the record is an error of class
+#' `propensity_ipw_censoring_record_error`, and a refusal of missing values an
+#' error of class `propensity_ipw_censoring_rows_error`.
+#'
+#' A censoring score modified before the weights were built is part of the
+#' known censoring factor: a truncated or calibrated censoring score is
+#' accepted, and the label names the modification, such as
+#' `"ate, uncensored; truncated"`. A trimmed censoring score leaves the units
+#' it set aside without a weight, and is refused. The treatment weights are
+#' held to the same requirements as weights without censoring. With sampling
+#' weights, the propensity score model is fit with them as case weights, the
+#' treatment weights are built with `.sampling_weights`, and the censoring
+#' weights without them, so that the product carries the sampling weights
+#' once.
+#'
+#' [`glance()`][glance.ipw()] reports the number of units and of censored
+#' units, and [`augment()`][augment.ipw()] returns the outcome model's rows.
+#'
 #' # Multiple imputation
 #'
 #' With missing data, fit the whole analysis once per imputed dataset and pool
@@ -2061,6 +2122,13 @@ ipw.glm <- function(
   # obliquely. Both standard error methods share these guards.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
+  censoring <- ipw_censoring_route(
+    wts,
+    wt_mod,
+    outcome_mod,
+    .data = .data,
+    se_method = se_method
+  )
   check_ipw_sampling_weights_method(wts, se_method, wt_mod)
   check_ipw_binary_focal(wts, wt_mod, .data = .data, estimand = estimand)
   check_ipw_linearization_numerator(wts, se_method)
@@ -2077,33 +2145,37 @@ ipw.glm <- function(
       .data = .data,
       estimand = estimand,
       ps_link = ps_link,
-      .by = .by
+      .by = .by,
+      censoring = censoring
     )
     fit <- ipw_mestimation(
       spec,
       conf_level = conf_level,
-      linearization_accepts = function() {
-        ipw_linearization_accepts(
-          wt_mod,
-          outcome_mod,
-          .data = .data,
-          .by = .by,
-          estimand = estimand,
-          ps_link = ps_link,
-          conf_level = conf_level
-        )
+      linearization_accepts = if (is.null(censoring)) {
+        function() {
+          ipw_linearization_accepts(
+            wt_mod,
+            outcome_mod,
+            .data = .data,
+            .by = .by,
+            estimand = estimand,
+            ps_link = ps_link,
+            conf_level = conf_level
+          )
+        }
       }
     )
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
-    return(new_ipw(
-      estimand = spec$estimand,
+    result <- new_ipw(
+      estimand = if (is.null(censoring)) spec$estimand else spec$estimand_label,
       wt_mod = components$wt_mod,
       outcome_mod = components$outcome_mod,
       estimates = fit$estimates,
       se_method = "mestimation",
       fit = fit$fit,
       effects = effects
-    ))
+    )
+    return(ipw_censoring_result(result, censoring, spec$censoring$kept))
   }
 
   exposure_name <- fmla_extract_left_chr(wt_mod)
@@ -2141,14 +2213,25 @@ ipw.glm <- function(
     exposure_type = "binary",
     check_exposure_levels = TRUE,
     numerator_mod = num_mod,
-    outcome_rows = if (identical(se_method, "linearization")) {
+    outcome_rows = if (!is.null(censoring)) {
+      "uncensored"
+    } else if (identical(se_method, "linearization")) {
       "stack"
     } else {
       "ignore"
-    }
+    },
+    censoring = censoring
   )
   exposure <- extracted$exposure
   outcome <- extracted$outcome
+  # On the censoring route the outcome and its weights are read over every
+  # unit, with a placeholder outcome and a weight of 0 for a censored unit.
+  outcome_wts <- wts
+  if (!is.null(censoring)) {
+    censored_read <- ipw_censoring_outcome(censoring, extracted, outcome, wts)
+    outcome <- censored_read$y
+    outcome_wts <- censored_read$weights
+  }
   weight_matrix <- extracted$ps_X
   check_ipw_exposure_coding(
     outcome_mod,
@@ -2231,7 +2314,7 @@ ipw.glm <- function(
     )
   }
 
-  estimand <- check_estimand(wts, estimand)
+  estimand <- check_estimand(wts, estimand, censoring = !is.null(censoring))
 
   # The linearization influence functions are derived only for ate, att, ato, and
   # atm; atu and entropy require the mestimation path. Reject them here with the
@@ -2304,19 +2387,24 @@ ipw.glm <- function(
       score = stab_score
     )
   )
+  recomputed_wts <- ipw_censoring_factor(
+    list(censoring = censoring$record),
+    NULL,
+    recomputed_wts
+  )
   check_ipw_sampled_outcome_weights(
     wt_mod,
     recomputed_wts,
-    wts,
+    outcome_wts,
     model_data,
     se_method
   )
-  ipw_compare_weights(recomputed_wts, wts, "binary", estimand)
+  ipw_compare_weights(recomputed_wts, outcome_wts, "binary", estimand)
   ipw_run_rows_check(extracted$rows_check)
 
   marginal_means <- estimate_marginal_means(
     outcome_mod = outcome_mod,
-    wts = wts,
+    wts = outcome_wts,
     exposure = exposure,
     exposure_name = exposure_name,
     .data = model_data
@@ -2325,7 +2413,7 @@ ipw.glm <- function(
   uncorrected_lin_vars <- linearize_variables_for_wts(
     exposure_binary,
     outcome,
-    wts,
+    outcome_wts,
     marginal_means
   )
 
@@ -2424,7 +2512,11 @@ ipw.glm <- function(
   warn_ipw_degenerate_se(estimates)
 
   result <- new_ipw(
-    estimand = estimand,
+    estimand = if (is.null(censoring)) {
+      estimand
+    } else {
+      ipw_censoring_label(estimand, censoring)
+    },
     wt_mod = wt_mod,
     outcome_mod = outcome_mod,
     estimates = estimates,
@@ -2433,7 +2525,11 @@ ipw.glm <- function(
     effects = effects
   )
 
-  ipw_mark_diagnostic_se(result)
+  ipw_censoring_result(
+    ipw_mark_diagnostic_se(result),
+    censoring,
+    if (!is.null(censoring)) censored_read$kept
+  )
 }
 
 # Shared continuous-exposure route for ipw.lm and the gaussian-family branch of
@@ -2497,6 +2593,7 @@ ipw_continuous_estimate <- function(
   # modified propensity score is detected before any estimand parsing.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts, call = call)
+  check_ipw_censoring_exposure(wts, "continuous", call = call)
   check_ipw_stabilizer_coverage(wts, outcome_mod, call = call)
   check_ipw_outcome_convergence(outcome_mod, wts, call = call)
 
@@ -3271,8 +3368,12 @@ check_ipw_binary_focal <- function(
   }
 
   # Only att and atu weights ever record a focal level, so the weights' own
-  # estimand answers this whenever it is present.
+  # estimand answers this whenever it is present. Weights times a censoring
+  # factor are read by their treatment estimand.
   wt_estimand <- if (is_causal_wt(wts)) estimand(wts) else estimand
+  if (is.character(wt_estimand) && length(wt_estimand) == 1L) {
+    wt_estimand <- split_censoring_estimand(wt_estimand)$treatment
+  }
   if (!isTRUE(wt_estimand %in% c("att", "atu"))) {
     return(invisible(TRUE))
   }
@@ -5426,7 +5527,18 @@ ipw_recode_binary_exposure <- function(exposure) {
   }
 }
 
-check_estimand <- function(wts, estimand, call = rlang::caller_env()) {
+check_estimand <- function(
+  wts,
+  estimand,
+  call = rlang::caller_env(),
+  censoring = FALSE
+) {
+  # Weights labeled "<estimand>, uncensored" on the route that reads them.
+  # Every other route keeps the checks below, which refuse such a label.
+  if (censoring) {
+    return(check_censoring_estimand(wts, estimand, call = call))
+  }
+
   # Membership before the comparison below, and for both sources, so that the
   # value this returns is always one `ipw()` has a weight and a tilt for. A value
   # that names no estimand at all was reported by whatever noticed it first, and

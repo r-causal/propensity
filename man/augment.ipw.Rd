@@ -64,6 +64,12 @@ leaves \code{(weights)} out. A frame supplied through \code{data} is the caller'
 and is carried as it arrives, so a weight column they hold stays where they
 put it, whatever it is named.
 
+Weights labeled \code{"<estimand>, uncensored"} are read over every unit the
+propensity score model was fit to, and the outcome model over the uncensored
+units among them. \code{augment()} returns the outcome model's rows there: one
+row per uncensored unit, with the propensity score of that unit, placed by
+the censoring record the weights carry.
+
 A column is an answer per observation only while the fit it is read from and
 the frame it is carried on describe the same observations, so three things are
 refused rather than reported. A result whose propensity score model and

@@ -194,6 +194,34 @@
   (`propensity_sampling_weights_unsupported_error`), as it refuses other
   sampling-weighted weights.
 
+* `ipw()` accepts weights labeled `"<estimand>, uncensored"`, such as
+  `wt_ate(ps) * wt_cens(cm)`, for a binary or a categorical exposure, with
+  `se_method = "mestimation"` or `"robust"`. It stacks the treatment model as
+  before and reads the censoring factor from the censoring record, treating it
+  as known, and says so once per call with a warning
+  (`propensity_ipw_censoring_known_warning`). `estimand` may be given bare,
+  `"ate"`, or as the full label, and the result is labeled with the full
+  label. `se_method = "linearization"` is refused
+  (`propensity_ipw_se_method_unavailable_error`), as are such weights for a
+  continuous exposure (`propensity_ipw_censoring_exposure_error`).
+
+* On this route, the outcome model may be fit to every unit, with censored
+  units at weight 0, or to the uncensored units alone, in which case `.data`
+  must be supplied so that `ipw()` can rebuild the treatment model's rows
+  (`propensity_ipw_data_error`). Weights with no censoring record, or whose
+  record does not describe the rows of the outcome model, such as weights
+  subset with `[` or an outcome model fit with `subset`, are refused
+  (`propensity_ipw_censoring_record_error`), as is an uncensored unit whose
+  outcome or covariate is missing (`propensity_ipw_censoring_rows_error`).
+  `glance()` gains `n_units` and `n_censored`, and `augment()` returns the
+  rows of the outcome model.
+
+* The censoring record gains a `modified` field naming whether the censoring
+  score was trimmed, truncated, or calibrated. A product of treatment weights
+  and censoring weights is marked trimmed, truncated, or calibrated only when
+  the treatment weights are, so `wt_ate(ps) * wt_cens(ps_trunc(cs))` reads as
+  weights from an unmodified treatment score.
+
 ## Minor improvements and fixes
 
 * `wt_trunc(method = "adaptive")` counts only uncensored units in the `n`

@@ -1268,12 +1268,15 @@ vec_arith.psw.psw <- function(op, x, y, ...) {
   attributes(rslts) <- NULL
 
   # A product with a censoring factor is the treatment weights times that
-  # factor, and settles its stabilization, its sampling weights, and its
-  # censoring record by rules of its own (`censoring_product()`). Any other
+  # factor, and settles its stabilization, its modification marks, its sampling
+  # weights, and its censoring record by rules of its own (`censoring_product()`). Any other
   # result drops the censoring record.
   censoring <- censoring_product(op, x, y, length(rslts))
   if (!is.null(censoring)) {
     stabilized <- censoring$stabilized
+    trimmed <- censoring$trimmed
+    truncated <- censoring$truncated
+    calibrated <- censoring$calibrated
     sampling_weighted <- censoring$sampling_weighted
   }
 

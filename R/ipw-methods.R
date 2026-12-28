@@ -77,6 +77,13 @@ ipw.multinom <- function(
   # before any estimand parsing that would otherwise fail obliquely.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
+  censoring <- ipw_censoring_route(
+    wts,
+    wt_mod,
+    outcome_mod,
+    .data = .data,
+    se_method = se_method
+  )
   check_ipw_stabilizer_coverage(wts, outcome_mod)
   check_ipw_outcome_convergence(outcome_mod, wts)
 
@@ -86,13 +93,14 @@ ipw.multinom <- function(
     .data = .data,
     estimand = estimand,
     .focal_level = .focal_level,
-    .by = .by
+    .by = .by,
+    censoring = censoring
   )
   fit <- ipw_mestimation(spec, conf_level = conf_level)
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
-  new_ipw(
-    estimand = spec$estimand,
+  result <- new_ipw(
+    estimand = if (is.null(censoring)) spec$estimand else spec$estimand_label,
     wt_mod = components$wt_mod,
     outcome_mod = components$outcome_mod,
     estimates = fit$estimates,
@@ -100,6 +108,7 @@ ipw.multinom <- function(
     fit = fit$fit,
     effects = effects
   )
+  ipw_censoring_result(result, censoring, spec$censoring$kept)
 }
 
 #' @description
