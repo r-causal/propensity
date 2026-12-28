@@ -181,6 +181,13 @@
   recorded censoring weights with weights labeled `"uncensored"` that carry no
   record, such as censoring weights after `dplyr::arrange()`, has no record.
 
+* A product of continuous or categorical treatment weights and censoring
+  weights for a binary indicator keeps what the treatment weights record about
+  their exposure: its type, the density record of a continuous exposure, and
+  the attributes of a categorical exposure. 0.2.0 dropped them with a warning
+  (`propensity_metadata_conflict_warning`), since the censoring weights record
+  a binary exposure of their own.
+
 * Because a product of sampling-weighted treatment weights and censoring
   weights built without `.sampling_weights` is now marked sampling-weighted,
   `wt_trunc()` refuses `wt_ate(ps, .sampling_weights = s) * wt_cens(cm)`

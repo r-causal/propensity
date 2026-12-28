@@ -46,13 +46,19 @@ A continuous \code{wt_cens()} censors no unit and records nothing.
 The record names units by position, so it follows the rules of the other
 positional records (see \link{psw}): \code{[} re-indexes it, and \code{\link[vctrs:vec_slice]{vctrs::vec_slice()}},
 \code{\link[=c]{c()}}, and any other operation that can reorder or combine the weights drop
-it whole. A zero-length subset holds no units and reports none.
+it whole. A zero-length subset such as \code{w[0]} keeps the record, as a
+prototype keeps every positional record, but holds no units, so neither the
+printed footer nor \code{\link[=wt_trunc]{wt_trunc()}} reads the record there.
 
 A product of a censoring weight with treatment weights carries the record
 unchanged. The product is the treatment weights times a censoring factor,
 so its stabilization, its stabilization score, and its numerator model are
 those of the treatment weights, while the record keeps the censoring
-factor's own stabilization. Its label names the treatment part first and
+factor's own stabilization. What the treatment weights record about their
+exposure, its type (\code{\link[=exposure_type]{exposure_type()}}), the density record of a continuous
+exposure (\code{\link[=density_meta]{density_meta()}}), and the attributes of a categorical exposure,
+is kept as well, without the warning a disagreement with the censoring
+indicator's own exposure type would otherwise raise. Its label names the treatment part first and
 \code{"uncensored"} once, whatever the order of the operands: both
 \code{wt_ate(ps) * wt_cens(cm)} and \code{wt_cens(cm) * wt_ate(ps)} are labeled
 \code{"ate, uncensored"}. A modifier stays with the single \code{"uncensored"}, so
@@ -76,7 +82,9 @@ itself. A product of a recorded factor with weights whose label names
 record a \code{\link[vctrs:vec_slice]{vctrs::vec_slice()}}, \code{dplyr::arrange()}, or \code{dplyr::filter()}
 dropped, a continuous \code{wt_cens()}, or a \code{psw} labeled \code{"uncensored"} by
 hand, has no record, since the record could not say which units the other
-factor censored.
+factor censored. Such a product is no censoring product, so its
+stabilization, its sampling-weight mark, and its exposure records also
+follow the general rules for arithmetic in \link{psw}.
 
 Multiplying or dividing the weights by a single number, alone or repeated,
 keeps the record. Every other operation drops it.

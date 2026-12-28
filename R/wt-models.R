@@ -33,13 +33,19 @@
 #' The record names units by position, so it follows the rules of the other
 #' positional records (see [psw]): `[` re-indexes it, and [vctrs::vec_slice()],
 #' [c()], and any other operation that can reorder or combine the weights drop
-#' it whole. A zero-length subset holds no units and reports none.
+#' it whole. A zero-length subset such as `w[0]` keeps the record, as a
+#' prototype keeps every positional record, but holds no units, so neither the
+#' printed footer nor [wt_trunc()] reads the record there.
 #'
 #' A product of a censoring weight with treatment weights carries the record
 #' unchanged. The product is the treatment weights times a censoring factor,
 #' so its stabilization, its stabilization score, and its numerator model are
 #' those of the treatment weights, while the record keeps the censoring
-#' factor's own stabilization. Its label names the treatment part first and
+#' factor's own stabilization. What the treatment weights record about their
+#' exposure, its type ([exposure_type()]), the density record of a continuous
+#' exposure ([density_meta()]), and the attributes of a categorical exposure,
+#' is kept as well, without the warning a disagreement with the censoring
+#' indicator's own exposure type would otherwise raise. Its label names the treatment part first and
 #' `"uncensored"` once, whatever the order of the operands: both
 #' `wt_ate(ps) * wt_cens(cm)` and `wt_cens(cm) * wt_ate(ps)` are labeled
 #' `"ate, uncensored"`. A modifier stays with the single `"uncensored"`, so
@@ -63,7 +69,9 @@
 #' record a [vctrs::vec_slice()], `dplyr::arrange()`, or `dplyr::filter()`
 #' dropped, a continuous `wt_cens()`, or a `psw` labeled `"uncensored"` by
 #' hand, has no record, since the record could not say which units the other
-#' factor censored.
+#' factor censored. Such a product is no censoring product, so its
+#' stabilization, its sampling-weight mark, and its exposure records also
+#' follow the general rules for arithmetic in [psw].
 #'
 #' Multiplying or dividing the weights by a single number, alone or repeated,
 #' keeps the record. Every other operation drops it.
@@ -304,26 +312,44 @@ censoring_product <- function(op, x, y, n) {
   )
 }
 
-# The carried attributes of a censoring product: the record, and the
-# treatment operand's stabilization score and numerator model in place of
-# whatever the merge of the two operands settled on. A disagreement about
-# either between the treatment weights and the censoring factor is no
-# disagreement about the product, so it is not reported.
+# The carried attributes of a censoring product: the record, and, from the
+# treatment operand, everything that describes the treatment in place of
+# whatever the merge of the two operands settled on: its stabilization score
+# and numerator model, and its exposure records, the exposure type, the
+# density record, the categorical attributes, and the joint record. A
+# censoring factor records an exposure of its own, the binary censoring
+# indicator, which the product does not weight, so a disagreement about any of
+# these between the treatment weights and the censoring factor is no
+# disagreement about the product and is not reported.
 apply_censoring_product <- function(attrs, conflicts, censoring, n) {
   attrs["psw_censoring_meta"] <- list(censoring$record)
 
   treatment <- censoring$treatment
   if (!is.null(treatment)) {
     treatment_attrs <- aligned_psw_attrs(treatment, n, in_place = TRUE)
-    attrs["stabilization_score"] <- list(treatment_attrs$stabilization_score)
+    for (field in censoring_treatment_attrs) {
+      attrs[field] <- list(treatment_attrs[[field]])
+    }
     attrs["numerator_model"] <- list(
       psw_numerator_record(treatment, treatment_attrs)$model
     )
-    conflicts <- setdiff(conflicts, c("stabilization_score", "numerator_model"))
+    conflicts <- setdiff(
+      conflicts,
+      c(censoring_treatment_attrs, "numerator_model")
+    )
   }
 
   list(attrs = attrs, conflicts = conflicts)
 }
+
+# What a censoring product takes from its treatment operand alone, beside the
+# numerator model, which is read through `psw_numerator_record()`.
+censoring_treatment_attrs <- c(
+  "stabilization_score",
+  setdiff(psw_exposure_attrs, "numerator_model"),
+  psw_categorical_attrs,
+  psw_joint_attr
+)
 
 # The label of a result one of whose operands names a censoring factor: the
 # treatment factors first, in the order the operands give them, each written

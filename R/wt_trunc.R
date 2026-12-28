@@ -447,6 +447,7 @@ truncate_weights <- function(.weights, method, lower, upper, call) {
       x[!is.na(x) & !censored],
       lower,
       upper,
+      uncensored = any(censored),
       call = call
     )
   )
@@ -626,28 +627,38 @@ wt_trunc_pctl_bounds <- function(
   )
 }
 
-wt_trunc_count_bounds <- function(present, lower, upper, call) {
+wt_trunc_count_bounds <- function(
+  present,
+  lower,
+  upper,
+  call,
+  uncensored = FALSE
+) {
   upper <- wt_trunc_bound_arg(upper, "upper", "count", call = call)
   lower <- wt_trunc_bound_arg(lower, "lower", "count", call = call)
 
   check_wt_trunc_count(upper, "upper", call = call)
   check_wt_trunc_count(lower, "lower", call = call)
 
+  # A count that left out censored units names the weights it counted.
+  kind <- if (uncensored) "uncensored " else ""
+  one <- if (uncensored) "an uncensored weight" else "a weight"
   n <- length(present)
   if (is.null(lower) && upper > n - 1) {
     abort_wt_trunc_range(
-      "For {.code method = 'count'}, {.arg upper} must leave a weight below
+      "For {.code method = 'count'}, {.arg upper} must leave {one} below
        the ones it bounds.",
-      "{.arg upper} is {upper} and {n} weight{?s} {?is/are} present.",
+      "{.arg upper} is {upper} and {n} {kind}{cli::qty(n)}weight{?s} {?is/are}
+       present.",
       call = call
     )
   }
   if (!is.null(lower) && lower + upper > n - 2) {
     abort_wt_trunc_range(
       "For {.code method = 'count'}, {.arg lower} and {.arg upper} must leave
-       at least two weights between them.",
-      "{.arg lower} is {lower}, {.arg upper} is {upper}, and {n} weight{?s}
-       {?is/are} present.",
+       at least two {kind}weights between them.",
+      "{.arg lower} is {lower}, {.arg upper} is {upper}, and {n}
+       {kind}{cli::qty(n)}weight{?s} {?is/are} present.",
       call = call
     )
   }
