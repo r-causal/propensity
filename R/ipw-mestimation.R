@@ -3842,7 +3842,20 @@ ipw_mestimation <- function(
       call = call
     )
   }
-  ipw_run_rows_check(attr(spec, "rows_check"), call = call)
+
+  # The row check reports an outcome model fit to fewer rows than the
+  # propensity score model, and can point to the linearization, which reads the
+  # propensity score model over its own rows. Outcome weights that passed the
+  # comparison above while the propensity score model carries case weights are
+  # the balancing weights times those case weights, which makes them sampling
+  # weights, and the linearization refuses those. Whether the outcome weights
+  # carry them is known only now, so the pointer prepared with the row check is
+  # withdrawn here.
+  rows_check <- attr(spec, "rows_check")
+  if (!is.null(rows_check) && !is.null(spec$sampling_weights)) {
+    rows_check$linearization <- FALSE
+  }
+  ipw_run_rows_check(rows_check, call = call)
   # Designs built from placeholder values, which the row checks refuse to let
   # reach this point, would solve to the wrong arms without a sign of it.
   if (isTRUE(attr(spec$outcome$X_counterfactual, "placeholder"))) {
