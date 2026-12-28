@@ -1267,6 +1267,76 @@ test_that("stabilized categorical outcome weights built without the sampling wei
   )
 })
 
+test_that("the unsampled outcome weights hint names the linearization only for the estimands it reads", {
+  skip_on_cran()
+  dat <- ipw_sampling_data
+  ps_mod <- ipw_sampling_ps()
+  wt_fns <- list(
+    att = wt_att,
+    ato = wt_ato,
+    atm = wt_atm,
+    atu = wt_atu,
+    entropy = wt_entropy
+  )
+
+  for (estimand in names(wt_fns)) {
+    dat$wts <- wt_fns[[estimand]](ps_mod)
+    outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+    err <- expect_error(
+      ipw(ps_mod, outcome_mod),
+      class = "propensity_ipw_weights_mismatch_error"
+    )
+    msg <- cli::ansi_strip(conditionMessage(err))
+    # The hint still asks for the sampling weights whatever the estimand.
+    expect_match(msg, "through `.sampling_weights`", fixed = TRUE)
+
+    if (estimand %in% c("atu", "entropy")) {
+      # The linearization has no influence functions for these estimands and
+      # refuses them, so naming it would send the reader back here.
+      expect_no_match(msg, "linearization", fixed = TRUE)
+      expect_error(
+        ipw(ps_mod, outcome_mod, se_method = "linearization"),
+        class = "propensity_method_error"
+      )
+    } else {
+      expect_match(msg, "se_method = \"linearization\"", fixed = TRUE)
+      expect_s3_class(
+        ipw(ps_mod, outcome_mod, se_method = "linearization"),
+        "ipw"
+      )
+    }
+  }
+})
+
+test_that("the unsampled outcome weights hint leaves the linearization out for a numerator model", {
+  # The linearization refuses weights stabilized on a numerator model, so the
+  # hint does not offer it for them. Such weights are refused before the
+  # comparison is reached, which is why the hint is read directly.
+  observed <- c(1, 2, 4)
+  hint <- function(...) {
+    ipw_sampling_weights_hint(
+      unsampled = observed,
+      recomputed = observed * c(2, 3, 5),
+      observed = observed,
+      sampling_weights = c(2, 3, 5),
+      sampled_outcome = FALSE,
+      exposure_type = "binary",
+      ...
+    )
+  }
+
+  expect_match(
+    hint(estimand = "ate", numerator_model = FALSE),
+    "linearization",
+    fixed = TRUE
+  )
+  expect_no_match(
+    hint(estimand = "ate", numerator_model = TRUE),
+    "linearization",
+    fixed = TRUE
+  )
+})
+
 test_that("sampling-weighted outcome weights on an unweighted model are diagnosed", {
   skip_on_cran()
   dat <- ipw_sampling_data

@@ -156,6 +156,28 @@ test_that("the weighted quantile reads the middle of each value's share of the w
   }
 })
 
+test_that("the weighted quantile reads positions that tie in floating point without a warning", {
+  # Beside a weight of 1e17, a weight of one is below the spacing of the
+  # doubles, so the middles of the light values after the heavy one coincide.
+  x <- c(5, 1, 9, 3, 7, 2, 8, 4, 6, 10)
+  probs <- c(0, 0.01, 0.5, 0.99, 1)
+
+  # The heavy value is the smallest, so every value after it ties at 1, or it
+  # lies in the middle, so the values after it tie near 1.
+  for (heavy in c(2, 1)) {
+    w <- rep(1, 10)
+    w[[heavy]] <- 1e17
+    expect_no_warning(q <- sampling_weighted_quantile(x, probs, w))
+    expect_identical(q[[1]], min(x))
+    expect_identical(q[[length(probs)]], max(x))
+    expect_false(is.unsorted(q))
+  }
+
+  # A heavy value in the middle holds nearly all of the weight, so the median
+  # is that value.
+  expect_identical(q[[3]], x[[1]])
+})
+
 test_that("values of sampling weight zero and missing values drop out of the weighted quantile", {
   withr::local_seed(13)
   x <- rnorm(40)
@@ -297,6 +319,41 @@ test_that("a common range trim refuses a group whose units all have sampling wei
   expect_error(
     ps_trim(ps, method = "cr", .exposure = z, .sampling_weights = s),
     class = "propensity_sampling_weights_error"
+  )
+})
+
+test_that("a preference score trim refuses a group whose units all have sampling weight zero", {
+  ps <- fitted(trim_sw_glm())
+  z <- trim_sw_data$z
+
+  # A group that stands for no one leaves a prevalence of 0 or 1, at which
+  # every preference score is 0 or 1 and every unit would be trimmed.
+  for (level in 0:1) {
+    s <- trim_sw_data$s
+    s[z == level] <- 0
+    expect_error(
+      ps_trim(ps, method = "pref", .exposure = z, .sampling_weights = s),
+      class = "propensity_sampling_weights_error"
+    )
+    expect_identical(
+      condition_call_name(
+        ps_trim(ps, method = "pref", .exposure = z, .sampling_weights = s)
+      ),
+      "ps_trim"
+    )
+  }
+
+  s <- trim_sw_data$s
+  s[z == 1] <- 0
+  expect_propensity_error(
+    ps_trim(ps, method = "pref", .exposure = z, .sampling_weights = s)
+  )
+
+  # One unit of positive weight in each group is enough.
+  s[which(z == 1)[[1]]] <- 1
+  expect_s3_class(
+    ps_trim(ps, method = "pref", .exposure = z, .sampling_weights = s),
+    "ps_trim"
   )
 })
 
@@ -1031,4 +1088,136 @@ test_that("the weights carry the trim's sampling weights in their record", {
   wts <- wt_ate(trimmed, .exposure = z, .sampling_weights = s)
   expect_identical(ps_trim_meta(wts)$sampling_weights, s)
   expect_identical(ps_trim_meta(wts[3:7])$sampling_weights, s[3:7])
+})
+
+# ---- truncating a trim ------------------------------------------------------
+
+test_that("truncating a trim read with sampling weights keeps their record", {
+  fit <- trim_sw_glm()
+  s <- trim_sw_data$s
+  z <- trim_sw_data$z
+  truncated <- ps_trunc(
+    ps_trim(fit, method = "adaptive", .sampling_weights = s),
+    method = "ps"
+  )
+
+  meta <- ps_trunc_meta(truncated)
+  expect_identical(meta$trim_method, "adaptive")
+  expect_true(meta$trim_sampling_weighted)
+  expect_identical(meta$trim_sampling_weights, s)
+
+  # The truncation replaces the trim, but the trim's cutoffs still describe
+  # the population, so the weights are held to the sampling weights as they
+  # are for the trim itself.
+  expect_propensity_error(wt_ate(truncated, .exposure = z))
+  expect_error(
+    wt_ate(truncated, .exposure = z),
+    class = "propensity_sampling_weights_trim_error"
+  )
+  expect_identical(
+    condition_call_name(wt_att(truncated, .exposure = z)),
+    "wt_att"
+  )
+  expect_error(
+    wt_ate(truncated, .exposure = z, .sampling_weights = rev(s)),
+    class = "propensity_sampling_weights_trim_error"
+  )
+  expect_equal(
+    as.numeric(wt_ate(truncated, .exposure = z, .sampling_weights = s)),
+    as.numeric(wt_ate(
+      ps_trunc(
+        as.numeric(ps_trim(fit, method = "adaptive", .sampling_weights = s)),
+        method = "ps"
+      ),
+      .exposure = z,
+      .sampling_weights = s
+    ))
+  )
+  expect_s3_class(
+    wt_ate(truncated, .exposure = z, .sampling_weights = 2 * s),
+    "psw"
+  )
+
+  # The vector follows the units, and a route that cannot say where they went
+  # keeps the flag alone.
+  i <- c(9, 2, 2, 40)
+  expect_identical(ps_trunc_meta(truncated[i])$trim_sampling_weights, s[i])
+  expect_true(ps_trunc_meta(truncated[i])$trim_sampling_weighted)
+  sliced <- vctrs::vec_slice(truncated, 1:20)
+  expect_null(ps_trunc_meta(sliced)$trim_sampling_weights)
+  expect_true(ps_trunc_meta(sliced)$trim_sampling_weighted)
+  expect_error(
+    wt_ate(sliced, .exposure = z[1:20]),
+    class = "propensity_sampling_weights_trim_error"
+  )
+  expect_s3_class(
+    wt_ate(sliced, .exposure = z[1:20], .sampling_weights = rev(s[1:20])),
+    "psw"
+  )
+})
+
+test_that("truncating a trim read without sampling weights is unchanged", {
+  fit <- trim_sw_glm()
+  s <- trim_sw_data$s
+  z <- trim_sw_data$z
+
+  # A trim that read no sampling weights, or read them but estimated nothing,
+  # leaves no record on the truncation, which reads as any truncation does.
+  for (trimmed in list(
+    ps_trim(fit, method = "adaptive"),
+    ps_trim(fit, method = "ps", .sampling_weights = s)
+  )) {
+    truncated <- ps_trunc(trimmed, method = "ps")
+    expect_identical(
+      ps_trunc_meta(truncated),
+      ps_trunc_meta(ps_trunc(as.numeric(trimmed), method = "ps"))
+    )
+    expect_s3_class(wt_ate(truncated, .exposure = z), "psw")
+    expect_s3_class(
+      wt_ate(truncated, .exposure = z, .sampling_weights = s),
+      "psw"
+    )
+  }
+})
+
+test_that("truncations of trims read in different populations do not combine", {
+  fit <- trim_sw_glm()
+  s <- trim_sw_data$s
+  weighted <- ps_trunc(
+    ps_trim(fit, method = "adaptive", .sampling_weights = s),
+    method = "ps"
+  )
+  unweighted <- ps_trunc(ps_trim(fit, method = "adaptive"), method = "ps")
+
+  combined <- c(weighted[1:5], weighted[6:10])
+  expect_s3_class(combined, "ps_trunc")
+  expect_true(ps_trunc_meta(combined)$trim_sampling_weighted)
+
+  expect_warning(
+    mixed <- c(weighted[1:5], unweighted[6:10]),
+    class = "propensity_coercion_warning"
+  )
+  expect_false(inherits(mixed, "ps_trunc"))
+})
+
+test_that("truncating a categorical trim read with sampling weights keeps their record", {
+  skip_if_not_installed("nnet")
+  fit <- trim_sw_multinom()
+  s <- trim_sw_data$s
+  zm <- trim_sw_data$zm
+  truncated <- ps_trunc(
+    ps_trim(fit, method = "optimal", .sampling_weights = s),
+    .exposure = zm
+  )
+
+  expect_true(ps_trunc_meta(truncated)$trim_sampling_weighted)
+  expect_identical(ps_trunc_meta(truncated)$trim_method, "optimal")
+  expect_error(
+    wt_ate(truncated, .exposure = zm),
+    class = "propensity_sampling_weights_trim_error"
+  )
+  expect_s3_class(
+    wt_ate(truncated, .exposure = zm, .sampling_weights = s),
+    "psw"
+  )
 })
