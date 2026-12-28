@@ -7,12 +7,19 @@
 # cluster-robust sandwich with an independence working correlation. The point
 # estimates are the ones the unclustered fit reports; only the meat moves.
 #
-# The anchors here are three identities and two oracles. Giving every unit its
-# own cluster reproduces the unclustered fit exactly on every standard error
-# method, since summing a contribution over a cluster of one is the
-# contribution itself. A stack written out by hand with deli and aggregated
-# with `deli::aggregate_efuncs()` reproduces the M-estimation route, and
-# `sandwich::vcovCL()` read through the delta method reproduces the robust
+# Every clustered variance takes the CR1 small-sample correction,
+# G / (G - 1) * (n - 1) / (n - p) over G clusters, n units, and p parameters,
+# and its intervals and p-values are referred to t on G - 1 degrees of freedom.
+#
+# The anchors here are identities and oracles. Giving every unit its own
+# cluster makes the correction n / (n - p), the HC1 rescaling of the
+# unclustered variance, on every standard error method, and with the
+# correction switched off internally it reproduces the unclustered fit exactly,
+# since summing a contribution over a cluster of one is the contribution
+# itself. A stack written out by hand with deli and aggregated with
+# `deli::aggregate_efuncs()`, which deli corrects by CR1 by default, reproduces
+# the M-estimation route on both of its solve paths, and `sandwich::vcovCL()`
+# with `type = "HC1"` read through the delta method reproduces the robust
 # diagnostic.
 
 # ---- data simulators --------------------------------------------------------
@@ -90,11 +97,105 @@ cluster_vcov <- function(result) {
   attr(result$estimates, "ipw_vcov")
 }
 
+# The result the same call gives with the small-sample correction switched off,
+# which is the uncorrected cluster sandwich referred to the standard normal.
+# There is no argument for this; the hook the correction is read from is
+# replaced for the duration of the call.
+uncorrected <- function(code) {
+  with_mocked_bindings(code, ipw_cluster_correction = function() "none")
+}
+
+# The CR1 multiplier over G clusters formed from n units with p parameters.
+cr1_factor <- function(n_clusters, n, p) {
+  n_clusters / (n_clusters - 1) * (n - 1) / (n - p)
+}
+
+# The parameters each standard error method's correction counts: the whole
+# stacked system under M-estimation, the outcome model's coefficients under the
+# robust diagnostic, and those together with the propensity score model's
+# under linearization.
+cluster_n_params <- function(method, ps_mod, outcome_mod, plain) {
+  switch(
+    method,
+    mestimation = length(plain$fit@theta),
+    robust = length(stats::coef(outcome_mod)),
+    linearization = length(stats::coef(outcome_mod)) +
+      length(stats::coef(ps_mod))
+  )
+}
+
+# The stacked system of a binary exposure, ATE weights, and a weighted linear
+# outcome model on the exposure alone, written out by hand and summed within
+# clusters, in the parameter order `ipw()` stacks it: the propensity score
+# coefficients, the outcome coefficients, the two counterfactual means, and
+# their difference. deli applies CR1 to it by default.
+hand_cluster_fit <- function(dat, ps_mod, outcome_mod, cluster, ...) {
+  X_ps <- stats::model.matrix(ps_mod)
+  X_out <- stats::model.matrix(outcome_mod)
+  k <- ncol(X_ps)
+  z <- dat$z
+  yc <- dat$yc
+  n <- nrow(dat)
+
+  psi_unit <- function(theta) {
+    alpha <- theta[seq_len(k)]
+    beta <- theta[k + 1:2]
+    p <- plogis(drop(X_ps %*% alpha))
+    w <- z / p + (1 - z) / (1 - p)
+    rbind(
+      deli::ee_regression(alpha, X = X_ps, y = z, model = "logistic"),
+      deli::ee_regression(
+        beta,
+        X = X_out,
+        y = yc,
+        model = "linear",
+        weights = w
+      ),
+      rep(beta[[1]] - theta[[k + 3]], n),
+      rep(beta[[1]] + beta[[2]] - theta[[k + 4]], n),
+      rep(theta[[k + 4]] - theta[[k + 3]] - theta[[k + 5]], n)
+    )
+  }
+  psi <- function(theta) deli::aggregate_efuncs(psi_unit(theta), cluster)
+
+  beta_hat <- unname(stats::coef(outcome_mod))
+  init <- c(
+    unname(stats::coef(ps_mod)),
+    beta_hat,
+    beta_hat[[1]],
+    sum(beta_hat),
+    beta_hat[[2]]
+  )
+  deli::estimate(deli::MEstimator(stacked_equations = psi, init = init, ...))
+}
+
+# Run `code` with the solve in balanced coordinates either kept, as it is for a
+# well-conditioned system, or refused so that the system is solved directly,
+# and say which path the fit took.
+on_solve_path <- function(code, path = c("balanced", "direct")) {
+  path <- rlang::arg_match(path)
+  balanced <- ipw_solve_balanced
+  kept <- FALSE
+  result <- with_mocked_bindings(
+    code,
+    ipw_solve_balanced = function(psi, init) {
+      if (identical(path, "direct")) {
+        return(NULL)
+      }
+      out <- balanced(psi, init)
+      kept <<- !is.null(out)
+      out
+    }
+  )
+  list(result = result, balanced = kept)
+}
+
 # ---- the identity: one unit per cluster -------------------------------------
 
-test_that("one cluster per unit reproduces the unclustered fit on every method", {
+test_that("one cluster per unit is the HC1 rescaling of the unclustered fit", {
   dat <- sim_cluster()
   fits <- fit_cluster_binary(dat)
+  n <- nrow(dat)
 
   for (method in c("mestimation", "linearization", "robust")) {
     plain <- ipw(fits$ps_mod, fits$outcome_mod, se_method = method)
@@ -105,6 +206,40 @@ test_that("one cluster per unit reproduces the unclustered fit on every method",
       .cluster = id,
       se_method = method
     )
+    p <- cluster_n_params(method, fits$ps_mod, fits$outcome_mod, plain)
+
+    # With every unit its own cluster, G = n and CR1 is n / (n - p).
+    expect_equal(
+      by_unit$estimates$estimate,
+      plain$estimates$estimate,
+      tolerance = 1e-10
+    )
+    expect_equal(
+      cluster_vcov(by_unit),
+      cluster_vcov(plain) * n / (n - p),
+      tolerance = 1e-10
+    )
+    expect_equal(
+      by_unit$estimates$std.err,
+      plain$estimates$std.err * sqrt(n / (n - p)),
+      tolerance = 1e-10
+    )
+  }
+})
+
+test_that("one cluster per unit reproduces the unclustered fit with no correction", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    plain <- ipw(fits$ps_mod, fits$outcome_mod, se_method = method)
+    by_unit <- uncorrected(ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = dat,
+      .cluster = id,
+      se_method = method
+    ))
 
     expect_equal(by_unit$estimates, plain$estimates, tolerance = 1e-10)
     expect_equal(cluster_vcov(by_unit), cluster_vcov(plain), tolerance = 1e-10)
@@ -114,17 +249,51 @@ test_that("one cluster per unit reproduces the unclustered fit on every method",
 test_that("one cluster per unit reproduces the unclustered fit for a gaussian outcome", {
   dat <- sim_cluster()
   fits <- fit_cluster_binary(dat, "gaussian")
+  n <- nrow(dat)
 
   for (method in c("mestimation", "linearization", "robust")) {
     plain <- ipw(fits$ps_mod, fits$outcome_mod, se_method = method)
-    by_unit <- ipw(
+    by_unit <- uncorrected(ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .cluster = dat$id,
+      se_method = method
+    ))
+    corrected <- ipw(
       fits$ps_mod,
       fits$outcome_mod,
       .cluster = dat$id,
       se_method = method
     )
+    p <- cluster_n_params(method, fits$ps_mod, fits$outcome_mod, plain)
 
     expect_equal(by_unit$estimates, plain$estimates, tolerance = 1e-10)
+    expect_equal(
+      corrected$estimates$std.err,
+      plain$estimates$std.err * sqrt(n / (n - p)),
+      tolerance = 1e-10
+    )
+  }
+})
+
+test_that("an unclustered fit takes no correction and keeps the normal reference", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    plain <- ipw(fits$ps_mod, fits$outcome_mod, se_method = method)
+    est <- plain$estimates
+    z_val <- stats::qnorm(0.975)
+
+    expect_false(inherits(plain, "ipw_clustered"))
+    expect_identical(
+      est$p.value,
+      2 * stats::pnorm(abs(est$z), lower.tail = FALSE)
+    )
+    expect_identical(est$ci.lower, est$estimate - z_val * est$std.err)
+    if (identical(method, "mestimation")) {
+      expect_null(plain$fit@applied_correction)
+    }
   }
 })
 
@@ -183,59 +352,85 @@ test_that("the solved system is the unclustered one apart from its meat", {
 
 # ---- the M-estimation oracle: a stack written by hand ------------------------
 
-test_that("a hand-built aggregated deli stack reproduces the clustered vcov", {
+test_that("a hand-built aggregated deli stack reproduces the clustered vcov on both solve paths", {
   dat <- sim_cluster()
   fits <- fit_cluster_binary(dat, "gaussian")
+  hand <- hand_cluster_fit(dat, fits$ps_mod, fits$outcome_mod, dat$cl)
+  hand_none <- hand_cluster_fit(
+    dat,
+    fits$ps_mod,
+    fits$outcome_mod,
+    dat$cl,
+    finite_correction = "none"
+  )
 
-  X_ps <- stats::model.matrix(fits$ps_mod)
-  X_out <- stats::model.matrix(fits$outcome_mod)
-  z <- dat$z
-  yc <- dat$yc
-  n <- nrow(dat)
+  # The oracle is deli's own default for an aggregated stack: CR1 over the
+  # seven parameters of the system.
+  expect_identical(hand@applied_correction, "CR1")
+  expect_equal(
+    hand@variance,
+    hand_none@variance * cr1_factor(40, nrow(dat), 7),
+    tolerance = 1e-10
+  )
 
-  psi_unit <- function(theta) {
-    alpha <- theta[1:2]
-    beta <- theta[3:4]
-    p <- plogis(drop(X_ps %*% alpha))
-    w <- z / p + (1 - z) / (1 - p)
-    rbind(
-      deli::ee_regression(alpha, X = X_ps, y = z, model = "logistic"),
-      deli::ee_regression(
-        beta,
-        X = X_out,
-        y = yc,
-        model = "linear",
-        weights = w
-      ),
-      rep(beta[[1]] - theta[[5]], n),
-      rep(beta[[1]] + beta[[2]] - theta[[6]], n),
-      rep(theta[[6]] - theta[[5]] - theta[[7]], n)
+  for (path in c("balanced", "direct")) {
+    run <- on_solve_path(
+      ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl),
+      path
+    )
+    result <- run$result
+
+    # The balanced solve is the one a well-conditioned system keeps, and the
+    # direct one is reached here only by refusing it.
+    expect_identical(run$balanced, identical(path, "balanced"))
+    expect_identical(result$fit@applied_correction, "CR1")
+    expect_equal(
+      result$estimates$estimate,
+      unname(hand@theta[5:7]),
+      tolerance = 1e-8
+    )
+    expect_equal(
+      unname(cluster_vcov(result)),
+      unname(hand@variance[5:7, 5:7]),
+      tolerance = 1e-6
+    )
+    expect_equal(
+      unname(result$fit@variance),
+      unname(hand@variance),
+      tolerance = 1e-6
     )
   }
-  psi <- function(theta) deli::aggregate_efuncs(psi_unit(theta), dat$cl)
+})
 
-  beta_hat <- unname(stats::coef(fits$outcome_mod))
-  init <- c(
-    unname(stats::coef(fits$ps_mod)),
-    beta_hat,
-    beta_hat[[1]],
-    sum(beta_hat),
-    beta_hat[[2]]
-  )
-  hand <- deli::estimate(deli::MEstimator(stacked_equations = psi, init = init))
+test_that("a fixed-effect propensity model with more parameters than clusters matches the deli oracle", {
+  dat <- sim_cluster(seed = 4102, n_clusters = 15, size = 24)
+  ps_mod <- glm(z ~ x1 + factor(cl), data = dat, family = binomial())
+  wts <- wt_ate(ps_mod)
+  outcome_mod <- lm(yc ~ z, data = dat, weights = wts)
+  hand <- hand_cluster_fit(dat, ps_mod, outcome_mod, dat$cl)
 
-  result <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+  # Twenty-one parameters over fifteen clusters, which CR1 is defined for.
+  expect_length(hand@theta, 21L)
+  expect_identical(hand@applied_correction, "CR1")
 
-  expect_equal(
-    result$estimates$estimate,
-    unname(hand@theta[5:7]),
-    tolerance = 1e-8
-  )
-  expect_equal(
-    unname(cluster_vcov(result)),
-    unname(hand@variance[5:7, 5:7]),
-    tolerance = 1e-6
-  )
+  for (path in c("balanced", "direct")) {
+    result <- on_solve_path(
+      ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl),
+      path
+    )$result
+
+    expect_identical(result$fit@applied_correction, "CR1")
+    expect_equal(
+      result$estimates$estimate,
+      unname(hand@theta[19:21]),
+      tolerance = 1e-8
+    )
+    expect_equal(
+      unname(cluster_vcov(result)),
+      unname(hand@variance[19:21, 19:21]),
+      tolerance = 1e-6
+    )
+  }
 })
 
 # ---- the robust oracle: sandwich::vcovCL() -----------------------------------
@@ -257,8 +452,7 @@ test_that("the clustered robust diagnostic is vcovCL read through the delta meth
   vc <- unname(sandwich::vcovCL(
     fits$outcome_mod,
     cluster = dat$cl,
-    type = "HC0",
-    cadjust = FALSE
+    type = "HC1"
   ))
   mu0 <- plogis(b[[1]])
   mu1 <- plogis(b[[1]] + b[[2]])
@@ -293,8 +487,7 @@ test_that("the clustered robust diagnostic matches vcovCL for a gaussian outcome
   vc <- unname(sandwich::vcovCL(
     fits$outcome_mod,
     cluster = dat$cl,
-    type = "HC0",
-    cadjust = FALSE
+    type = "HC1"
   ))
   jacobian <- rbind(c(1, 0), c(1, 1), c(0, 1))
 
@@ -466,7 +659,9 @@ test_that(".cluster works with .by", {
 
   plain <- ipw(ps_mod, outcome_mod, .by = v)
   clustered <- ipw(ps_mod, outcome_mod, .data = dat, .by = v, .cluster = cl)
-  by_unit <- ipw(ps_mod, outcome_mod, .data = dat, .by = v, .cluster = id)
+  by_unit <- uncorrected(
+    ipw(ps_mod, outcome_mod, .data = dat, .by = v, .cluster = id)
+  )
 
   expect_identical(clustered$estimates$estimate, plain$estimates$estimate)
   expect_true(all(is.finite(clustered$estimates$std.err)))
@@ -495,7 +690,7 @@ test_that(".cluster works with a categorical exposure", {
 
   plain <- ipw(ps_mod, outcome_mod)
   clustered <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
-  by_unit <- ipw(ps_mod, outcome_mod, .cluster = dat$id)
+  by_unit <- uncorrected(ipw(ps_mod, outcome_mod, .cluster = dat$id))
 
   expect_equal(clustered$estimates$estimate, plain$estimates$estimate)
   expect_true(all(is.finite(clustered$estimates$std.err)))
@@ -515,7 +710,7 @@ test_that(".cluster works with a continuous exposure", {
 
   plain <- ipw(ps_mod, outcome_mod)
   clustered <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
-  by_unit <- ipw(ps_mod, outcome_mod, .cluster = dat$id)
+  by_unit <- uncorrected(ipw(ps_mod, outcome_mod, .cluster = dat$id))
 
   expect_identical(clustered$estimates$estimate, plain$estimates$estimate)
   expect_true(all(is.finite(clustered$estimates$std.err)))
@@ -545,7 +740,7 @@ test_that(".cluster works with joint_wt_models", {
 
   plain <- ipw(models, outcome_mod)
   clustered <- ipw(models, outcome_mod, .data = dat, .cluster = cl)
-  by_unit <- ipw(models, outcome_mod, .cluster = dat$id)
+  by_unit <- uncorrected(ipw(models, outcome_mod, .cluster = dat$id))
 
   expect_equal(clustered$estimates$estimate, plain$estimates$estimate)
   expect_true(all(is.finite(clustered$estimates$std.err)))
@@ -701,16 +896,26 @@ test_that("the clustered linearization covers the rows only the propensity model
   # The propensity score equations are read over every row that model was fit
   # to, the rows with no outcome among them, so the clusters are read over
   # those rows too, and a cluster of one row each reproduces the unclustered
-  # fit.
+  # fit without the correction and its HC1 rescaling with it, n being every
+  # row the propensity score model read.
+  n <- nrow(dat)
   expect_equal(
-    linearization(.cluster = id)$estimates,
+    uncorrected(linearization(.cluster = id))$estimates,
     plain$estimates,
+    tolerance = 1e-10
+  )
+  expect_equal(
+    linearization(.cluster = id)$estimates$std.err,
+    plain$estimates$std.err * sqrt(n / (n - 4)),
     tolerance = 1e-10
   )
 
   # The stacked system over the same rows, written by hand and summed within
   # clusters. A unit with no outcome enters the propensity score equations and
-  # nothing else. The linearization divides its meat by n - 1 rather than n.
+  # nothing else. The linearization divides its meat by n - 1 rather than n,
+  # and its CR1 counts the outcome model's two coefficients and the propensity
+  # score model's two, which here are as many as the hand-built system's four
+  # parameters, so deli's default CR1 is the same correction.
   observed <- !is.na(dat$yc)
   y <- ifelse(observed, dat$yc, 0)
   X <- cbind(1, dat$x1)
@@ -727,7 +932,7 @@ test_that("the clustered linearization covers the rows only the propensity model
     stacked_equations = psi,
     init = c(unname(stats::coef(ps_mod)), 1, 1)
   ))
-  n <- nrow(dat)
+  expect_identical(hand@applied_correction, "CR1")
   V <- hand@variance
   reference <- sqrt(n / (n - 1)) *
     sqrt(c(V[3, 3], V[4, 4], V[3, 3] + V[4, 4] - 2 * V[3, 4]))
@@ -743,4 +948,300 @@ test_that("the clustered linearization covers the rows only the propensity model
     clustered$estimates,
     tolerance = 1e-12
   )
+})
+
+# ---- the CR1 correction on every route --------------------------------------
+
+test_that("every route scales the uncorrected cluster sandwich by CR1", {
+  skip_if_not_installed("nnet")
+  dat <- sim_cluster()
+  n <- nrow(dat)
+  dat$v <- factor(dat$x1 > 0, labels = c("low", "high"))
+
+  ps_bin <- glm(z ~ x1 + v, data = dat, family = binomial())
+  out_by <- lm(yc ~ z * v, data = dat, weights = wt_ate(ps_bin))
+  ps_cat <- nnet::multinom(a_cat ~ x1, data = dat, trace = FALSE)
+  out_cat <- glm(
+    y_cat ~ a_cat,
+    data = dat,
+    family = quasibinomial(),
+    weights = wt_ate(
+      predict(ps_cat, type = "probs"),
+      dat$a_cat,
+      exposure_type = "categorical"
+    )
+  )
+  ps_dose <- lm(dose ~ x1, data = dat)
+  out_dose <- lm(y_dose ~ dose, data = dat, weights = wt_ate(ps_dose))
+  ps_a <- glm(z ~ x1, data = dat, family = binomial())
+  ps_e <- glm(e ~ x1 * z, data = dat, family = binomial())
+  out_joint <- lm(
+    y_joint ~ z * e,
+    data = dat,
+    weights = wt_joint(
+      wt_ate(ps_a),
+      wt_ate(ps_e),
+      exposure_type = c("binary", "binary")
+    )
+  )
+  models <- joint_wt_models(z = ps_a, e = ps_e)
+
+  calls <- list(
+    by = function() ipw(ps_bin, out_by, .data = dat, .by = v, .cluster = cl),
+    categorical = function() ipw(ps_cat, out_cat, .data = dat, .cluster = cl),
+    continuous = function() ipw(ps_dose, out_dose, .data = dat, .cluster = cl),
+    joint = function() ipw(models, out_joint, .data = dat, .cluster = cl)
+  )
+
+  for (route in names(calls)) {
+    corrected <- calls[[route]]()
+    plain <- uncorrected(calls[[route]]())
+    p <- length(corrected$fit@theta)
+
+    expect_identical(corrected$fit@applied_correction, "CR1")
+    expect_equal(
+      cluster_vcov(corrected),
+      cluster_vcov(plain) * cr1_factor(40, n, p),
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("the clustered linearization is its sample-covariance reading scaled by CR1", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  n <- nrow(dat)
+
+  clustered <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = cl,
+    se_method = "linearization"
+  )
+  plain <- uncorrected(ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = cl,
+    se_method = "linearization"
+  ))
+
+  # The correction counts the outcome model's coefficients and the propensity
+  # score model's, whose estimation this route accounts for.
+  p <- length(stats::coef(fits$outcome_mod)) + length(stats::coef(fits$ps_mod))
+  expect_equal(
+    cluster_vcov(clustered),
+    cluster_vcov(plain) * cr1_factor(40, n, p),
+    tolerance = 1e-12
+  )
+})
+
+# ---- inference on t(G - 1) --------------------------------------------------
+
+test_that("clustered intervals and p-values are referred to t on G - 1 degrees of freedom", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    for (level in c(0.95, 0.9)) {
+      result <- ipw(
+        fits$ps_mod,
+        fits$outcome_mod,
+        .data = dat,
+        .cluster = cl,
+        conf_level = level,
+        se_method = method
+      )
+      est <- result$estimates
+      t_val <- stats::qt(1 - (1 - level) / 2, df = 39)
+
+      expect_equal(est$ci.lower, est$estimate - t_val * est$std.err)
+      expect_equal(est$ci.upper, est$estimate + t_val * est$std.err)
+      expect_equal(est$p.value, 2 * stats::pt(-abs(est$z), df = 39))
+      expect_equal(est$conf.level, rep(level, nrow(est)))
+    }
+  }
+})
+
+test_that("the M-estimation reference matches the one deli reports for the stack", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat, "gaussian")
+  hand <- hand_cluster_fit(dat, fits$ps_mod, fits$outcome_mod, dat$cl)
+  result <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  expect_equal(
+    unname(as.matrix(result$estimates[c("ci.lower", "ci.upper")])),
+    unname(stats::confint(hand)[5:7, ]),
+    tolerance = 1e-6
+  )
+})
+
+test_that("t(G - 1) holds for .by, categorical, continuous, and joint results", {
+  skip_if_not_installed("nnet")
+  dat <- sim_cluster()
+  dat$v <- factor(dat$x1 > 0, labels = c("low", "high"))
+  ps_bin <- glm(z ~ x1 + v, data = dat, family = binomial())
+  out_by <- lm(yc ~ z * v, data = dat, weights = wt_ate(ps_bin))
+  ps_cat <- nnet::multinom(a_cat ~ x1, data = dat, trace = FALSE)
+  out_cat <- glm(
+    y_cat ~ a_cat,
+    data = dat,
+    family = quasibinomial(),
+    weights = wt_ate(
+      predict(ps_cat, type = "probs"),
+      dat$a_cat,
+      exposure_type = "categorical"
+    )
+  )
+  ps_dose <- lm(dose ~ x1, data = dat)
+  out_dose <- lm(y_dose ~ dose, data = dat, weights = wt_ate(ps_dose))
+  ps_a <- glm(z ~ x1, data = dat, family = binomial())
+  ps_e <- glm(e ~ x1 * z, data = dat, family = binomial())
+  out_joint <- lm(
+    y_joint ~ z * e,
+    data = dat,
+    weights = wt_joint(
+      wt_ate(ps_a),
+      wt_ate(ps_e),
+      exposure_type = c("binary", "binary")
+    )
+  )
+
+  results <- list(
+    ipw(ps_bin, out_by, .data = dat, .by = v, .cluster = cl),
+    ipw(ps_cat, out_cat, .data = dat, .cluster = cl),
+    ipw(ps_dose, out_dose, .data = dat, .cluster = cl),
+    ipw(
+      joint_wt_models(z = ps_a, e = ps_e),
+      out_joint,
+      .data = dat,
+      .cluster = cl
+    )
+  )
+
+  t_val <- stats::qt(0.975, df = 39)
+  for (result in results) {
+    est <- result$estimates
+    expect_equal(est$ci.lower, est$estimate - t_val * est$std.err)
+    expect_equal(est$p.value, 2 * stats::pt(-abs(est$z), df = 39))
+  }
+})
+
+test_that("tidy() and confint() rebuild clustered intervals on t(G - 1) at any level", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    result <- ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = dat,
+      .cluster = cl,
+      se_method = method
+    )
+    est <- result$estimates
+
+    for (level in c(0.95, 0.8)) {
+      t_val <- stats::qt(1 - (1 - level) / 2, df = 39)
+      lower <- est$estimate - t_val * est$std.err
+      upper <- est$estimate + t_val * est$std.err
+
+      tidied <- generics::tidy(result, conf.int = TRUE, conf.level = level)
+      expect_equal(tidied$conf.low, lower)
+      expect_equal(tidied$conf.high, upper)
+      expect_equal(tidied$p.value, est$p.value)
+
+      limits <- stats::confint(result, level = level)
+      expect_equal(unname(limits[, 1]), lower)
+      expect_equal(unname(limits[, 2]), upper)
+    }
+
+    # The ratios move to their natural scale after the interval is built.
+    tidied <- generics::tidy(
+      result,
+      conf.int = TRUE,
+      conf.level = 0.8,
+      exponentiate = TRUE
+    )
+    ratio <- est$effect == "log(rr)"
+    t_val <- stats::qt(0.9, df = 39)
+    expect_equal(
+      tidied$conf.low[ratio],
+      exp(est$estimate[ratio] - t_val * est$std.err[ratio])
+    )
+  }
+})
+
+# ---- the residual degrees of freedom ----------------------------------------
+
+test_that("a clustered result reports G - 1 residual degrees of freedom", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    plain <- ipw(fits$ps_mod, fits$outcome_mod, se_method = method)
+    clustered <- ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = dat,
+      .cluster = cl,
+      se_method = method
+    )
+
+    expect_s3_class(clustered, "ipw_clustered")
+    expect_s3_class(clustered, "ipw")
+    expect_identical(stats::df.residual(clustered), 39L)
+    expect_identical(generics::glance(clustered)$df.residual, 39L)
+
+    # The unclustered result reports what it always did.
+    expected <- if (identical(method, "mestimation")) {
+      as.integer(plain$fit@n_obs - length(plain$fit@theta))
+    } else {
+      NA_integer_
+    }
+    expect_identical(stats::df.residual(plain), expected)
+  }
+})
+
+test_that("a fixed-effect fit reports G - 1 rather than a negative count", {
+  dat <- sim_cluster(seed = 4102, n_clusters = 15, size = 24)
+  ps_mod <- glm(z ~ x1 + factor(cl), data = dat, family = binomial())
+  outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
+
+  result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+
+  # deli counts its clusters less its 21 parameters, which is negative.
+  expect_lt(stats::df.residual(result$fit), 0)
+  expect_identical(stats::df.residual(result), 14L)
+})
+
+test_that("pool_ipw() reads G - 1 as the complete-data degrees of freedom", {
+  skip_if_not_installed("mice")
+  skip_on_cran()
+  dat <- sim_cluster(seed = 4103, n_clusters = 15, size = 20)
+  withr::local_seed(4104)
+  dat$x1[sample(nrow(dat), 40)] <- NA
+  imp <- mice::mice(
+    dat[c("cl", "x1", "z", "yc")],
+    m = 3,
+    print = FALSE,
+    seed = 4105
+  )
+
+  for (fixed_effect in c(FALSE, TRUE)) {
+    fits <- lapply(seq_len(3), function(i) {
+      completed <- mice::complete(imp, i)
+      ps_formula <- if (fixed_effect) z ~ x1 + factor(cl) else z ~ x1
+      ps_mod <- glm(ps_formula, data = completed, family = binomial())
+      outcome_mod <- lm(yc ~ z, data = completed, weights = wt_ate(ps_mod))
+      ipw(ps_mod, outcome_mod, .data = completed, .cluster = cl)
+    })
+
+    pooled <- pool_ipw(fits)
+
+    expect_identical(as.numeric(pooled$dfcom), 14)
+    expect_true(all(is.finite(pooled$estimates$df)))
+    expect_true(all(pooled$estimates$df > 0))
+  }
 })
