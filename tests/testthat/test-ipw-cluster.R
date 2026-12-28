@@ -1837,15 +1837,21 @@ test_that("ATT and ATO weights from a fixed-effect model have clustered standard
 
 # A treatment assigned to whole clusters, drawn from the cluster means of a
 # covariate on the scale of an age, with the covariate and its cluster mean
-# both at hand.
-sim_cluster_treatment <- function(seed = 4111, n_clusters = 30, size = 20) {
+# both at hand. `center` moves the covariate away from zero.
+sim_cluster_treatment <- function(
+  seed = 4111,
+  n_clusters = 30,
+  size = 20,
+  center = 50
+) {
   withr::local_seed(seed)
   cl <- rep(seq_len(n_clusters), each = size)
   u <- rnorm(n_clusters)[cl]
-  age <- 50 + 10 * (0.5 * u + rnorm(length(cl)))
+  age <- center + 10 * (0.5 * u + rnorm(length(cl)))
   age_bar <- stats::ave(age, cl)
-  z <- rbinom(n_clusters, 1, plogis((age_bar[!duplicated(cl)] - 50) / 5))[cl]
-  y <- 1 + 0.6 * z + 0.05 * age + u + rnorm(length(cl))
+  first <- !duplicated(cl)
+  z <- rbinom(n_clusters, 1, plogis((age_bar[first] - center) / 5))[cl]
+  y <- 1 + 0.6 * z + 0.05 * (age - center) + u + rnorm(length(cl))
   data.frame(cl, age, age_bar, z, y)
 }
 
@@ -1896,6 +1902,67 @@ test_that("a clustered fit double precision cannot resolve keeps the precision e
   )
 })
 
+# The variance of the coefficient on a unit covariate beside its cluster mean,
+# under a cluster-level treatment, is zero, and the solve leaves it as rounding
+# of either sign. It is stored as zero, so that the propensity score model's
+# covariance reads as a covariance and nothing takes the square root of a
+# negative number.
+expect_settled_ps_vcov <- function(result, label = NULL) {
+  v <- diag(stats::vcov(result$wt_mod))
+  expect_false(anyNA(v), label = label)
+  expect_true(all(v >= 0), label = label)
+}
+
+test_that("a zero clustered variance is stored as zero on the binary route", {
+  for (seed in c(3, 26)) {
+    dat <- sim_cluster_treatment(seed)
+    ps_mod <- glm(z ~ age + age_bar, data = dat, family = binomial())
+    outcome_mod <- lm(y ~ z, data = dat, weights = wt_ate(ps_mod))
+
+    result <- expect_no_warning(
+      ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+    )
+    expect_settled_ps_vcov(result, label = paste("seed", seed))
+  }
+})
+
+test_that("a zero clustered variance is stored as zero on the categorical route", {
+  skip_if_not_installed("nnet")
+  for (seed in c(3, 6)) {
+    dat <- sim_cluster_treatment(seed, center = 1000)
+    withr::with_seed(seed + 100, {
+      m <- dat$age_bar[!duplicated(dat$cl)] - 1000
+      p <- cbind(1, exp(m / 8), exp(-m / 8))
+      arm <- apply(p, 1, function(pr) sample(c("a", "b", "c"), 1, prob = pr))
+    })
+    dat$arm <- factor(arm[dat$cl], levels = c("a", "b", "c"))
+    ps_mod <- nnet::multinom(arm ~ age + age_bar, data = dat, trace = FALSE)
+    outcome_mod <- lm(y ~ arm, data = dat, weights = wt_ate(ps_mod))
+
+    result <- expect_no_warning(
+      ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+    )
+    expect_settled_ps_vcov(result, label = paste("seed", seed))
+  }
+})
+
+test_that("a zero clustered variance is stored as zero on the continuous route", {
+  dat <- sim_cluster_treatment(12, center = 1000)
+  withr::with_seed(112, {
+    m <- dat$age_bar[!duplicated(dat$cl)] - 1000
+    dat$dose <- (0.02 * m + rnorm(length(m)))[dat$cl]
+  })
+  dat$y_dose <- 1 + 0.3 * dat$dose + 0.05 * (dat$age - 1000) + rnorm(nrow(dat))
+  dose_mod <- lm(dose ~ age + age_bar, data = dat)
+  wts <- wt_ate(dose_mod, exposure_type = "continuous")
+  outcome_mod <- lm(y_dose ~ dose, data = dat, weights = wts)
+
+  result <- expect_no_warning(
+    ipw(dose_mod, outcome_mod, .data = dat, .cluster = cl)
+  )
+  expect_settled_ps_vcov(result)
+})
+
 test_that("a refusal that points to a bootstrap says to resample whole clusters", {
   skip_if_not_installed("mgcv")
   dat <- sim_cluster()
@@ -1916,4 +1983,33 @@ test_that("a refusal that points to a bootstrap says to resample whole clusters"
     fixed = TRUE
   )
   expect_propensity_error(ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl))
+})
+
+test_that("the joint refusal that points to a bootstrap says to resample whole clusters", {
+  dat <- sim_cluster()
+  ps_z <- glm(z ~ x1, data = dat, family = binomial())
+  dose_mod <- lm(dose ~ z + x1, data = dat)
+  wts <- wt_joint(
+    wt_ate(ps_z),
+    wt_ate(
+      as.double(fitted(dose_mod)),
+      dat$dose,
+      exposure_type = "continuous",
+      .density = "kernel"
+    ),
+    exposure_type = c("binary", "continuous")
+  )
+  outcome_mod <- lm(yc ~ z * dose, data = dat, weights = wts)
+  models <- joint_wt_models(z = ps_z, dose = dose_mod)
+
+  err <- expect_error(
+    ipw(models, outcome_mod, .data = dat, .cluster = cl),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_match(
+    gsub("[[:space:]]+", " ", conditionMessage(err)),
+    "whole clusters",
+    fixed = TRUE
+  )
+  expect_propensity_error(ipw(models, outcome_mod, .data = dat, .cluster = cl))
 })
