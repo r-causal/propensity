@@ -175,7 +175,8 @@ hand_cluster_fit <- function(dat, ps_mod, outcome_mod, cluster, ...) {
 on_solve_path <- function(code, path = c("balanced", "direct")) {
   path <- rlang::arg_match(path)
   balanced <- ipw_solve_balanced
-  kept <- FALSE
+  seen <- new.env(parent = emptyenv())
+  seen$kept <- FALSE
   result <- with_mocked_bindings(
     code,
     ipw_solve_balanced = function(psi, init) {
@@ -183,11 +184,11 @@ on_solve_path <- function(code, path = c("balanced", "direct")) {
         return(NULL)
       }
       out <- balanced(psi, init)
-      kept <<- !is.null(out)
+      seen$kept <- !is.null(out)
       out
     }
   )
-  list(result = result, balanced = kept)
+  list(result = result, balanced = seen$kept)
 }
 
 # ---- the identity: one unit per cluster -------------------------------------
@@ -394,9 +395,12 @@ test_that("a hand-built aggregated deli stack reproduces the clustered vcov on b
       unname(hand@variance[5:7, 5:7]),
       tolerance = 1e-6
     )
+    # The propensity score and outcome blocks are stacked in the same order in
+    # both systems, while `ipw()` stacks the means in its own order and reports
+    # them in the order above.
     expect_equal(
-      unname(result$fit@variance),
-      unname(hand@variance),
+      unname(result$fit@variance[1:4, 1:4]),
+      unname(hand@variance[1:4, 1:4]),
       tolerance = 1e-6
     )
   }

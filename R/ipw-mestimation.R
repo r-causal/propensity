@@ -3472,6 +3472,8 @@ ipw_mestimation <- function(
   # from the cluster sums. The sums are taken inside the equations every solve
   # is handed, so the solve in balanced coordinates, which only rescales and
   # recombines the rows, reads the same clustered system as the direct one.
+  # deli applies the CR1 correction to the meat of the summed equations on
+  # either solve, so the variance the fit carries is already corrected.
   build_psi <- function() {
     ipw_cluster_psi(build_ipw_psi(spec, layout, call = call), spec$cluster)
   }
@@ -3507,7 +3509,6 @@ ipw_mestimation <- function(
   if (isTRUE(solved$imprecise)) {
     abort_ipw_imprecise(call = call)
   }
-  solved$fit <- ipw_cluster_scale_fit(solved$fit, spec$cluster, spec$n)
 
   estimates <- ipw_mestimation_estimates(
     spec,
@@ -3628,8 +3629,18 @@ ipw_solve_balanced <- function(psi, init) {
   R <- coordinates$R
   Tm <- coordinates$T
 
+  # The product keeps none of the attributes of the equations it rescales, and
+  # the one `deli::aggregate_efuncs()` leaves on clustered equations is what
+  # tells deli to apply the CR1 correction, so it is carried across. The meat
+  # deli builds here is then corrected exactly as the direct solve's is, by a
+  # scalar the change of coordinates passes through, and every variance read
+  # off this fit below, deli's own or one rebuilt from its meat with longer
+  # steps, is corrected once and alike.
   psi_phi <- function(phi) {
-    R %*% psi(base + drop(Tm %*% phi))
+    value <- psi(base + drop(Tm %*% phi))
+    out <- R %*% value
+    attr(out, "deli_n_units") <- attr(value, "deli_n_units", exact = TRUE)
+    out
   }
   phi_init <- stats::setNames(rep(0, p), names(init))
 
@@ -4315,7 +4326,8 @@ ipw_mestimation_estimates <- function(
     group = group,
     estimate = unname(co[idx]),
     std.err = unname(se[idx]),
-    conf_level = conf_level
+    conf_level = conf_level,
+    df = ipw_cluster_reference_df(spec$cluster)
   )
 
   # The covariance of the reported effects, taken from the same rows and columns
@@ -4330,11 +4342,12 @@ ipw_mestimation_estimates <- function(
   out
 }
 
-# The estimates table itself: the reported rows, the normal-approximation
-# interval around each of them, and the columns that name them, in the layout
-# every `ipw()` route returns. What differs between routes is where the estimate
-# and the standard error come from, so that is all a route supplies. The
-# interval is the normal approximation on every one of them, which is what
+# The estimates table itself: the reported rows, the Wald interval around each
+# of them, and the columns that name them, in the layout every `ipw()` route
+# returns. What differs between routes is where the estimate and the standard
+# error come from, so that is all a route supplies. The interval and the p-value
+# are read against the standard normal, or against t on `df` degrees of freedom
+# for a clustered result (see `ipw_cluster_reference_df()`), which is what
 # `tidy()` and `pool_ipw()` read.
 ipw_estimates_frame <- function(
   effect,
@@ -4342,10 +4355,11 @@ ipw_estimates_frame <- function(
   group,
   estimate,
   std.err,
-  conf_level
+  conf_level,
+  df = NULL
 ) {
   z <- estimate / std.err
-  z_val <- stats::qnorm(1 - (1 - conf_level) / 2)
+  z_val <- ipw_critical_value(conf_level, df)
 
   out <- data.frame(
     effect = effect,
@@ -4355,7 +4369,7 @@ ipw_estimates_frame <- function(
     ci.lower = estimate - z_val * std.err,
     ci.upper = estimate + z_val * std.err,
     conf.level = conf_level,
-    p.value = 2 * stats::pnorm(abs(z), lower.tail = FALSE)
+    p.value = ipw_p_value(z, df)
   )
 
   # The columns that name a row lead the table, in the order a label pastes

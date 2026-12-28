@@ -20,7 +20,7 @@ Depends:
 Imports:
     causalgenerics (>= 0.2.0),
     cli,
-    deli (>= 0.1.0),
+    deli (>= 0.1.0.9000),
     generics,
     lifecycle,
     rlang,

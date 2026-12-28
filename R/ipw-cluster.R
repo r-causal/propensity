@@ -5,10 +5,17 @@
 # estimating equations, and so the point estimates, are the ones the
 # unclustered fit solves, and only the meat changes.
 #
-# Everything here is unexported and splits three ways: resolving `.cluster`
+# Every clustered variance takes the CR1 small-sample correction,
+# G / (G - 1) * (n - 1) / (n - p) over G clusters formed from n units with p
+# parameters, the convention of `sandwich::vcovCL(type = "HC1")` and Stata's
+# `regress`, and its intervals and p-values are referred to t on G - 1 degrees
+# of freedom.
+#
+# Most of what is here is unexported and splits four ways: resolving `.cluster`
 # into one cluster per unit the fits kept, the two places the clusters enter a
-# variance (the stacked estimating equations and the influence functions), and
-# the record the result keeps of how many clusters there were.
+# variance (the stacked estimating equations and the influence functions), the
+# reference distribution the inference is read against, and the record the
+# result keeps of how many clusters there were.
 
 # Whether a captured `.cluster` names nothing, which is the default. Every path
 # behaves exactly as it did before `.cluster` existed when it holds.
@@ -74,7 +81,11 @@ ipw_resolve_cluster <- function(
     )
   }
 
-  list(id = id, n_clusters = n_clusters)
+  list(
+    id = id,
+    n_clusters = n_clusters,
+    correction = ipw_cluster_correction()
+  )
 }
 
 # The values a `.cluster` request evaluates to. A bare name is a column of
@@ -211,18 +222,27 @@ check_ipw_cluster_missing <- function(values, call = rlang::caller_env()) {
 
 # ---- the clusters in a variance ---------------------------------------------
 
-# The multiplier a clustered variance is scaled by, and the one place a
-# small-sample correction for having few clusters would be written, such as the
-# CR1 factor G / (G - 1) * (n - 1) / (n - p) over G clusters, n units, and p
-# parameters. None is applied, so it is 1 for every fit.
-#
-# deli's own `finite_correction = "HC1"` is never asked for in its place. deli
-# reads its n as the number of columns it is handed, which is the number of
-# clusters once the contributions are aggregated, and it refuses a system with
-# more parameters than that, which a fixed effect per cluster in the propensity
-# score model routinely produces.
-ipw_cluster_vcov_factor <- function(n_clusters, n, p) {
-  1
+# The small-sample correction every clustered variance takes: `"CR1"`, or
+# `"none"` for the uncorrected cluster sandwich referred to the standard normal.
+# Nothing a caller passes reaches it; it is a function rather than a constant so
+# that the uncorrected reading, which with one unit per cluster is the
+# unclustered fit exactly, can be reached in testing.
+ipw_cluster_correction <- function() {
+  "CR1"
+}
+
+# The multiplier the influence-function routes scale a clustered variance by:
+# the CR1 factor G / (G - 1) * (n - 1) / (n - p) over G clusters formed from n
+# units with p parameters, or 1 where the correction is switched off. The
+# M-estimation route takes the same factor from deli, which applies it to the
+# meat of any aggregated stack; see `ipw_cluster_psi()`.
+ipw_cluster_vcov_factor <- function(cluster, n, p) {
+  if (!identical(cluster$correction, "CR1")) {
+    return(1)
+  }
+
+  g <- cluster$n_clusters
+  g / (g - 1) * (n - 1) / (n - p)
 }
 
 # The stacked estimating equations with each cluster's columns summed into one.
@@ -230,32 +250,26 @@ ipw_cluster_vcov_factor <- function(n_clusters, n, p) {
 # sums within them is the sum over the units, and so is the bread, which is the
 # derivative of those same summed equations. Only the meat, the outer product
 # of the columns, is formed from the cluster sums.
+#
+# `deli::aggregate_efuncs()` marks its return with the number of units it
+# summed, and deli applies CR1 to the meat of any return that carries the mark,
+# counting every parameter of the stacked system. With the correction switched
+# off the mark is dropped, and deli reads the return as it would any other.
 ipw_cluster_psi <- function(psi, cluster) {
   if (is.null(cluster)) {
     return(psi)
   }
 
   id <- cluster$id
-  function(theta) deli::aggregate_efuncs(psi(theta), id)
-}
-
-# Apply the clustered variance's multiplier to a solved M-estimator, so the
-# standard errors and every block of the sandwich read the same scaling. An
-# unclustered fit, and a clustered one whose multiplier is 1, are returned as
-# they were solved.
-ipw_cluster_scale_fit <- function(fit, cluster, n) {
-  if (is.null(cluster)) {
-    return(fit)
+  if (identical(cluster$correction, "CR1")) {
+    return(function(theta) deli::aggregate_efuncs(psi(theta), id))
   }
 
-  factor <- ipw_cluster_vcov_factor(cluster$n_clusters, n, length(fit@theta))
-  if (identical(factor, 1)) {
-    return(fit)
+  function(theta) {
+    out <- deli::aggregate_efuncs(psi(theta), id)
+    attr(out, "deli_n_units") <- NULL
+    out
   }
-
-  fit@variance <- fit@variance * factor
-  fit@asymptotic_variance <- fit@asymptotic_variance * factor
-  fit
 }
 
 # The clusters as the influence-function routes read them, carrying the
@@ -266,13 +280,15 @@ ipw_cluster_influence <- function(cluster, n, p) {
     return(NULL)
   }
 
-  cluster$factor <- ipw_cluster_vcov_factor(cluster$n_clusters, n, p)
+  cluster$factor <- ipw_cluster_vcov_factor(cluster, n, p)
   cluster
 }
 
 # The covariance of a set of influence functions summed within clusters, read
-# the way the unclustered route reads them so that a cluster of one unit each
-# reproduces it exactly. The robust diagnostic's meat is the plain sum of
+# the way the unclustered route reads them and then scaled by the CR1 factor
+# the cluster record carries, so that a cluster of one unit each reproduces the
+# unclustered reading exactly before the correction and its HC1 rescaling,
+# n / (n - p), after it. The robust diagnostic's meat is the plain sum of
 # squares over n^2, and the linearization's is the sample covariance over n,
 # which is the sum of squares of the centered values over n (n - 1). The
 # clustered forms sum the same values, centered on the linearization route,
@@ -289,15 +305,175 @@ influence_cluster_covariance <- function(influence, n, exact, cluster) {
   crossprod(sums) / denominator * cluster$factor
 }
 
+# ---- the reference distribution ---------------------------------------------
+
+# The degrees of freedom of the t distribution a clustered result's intervals
+# and p-values are referred to, G - 1, which is the reference deli gives a CR1
+# fit and the one Stata's `regress` uses with clusters. `NULL` for a result
+# referred to the standard normal: an unclustered one, or a clustered one whose
+# correction is switched off.
+ipw_cluster_reference_df <- function(cluster) {
+  if (is.null(cluster) || !identical(cluster$correction, "CR1")) {
+    return(NULL)
+  }
+
+  as.integer(cluster$n_clusters - 1L)
+}
+
+# The two-sided critical value at `conf_level`, from the standard normal or,
+# with `df`, from t on `df` degrees of freedom.
+ipw_critical_value <- function(conf_level, df = NULL) {
+  if (is.null(df)) {
+    return(stats::qnorm(1 - (1 - conf_level) / 2))
+  }
+
+  stats::qt(1 - (1 - conf_level) / 2, df = df)
+}
+
+# The two-sided p-value of a test statistic, read against the same reference.
+ipw_p_value <- function(statistic, df = NULL) {
+  if (is.null(df)) {
+    return(2 * stats::pnorm(abs(statistic), lower.tail = FALSE))
+  }
+
+  2 * stats::pt(abs(statistic), df = df, lower.tail = FALSE)
+}
+
 # ---- the record -------------------------------------------------------------
 
 # The number of clusters a clustered result was estimated over, kept on the
-# result so that `glance()` can report it beside the number of observations.
-# An unclustered result carries no such entry.
+# result so that `glance()` can report it beside the number of observations. A
+# result whose inference is referred to t(G - 1) also gains the class
+# `ipw_clustered`, whose methods report G - 1 residual degrees of freedom and
+# rebuild an interval at another level on the same reference. An unclustered
+# result carries neither.
 ipw_record_clusters <- function(result, cluster) {
-  if (!is.null(cluster)) {
-    result$n_clusters <- as.integer(cluster$n_clusters)
+  if (is.null(cluster)) {
+    return(result)
+  }
+
+  result$n_clusters <- as.integer(cluster$n_clusters)
+  if (!is.null(ipw_cluster_reference_df(cluster))) {
+    class(result) <- c("ipw_clustered", class(result))
   }
 
   result
+}
+
+# The result with its stored intervals rebuilt at `level` on t(G - 1), so that
+# the surfaces that rebuild an interval at a level other than the stored one,
+# which read the standard normal, find one stored at the level asked for. A
+# level that is not one is left for those surfaces to refuse in their own
+# words, and a result already stored at the level is returned as it is.
+ipw_cluster_restamp <- function(x, level) {
+  valid <- is.numeric(level) &&
+    length(level) == 1L &&
+    !is.na(level) &&
+    level > 0 &&
+    level < 1
+  if (!valid || is.null(x$n_clusters)) {
+    return(x)
+  }
+
+  estimates <- x$estimates
+  if (isTRUE(all(estimates[["conf.level"]] == level))) {
+    return(x)
+  }
+
+  half_width <- ipw_critical_value(level, x$n_clusters - 1L) *
+    estimates$std.err
+  estimates$ci.lower <- estimates$estimate - half_width
+  estimates$ci.upper <- estimates$estimate + half_width
+  estimates$conf.level <- level
+  x$estimates <- estimates
+  x
+}
+
+# ---- methods ----------------------------------------------------------------
+
+#' Methods for a clustered inverse probability weighted result
+#'
+#' A result of [ipw()] estimated with `.cluster` takes the CR1 small-sample
+#' correction and refers its confidence intervals and p-values to the
+#' t distribution with \eqn{G - 1} degrees of freedom, where G is the number of
+#' clusters; see **Clustered data** in [ipw()]. Such a result carries the class
+#' `ipw_clustered` ahead of `ipw`, and these methods keep the surfaces that
+#' report on it on that reference. Everything else about the result is what any
+#' [ipw()] result reports.
+#'
+#' `df.residual()` reports \eqn{G - 1}, the degrees of freedom the intervals
+#' and p-values are referred to, rather than the number of observations less
+#' the number of parameters. Under M-estimation the stacked estimating
+#' functions are summed into one column per cluster, so that count would be
+#' the number of clusters less the number of parameters, which a propensity
+#' score model with a fixed effect per cluster makes negative. [pool_ipw()] and
+#' [mice::pool()] read this count as the complete-data degrees of freedom.
+#'
+#' `confint()` and `as.data.frame()`, and through it [`tidy()`][tidy.ipw()],
+#' build an interval at a level other than the one the result was fit at on
+#' the same t distribution as the stored one. The conditional reading, which
+#' reports the outcome model's coefficients, is built by causalgenerics and
+#' refers its intervals and p-values to the standard normal.
+#'
+#' @param object,x An `ipw` result estimated with `.cluster`.
+#' @param parm,level Passed to the next method. `level` is the confidence level
+#'   of the interval.
+#' @param row.names,optional Passed to the next method.
+#' @param ... Passed to the next method. A `conf.level` among them is read for
+#'   the level of the interval.
+#'
+#' @return `df.residual()` returns the number of clusters less one, as an
+#'   integer. `confint()` and `as.data.frame()` return what they return for any
+#'   [ipw()] result.
+#'
+#' @examples
+#' set.seed(4)
+#' n_clusters <- 30
+#' cl <- rep(seq_len(n_clusters), each = 10)
+#' u <- rnorm(n_clusters)[cl]
+#' x1 <- rnorm(300) + 0.5 * u
+#' z <- rbinom(300, 1, plogis(0.4 * x1 + 0.5 * u))
+#' y <- rbinom(300, 1, plogis(-0.3 + 0.7 * z + 0.4 * x1 + u))
+#' dat <- data.frame(cl, x1, z, y)
+#'
+#' ps_mod <- glm(z ~ x1, data = dat, family = binomial())
+#' wts <- wt_ate(ps_mod)
+#' outcome_mod <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts)
+#' result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+#'
+#' df.residual(result)
+#' confint(result, level = 0.9)
+#'
+#' @seealso [ipw()] for the estimator and **Clustered data** there for the
+#'   correction and the reference distribution.
+#'
+#' @exportS3Method stats::df.residual ipw_clustered
+df.residual.ipw_clustered <- function(object, ...) {
+  as.integer(object$n_clusters - 1L)
+}
+
+#' @rdname df.residual.ipw_clustered
+#' @exportS3Method stats::confint ipw_clustered
+confint.ipw_clustered <- function(object, parm, level = 0.95, ...) {
+  object <- ipw_cluster_restamp(object, level)
+  NextMethod()
+}
+
+#' @rdname df.residual.ipw_clustered
+#' @export
+as.data.frame.ipw_clustered <- function(
+  x,
+  row.names = NULL,
+  optional = FALSE,
+  ...
+) {
+  # The level is read where the next method reads it, which defaults to 0.95.
+  # Only the stored intervals are rebuilt; the next method validates the level
+  # and builds the table from them.
+  level <- list(...)[["conf.level"]]
+  if (is.null(level)) {
+    level <- 0.95
+  }
+  x <- ipw_cluster_restamp(x, level)
+  NextMethod()
 }

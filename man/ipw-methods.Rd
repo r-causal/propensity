@@ -230,9 +230,15 @@ own model frame otherwise, so a cluster variable neither model reads needs
 \code{.data} or the vector form. A vector may have one value per observation the
 models were fit to, or one per row of the data the outcome model was given,
 in which case the rows the model dropped for missing values are dropped
-from it too. The cluster must have no missing values on the observations
-the models were fit to and must name at least two clusters. Every standard
-error method supports it; see \strong{Clustered data}.}
+from it too. Under \code{se_method = "linearization"} with \code{.data} supplied,
+where the propensity score model kept rows the outcome model dropped, the
+observations are every row the propensity score model was fit to, so a
+vector must match that model's rows rather than the outcome model's. The
+cluster must have no missing values on the observations the models were
+fit to and must name at least two clusters. Every standard error method
+supports it, and every one applies the CR1 small-sample correction and
+refers its intervals and p-values to the t distribution with one fewer
+degree of freedom than there are clusters; see \strong{Clustered data}.}
 
 \item{estimand}{A character string specifying the causal estimand: one of
 \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. The available
@@ -1637,18 +1643,49 @@ move. Under \code{se_method = "mestimation"} the stacked estimating functions ar
 summed within clusters, which covers every exposure type, \code{.by}, and the
 joint treatment routes; under \code{"linearization"} and \code{"robust"} the influence
 functions are, and the robust diagnostic is then the delta-method reading of
-\code{sandwich::vcovCL(outcome_mod, type = "HC0", cadjust = FALSE)}. A result
-estimated with \code{.cluster} records the number of clusters as \code{n_clusters},
-which \code{\link[=glance.ipw]{glance()}} reports.
+\code{sandwich::vcovCL(outcome_mod, type = "HC1")}. A result estimated with
+\code{.cluster} records the number of clusters as \code{n_clusters}, which
+\code{\link[=glance.ipw]{glance()}} reports.
 
-No small-sample correction is applied. The sandwich is consistent as the
-number of clusters grows, and with few clusters, say fewer than 30 to 50, its
-standard errors are biased downward and the intervals built from them are too
-narrow. A propensity score model with a fixed effect per cluster is
-supported, including one with more coefficients than there are clusters.
-The clusters change how the variance is estimated and nothing else: the
-weights, the propensity score model, and the outcome model are the ones
-supplied.
+Every clustered variance takes the CR1 small-sample correction. With G
+clusters formed from n observations and p parameters, the sandwich is
+multiplied by \eqn{G / (G - 1) \times (n - 1) / (n - p)}, the convention of
+\code{sandwich::vcovCL(type = "HC1")} and of the \code{regress} command in Stata, and
+the confidence intervals and p-values are referred to the t distribution with
+\eqn{G - 1} degrees of freedom rather than to the standard normal. The \code{z}
+column still holds the estimate over its standard error. What p counts
+depends on the method. Under M-estimation it is every parameter of the
+stacked system: the propensity score model's coefficients, the outcome
+model's, the counterfactual means, and the effects, which is the correction
+deli applies to estimating functions summed with
+\code{\link[deli:aggregate_efuncs]{deli::aggregate_efuncs()}}. Under \code{"robust"} it is the outcome model's
+coefficients, which makes the diagnostic \code{vcovCL()} itself. Under
+\code{"linearization"} it is the outcome model's coefficients and the propensity
+score model's, the correction applied to the route's own reading of the
+influence functions as their sample covariance, so that n is the number of
+rows the influence functions span: every row the propensity score model was
+fit to where the route reads the propensity score equations over rows the
+outcome model dropped. With one observation per cluster the correction is
+\eqn{n / (n - p)}, the HC1 rescaling of the variance computed without
+\code{.cluster}. The correction is defined whenever there are at least two
+clusters and more observations than parameters, so a propensity score model
+with a fixed effect per cluster is supported, including one with more
+coefficients than there are clusters.
+
+The correction and the t reference make the intervals wider than the
+uncorrected sandwich would, but the sandwich is still consistent only as the
+number of clusters grows. With few clusters, say fewer than 30 to 50, the
+standard errors remain biased downward and the intervals are still too
+narrow, the more so the fewer and the more unequal in size the clusters
+are. A clustered result reports \eqn{G - 1} from \code{\link[stats:df.residual]{stats::df.residual()}},
+which \code{\link[=pool_ipw]{pool_ipw()}} and \code{mice::pool()} read as the complete-data degrees of
+freedom, and \code{\link[=tidy.ipw]{tidy()}} and \code{\link[stats:confint]{stats::confint()}} build an interval
+at another level on the same t distribution; see
+\code{\link[=df.residual.ipw_clustered]{df.residual()}}. The conditional reading of
+the outcome model's coefficients refers its intervals and p-values to the
+standard normal. The clusters change how the variance is estimated and
+nothing else: the weights, the propensity score model, and the outcome model
+are the ones supplied.
 }
 }
 
@@ -1702,9 +1739,10 @@ the subgroup is named \code{component}. That table is sorted by \code{term}, the
 rather than kept in the order the result reports its rows, so a grouped table
 lists every subgroup's mean of one level before the next level's. A result
 that records no complete-data degrees of freedom of its own, a fit under
-\code{se_method = "linearization"} or \code{se_method = "robust"} among them, leaves
-the pooled degrees of freedom missing unless \code{dfcom} is passed explicitly, as
-in \code{mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))}.
+\code{se_method = "linearization"} or \code{se_method = "robust"} without \code{.cluster}
+among them, leaves the pooled degrees of freedom missing unless \code{dfcom} is
+passed explicitly, as in
+\code{mice::pool(fits, dfcom = df.residual(fits$analyses[[1]]$outcome_mod))}.
 Every result of that kind has to be told, where \code{\link[=pool_ipw]{pool_ipw()}} reads the
 outcome models for all of them unasked. That remedy is what the package's
 requirement of mice 3.18.0 or later is for: mice 3.17.0 introduced a

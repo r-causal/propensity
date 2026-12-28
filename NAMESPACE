@@ -20,6 +20,7 @@ S3method(Summary,ps_trim)
 S3method(Summary,ps_trunc)
 S3method(anyDuplicated,ps_trim)
 S3method(anyDuplicated,ps_trunc)
+S3method(as.data.frame,ipw_clustered)
 S3method(as.data.frame,ipw_diagnostic_se)
 S3method(as.data.frame,ps_trim_matrix)
 S3method(as.data.frame,ps_trunc_matrix)
@@ -142,6 +143,8 @@ S3method(rep,ps_trim)
 S3method(rep,ps_trunc)
 S3method(sort,ps_trim)
 S3method(sort,ps_trunc)
+S3method(stats::confint,ipw_clustered)
+S3method(stats::df.residual,ipw_clustered)
 S3method(summary,ps_trim)
 S3method(summary,ps_trunc)
 S3method(tibble::as_tibble,ps_trim_matrix)
@@ -408,7 +411,6 @@ importFrom(stats,
   model.weights,
   na.omit,
   plogis,
-  pnorm,
   predict,
   qlogis,
   qnorm,

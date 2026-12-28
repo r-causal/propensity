@@ -21,7 +21,9 @@ M-estimation. Reported by \code{\link[stats:nobs]{stats::nobs()}}.}
 \item{\code{df.residual}}{The residual degrees of freedom of the stacked
 estimating equations, \code{nobs} less the number of parameters the system
 solves for. \code{NA} under linearization, which records no parameter count.
-Reported by \code{\link[stats:df.residual]{stats::df.residual()}}.}
+A result estimated with \code{.cluster} reports the number of clusters less
+one under every method, the degrees of freedom its intervals are
+referred to. Reported by \code{\link[stats:df.residual]{stats::df.residual()}}.}
 \item{\code{n_clusters}}{The number of clusters the standard errors were summed
 over. Present only for a result estimated with \code{.cluster}; see
 \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.}
