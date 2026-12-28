@@ -101,7 +101,7 @@
       Error in `aipw()`:
       ! `aipw()` does not know how to handle `wt_mod` of class <ps_trim/vctrs_vctr/double>.
       i `wt_mod` must be a fitted propensity score model: a binomial <glm> of a binary exposure.
-      i Propensity scores, including those from `ps_trim()` and `ps_refit()`, are not a model. To estimate on a trimmed sample, fit both models to the rows the trimming keeps.
+      i Propensity scores, including those from `ps_trim()`, `ps_refit()`, and `ps_trunc()`, are not a model. To estimate on a trimmed sample, fit both models to the rows the trimming keeps.
 
 # aipw() refuses a propensity score model fit with case weights
 

@@ -3611,6 +3611,7 @@ ipw_mestimation_solve <- function(
     solved$fit,
     layout,
     conf_level,
+    unresolved = solved$unresolved,
     call = call
   )
 
@@ -3631,7 +3632,8 @@ ipw_mestimation_solve <- function(
     estimates = estimates,
     fit = solved$fit,
     ps_vcov = ipw_component_vcov(vc, layout, "ps"),
-    outcome_vcov = ipw_component_vcov(vc, layout, "out")
+    outcome_vcov = ipw_component_vcov(vc, layout, "out"),
+    unsettled = if (is.null(solved$unsettled)) integer() else solved$unsettled
   )
 }
 
@@ -3747,6 +3749,8 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
     fit,
     Tm,
     theta = base + drop(Tm %*% fit@theta),
+    base = base,
+    inverse = coordinates$T_inv,
     resolve = resolve
   )
   if (is.null(resolved)) {
@@ -3782,6 +3786,8 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   fit@asymptotic_variance <- asymptotic_variance
   fit@variance <- asymptotic_variance / fit@n_obs
   solved$fit <- fit
+  solved$unresolved <- resolved$unresolved
+  solved$unsettled <- resolved$unsettled
   solved
 }
 
@@ -3815,30 +3821,41 @@ ipw_summed_derivative <- function(psi, theta, j, step) {
 # taken at the initial values with the step deli takes, as
 # `ipw_summed_jacobian()` takes them.
 #
-# A parameter near zero whose equations add it to values far larger, such as
-# the weighted residual mean of the att's focal arm, which is zero at the root,
-# beside outcomes near 1e9, moves those values by less than their last place
-# at that step, and its column comes back as zeros. The derivatives would then
-# read as singular, and the system would be solved directly, as one whose
-# equations leave a direction undetermined. Such a column is taken again with
-# steps ten times as long, then a hundred, and so on up to a hundred million,
-# until two neighbouring steps give columns that agree to within `tolerance` of
-# their largest entry, and the longer of the two, which carries less rounding,
-# is used. The coordinates need only be near the ones the derivatives define,
-# since the estimates and their variance are read back through them exactly,
-# so a percent is ample. A column that no step resolves stays as it was.
+# Every parameter of these stacks has an equation of its own that moves with
+# it, so a derivative of that equation in its own parameter that comes back as
+# zero is one the step did not resolve. A parameter near zero whose equation
+# adds it to values far larger, such as the weighted residual mean of the
+# att's focal arm, which is zero at the root, beside residuals near 1e9, moves
+# those values by less than their last place at deli's step, which is set by
+# the parameter's own size. The derivatives would then read as singular, and
+# the system would be solved directly, as one whose equations leave a
+# direction undetermined. Such a column is taken again with the step deli
+# would take for a parameter of the size of its equation's terms, and then
+# with steps ten times as long, a hundred, and so on up to a hundred million
+# times that, until two neighbouring steps give columns that agree to within
+# `tolerance` of their largest entry and resolve the equation's own entry, and
+# the longer of the two, which carries less rounding, is used. The coordinates
+# need only be near the ones the derivatives define, since the estimates and
+# their variance are read back through them exactly, so a percent is ample. A
+# column that no step resolves stays as it was.
 ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
   theta <- unname(theta)
   step <- pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
   jacobian <- ipw_summed_jacobian(psi, theta, step)
-  resolved <- function(column) {
-    all(is.finite(column)) && any(column != 0)
+  unresolved <- which(diag(jacobian) == 0)
+  if (length(unresolved) == 0) {
+    return(jacobian)
   }
 
-  for (j in which(colSums(abs(jacobian)) == 0)) {
+  terms <- apply(abs(psi(theta)), 1, max)
+  for (j in unresolved) {
+    start <- max(step[[j]], 1e4 * .Machine$double.eps * terms[[j]])
+    resolved <- function(column) {
+      all(is.finite(column)) && column[[j]] != 0
+    }
     previous <- NULL
-    for (stretch in 10^(1:8)) {
-      column <- ipw_summed_derivative(psi, theta, j, stretch * step[[j]])
+    for (stretch in 10^(0:8)) {
+      column <- ipw_summed_derivative(psi, theta, j, stretch * start)
       if (
         !is.null(previous) &&
           resolved(previous) &&
@@ -3860,7 +3877,7 @@ ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
 #
 # deli differentiates with steps near `1e-9`, which resolve equations whose
 # parameters sit near the scale of their spread. Data far from zero beside its
-# spread, a covariate near `1e5` that varies by 1 or an outcome near `1e7`,
+# spread, a covariate near `1e5` that varies by 1 or an outcome near `1e8`,
 # leaves differences that short partly made of rounding, and the variance built
 # from them can be off in its leading digits with nothing in it to say so. The
 # variance is therefore rebuilt with steps ten times as long, then a hundred,
@@ -3873,6 +3890,16 @@ ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
 # no step resolves the equations in double precision, and the fit is reported
 # as such rather than with standard errors that look like any others.
 #
+# Agreement alone is not enough where rounding drops a whole contribution to
+# the differences, since it then drops the same contribution at the next step
+# too, and the two agree on a wrong value. An outcome shifted by 2e8 does that
+# at deli's step and ten times it. Each step is therefore read over the moves
+# it meant to make rather than the rounded ones it made, and the ladder starts
+# at the first step whose reading that leaves within `dropped` of the
+# differences themselves (see `at_step()` below). The steps it starts from are
+# tried by half decades, so that a fit whose rounding and curvature leave
+# little room between them is not refused for want of a rung.
+#
 # Half a percent is what the pair has to agree to, not what the standard errors
 # are left at. Where the pair agrees less closely than `precision`, as it does
 # for an outcome in units of 1e9, whose parameters deli steps by only ten
@@ -3884,20 +3911,27 @@ ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
 # whose first pair agrees to `precision` costs nothing more.
 #
 # `resolve` holds the positions of the parameters whose standard errors are
-# compared. `NULL` compares every one of them, and refuses a step at which any
-# variance is negative. A caller that names the parameters it reports has only
-# those compared, for a stack whose other parameters can have a variance no
-# step resolves, and a variance among them that is negative within rounding of
-# zero is read as zero: it belongs to a reported row with no spread, which is
-# rounding of either sign at any step and is left to the degenerate report as
-# a collapsed standard error is.
+# compared. `NULL` compares every one of them. A compared variance that is
+# negative within rounding of zero is read as zero: it belongs to a parameter
+# with no spread, which is rounding of either sign at any step and is left to
+# the degenerate report as a collapsed standard error is. A step at which any
+# compared variance is negative beyond that is refused. A caller that names the
+# parameters it reports has only those compared, for a stack whose other
+# parameters can have a variance no step resolves. The other parameters are
+# compared at the pair the ladder settles on without refusing the fit, and the
+# positions of those that disagree come back as `unsettled`. The compared
+# standard errors too small beside the parameters to be held to the tolerance
+# come back as `unresolved`.
 ipw_solve_variance <- function(
   psi_phi,
   fit,
   Tm,
   theta,
+  base,
+  inverse,
   tolerance = 5e-3,
   precision = 1e-6,
+  dropped = 1e-2,
   resolve = NULL
 ) {
   named <- !is.null(resolve)
@@ -3919,11 +3953,7 @@ ipw_solve_variance <- function(
     if (is.null(v) || !all(is.finite(v))) {
       return(NULL)
     }
-    v <- diag(Tm %*% v %*% t(Tm))[resolve]
-    if (named) {
-      floor <- 1e3 * .Machine$double.eps * max(scale, sqrt(max(0, v)))
-      v[v < 0 & -v <= floor^2] <- 0
-    }
+    v <- ipw_settle_variance(diag(Tm %*% v %*% t(Tm))[resolve], scale)
     if (any(v < 0)) {
       return(NULL)
     }
@@ -3933,31 +3963,100 @@ ipw_solve_variance <- function(
   # is rounding at any step, and is left to the degenerate report rather than
   # read as a disagreement.
   scale <- max(abs(theta))
+  floor_at <- function(a, b) {
+    1e3 * .Machine$double.eps * max(scale, a, b)
+  }
   gap <- function(a, b) {
     if (is.null(a) || is.null(b)) {
       return(Inf)
     }
-    floor <- 1e3 * .Machine$double.eps * max(scale, a, b)
-    reported <- pmax(a, b) > floor
+    reported <- pmax(a, b) > floor_at(a, b)
     if (!any(reported)) {
       return(0)
     }
     max(abs(a - b)[reported] / pmax(a, b)[reported])
   }
+  # The derivatives and variance at a step, read over the moves the step
+  # meant to make. `psi_phi()` evaluates the equations at `base + Tm %*% phi`,
+  # so a step of `h` along coordinate `j` moves the parameters by the
+  # difference of two rounded points rather than by `2 h Tm[, j]`. A parameter
+  # near 2e8 holds nothing finer than about 3e-8, and a step that moves it by
+  # less is dropped from it entirely, identically at neighbouring steps, so
+  # that both read the equations as if it had not moved. The moves made are
+  # known exactly, `Tm %*% taken` in the coordinates, and to first order the
+  # derivatives along the moves meant are those along the moves made times
+  # `solve(taken)`. That reading is the one used, and `drift` is how far it
+  # moves each standard error from the one the differences gave.
+  #
+  # Rounding inside the equations, where a step moves values far larger than
+  # the change it makes in them, has the same origin and about the same size,
+  # and nothing outside the equations can measure or undo it. A step counts
+  # only where the drift of every compared standard error is at most
+  # `dropped`, so that rounding is a perturbation of the differences rather
+  # than a share of them, which neighbouring steps can agree on.
   at_step <- function(stretch) {
-    if (stretch == 1) {
-      v <- fit@asymptotic_variance
-      return(list(bread = fit@bread, asymptotic_variance = v, se = se(v)))
+    raw <- if (stretch == 1) {
+      fit@bread
+    } else {
+      -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) / fit@n_obs
     }
-    bread <- -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) /
-      fit@n_obs
-    v <- sandwich(bread)
-    list(bread = bread, asymptotic_variance = v, se = se(v))
+    shortfall <- vapply(
+      seq_along(phi),
+      function(j) {
+        h <- stretch * own_step[[j]]
+        upper <- phi
+        upper[[j]] <- upper[[j]] + h
+        lower <- phi
+        lower[[j]] <- lower[[j]] - h
+        made <- (base + drop(Tm %*% upper)) - (base + drop(Tm %*% lower))
+        (made - 2 * h * Tm[, j]) / (2 * h)
+      },
+      numeric(length(phi))
+    )
+    taken <- diag(length(phi)) + inverse %*% shortfall
+    bread <- tryCatch(raw %*% solve(taken), error = function(e) NULL)
+    v <- if (is.null(bread)) NULL else sandwich(bread)
+    out <- list(
+      bread = bread,
+      asymptotic_variance = v,
+      se = se(v),
+      counts = FALSE
+    )
+    if (is.null(out$se)) {
+      return(out)
+    }
+    out$all <- diag(Tm %*% v %*% t(Tm))
+    differences <- sandwich(raw)
+    if (is.null(differences) || !all(is.finite(differences))) {
+      return(out)
+    }
+
+    spread <- function(v) sqrt(pmax(diag(Tm %*% v %*% t(Tm)), 0))
+    out$drift <- abs(spread(v) - spread(differences)) /
+      pmax(spread(v), spread(differences))
+    out$drift[!is.finite(out$drift)] <- 0
+    out$counts <- gap(out$se, se(differences)) <= dropped
+    out
   }
 
-  stretches <- 10^(0:8)
-  previous <- at_step(1)
-  for (k in seq_along(stretches)[-1]) {
+  # The ladder starts at the first step that counts, tried by half decades
+  # so that a fit whose rounding and curvature leave little room between them
+  # is not refused for want of a rung, and climbs from there by decades.
+  for (start in 10^seq(0, 7.5, by = 0.5)) {
+    previous <- at_step(start)
+    if (previous$counts) {
+      break
+    }
+  }
+  if (!previous$counts) {
+    return(NULL)
+  }
+  stretches <- start * 10^(0:8)
+  stretches <- stretches[stretches <= 1e8 * (1 + 1e-8)]
+  k <- 1L
+  agreement <- Inf
+  while (k < length(stretches)) {
+    k <- k + 1L
     current <- at_step(stretches[[k]])
     agreement <- gap(previous$se, current$se)
     if (agreement <= tolerance) {
@@ -3968,6 +4067,7 @@ ipw_solve_variance <- function(
   if (agreement > tolerance) {
     return(NULL)
   }
+  partner <- previous
 
   # The pair agrees to within the tolerance, and rounding can still be most
   # of what is left. Longer steps are tried while the agreement is short of
@@ -3980,11 +4080,53 @@ ipw_solve_variance <- function(
     if (closer >= agreement) {
       break
     }
+    partner <- current
     current <- candidate
     agreement <- closer
   }
 
-  current[c("bread", "asymptotic_variance")]
+  # A compared standard error below the floor is not held to the tolerance,
+  # so nothing says it was resolved. It is reported only where the degenerate
+  # report names it (see `ipw_mestimation_estimates()`).
+  out <- current[c("bread", "asymptotic_variance")]
+  below <- pmax(partner$se, current$se) <= floor_at(partner$se, current$se)
+  out$unresolved <- resolve[below]
+
+  # The parameters that were not compared are compared now, at the pair the
+  # ladder settled on, but cannot refuse the fit: the variance of each one
+  # that is negative, not finite, differs between the two steps by more than
+  # the tolerance, or drifts by more than `dropped` at either is one no step
+  # resolved.
+  out$unsettled <- integer()
+  if (named) {
+    others <- setdiff(seq_along(theta), resolve)
+    a <- ipw_settle_variance(partner$all[others], scale)
+    b <- ipw_settle_variance(current$all[others], scale)
+    broken <- !is.finite(a) | !is.finite(b) | a < 0 | b < 0
+    a <- sqrt(pmax(a, 0))
+    b <- sqrt(pmax(b, 0))
+    larger <- pmax(a, b)
+    floor <- 1e3 * .Machine$double.eps * pmax(scale, larger)
+    differ <- larger > floor & abs(a - b) > tolerance * larger
+    drift <- function(at) {
+      if (is.null(at$drift)) rep(0, length(others)) else at$drift[others]
+    }
+    drifted <- pmax(drift(partner), drift(current)) > dropped
+    out$unsettled <- others[broken | differ | (larger > floor & drifted)]
+  }
+  out
+}
+
+# A variance that is negative by no more than the rounding of the values beside
+# it, the largest of `scale` and the standard errors of `v`, is read as zero.
+# It belongs to a parameter with no spread, which is rounding of either sign at
+# any step, and its standard error is left to the degenerate report as a
+# collapsed one is.
+ipw_settle_variance <- function(v, scale) {
+  finite <- v[is.finite(v)]
+  floor <- 1e3 * .Machine$double.eps * max(scale, sqrt(max(0, finite)))
+  v[is.finite(v) & v < 0 & -v <= floor^2] <- 0
+  v
 }
 
 # The coordinates `ipw_solve_balanced()` solves in. Rows and columns are balanced
@@ -4272,10 +4414,10 @@ warn_ipw_unsolved <- function(estimates, call = rlang::caller_env()) {
       is one cause: the outcome model has no finite fit within it. Check the \\
       outcome within each level of the exposure, and both designs for columns \\
       that duplicate one another.",
-      i = "A covariate or outcome far from zero beside its spread is another: \\
-      double precision cannot then resolve the equations near their root. \\
-      Center or rescale such a covariate, and center such an outcome, before \\
-      fitting both models.",
+      i = "A covariate or outcome far from zero beside its spread, or an \\
+      outcome measured in very large units, is another: double precision \\
+      cannot then resolve the equations near their root. Center or rescale \\
+      such a covariate or outcome before fitting both models.",
       i = "The estimates are reported as the solver returned them."
     ),
     warning_class = "propensity_ipw_solver_warning",
@@ -4350,8 +4492,9 @@ abort_ipw_imprecise <- function(call = rlang::caller_env()) {
       from them is not determined.",
       i = "A variable whose values sit far from zero beside their spread is \\
       the usual cause, such as a covariate near a million that varies by a few \\
-      units, or an outcome or an offset shifted far from zero.",
-      i = "Center or rescale such a covariate, and center such an outcome or \\
+      units, or an outcome or an offset shifted far from zero. An outcome \\
+      measured in very large units can do the same.",
+      i = "Center or rescale such a covariate or outcome, and center such an \\
       offset, before fitting both models, or check for extreme outcome values. \\
       The weights are unchanged, and the equations become ones double \\
       precision can resolve."
@@ -4480,6 +4623,7 @@ ipw_mestimation_estimates <- function(
   fit,
   layout,
   conf_level,
+  unresolved = integer(),
   call = rlang::caller_env()
 ) {
   co <- stats::coef(fit)
@@ -4523,13 +4667,20 @@ ipw_mestimation_estimates <- function(
     contrast = contrast,
     group = group,
     estimate = unname(co[idx]),
-    # Only the reported rows' variances are read. A parameter the table does
-    # not report can be fixed by the others, such as the residual mean of an
-    # arm whose outcome model fits it exactly, and its variance is then zero up
-    # to a rounding error of either sign.
-    std.err = unname(sqrt(diag(vc)[idx])),
+    std.err = ipw_reported_se(diag(vc)[idx], co),
     conf_level = conf_level
   )
+
+  # A standard error the solve could not resolve between steps is reported
+  # only where the degenerate report names it, as one too small beside the
+  # estimates to mean anything. Anywhere else it would read as an ordinary
+  # standard error.
+  unchecked <- idx %in%
+    unresolved &
+    !ipw_degenerate_se(out$estimate, out$std.err)
+  if (any(unchecked)) {
+    abort_ipw_imprecise(call = call)
+  }
 
   # The covariance of the reported effects, taken from the same rows and columns
   # of the sandwich the standard errors came from. The effect measures are
@@ -4541,6 +4692,22 @@ ipw_mestimation_estimates <- function(
   attr(out, "ipw_vcov") <- ipw_vcov_block(vc, idx, ipw_effect_labels(out))
 
   out
+}
+
+# The standard errors of the reported rows, from their variances. Only the
+# reported rows' variances are read. A parameter the table does not report can
+# be fixed by the others, such as the residual mean of an arm whose outcome
+# model fits it exactly, and its variance is then zero up to a rounding error of
+# either sign. A reported row with no spread, such as the counterfactual mean
+# of an arm whose outcome never varies, carries the same rounding, which is read
+# as zero so that the degenerate report names the row. A variance negative by
+# more than that is not a standard error at all and is reported as missing.
+ipw_reported_se <- function(v, theta) {
+  v <- unname(ipw_settle_variance(v, max(abs(theta))))
+  se <- rep(NA_real_, length(v))
+  readable <- !is.na(v) & v >= 0
+  se[readable] <- sqrt(v[readable])
+  se
 }
 
 # The estimates table itself: the reported rows, the normal-approximation

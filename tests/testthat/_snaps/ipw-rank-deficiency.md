@@ -33,7 +33,7 @@
       x No standard error in the table is reliable, since every one of them is read from the same variance.
       i At least one direction in the parameter space leaves the equations unchanged, so the sandwich variance along it is not identified.
       i An exposure level in which every outcome is an event, or none is, is one cause: the outcome model has no finite fit within it. Check the outcome within each level of the exposure, and both designs for columns that duplicate one another.
-      i A covariate or outcome far from zero beside its spread is another: double precision cannot then resolve the equations near their root. Center or rescale such a covariate, and center such an outcome, before fitting both models.
+      i A covariate or outcome far from zero beside its spread, or an outcome measured in very large units, is another: double precision cannot then resolve the equations near their root. Center or rescale such a covariate or outcome before fitting both models.
       i The estimates are reported as the solver returned them.
     Output
       Inverse Probability Weight Estimator

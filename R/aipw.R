@@ -165,6 +165,12 @@
 #' [ps_refit()] returns. The variance then treats the retained sample as
 #' given and does not account for the trimming rule itself.
 #'
+#' Truncated scores from [ps_trunc()] are refused too, with class
+#' `propensity_method_error`, for the same reason: they are scores rather than
+#' a model. Truncation also changes the scores without changing the model, so
+#' the propensity score equations `aipw()` stacks would no longer describe the
+#' weights.
+#'
 #' # Multiple imputation
 #'
 #' With missing data, fit both models once per imputed dataset and pool the
@@ -227,9 +233,9 @@
 #' `propensity_aipw_rows_mismatch_error`. The usual cause is a missing outcome:
 #' the outcome model drops that row, and the propensity score model keeps it.
 #' Models that read a variable they share as two types, such as a number in one
-#' and a factor in the other, error with the same class. A covariate recoded in
-#' one fit in a way that keeps its rows apart, such as one centered or
-#' relabeled, is read as the same covariate, as in [ipw()]. A propensity score
+#' and a factor in the other, error with the same class. A covariate recoded one
+#' to one in one fit, such as one centered or relabeled, is read as the same
+#' covariate, as in [ipw()]. A propensity score
 #' model fit with an offset errors with class `propensity_ipw_offset_error`. An
 #' outcome model whose data can no longer be reached errors with class
 #' `propensity_ipw_data_error`. A `.data` whose rows are not the ones the models
@@ -394,9 +400,9 @@ aipw.default <- function(
       {.cls {class(wt_mod)}}.",
       i = "{.arg wt_mod} must be a fitted propensity score model: a binomial \\
       {.cls glm} of a binary exposure.",
-      i = "Propensity scores, including those from {.fun ps_trim} and \\
-      {.fun ps_refit}, are not a model. To estimate on a trimmed sample, fit \\
-      both models to the rows the trimming keeps."
+      i = "Propensity scores, including those from {.fun ps_trim}, \\
+      {.fun ps_refit}, and {.fun ps_trunc}, are not a model. To estimate on a \\
+      trimmed sample, fit both models to the rows the trimming keeps."
     ),
     error_class = "propensity_method_error"
   )
@@ -1092,8 +1098,8 @@ aipw_psi_binary <- function(spec, layout, call = rlang::caller_env()) {
       arms$w0 * (y - m0 - th_delta[[2]])
     )
     mu_rows <- rbind(
-      rep(th_nu[[1]] + th_delta[[1]] - th_mu[[1]], n),
-      rep(th_nu[[2]] + th_delta[[2]] - th_mu[[2]], n)
+      rep((th_nu[[1]] - th_mu[[1]]) + th_delta[[1]], n),
+      rep((th_nu[[2]] - th_mu[[2]]) + th_delta[[2]], n)
     )
 
     con_rows <- ipw_contrast_rows(
@@ -1168,6 +1174,8 @@ aipw_mestimation <- function(
     call = call
   )
 
+  fit <- aipw_settle_components(fit, layout, call = call)
+
   # Announced only once the solve has returned, so that a fit the solve goes
   # on to refuse is not first described as one with a few rows missing.
   if (!all(defined)) {
@@ -1200,6 +1208,99 @@ aipw_bound_tolerance <- function(n) {
 }
 
 # Report the ratio contrasts an augmented risk outside (0, 1) leaves undefined.
+# The covariances of the two models, read off the joint sandwich. The solve
+# resolves the standard errors of the estimates table, and compares the others
+# at the steps it settled on without letting them refuse the fit (see
+# `ipw_solve_variance()`). A coefficient whose variance no step resolved, or
+# that came back negative or not finite, has its row and column of its model's
+# covariance reported as missing rather than as a number nothing supports. A
+# coefficient whose standard error collapsed, as that of an arm the outcome
+# model separates does, is kept as computed. Both are named in one warning.
+aipw_settle_components <- function(fit, layout, call = rlang::caller_env()) {
+  theta <- stats::coef(fit$fit)
+  scale <- max(abs(theta[is.finite(theta)]))
+  models <- c(ps = "wt_mod", out = "outcome_mod")
+  slots <- c(ps = "ps_vcov", out = "outcome_vcov")
+  missing <- list()
+  collapsed <- list()
+
+  for (block in names(models)) {
+    idx <- layout$idx[[block]]
+    vc <- fit[[slots[[block]]]]
+    v <- ipw_settle_variance(diag(vc), scale)
+    unresolved <- idx %in% fit$unsettled | !is.finite(v) | v < 0
+    diag(vc)[!unresolved] <- v[!unresolved]
+    vc[unresolved, ] <- NA_real_
+    vc[, unresolved] <- NA_real_
+    fit[[slots[[block]]]] <- vc
+
+    se <- sqrt(pmax(v, 0))
+    se[unresolved] <- NA_real_
+    gone <- ipw_degenerate_se(unname(theta[idx]), se)
+    missing[[models[[block]]]] <- rownames(vc)[unresolved]
+    collapsed[[models[[block]]]] <- rownames(vc)[gone]
+  }
+
+  warn_aipw_component_se(missing, collapsed, call = call)
+  fit
+}
+
+# Report the coefficients `aipw_settle_components()` found, model by model.
+warn_aipw_component_se <- function(
+  missing,
+  collapsed,
+  call = rlang::caller_env()
+) {
+  lines <- character()
+  for (model in names(missing)) {
+    gone <- missing[[model]]
+    if (length(gone) > 0) {
+      lines <- c(
+        lines,
+        x = cli::format_inline(
+          "{.arg {model}}: the variance of {.val {gone}} can't be computed \\
+          reliably, so {cli::qty(gone)}{?its/their} row{?s} and column{?s} \\
+          of {.code vcov()}, and of the conditional reading, are reported as \\
+          missing."
+        )
+      )
+    }
+    small <- collapsed[[model]]
+    if (length(small) > 0) {
+      lines <- c(
+        lines,
+        x = cli::format_inline(
+          "{.arg {model}}: the standard error{?s} of {.val {small}} \\
+          {?is/are} zero, or so small beside the model's coefficients that \\
+          the test statistic{?s} and the interval{?s} built from {?it/them} \\
+          carry no information."
+        )
+      )
+    }
+  }
+  if (length(lines) == 0) {
+    return(invisible(FALSE))
+  }
+  # The lines are formatted already, and are passed on as text.
+  lines <- gsub("}", "}}", gsub("{", "{{", lines, fixed = TRUE), fixed = TRUE)
+
+  warn(
+    c(
+      "Some coefficients of the fitted models have no reliable standard error.",
+      lines,
+      i = "The standard errors in the estimates table are checked separately, \\
+      and this does not affect them.",
+      i = "The usual causes are a coefficient driven toward infinity, as the \\
+      outcome model's is for an exposure group whose outcome never varies, \\
+      and a covariate or an outcome far from zero beside its spread."
+    ),
+    warning_class = "propensity_aipw_component_se_warning",
+    call = call
+  )
+
+  invisible(TRUE)
+}
+
 # `mu` holds the two augmented means, exposed first. A risk within `tolerance`
 # of 0 or 1 is on that bound, and its cause is then the outcomes, not the
 # augmentation.

@@ -8,7 +8,8 @@
   itself. It is doubly robust for the `"ate"`, `"att"`, and `"atu"`. For the
   `"ato"`, `"atm"`, and `"entropy"`, it is consistent for the estimand when
   the propensity score model is correctly specified and, when only the outcome
-  model is, for the population the fitted propensity score model defines.
+  model is, for the effect in the population the fitted propensity score model
+  defines.
   * It estimates the `"ate"`, `"att"`, `"atu"`, `"ato"`, `"atm"`, and
     `"entropy"`, the last three as the augmented balancing-weight estimators of
     Mao, Li, and Greene (2019), and the `"att"` and `"atu"` in their sample
@@ -18,9 +19,16 @@
   * Its standard errors come from the stacked estimating equations of both
     models, solved by M-estimation with deli.
   * It refuses models fit to different rows, or to the same rows in another
-    order, and reads the rows of the two fits as `ipw()` does. A data frame
-    read back from a text file holds the same rows as the original, derived
-    columns such as `poly()`, `splines::ns()`, and `log()` terms included.
+    order, on the same terms as `ipw()`. It accepts a model fit to a data frame
+    read back from a text file, including `poly()`, `splines::ns()`, and
+    `log()` terms.
+  * A coefficient of either model whose variance cannot be computed reliably,
+    as with a covariate far from zero beside its spread, is reported as
+    missing in `vcov()` and in the conditional reading. A coefficient whose
+    standard error collapses, as the outcome model's exposure coefficient does
+    when the outcome never varies within an exposure group, is reported as
+    computed. Both are named in a warning of class
+    `propensity_aipw_component_se_warning`.
   * A log risk ratio or log odds ratio that an augmented risk outside (0, 1)
     leaves undefined is reported as missing, with a warning of class
     `propensity_aipw_contrast_warning`, and the other effects are reported as
@@ -37,6 +45,19 @@
   level, from which the augmented means can be rebuilt.
 
 ## Minor improvements and fixes
+
+* `ipw()` with `se_method = "mestimation"` now follows an outcome on a large
+  scale or shifted far from zero. An outcome in units of 1e9, or one shifted
+  by 2e8, previously gave standard errors wrong in their leading digits, some
+  with a warning of class `propensity_ipw_solver_warning` and some with no
+  warning at all. The numerical derivatives behind the sandwich are now taken
+  with steps long enough to resolve every parameter, and a step is used only
+  where the rounding of the parameters it moves changes no standard error by
+  more than a percent. A fit that no step resolves is refused with an error of
+  class `propensity_ipw_precision_error`. A standard error too small beside the
+  largest parameter of the fit to check against a second step is reported
+  only where the warning of class `propensity_ipw_degenerate_se_warning` names
+  it, and the fit is refused otherwise.
 
 * `augment()` on an `ipw()` or `aipw()` result now refuses a `data` frame
   whose outcome column differs from the outcome the model was fit to. Such a

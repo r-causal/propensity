@@ -236,6 +236,12 @@ keep the rows it retains, and fit both models to those rows, as the examples
 show. The propensity score model fit to the retained rows gives the scores
 \code{\link[=ps_refit]{ps_refit()}} returns. The variance then treats the retained sample as
 given and does not account for the trimming rule itself.
+
+Truncated scores from \code{\link[=ps_trunc]{ps_trunc()}} are refused too, with class
+\code{propensity_method_error}, for the same reason: they are scores rather than
+a model. Truncation also changes the scores without changing the model, so
+the propensity score equations \code{aipw()} stacks would no longer describe the
+weights.
 }
 
 \section{Multiple imputation}{
@@ -263,9 +269,9 @@ as different samples or the same rows in a different order, error with class
 \code{propensity_aipw_rows_mismatch_error}. The usual cause is a missing outcome:
 the outcome model drops that row, and the propensity score model keeps it.
 Models that read a variable they share as two types, such as a number in one
-and a factor in the other, error with the same class. A covariate recoded in
-one fit in a way that keeps its rows apart, such as one centered or
-relabeled, is read as the same covariate, as in \code{\link[=ipw]{ipw()}}. A propensity score
+and a factor in the other, error with the same class. A covariate recoded one
+to one in one fit, such as one centered or relabeled, is read as the same
+covariate, as in \code{\link[=ipw]{ipw()}}. A propensity score
 model fit with an offset errors with class \code{propensity_ipw_offset_error}. An
 outcome model whose data can no longer be reached errors with class
 \code{propensity_ipw_data_error}. A \code{.data} whose rows are not the ones the models
