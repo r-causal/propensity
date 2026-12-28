@@ -73,8 +73,9 @@ indicator for interval k is coded 1 (or \code{TRUE}, or the second level of a
 two-level factor, as in \code{\link[=wt_cens]{wt_cens()}}) for a unit censored in interval k and 0
 for a unit that remained uncensored through it. A unit censored in an
 earlier interval is not at risk in interval k, and its indicator for
-interval k must be \code{NA}. Covariates that change over time are stored as one
-column per interval, such as \code{l1}, \code{l2}, and \code{l3}.
+interval k is not read: it can be \code{NA}, or 1 when the indicators carry the
+censoring forward, but not 0. Covariates that change over time are stored as
+one column per interval, such as \code{l1}, \code{l2}, and \code{l3}.
 }
 
 \section{Risk sets}{
@@ -85,7 +86,10 @@ fit to exactly the units at risk in its interval: a model of the indicator
 for interval 2 fit to every unit is the most common mistake, and is refused.
 Fitting \code{glm(c2 ~ ..., data = .data)} with \code{c2} missing after censoring
 gives the right units, since the fit drops the rows whose response is
-missing.
+missing. With indicators that carry the censoring forward, fit each model to
+a subset, such as \code{subset = c1 == 0}. A censoring model must also leave out
+the rows the treatment model dropped, such as a unit missing a covariate the
+treatment model reads, since that unit is at risk in no interval.
 }
 
 \section{What is checked}{
@@ -94,11 +98,15 @@ missing.
 model is a binomial \code{\link[stats:glm]{stats::glm()}} or \code{lme4::glmer()} with a logit,
 probit, or complementary log-log link.
 \item The treatment model was fit to the rows of \code{.data} that are complete over
-the columns it reads.
+the columns it reads, in the order \code{.data} holds them: its response must
+be the one \code{.data} holds for those rows, and its predictions rebuilt from
+them must reproduce its fitted values. A binomial \code{\link[stats:glm]{stats::glm()}} with a
+two-column response is refused, since it counts successes and failures
+rather than modeling a binary treatment.
 \item Each censoring model's response is an indicator column of \code{.data}, coded
-as described above, with a value for every unit at risk and \code{NA} for every
-unit censored in an earlier interval. A value there, whether 0 or 1, is
-refused, since the risk sets assume that a censored unit stays censored.
+as described above, with a value for every unit at risk. A 0 for a unit
+censored in an earlier interval is refused, since the risk sets assume
+that a censored unit stays censored.
 \item Each censoring model was fit to its risk set. The number of rows in its
 model frame must equal the number of units at risk, and its predictions
 rebuilt from those rows of \code{.data} must reproduce its fitted values, so
@@ -106,12 +114,14 @@ the rows have to be in the order of \code{.data} as well.
 \item With \code{.sampling_weights}, every model was fit with case weights
 proportional to the sampling weights over its rows. A model fit without
 case weights is refused unless the sampling weights are constant over its
-rows. The sampling weights must be finite, not negative, and not all zero.
-A unit with sampling weight 0 is allowed.
+rows. Over the rows the treatment model was fit to, the sampling weights
+must be finite and not negative, and they must not all be zero over the
+rows of any one model. A unit with sampling weight 0 is allowed. The
+sampling weights of the other rows of \code{.data} are not read.
 }
 
-Each refusal raises an error of class \code{propensity_wt_models_error}, along
-with a class naming the problem: \code{propensity_wt_models_data_error},
+Each refusal is an error of class \code{propensity_wt_models_error}, along with
+a class naming the problem: \code{propensity_wt_models_data_error},
 \code{propensity_wt_models_model_error}, \code{propensity_wt_models_indicator_error},
 \code{propensity_wt_models_risk_set_error}, \code{propensity_wt_models_rows_error},
 \code{propensity_sampling_weights_error}, or
@@ -140,17 +150,22 @@ does not include the sampling weights.
 The estimand of the weights is the treatment estimand followed by
 \code{"uncensored"}, such as \code{"ate, uncensored"}, when there is at least one
 censoring model, and the treatment estimand alone when there is none. The
-weights record the censoring factor (see \code{\link[=censoring_meta]{censoring_meta()}}), with
+censoring factor is recorded on the weights (see \code{\link[=censoring_meta]{censoring_meta()}}), with
 \code{stabilized = FALSE} and \code{intervals} set to the number of censoring models,
-and they keep the stabilization, numerator model, exposure records, and
-sampling-weight mark of the treatment weights. The censoring factor is not
+and the weights keep the stabilization, numerator model, exposure records,
+and sampling-weight mark of the treatment weights. The censoring factor is not
 stabilized. Every unit uncensored through follow-up was at risk in every
 interval, so a stabilizer that does not depend on covariates would multiply
 all of their weights by the same constant and change no estimate.
 
 \code{wt_ate()} supports every treatment type. \code{wt_att()}, \code{wt_atu()},
 \code{wt_atm()}, \code{wt_ato()}, and \code{wt_entropy()} support binary and categorical
-treatments.
+treatments, and refuse a continuous one with an error of class
+\code{propensity_wt_models_estimand_error}. The treatment and the sampling
+weights are read from the record, so supplying \code{.exposure} or
+\code{.sampling_weights} to a weight function is refused with an error of class
+\code{propensity_wt_models_args_error}. Both classes also carry
+\code{propensity_wt_models_error}.
 }
 
 \section{Random-effects models}{

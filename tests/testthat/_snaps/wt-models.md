@@ -6,7 +6,7 @@
       Error in `wt_models()`:
       ! `wt_models()` requires `.data`, the data frame the models were fit to.
       x `.data` is missing.
-      i `.data` is what places each censoring model's risk set among the units.
+      i The units at risk in each interval are read from the rows of `.data`.
 
 ---
 
@@ -16,7 +16,7 @@
       Error in `wt_models()`:
       ! `wt_models()` requires `.data`, the data frame the models were fit to.
       x `.data` is <matrix>.
-      i `.data` is what places each censoring model's risk set among the units.
+      i The units at risk in each interval are read from the rows of `.data`.
 
 # wt_models() refuses a treatment model of the wrong class
 
@@ -92,8 +92,50 @@
       Error in `wt_models()`:
       ! Each censoring model must be fit to the units at risk in its interval.
       x The censoring model for interval "2" was fit to 300 rows, and 249 units are at risk at its start.
-      i It was fit to every unit the treatment model was fit to, including those censored in an earlier interval.
-      i Fit it to the units not censored before the interval. A model of c2 fit to `.data`, with c2 missing for those units, drops them.
+      i It was fit to 51 units censored in an earlier interval.
+      i Fit it to the units not censored before the interval: set c2 to `NA` for the units censored earlier, or fit it to a subset of `.data`.
+
+# a refused row count names the rows a censoring model has too many or too few of
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! Each censoring model must be fit to the units at risk in its interval.
+      x The censoring model for interval "2" was fit to 249 rows, and 248 units are at risk at its start.
+      i It was fit to 1 row the treatment model dropped.
+      i A censoring model must also leave out the rows the treatment model dropped, which are at risk in no interval.
+
+---
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! Each censoring model must be fit to the units at risk in its interval.
+      x The censoring model for interval "2" was fit to 247 rows, and 249 units are at risk at its start.
+      i A covariate it reads is missing for 2 units at risk, so the fit dropped them.
+      i Fit every model to the units that are complete over the columns all of the models read.
+
+# wt_models() refuses a treatment model fit to its rows in another order
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! `.data` must hold the rows `treatment` was fit to, in the order it was fit to them.
+      x 298 of 300 rows do not match the rows `treatment` was fit to.
+      i `treatment` was fit to other rows, or to the same rows in another order. Supply the data frame it was fit to.
+
+# wt_models() refuses a binomial treatment model of counts
+
+    Code
+      expr
+    Condition <propensity_wt_models_model_error>
+      Error in `wt_models()`:
+      ! `treatment` must model a binary treatment.
+      x `treatment` is a binomial `glm()` with a two-column response, which counts successes and failures.
+      i Fit the model to the treatment itself, one row per unit.
 
 # wt_models() refuses a censoring model fit to its risk set in another order
 
@@ -102,7 +144,7 @@
     Condition <propensity_wt_models_rows_error>
       Error in `wt_models()`:
       ! Each censoring model must be fit to the units at risk in its interval, in the order `.data` holds them.
-      x For the censoring model for interval "2", 248 of 249 units at risk in `.data` do not match the row the model was fit to.
+      x For the censoring model for interval "2", 248 of 249 units at risk in `.data` do not match the rows the model was fit to.
       i The model was fit to other units, or to the same units in another order. Fit it to the rows of `.data` at risk in the interval.
 
 # wt_models() refuses indicators that are not monotone
@@ -111,9 +153,9 @@
       expr
     Condition <propensity_wt_models_risk_set_error>
       Error in `wt_models()`:
-      ! Each censoring indicator must be missing for units censored in an earlier interval.
-      x c2 has a value for 2 units censored before interval "2", at rows 15 and 22.
-      i Censoring is read as permanent: a unit censored in one interval is not at risk in any later one. Set its later indicators to `NA`.
+      ! A censoring indicator must not return to 0 after a unit is censored.
+      x c2 is 0 for 2 units censored before interval "2", at rows 15 and 22.
+      i Censoring is read as permanent: a unit censored in one interval is not at risk in any later one. Its later indicators can be `NA` or 1.
 
 # wt_models() refuses an indicator missing for a unit at risk
 
@@ -164,6 +206,25 @@
       ! Every model in `wt_models()` must be fit with `.sampling_weights` as its case weights.
       x The censoring model for interval "3" was fit with case weights that are not proportional to `.sampling_weights` over its rows.
       i Refit it with `weights` set to the sampling weights.
+
+# a robust treatment model must read the sampling weights as case weights
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_model_error>
+      Error in `wt_models()`:
+      ! A <rlm> propensity score model fit with `.sampling_weights` must read them as case weights.
+      x It was fit with `weights` under `wt.method = "inv.var"`, which reads them as inverse variances rather than as case weights.
+      i Refit the model with `wt.method = "case"`.
+
+# sampling weights of zero over a later risk set are reported as such
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_models()`:
+      ! `.sampling_weights` must not all be zero over the rows a model was fit to.
+      x Every row the censoring model for interval "3" was fit to has a sampling weight of zero, so the model describes no population.
 
 # wt_models() refuses invalid sampling weights
 
@@ -218,6 +279,24 @@
       Error in `wt_models()`:
       ! `.sampling_weights` must be a numeric vector or a numeric column of `.data`.
       x It is <character>.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_models()`:
+      ! `.sampling_weights` must be a column of `.data` or a numeric vector.
+      x `nope` is not a column of `.data`, and no object of that name was found.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_models()`:
+      ! `.sampling_weights` must not be negative.
+      x 7 values are negative, the first five at rows 3, 9, 12, 20, and 31.
 
 # a continuous treatment is weighted by wt_ate() alone
 

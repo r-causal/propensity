@@ -439,8 +439,9 @@ format_psw_censoring_line <- function(x) {
 #' two-level factor, as in [wt_cens()]) for a unit censored in interval k and 0
 #' for a unit that remained uncensored through it. A unit censored in an
 #' earlier interval is not at risk in interval k, and its indicator for
-#' interval k must be `NA`. Covariates that change over time are stored as one
-#' column per interval, such as `l1`, `l2`, and `l3`.
+#' interval k is not read: it can be `NA`, or 1 when the indicators carry the
+#' censoring forward, but not 0. Covariates that change over time are stored as
+#' one column per interval, such as `l1`, `l2`, and `l3`.
 #'
 #' # Risk sets
 #'
@@ -451,7 +452,10 @@ format_psw_censoring_line <- function(x) {
 #' for interval 2 fit to every unit is the most common mistake, and is refused.
 #' Fitting `glm(c2 ~ ..., data = .data)` with `c2` missing after censoring
 #' gives the right units, since the fit drops the rows whose response is
-#' missing.
+#' missing. With indicators that carry the censoring forward, fit each model to
+#' a subset, such as `subset = c1 == 0`. A censoring model must also leave out
+#' the rows the treatment model dropped, such as a unit missing a covariate the
+#' treatment model reads, since that unit is at risk in no interval.
 #'
 #' # What is checked
 #'
@@ -459,11 +463,15 @@ format_psw_censoring_line <- function(x) {
 #'   model is a binomial [stats::glm()] or `lme4::glmer()` with a logit,
 #'   probit, or complementary log-log link.
 #' * The treatment model was fit to the rows of `.data` that are complete over
-#'   the columns it reads.
+#'   the columns it reads, in the order `.data` holds them: its response must
+#'   be the one `.data` holds for those rows, and its predictions rebuilt from
+#'   them must reproduce its fitted values. A binomial [stats::glm()] with a
+#'   two-column response is refused, since it counts successes and failures
+#'   rather than modeling a binary treatment.
 #' * Each censoring model's response is an indicator column of `.data`, coded
-#'   as described above, with a value for every unit at risk and `NA` for every
-#'   unit censored in an earlier interval. A value there, whether 0 or 1, is
-#'   refused, since the risk sets assume that a censored unit stays censored.
+#'   as described above, with a value for every unit at risk. A 0 for a unit
+#'   censored in an earlier interval is refused, since the risk sets assume
+#'   that a censored unit stays censored.
 #' * Each censoring model was fit to its risk set. The number of rows in its
 #'   model frame must equal the number of units at risk, and its predictions
 #'   rebuilt from those rows of `.data` must reproduce its fitted values, so
@@ -471,11 +479,13 @@ format_psw_censoring_line <- function(x) {
 #' * With `.sampling_weights`, every model was fit with case weights
 #'   proportional to the sampling weights over its rows. A model fit without
 #'   case weights is refused unless the sampling weights are constant over its
-#'   rows. The sampling weights must be finite, not negative, and not all zero.
-#'   A unit with sampling weight 0 is allowed.
+#'   rows. Over the rows the treatment model was fit to, the sampling weights
+#'   must be finite and not negative, and they must not all be zero over the
+#'   rows of any one model. A unit with sampling weight 0 is allowed. The
+#'   sampling weights of the other rows of `.data` are not read.
 #'
-#' Each refusal raises an error of class `propensity_wt_models_error`, along
-#' with a class naming the problem: `propensity_wt_models_data_error`,
+#' Each refusal is an error of class `propensity_wt_models_error`, along with
+#' a class naming the problem: `propensity_wt_models_data_error`,
 #' `propensity_wt_models_model_error`, `propensity_wt_models_indicator_error`,
 #' `propensity_wt_models_risk_set_error`, `propensity_wt_models_rows_error`,
 #' `propensity_sampling_weights_error`, or
@@ -504,17 +514,22 @@ format_psw_censoring_line <- function(x) {
 #' The estimand of the weights is the treatment estimand followed by
 #' `"uncensored"`, such as `"ate, uncensored"`, when there is at least one
 #' censoring model, and the treatment estimand alone when there is none. The
-#' weights record the censoring factor (see [censoring_meta()]), with
+#' censoring factor is recorded on the weights (see [censoring_meta()]), with
 #' `stabilized = FALSE` and `intervals` set to the number of censoring models,
-#' and they keep the stabilization, numerator model, exposure records, and
-#' sampling-weight mark of the treatment weights. The censoring factor is not
+#' and the weights keep the stabilization, numerator model, exposure records,
+#' and sampling-weight mark of the treatment weights. The censoring factor is not
 #' stabilized. Every unit uncensored through follow-up was at risk in every
 #' interval, so a stabilizer that does not depend on covariates would multiply
 #' all of their weights by the same constant and change no estimate.
 #'
 #' `wt_ate()` supports every treatment type. `wt_att()`, `wt_atu()`,
 #' `wt_atm()`, `wt_ato()`, and `wt_entropy()` support binary and categorical
-#' treatments.
+#' treatments, and refuse a continuous one with an error of class
+#' `propensity_wt_models_estimand_error`. The treatment and the sampling
+#' weights are read from the record, so supplying `.exposure` or
+#' `.sampling_weights` to a weight function is refused with an error of class
+#' `propensity_wt_models_args_error`. Both classes also carry
+#' `propensity_wt_models_error`.
 #'
 #' # Random-effects models
 #'
@@ -615,6 +630,7 @@ wt_models <- function(
   }
 
   rows <- wt_models_treatment_rows(treatment, .data, call = call)
+  check_wt_models_treatment_fit(treatment, .data, rows, call = call)
   sampling_weights <- wt_models_sampling_weights(
     rlang::enquo(.sampling_weights),
     .data,
@@ -777,8 +793,8 @@ abort_wt_models_data <- function(missing, data, call) {
       } else {
         "{.arg .data} is {.cls {class(data)[[1]]}}."
       },
-      i = "{.arg .data} is what places each censoring model's risk set among \\
-      the units."
+      i = "The units at risk in each interval are read from the rows of \\
+      {.arg .data}."
     ),
     error_class = c(
       "propensity_wt_models_data_error",
@@ -805,6 +821,24 @@ wt_models_treatment_type <- function(model) {
 
 check_wt_models_treatment <- function(treatment, call = rlang::caller_env()) {
   type <- wt_models_treatment_type(treatment)
+  if (identical(type, "binary") && inherits(treatment, "glm")) {
+    response <- stats::model.response(stats::model.frame(treatment))
+    if (!is.null(dim(response)) && NCOL(response) > 1) {
+      abort(
+        c(
+          "{.arg treatment} must model a binary treatment.",
+          x = "{.arg treatment} is a binomial {.fun glm} with a two-column \\
+          response, which counts successes and failures.",
+          i = "Fit the model to the treatment itself, one row per unit."
+        ),
+        error_class = c(
+          "propensity_wt_models_model_error",
+          "propensity_wt_models_error"
+        ),
+        call = call
+      )
+    }
+  }
   if (!is.null(type)) {
     return(type)
   }
@@ -1002,6 +1036,135 @@ wt_models_treatment_rows <- function(
   )
 }
 
+# Whether the treatment model was fit to its rows of `.data` in the order
+# `.data` holds them: its response has to be the one `.data` holds for them, and
+# the predictions its coefficients give from them have to be its fitted values.
+# A fit to the same rows in another order has the same count, and its weights
+# would go to the wrong units.
+check_wt_models_treatment_fit <- function(
+  treatment,
+  data,
+  rows,
+  call = rlang::caller_env()
+) {
+  row_data <- data[rows, , drop = FALSE]
+  observed <- tryCatch(
+    {
+      formula <- wt_models_formula(treatment)
+      eval(formula[[2]], row_data, environment(formula))
+    },
+    error = function(e) NULL
+  )
+  differs <- wt_models_rows_differ(
+    treatment,
+    row_data,
+    observed,
+    wt_models_fitted_treatment(treatment)
+  )
+  if (!any(differs)) {
+    return(invisible(TRUE))
+  }
+
+  n_differ <- sum(differs)
+  n_rows <- length(differs)
+  abort(
+    c(
+      "{.arg .data} must hold the rows {.arg treatment} was fit to, in the \\
+      order it was fit to them.",
+      x = "{n_differ} of {n_rows} row{?s} {cli::qty(n_differ)}{?does/do} not \\
+      match the rows {.arg treatment} was fit to.",
+      i = "{.arg treatment} was fit to other rows, or to the same rows in \\
+      another order. Supply the data frame it was fit to."
+    ),
+    error_class = c(
+      "propensity_wt_models_rows_error",
+      "propensity_wt_models_error"
+    ),
+    call = call
+  )
+}
+
+# The response a treatment model was fit to, one value per row it was fit to.
+# A `multinom()` fit keeps no frame, so its frame is built again from the
+# fitting call.
+wt_models_fitted_treatment <- function(model) {
+  if (inherits(model, "multinom")) {
+    return(fmla_extract_left_vctr(model))
+  }
+  stats::model.response(stats::model.frame(model))
+}
+
+# Which rows a model and the rows of `.data` placed against it disagree on: the
+# response `.data` holds against the one the model was fit to, and the
+# predictions its coefficients give from `.data` against its fitted values.
+# Predictions are compared on the scale of the linear predictor, or of the
+# probabilities for a `multinom()` fit, against the sizes of the terms that add
+# up to each one, as `check_outcome_data_rows()` compares them.
+wt_models_rows_differ <- function(model, row_data, observed, fitted) {
+  n <- nrow(row_data)
+  differs <- if (is.null(observed) || is.null(fitted)) {
+    rep(TRUE, n)
+  } else {
+    rows_values_differ(observed, fitted)
+  }
+
+  rebuilt <- wt_models_rebuilt(model, row_data)
+  differs |
+    if (is.null(rebuilt)) {
+      rep(TRUE, n)
+    } else {
+      rows_values_differ(
+        rebuilt,
+        wt_models_fitted_values(model),
+        scale = wt_models_term_scale(model)
+      )
+    }
+}
+
+# The predictions a model's coefficients give for `newdata`, on the scale
+# `wt_models_fitted_values()` reports, or `NULL` when they cannot be computed
+# from it. A fit with an aliased coefficient predicts as if that coefficient
+# were 0, which is what its fitted values are. A mixed model keeps no contrasts
+# in a list element, and rebuilds its design, random effects included, by its
+# own method.
+wt_models_rebuilt <- function(model, newdata) {
+  contrasts <- if (!isS4(model)) names(model$contrasts)
+  newdata <- drop_contrasts_attrs(newdata, contrasts)
+  tryCatch(
+    if (inherits(model, "multinom")) {
+      as.matrix(stats::predict(model, newdata = newdata, type = "probs"))
+    } else if (inherits(model, c("merMod", "gam"))) {
+      as.vector(stats::predict(model, newdata = newdata, type = "link"))
+    } else if (inherits(model, "glm")) {
+      as.vector(stats::predict(
+        model,
+        newdata = newdata,
+        type = "link",
+        rankdeficient = "simple"
+      ))
+    } else {
+      as.vector(stats::predict(
+        model,
+        newdata = newdata,
+        rankdeficient = "simple"
+      ))
+    },
+    error = function(e) NULL
+  )
+}
+
+# A model's fitted values, one for each row it was fit to, on the scale of its
+# linear predictor, or of its probabilities for a `multinom()` fit.
+wt_models_fitted_values <- function(model) {
+  if (inherits(model, "multinom")) {
+    return(as.matrix(model$fitted.values))
+  }
+  if (inherits(model, c("glm", "merMod"))) {
+    return(wt_models_fitted_link(model))
+  }
+  as.vector(model$fitted.values)
+}
+
 # The rows of `.data` the treatment model was fit to, read again from a record
 # that has already been checked.
 wt_models_rows <- function(x) {
@@ -1021,12 +1184,7 @@ wt_models_sampling_weights <- function(
     return(NULL)
   }
 
-  s <- rlang::eval_tidy(quo, data = data)
-  if (is.null(s)) {
-    return(NULL)
-  }
-
-  abort_weights <- function(problem, found) {
+  abort_weights <- function(problem, found, parent = NULL) {
     abort(
       c(problem, x = found),
       error_class = c(
@@ -1034,8 +1192,29 @@ wt_models_sampling_weights <- function(
         "propensity_wt_models_error"
       ),
       call = call,
+      parent = parent,
       .envir = parent.frame()
     )
+  }
+
+  s <- tryCatch(
+    rlang::eval_tidy(quo, data = data),
+    error = function(e) {
+      expr <- rlang::as_label(quo)
+      problem <- "{.arg .sampling_weights} must be a column of {.arg .data} \\
+      or a numeric vector."
+      if (rlang::quo_is_symbol(quo)) {
+        abort_weights(
+          problem,
+          "{.code {expr}} is not a column of {.arg .data}, and no object of \\
+          that name was found."
+        )
+      }
+      abort_weights(problem, "{.code {expr}} could not be evaluated.", e)
+    }
+  )
+  if (is.null(s)) {
+    return(NULL)
   }
 
   if (!is.numeric(s) || !is.null(dim(s))) {
@@ -1054,22 +1233,23 @@ wt_models_sampling_weights <- function(
     )
   }
 
+  # Only the rows the treatment model was fit to are weighted, so a value
+  # elsewhere is never read.
   s <- as.double(s)
   bad_values <- list(
-    list(is.na(s), "must not be missing", "missing"),
-    list(is.infinite(s), "must be finite", "infinite"),
-    list(!is.na(s) & s < 0, "must not be negative", "negative")
+    list(rows & is.na(s), "must not be missing", "missing"),
+    list(rows & is.infinite(s), "must be finite", "infinite"),
+    list(rows & !is.na(s) & s < 0, "must not be negative", "negative")
   )
   for (check in bad_values) {
     bad <- check[[1]]
     if (any(bad)) {
       n_bad <- sum(bad)
-      positions <- utils::head(which(bad), 5)
       kind <- check[[3]]
+      where <- wt_models_rows_text(bad)
       abort_weights(
         paste0("{.arg .sampling_weights} ", check[[2]], "."),
-        "{n_bad} value{?s} {?is/are} {kind}, at {cli::qty(n_bad)}row{?s} {.val {positions}}\\
-        {if (n_bad > 5) ' and more' else ''}."
+        "{n_bad} value{?s} {?is/are} {kind}, {where}."
       )
     }
   }
@@ -1083,6 +1263,18 @@ wt_models_sampling_weights <- function(
   }
 
   s
+}
+
+# Where a problem is, for a refusal to name: every row when there are five or
+# fewer, and the first five otherwise.
+wt_models_rows_text <- function(bad) {
+  positions <- which(bad)
+  if (length(positions) <= 5) {
+    return(cli::format_inline(
+      "at {cli::qty(length(positions))}row{?s} {.val {positions}}"
+    ))
+  }
+  cli::format_inline("the first five at rows {.val {positions[1:5]}}")
 }
 
 # A censoring indicator as `TRUE` for a unit censored in the interval and
@@ -1155,9 +1347,9 @@ wt_models_indicator <- function(model, label, data, call) {
 # The risk sets the indicators describe. Interval 1's is every row the
 # treatment model was fit to, and interval k's is the units of interval k - 1's
 # that were not censored in it. An indicator must be known for every unit at
-# risk, and must be missing for every unit censored earlier: a value there says
-# either that a censored unit came back, or that the indicators carry a value
-# forward, and either way the data are not in the shape the risk sets assume.
+# risk. For a unit censored earlier it is not read, and may be missing or carry
+# the censoring forward as 1, but a 0 there says a censored unit came back,
+# which the risk sets cannot describe.
 wt_models_risk_sets <- function(
   censoring,
   labels,
@@ -1183,14 +1375,13 @@ wt_models_risk_sets <- function(
     missing_at_risk <- risk & is.na(censored)
     if (any(missing_at_risk)) {
       n_bad <- sum(missing_at_risk)
-      positions <- utils::head(which(missing_at_risk), 5)
+      where <- wt_models_rows_text(missing_at_risk)
       abort(
         c(
           "Each censoring indicator must be known for every unit at risk in \\
           its interval.",
           x = "{.field {name}} is missing for {n_bad} unit{?s} at risk in \\
-          interval {.val {label}}, at {cli::qty(n_bad)}row{?s} {.val {positions}}\\
-          {if (n_bad > 5) ' and more' else ''}.",
+          interval {.val {label}}, {where}.",
           i = "A unit is at risk in an interval when the treatment model was \\
           fit to it and it was not censored in an earlier interval."
         ),
@@ -1202,20 +1393,19 @@ wt_models_risk_sets <- function(
       )
     }
 
-    after_censoring <- rows & !risk & !is.na(censored)
-    if (any(after_censoring)) {
-      n_bad <- sum(after_censoring)
-      positions <- utils::head(which(after_censoring), 5)
+    returned <- rows & !risk & censored %in% FALSE
+    if (any(returned)) {
+      n_bad <- sum(returned)
+      where <- wt_models_rows_text(returned)
       abort(
         c(
-          "Each censoring indicator must be missing for units censored in an \\
-          earlier interval.",
-          x = "{.field {name}} has a value for {n_bad} unit{?s} censored \\
-          before interval {.val {label}}, at {cli::qty(n_bad)}row{?s} {.val {positions}}\\
-          {if (n_bad > 5) ' and more' else ''}.",
+          "A censoring indicator must not return to 0 after a unit is \\
+          censored.",
+          x = "{.field {name}} is 0 for {n_bad} unit{?s} censored before \\
+          interval {.val {label}}, {where}.",
           i = "Censoring is read as permanent: a unit censored in one \\
-          interval is not at risk in any later one. Set its later indicators \\
-          to {.code NA}."
+          interval is not at risk in any later one. Its later indicators can \\
+          be {.code NA} or 1."
         ),
         error_class = c(
           "propensity_wt_models_risk_set_error",
@@ -1279,66 +1469,24 @@ check_wt_models_censoring_rows <- function(
   n_risk <- sum(risk)
 
   if (n_fit != n_risk) {
-    all_units <- n_fit == sum(rows) && n_risk < sum(rows)
-    fewer <- n_fit < n_risk
-    abort(
-      c(
-        "Each censoring model must be fit to the units at risk in its \\
-        interval.",
-        x = "The censoring model for interval {.val {label}} was fit to \\
-        {n_fit} row{?s}, and {n_risk} unit{?s} {?is/are} at risk at its start.",
-        i = if (all_units) {
-          "It was fit to every unit the treatment model was fit to, \\
-          including those censored in an earlier interval."
-        } else if (fewer) {
-          "A model drops each unit missing a covariate it reads, so a unit at \\
-          risk with a missing covariate has to be one the treatment model \\
-          dropped as well."
-        },
-        i = "Fit it to the units not censored before the interval. A model \\
-        of {.field {indicator$name}} fit to {.arg .data}, with \\
-        {.field {indicator$name}} missing for those units, drops them."
-      ),
-      error_class = c(
-        "propensity_wt_models_rows_error",
-        "propensity_wt_models_error"
-      ),
+    abort_wt_models_censoring_count(
+      model,
+      label,
+      data,
+      indicator,
+      risk,
+      rows,
       call = call
     )
   }
 
   risk_data <- data[risk, , drop = FALSE]
-  fitted_censored <- wt_models_code_indicator(
-    stats::model.response(stats::model.frame(model))
+  differs <- wt_models_rows_differ(
+    model,
+    risk_data,
+    indicator$censored[risk],
+    wt_models_code_indicator(stats::model.response(stats::model.frame(model)))
   )
-  differs <- if (is.null(fitted_censored)) {
-    rep(TRUE, n_risk)
-  } else {
-    rows_values_differ(indicator$censored[risk], fitted_censored)
-  }
-
-  # A mixed model keeps no contrasts in a list element, and its fixed-effect
-  # design is rebuilt by its own method.
-  contrasts <- if (!isS4(model)) names(model$contrasts)
-  rebuilt <- tryCatch(
-    as.vector(stats::predict(
-      model,
-      newdata = drop_contrasts_attrs(risk_data, contrasts),
-      type = "link"
-    )),
-    error = function(e) NULL
-  )
-  differs <- differs |
-    if (is.null(rebuilt)) {
-      rep(TRUE, n_risk)
-    } else {
-      rows_values_differ(
-        rebuilt,
-        wt_models_fitted_link(model),
-        scale = wt_models_term_scale(model)
-      )
-    }
-
   if (!any(differs)) {
     return(invisible(TRUE))
   }
@@ -1350,7 +1498,7 @@ check_wt_models_censoring_rows <- function(
       interval, in the order {.arg .data} holds them.",
       x = "For the censoring model for interval {.val {label}}, {n_differ} of \\
       {n_risk} unit{?s} at risk in {.arg .data} {cli::qty(n_differ)} \\
-      {?does/do} not match the row the model was fit to.",
+      {?does/do} not match the rows the model was fit to.",
       i = "The model was fit to other units, or to the same units in another \\
       order. Fit it to the rows of {.arg .data} at risk in the interval."
     ),
@@ -1362,16 +1510,112 @@ check_wt_models_censoring_rows <- function(
   )
 }
 
+# The refusal of a censoring model fit to more or fewer rows than there are
+# units at risk, naming what the difference is made of where `.data` shows it.
+# When the rows of `.data` complete over the columns the model reads number as
+# many as the model was fit to, those are taken as its rows, and the hints
+# count the units among them censored earlier, the rows among them the
+# treatment model dropped, and the units at risk missing from them. A model fit
+# to as many rows as the treatment model, in a frame of its own, is read as one
+# fit to every unit.
+abort_wt_models_censoring_count <- function(
+  model,
+  label,
+  data,
+  indicator,
+  risk,
+  rows,
+  call
+) {
+  n_fit <- wt_models_n_rows(model)
+  n_risk <- sum(risk)
+  name <- indicator$name
+
+  columns <- wt_models_model_columns(model, data)
+  complete <- if (length(columns) == 0) {
+    rep(TRUE, nrow(data))
+  } else {
+    stats::complete.cases(data[columns])
+  }
+  censored_earlier <- rows & !risk
+
+  if (sum(complete) == n_fit) {
+    n_earlier <- sum(complete & censored_earlier)
+    n_dropped <- sum(complete & !rows)
+    n_missing <- sum(risk & !complete)
+  } else if (n_fit == sum(rows)) {
+    n_earlier <- sum(censored_earlier)
+    n_dropped <- 0L
+    n_missing <- 0L
+  } else {
+    n_earlier <- 0L
+    n_dropped <- 0L
+    n_missing <- 0L
+  }
+
+  earlier_hint <- if (n_earlier > 0) {
+    c(
+      i = "It was fit to {n_earlier} unit{?s} censored in an earlier \\
+      interval.",
+      i = "Fit it to the units not censored before the interval: set \\
+      {.field {name}} to {.code NA} for the units censored earlier, or fit it \\
+      to a subset of {.arg .data}."
+    )
+  }
+  dropped_hint <- if (n_dropped > 0) {
+    c(
+      i = "It was fit to {n_dropped} row{?s} the treatment model dropped.",
+      i = "A censoring model must also leave out the rows the treatment model \\
+      dropped, which are at risk in no interval."
+    )
+  }
+  missing_hint <- if (n_missing > 0) {
+    c(
+      i = "A covariate it reads is missing for {n_missing} unit{?s} at risk, \\
+      so the fit dropped {cli::qty(n_missing)}{?it/them}.",
+      i = "Fit every model to the units that are complete over the columns \\
+      all of the models read."
+    )
+  }
+  general_hint <- if (n_earlier + n_dropped + n_missing == 0) {
+    c(
+      i = "The units at risk in an interval are the units the treatment \\
+      model was fit to that were not censored in an earlier interval."
+    )
+  }
+
+  abort(
+    c(
+      "Each censoring model must be fit to the units at risk in its \\
+      interval.",
+      x = "The censoring model for interval {.val {label}} was fit to \\
+      {n_fit} row{?s}, and {n_risk} unit{?s} {?is/are} at risk at its start.",
+      earlier_hint,
+      dropped_hint,
+      missing_hint,
+      general_hint
+    ),
+    error_class = c(
+      "propensity_wt_models_rows_error",
+      "propensity_wt_models_error"
+    ),
+    call = call
+  )
+}
+
 # The sum of the sizes of the terms in each fitted linear predictor, or `NULL`
-# for a fit whose design cannot be read this way.
+# for a fit whose design cannot be read this way. An aliased coefficient is
+# missing, and contributes nothing to the fit, so it counts as 0.
 wt_models_term_scale <- function(model) {
-  if (!inherits(model, "glm")) {
+  if (!inherits(model, "lm") || inherits(model, "gam")) {
     return(NULL)
   }
   tryCatch(
     {
+      coefficients <- stats::coef(model)
+      coefficients[is.na(coefficients)] <- 0
       size <- as.vector(
-        abs(stats::model.matrix(model)) %*% abs(stats::coef(model))
+        abs(stats::model.matrix(model)) %*% abs(coefficients)
       )
       offset <- stats::model.offset(stats::model.frame(model))
       if (is.null(offset)) size else size + abs(offset)
@@ -1407,6 +1651,22 @@ check_wt_models_case_weights <- function(
   sampling_weights,
   call = rlang::caller_env()
 ) {
+  if (length(sampling_weights) > 0 && all(sampling_weights == 0)) {
+    abort(
+      c(
+        "{.arg .sampling_weights} must not all be zero over the rows a model \\
+        was fit to.",
+        x = "Every row the {what} was fit to has a sampling weight of zero, so \\
+        the model describes no population."
+      ),
+      error_class = c(
+        "propensity_sampling_weights_error",
+        "propensity_wt_models_error"
+      ),
+      call = call
+    )
+  }
+
   prior <- wt_models_prior_weights(model)
   unweighted <- is.null(prior) || all(prior == 1)
   if (is.null(prior)) {
@@ -1417,7 +1677,17 @@ check_wt_models_case_weights <- function(
     sampling_weights_proportional(prior, sampling_weights)
 
   if (matches) {
-    check_model_rlm_case_weights(model, call = call)
+    rlang::try_fetch(
+      check_model_rlm_case_weights(model, call = call),
+      propensity_sampling_weights_model_error = function(cnd) {
+        class(cnd) <- append(
+          class(cnd),
+          "propensity_wt_models_error",
+          after = match("propensity_error", class(cnd)) - 1L
+        )
+        rlang::cnd_signal(cnd)
+      }
+    )
     return(invisible(TRUE))
   }
 
@@ -1485,8 +1755,32 @@ wt_models_supplied_args <- function(env, names, ...) {
 
 # The weights of the container for one estimand: the treatment weights times
 # the censoring factor, one value for each row of `.data`.
-wt_models_weights <- function(x, estimand, args, call = rlang::caller_env()) {
+wt_models_weights <- function(
+  x,
+  estimand,
+  args,
+  call = rlang::caller_env(),
+  user_env = rlang::caller_env(2)
+) {
   fn_name <- paste0("wt_", estimand)
+
+  # The deprecated level arguments are translated here, against the caller's
+  # environment, so the deprecation names the call the user wrote rather than
+  # one made inside this package.
+  if (!is.null(args$.treated) || !is.null(args$.untreated)) {
+    levels <- handle_focal_deprecation(
+      args$.focal_level,
+      args$.reference_level,
+      args$.treated,
+      args$.untreated,
+      fn_name,
+      user_env = user_env
+    )
+    args[c(".treated", ".untreated")] <- NULL
+    args[".focal_level"] <- list(levels$.focal_level)
+    args[".reference_level"] <- list(levels$.reference_level)
+    args <- args[!vapply(args, is.null, logical(1))]
+  }
 
   for (arg in c(".exposure", ".sampling_weights")) {
     if (!is.null(args[[arg]])) {
@@ -1546,6 +1840,9 @@ wt_models_treatment_weights <- function(x, estimand, args) {
   padded <- wt_models_padded_length(model) == n
   s <- x$sampling_weights
   if (!is.null(s)) {
+    # A row the treatment model was not fit to is weighted `NA` whatever its
+    # sampling weight, which need not even be a valid one there.
+    s[!rows] <- 0
     args$.sampling_weights <- if (padded) s else s[rows]
   }
 
@@ -1585,17 +1882,11 @@ wt_models_mixed_treatment_weights <- function(fn, model, args) {
   )
   propensity <- as.vector(stats::fitted(model))
 
-  focal <- if (is.null(args$.focal_level)) args$.treated else args$.focal_level
-  reference <- if (is.null(args$.reference_level)) {
-    args$.untreated
-  } else {
-    args$.reference_level
-  }
   if (
     !resolved_focal_is_default(
       exposure,
-      .focal_level = focal,
-      .reference_level = reference
+      .focal_level = args$.focal_level,
+      .reference_level = args$.reference_level
     )
   ) {
     propensity <- 1 - propensity
@@ -1659,7 +1950,13 @@ wt_ate.wt_models <- function(
     rlang::fn_fmls_names(),
     ...
   )
-  wt_models_weights(.propensity, "ate", args, call = rlang::current_env())
+  wt_models_weights(
+    .propensity,
+    "ate",
+    args,
+    call = rlang::current_env(),
+    user_env = rlang::caller_env()
+  )
 }
 
 #' @export
@@ -1679,7 +1976,13 @@ wt_att.wt_models <- function(
     rlang::fn_fmls_names(),
     ...
   )
-  wt_models_weights(.propensity, "att", args, call = rlang::current_env())
+  wt_models_weights(
+    .propensity,
+    "att",
+    args,
+    call = rlang::current_env(),
+    user_env = rlang::caller_env()
+  )
 }
 
 #' @export
@@ -1699,7 +2002,13 @@ wt_atu.wt_models <- function(
     rlang::fn_fmls_names(),
     ...
   )
-  wt_models_weights(.propensity, "atu", args, call = rlang::current_env())
+  wt_models_weights(
+    .propensity,
+    "atu",
+    args,
+    call = rlang::current_env(),
+    user_env = rlang::caller_env()
+  )
 }
 
 #' @export
@@ -1719,7 +2028,13 @@ wt_atm.wt_models <- function(
     rlang::fn_fmls_names(),
     ...
   )
-  wt_models_weights(.propensity, "atm", args, call = rlang::current_env())
+  wt_models_weights(
+    .propensity,
+    "atm",
+    args,
+    call = rlang::current_env(),
+    user_env = rlang::caller_env()
+  )
 }
 
 #' @export
@@ -1739,7 +2054,13 @@ wt_ato.wt_models <- function(
     rlang::fn_fmls_names(),
     ...
   )
-  wt_models_weights(.propensity, "ato", args, call = rlang::current_env())
+  wt_models_weights(
+    .propensity,
+    "ato",
+    args,
+    call = rlang::current_env(),
+    user_env = rlang::caller_env()
+  )
 }
 
 #' @export
@@ -1759,5 +2080,11 @@ wt_entropy.wt_models <- function(
     rlang::fn_fmls_names(),
     ...
   )
-  wt_models_weights(.propensity, "entropy", args, call = rlang::current_env())
+  wt_models_weights(
+    .propensity,
+    "entropy",
+    args,
+    call = rlang::current_env(),
+    user_env = rlang::caller_env()
+  )
 }
