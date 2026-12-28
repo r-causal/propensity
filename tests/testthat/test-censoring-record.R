@@ -62,7 +62,10 @@ test_that("wt_cens() records the censoring factor for a binary indicator", {
   w <- cr_cens1()
   meta <- censoring_meta(w)
 
-  expect_named(meta, c("censored", "factor", "stabilized", "intervals"))
+  expect_named(
+    meta,
+    c("censored", "factor", "stabilized", "intervals", "modified")
+  )
   expect_identical(meta$censored, d$c1 == 1)
   expect_equal(meta$factor, ifelse(d$c1 == 1, 0, 1 / (1 - d$pc1)))
   expect_identical(meta$factor, vec_data(w))
@@ -204,6 +207,58 @@ test_that("a label names uncensored once, keeping each modifier", {
   )
 })
 
+test_that("a modified censoring score is named in the record, not in the marks", {
+  d <- censoring_record_data
+  expect_identical(censoring_meta(cr_cens1())$modified, character(0))
+
+  truncated <- ps_trunc(d$pc2, method = "ps", lower = 0.1, upper = 0.9)
+  cens_truncated <- wt_cens(truncated, d$c2, exposure_type = "binary")
+  expect_true(is_ps_truncated(cens_truncated))
+  expect_identical(censoring_meta(cens_truncated)$modified, "truncated")
+
+  # The product is the unmodified treatment weights times a censoring factor
+  # from a truncated score, so the marks describe the treatment weights.
+  for (out in list(cr_ate() * cens_truncated, cens_truncated * cr_ate())) {
+    expect_false(is_ps_truncated(out))
+    expect_false(is_ps_trimmed(out))
+    expect_false(is_ps_calibrated(out))
+    expect_null(attr(out, "ps_trunc_meta"))
+    expect_identical(censoring_meta(out)$modified, "truncated")
+    expect_identical(estimand(out), "ate, uncensored; truncated")
+  }
+
+  # A truncated treatment score marks the product, and the record names no
+  # modification of the censoring score.
+  treat_truncated <- ps_trunc(d$ps, method = "ps", lower = 0.1, upper = 0.9)
+  ate_truncated <- wt_ate(treat_truncated, d$a, exposure_type = "binary")
+  out <- ate_truncated * cr_cens1()
+  expect_true(is_ps_truncated(out))
+  expect_identical(attr(out, "ps_trunc_meta"), ps_trunc_meta(treat_truncated))
+  expect_identical(censoring_meta(out)$modified, character(0))
+
+  calibrated <- ps_calibrate(d$pc1, d$c1, smooth = FALSE)
+  cens_calibrated <- wt_cens(calibrated, d$c1, exposure_type = "binary")
+  expect_identical(censoring_meta(cens_calibrated)$modified, "calibrated")
+  expect_false(is_ps_calibrated(cr_ate() * cens_calibrated))
+
+  # Two censoring factors name every modification either names, and with no
+  # treatment operand the marks are set when either operand's are.
+  both <- cens_truncated * cens_calibrated
+  expect_setequal(censoring_meta(both)$modified, c("truncated", "calibrated"))
+  expect_true(is_ps_truncated(both))
+  expect_true(is_ps_calibrated(both))
+  out <- cr_ate() * both
+  expect_false(is_ps_truncated(out))
+  expect_setequal(censoring_meta(out)$modified, c("truncated", "calibrated"))
+
+  trimmed <- ps_trim(d$pc1, method = "ps", lower = 0.1, upper = 0.9)
+  cens_trimmed <- suppressWarnings(
+    wt_cens(trimmed, d$c1, exposure_type = "binary")
+  )
+  expect_identical(censoring_meta(cens_trimmed)$modified, "trimmed")
+  expect_false(is_ps_trimmed(cr_ate() * cens_trimmed))
+})
+
 test_that("a censoring product takes its stabilization from the treatment weights", {
   stab_ate <- cr_ate(stabilize = TRUE)
   stab_cens <- cr_cens1(stabilize = TRUE)
@@ -268,7 +323,8 @@ expected_two_interval_record <- function(stabilized = FALSE) {
     censored = censored,
     factor = factor,
     stabilized = stabilized,
-    intervals = 2L
+    intervals = 2L,
+    modified = character(0)
   )
 }
 
