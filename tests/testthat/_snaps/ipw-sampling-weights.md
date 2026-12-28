@@ -50,7 +50,7 @@
       Error in `ipw()`:
       ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
       i The estimand or the focal level the weights were built for may differ from the ones `ipw()` resolved.
-      i `wt_mod` was fit with case weights, which `ipw()` reads as sampling weights, but the weights supplied to `outcome_mod` are the balancing weights without them. Pass the same sampling weights to the weight function through `.sampling_weights`, which multiplies them in.
+      i `wt_mod` was fit with case weights, which `ipw()` reads as sampling weights, but the weights supplied to `outcome_mod` are the balancing weights without them. Pass the same sampling weights to the weight function through `.sampling_weights`, which multiplies them in. To describe the unweighted sample instead, keep these weights and use `se_method = "linearization"`, which carries the case weights into its correction for the estimated propensity scores.
       i A non-default `.focal_level` or `.reference_level` in the weights is one cause: `ipw()` treats the second sorted level of a binary exposure as focal.
       i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
       i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
@@ -64,7 +64,7 @@
       Error in `ipw()`:
       ! The "ate" weights recomputed from `wt_mod` differ from the weights supplied to `outcome_mod` (compared at relative tolerance 1e-6).
       i The estimand or the focal level the weights were built for may differ from the ones `ipw()` resolved.
-      i `wt_mod` was fit with case weights, which `ipw()` reads as sampling weights, but the weights supplied to `outcome_mod` are the balancing weights without them. Pass the same sampling weights to the weight function through `.sampling_weights`, which multiplies them in.
+      i `wt_mod` was fit with case weights, which `ipw()` reads as sampling weights, but the weights supplied to `outcome_mod` are the balancing weights without them. Pass the same sampling weights to the weight function through `.sampling_weights`, which multiplies them in. To describe the unweighted sample instead, keep these weights and use `se_method = "linearization"`, which carries the case weights into its correction for the estimated propensity scores.
       i A non-default `.focal_level` or `.reference_level` in the weights is one cause: `ipw()` treats the second sorted level of a binary exposure as focal.
       i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
       i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
@@ -165,6 +165,18 @@
       i Use `se_method = "mestimation"`, which reads the case weights `wt_mod` was fit with as sampling weights and carries them into every estimating function.
       i To describe the unweighted sample instead, fit `outcome_mod` with the weights built from `wt_mod` without `.sampling_weights`.
 
+# the refusal of sampled outcome weights asks for case weights on an unweighted model
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "linearization" standard errors for outcome weights that carry sampling weights.
+      x The weights `outcome_mod` was fit with were built with `.sampling_weights`.
+      i The linearization and the robust diagnostic have no influence functions for sampling weights.
+      i `wt_mod` was fit without case weights, and `se_method = "mestimation"` reads the sampling weights off it. Refit `wt_mod` with the sampling weights as case weights, as in `glm(..., weights = s)`, and use M-estimation.
+      i To describe the unweighted sample instead, fit `outcome_mod` with the weights built from `wt_mod` without `.sampling_weights`.
+
 # linearization and robust errors refuse plain outcome weights that multiply in the case weights
 
     Code
@@ -237,16 +249,4 @@
       i Weights trimmed, truncated, or normalized after `wt_mod` was fit differ from the ones rebuilt here, which come from that model alone.
       i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
       i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
-
-# the refusal of sampled outcome weights asks for case weights on an unweighted model
-
-    Code
-      expr
-    Condition <propensity_ipw_ps_weights_error>
-      Error in `ipw()`:
-      ! `ipw()` does not support "linearization" standard errors for outcome weights that carry sampling weights.
-      x The weights `outcome_mod` was fit with were built with `.sampling_weights`.
-      i The linearization and the robust diagnostic have no influence functions for sampling weights.
-      i `wt_mod` was fit without case weights, and `se_method = "mestimation"` reads the sampling weights off it. Refit `wt_mod` with the sampling weights as case weights, as in `glm(..., weights = s)`, and use M-estimation.
-      i To describe the unweighted sample instead, fit `outcome_mod` with the weights built from `wt_mod` without `.sampling_weights`.
 

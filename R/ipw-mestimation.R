@@ -3576,7 +3576,8 @@ ipw_weights_without_sampling <- function(
 #   fit with case weights: the weight function was not handed them, and it
 #   never reads them off a model on its own. With the default stabilizer the
 #   weights it builds then stabilize by the unweighted share of each level,
-#   which is what `unsampled` holds;
+#   which is what `unsampled` holds. Such weights can also be meant for the
+#   unweighted sample, which the linearization reads for a binary exposure;
 # * the outcome weights are a constant multiple of the rebuilt ones: the weight
 #   function was handed sampling weights proportional to the case weights,
 #   which it accepts, while `ipw()` reads the case weights themselves;
@@ -3604,13 +3605,22 @@ ipw_sampling_weights_hint <- function(
 
   if (!is.null(sampling_weights)) {
     if (agrees(unsampled)) {
-      return(
+      # Weights without the case weights describe the unweighted sample, which
+      # is an analysis of its own rather than a mistake, and for a binary
+      # exposure the linearization reads it.
+      unweighted_sample <- if (identical(exposure_type, "binary")) {
+        " To describe the unweighted sample instead, keep these weights and \\
+        use {.code se_method = \"linearization\"}, which carries the case \\
+        weights into its correction for the estimated propensity scores."
+      }
+      return(paste0(
         "{.arg wt_mod} was fit with case weights, which {.fun ipw} reads as \\
         sampling weights, but the weights supplied to {.arg outcome_mod} are \\
         the balancing weights without them. Pass the same sampling weights \\
         to the weight function through {.arg .sampling_weights}, which \\
-        multiplies them in."
-      )
+        multiplies them in.",
+        unweighted_sample
+      ))
     }
 
     ratio <- as.double(recomputed) / observed
