@@ -859,6 +859,59 @@ test_that("augment() reads an outcome model fit under na.exclude", {
   expect_equal(augmented, augment(omitted))
 })
 
+# A treatment model fit with `model = FALSE` keeps no frame, so `model.frame()`
+# reads its data again. A change to the data after the fit must not move the
+# propensity scores `augment()` reports onto other units.
+iw_augment_after_change <- function(d, na_action, change) {
+  ps <- glm(
+    a ~ x + z,
+    data = d,
+    family = binomial(),
+    model = FALSE,
+    na.action = na_action
+  )
+  cm <- glm(
+    c1 ~ x + a + z,
+    data = d,
+    family = binomial(),
+    na.action = na_action
+  )
+  mods <- wt_models(ps, cm, .data = d)
+  d$w <- wt_ate(mods)
+  om <- glm(y1 ~ a, data = d, weights = w)
+  res <- ipw(mods, om)
+
+  # The propensity score of each unit the outcome model was fit to.
+  expected <- unname(stats::fitted(ps)[rownames(stats::model.frame(om))])
+  expect_false(anyNA(expected))
+  expect_equal(augment(res)$.propensity, expected)
+
+  d <- change(d)
+  augmented <- augment(res)
+  expect_identical(nrow(augmented), length(expected))
+  expect_equal(augmented$.propensity, expected)
+}
+
+test_that("augment() reads a frameless treatment model under na.exclude after the data changes", {
+  d <- iw_data
+  d$z[c(3, 50, 77)] <- NA
+
+  # The rows the treatment model omitted are dropped from the data.
+  iw_augment_after_change(d, na.exclude, function(d) d[-c(3, 50, 77), ])
+  # The values the treatment model was missing are filled in.
+  iw_augment_after_change(d, na.exclude, function(d) {
+    d$z[c(3, 50, 77)] <- 0
+    d
+  })
+})
+
+test_that("augment() reads a frameless treatment model after rows are added to the data", {
+  iw_augment_after_change(iw_data, na.omit, function(d) rbind(d, d[1:5, ]))
+  d <- iw_data
+  d$z[c(3, 50, 77)] <- NA
+  iw_augment_after_change(d, na.exclude, function(d) rbind(d, d[1:5, ]))
+})
+
 test_that("an estimand argument names the treatment estimand or the label", {
   d <- iw_data
   ps <- iw_ps()

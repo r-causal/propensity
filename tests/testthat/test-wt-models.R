@@ -278,6 +278,69 @@ test_that("values of another length are returned unchanged when no row was omitt
   )
 })
 
+test_that("a fit's own record of its omitted rows is read when its data has changed", {
+  skip_if_not_installed("MASS")
+  skip_if_not_installed("mgcv")
+  skip_if_not_installed("nnet")
+  d <- wm_data
+  d$x[c(2, 7)] <- NA
+  fits <- list(
+    glm = glm(
+      a ~ x + z,
+      data = d,
+      family = binomial(),
+      na.action = na.exclude,
+      model = FALSE
+    ),
+    lm = lm(dose ~ x + z, data = d, na.action = na.exclude, model = FALSE),
+    rlm = MASS::rlm(
+      dose ~ x + z,
+      data = d,
+      na.action = na.exclude,
+      model = FALSE
+    ),
+    gam = mgcv::gam(
+      a ~ x + z,
+      data = d,
+      family = binomial(),
+      na.action = na.exclude
+    ),
+    multinom = nnet::multinom(
+      a3 ~ x + z,
+      data = d,
+      na.action = na.exclude,
+      trace = FALSE
+    )
+  )
+  padded <- lapply(fits, function(fit) {
+    values <- stats::fitted(fit)
+    as.vector(if (is.matrix(values)) values[, 2] else values)
+  })
+
+  # Dropping the omitted rows from the data, or filling in the values they were
+  # missing, changes the frame `model.frame()` rebuilds for a fit that keeps
+  # none, but not the rows the fit records it omitted.
+  changes <- list(
+    function(d) d[-c(2, 7), ],
+    function(d) {
+      d$x[c(2, 7)] <- 0
+      d
+    }
+  )
+  fit_data <- d
+  for (change in changes) {
+    d <- change(fit_data)
+    expect_null(attr(stats::model.frame(fits$glm), "na.action"))
+    for (name in names(fits)) {
+      expect_identical(
+        wt_models_unpadded(fits[[name]], padded[[name]]),
+        padded[[name]][!is.na(padded[[name]])],
+        info = name
+      )
+    }
+  }
+})
+
 test_that("a treatment model under na.exclude ignores sampling weights on its dropped rows", {
   d <- wm_data
   d$x[c(2, 7)] <- NA

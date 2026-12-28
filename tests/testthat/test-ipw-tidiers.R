@@ -1983,9 +1983,9 @@ test_that("augment() reports an outcome model whose fitted values and frame disa
   dat$w[-as.integer(ps_mod$na.action)] <- as.numeric(wt_ate(ps_mod))
 
   # The outcome model keeps no frame, so `model.frame()` reads the data again
-  # when `augment()` asks for it. Once two rows are gone from the data, the
-  # frame holds 597 rows and the fitted values, with the one omitted row of the
-  # fit taken out, 599.
+  # when `augment()` asks for it. Once three complete rows are added to the
+  # data, the frame holds 600 rows and the fitted values, with the three rows
+  # the fit omitted taken out, 597.
   outcome_mod <- glm(
     yc ~ z + x1,
     data = dat,
@@ -1996,8 +1996,8 @@ test_that("augment() reports an outcome model whose fitted values and frame disa
   res <- ipw(ps_mod, outcome_mod, estimand = "ate")
   expect_identical(nrow(augment(res)), 597L)
 
-  dat <- dat[-c(4, 31), ]
-  expect_identical(nrow(stats::model.frame(outcome_mod)), 597L)
+  dat <- rbind(dat, dat[1:3, ])
+  expect_identical(nrow(stats::model.frame(outcome_mod)), 600L)
   expect_length(stats::predict(outcome_mod, type = "response"), 600L)
 
   expect_error(augment(res), class = "propensity_augment_alignment_error")
