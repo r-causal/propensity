@@ -240,11 +240,16 @@ ipw_gam_penalized_fit <- function(
 
   # A fit whose own coefficients are not at the root of the score built from its
   # record is refused for the same reason, one step later and on the arithmetic
-  # rather than on a count. `min.sp` is the shape that reaches here: it puts a
+  # rather than on a count. `min.sp` is one shape that reaches here: it puts a
   # floor under the smoothing parameters, adds that floor to the penalty, and
   # records the smoothing parameters as excluding it, so the penalty rebuilt
   # from the record is not the one the fit was made under and nothing in the
-  # fitted object says so. The score is the check that no field is.
+  # fitted object says so. A fixed penalty from `H`, a `t2()` smooth, and an
+  # offset, which the score here does not carry, leave the same gap, as does a
+  # binomial fit separated so that its fitted probabilities reach 0 or 1, whose
+  # iterations stop before its score reaches zero. The score is the check that
+  # no field is, so the refusal names the gap and lists those as causes rather
+  # than claiming any one.
   #
   # The tolerance is on the score divided by the number of observations, so it
   # reads the same at any sample size. The fits this route stacks sit five or
@@ -261,12 +266,15 @@ ipw_gam_penalized_fit <- function(
       "{.fun ipw} stacks a {.cls {entry$classes}} {entry$role} at the \\
       penalized score its coefficients solve, which it rebuilds from the \\
       penalty the fit records.",
-      x = "The penalty {.arg {entry$label}} records does not reproduce the \\
-      score {.arg {entry$label}} is at, so a system seeded at its \\
-      coefficients would settle away from them.",
-      i = "A smoothing floor from {.arg min.sp} is one cause: it is added to \\
-      the penalty and left out of the smoothing parameters the fit reports. \\
-      Refit {.arg {entry$label}} without {.arg min.sp}.",
+      x = "At the coefficients of {.arg {entry$label}}, the penalized score \\
+      rebuilt from its record is not zero, so a system seeded there would \\
+      settle away from them.",
+      i = "Causes include a smoothing floor from {.arg min.sp}, which is \\
+      added to the penalty and left out of the smoothing parameters the fit \\
+      reports; a fixed penalty from {.arg H}; a {.fn t2} smooth; an offset; \\
+      and a binomial fit separated so that its fitted probabilities reach 0 \\
+      or 1. Refit {.arg {entry$label}} without the argument or term \\
+      responsible.",
       i = hint
     )))
   }
@@ -287,10 +295,13 @@ ipw_gam_penalized_fit <- function(
 # `model.matrix()` as for `predict(type = "lpmatrix")`, since they are the same
 # call.
 #
-# That call pads the design back to the full data under `na.exclude`, with a
-# row of missing values for each row the fit dropped, while the response and
-# the weights are the fit's own rows. Those rows are dropped again here, so the
-# design is the one the fit's coefficients were estimated over.
+# For a `gam()` that call pads the design back to the full data under
+# `na.exclude`, with a row of missing values for each row the fit dropped, while
+# the response and the weights are the fit's own rows. Those rows are dropped
+# again here, so the design is the one the fit's coefficients were estimated
+# over. A `bam()` under `na.exclude` returns the design over the rows it kept
+# and pads nothing, so the rows are dropped only from a design longer than the
+# response.
 #
 # A fit that cannot be read at all, which is one keeping neither its design nor
 # the frame to rebuild it from, has no design here and is refused further along
@@ -298,7 +309,10 @@ ipw_gam_penalized_fit <- function(
 ipw_gam_design <- function(fit) {
   X <- tryCatch(stats::model.matrix(fit), error = function(e) NULL)
   omitted <- stats::na.action(fit)
-  if (!is.null(X) && inherits(omitted, "exclude")) {
+  padded <- !is.null(X) &&
+    inherits(omitted, "exclude") &&
+    nrow(X) > length(fit$y)
+  if (padded) {
     X <- X[-as.integer(omitted), , drop = FALSE]
   }
   X
@@ -311,9 +325,9 @@ ipw_gam_design <- function(fit) {
 #
 # The data half is the score the route asking stacks, passed in as `score` and
 # read at the fit's own design and response, and the penalty half is the one
-# built from the fit's smoothing parameters. A fit whose record describes the penalty it was made under leaves
-# the two at the same place, and the difference is the arithmetic of the solve
-# rather than a quantity.
+# built from the fit's smoothing parameters. A fit whose record describes the
+# penalty it was made under leaves the two at the same place, and the difference
+# is the arithmetic of the solve rather than a quantity.
 #
 # The prior weights are the fit's own, so what is asked here is whether the
 # record reproduces the fit's score rather than whether the fit is one this

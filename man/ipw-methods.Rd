@@ -1284,26 +1284,28 @@ outcome model, and every stabilizer the binary route accepts for a
 \code{\link[stats:glm]{stats::glm()}} it accepts for an additive fit, and so do the links: a logit,
 a probit, or a complementary log-log fit is stacked at its own penalized
 score, and a fit through any other link errors with class
-\code{propensity_ipw_link_error}, as a \code{\link[stats:glm]{stats::glm()}} through it does.
+\code{propensity_ipw_link_error} under \code{se_method = "mestimation"} and
+\code{se_method = "linearization"}, as a \code{\link[stats:glm]{stats::glm()}} through it does.
 
 The smoothing parameters are treated as fixed at the values the fit chose.
 The standard errors therefore carry the uncertainty of the coefficients given
 those smoothing parameters, and none of the uncertainty of having chosen
 them; a bootstrap that refits the \code{\link[mgcv:gam]{mgcv::gam()}} on each resample re-chooses
-them and does carry it. In one simulated example of 800 observations, the
-stacked standard error of the \code{ate} was about two percent below that of a
-bootstrap refitting the \code{\link[mgcv:gam]{mgcv::gam()}}. What the propensity score block reports is the frequentist
-covariance of the penalized fit, read like \code{vcov(fit, freq = TRUE)}, rather
-than the Bayesian covariance mgcv reports by default.
+them and does carry it. What the propensity score block reports is the
+frequentist covariance of the penalized fit, read like
+\code{vcov(fit, freq = TRUE)}, rather than the Bayesian covariance mgcv reports by
+default.
 
 The fits the gaussian route refuses are refused here on the same terms. A
-penalty attached to a parametric term, such as one from \code{paraPen}, and a
-smoothing floor from \code{min.sp}, which mgcv leaves out of the smoothing
-parameters it records, both leave the penalty the fit was made under
-unrecoverable, and either errors with class
-\code{propensity_ipw_se_method_unavailable_error}. A fit made with prior case
-weights errors with class \code{propensity_ipw_ps_weights_error} under
-\code{se_method = "mestimation"}, as a weighted \code{\link[stats:glm]{stats::glm()}} does. The additive
+penalty attached to a parametric term, such as one from \code{paraPen}, leaves the
+penalty the fit was made under unrecoverable from its record. So does any fit
+whose coefficients are not at the root of the penalized score rebuilt from
+that record: a smoothing floor from \code{min.sp}, which mgcv adds to the penalty
+and leaves out of the smoothing parameters it records, is one cause, and a
+fixed penalty from \code{H}, a \code{\link[mgcv:t2]{mgcv::t2()}} smooth, an offset, and a fit separated
+so that its fitted probabilities reach 0 or 1 are others. Each errors with
+class \code{propensity_ipw_se_method_unavailable_error} under
+\code{se_method = "mestimation"} and \code{se_method = "linearization"}. The additive
 part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit carries the \code{gam} class alone and errors with
 class \code{propensity_method_error}; refit it with \code{\link[mgcv:gam]{mgcv::gam()}} or
 \code{\link[mgcv:bam]{mgcv::bam()}}. A binomial \code{\link[mgcv:gam]{mgcv::gam()}} passed as the numerator model of
@@ -1312,12 +1314,24 @@ stabilized weights is still refused with class
 stacked at the unpenalized logistic score; fit the numerator with
 \code{\link[stats:glm]{stats::glm()}}.
 
+A fit made with prior case weights is handled by each method as a weighted
+\code{\link[stats:glm]{stats::glm()}} is. \code{se_method = "mestimation"} stacks the unweighted score,
+at whose root such a fit does not sit, so it errors with class
+\code{propensity_ipw_ps_weights_error}. \code{se_method = "linearization"} reads the
+fit at its weighted penalized score: the sum of each unit's logistic score
+times its case weight, less the penalty, which belongs to the fit and is not
+weighted. Its information is therefore the case-weighted one plus the
+penalty. The
+case weights are read and checked as described under \strong{Model
+requirements}, with the score that check reads at the fitted coefficients
+taken as the penalized one.
+
 \code{se_method = "linearization"} reads an additive fit at its penalized
 information as well, so its propensity score correction is the influence
-function of the penalized fit, and the same refusals apply.
-\code{se_method = "robust"} reads the weights as known constants and never the
-propensity score model's score, so it reads any additive fit whose weights
-it can rebuild. A propensity score trimmed or truncated with \code{\link[=ps_trim]{ps_trim()}} or
+function of the penalized fit. \code{se_method = "robust"} reads the weights as
+known constants and never the propensity score model's score or its link,
+so it reads any additive fit whose weights it can rebuild, those refused
+above included. A propensity score trimmed or truncated with \code{\link[=ps_trim]{ps_trim()}} or
 \code{\link[=ps_trunc]{ps_trunc()}}, or refit with \code{\link[=ps_refit]{ps_refit()}}, is refused under every method
 whatever model it came from; for an additive fit a refit would also
 re-choose the smoothing parameters on the retained rows.
@@ -1469,11 +1483,14 @@ an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit is not: it carries the \code{gam} c
 \code{propensity_method_error}. Refit it with \code{\link[mgcv:gam]{mgcv::gam()}} or \code{\link[mgcv:bam]{mgcv::bam()}}. A
 penalty attached to a parametric term, such as one from \code{paraPen}, belongs to
 no smooth term and is not one this route can place, so such a fit errors with
-class \code{propensity_ipw_se_method_unavailable_error}. A fit made under a
-smoothing floor from \code{min.sp} errors with the same class, because mgcv adds
-that floor to the penalty and leaves it out of the smoothing parameters the
-fitted object reports, so nothing in the fit records the penalty it was made
-under; refit without \code{min.sp}, which \code{\link[mgcv:bam]{mgcv::bam()}} ignores in any case. A
+class \code{propensity_ipw_se_method_unavailable_error}. A fit whose coefficients
+are not at the root of the penalized score rebuilt from its record errors
+with the same class. A smoothing floor from \code{min.sp} is one cause, because
+mgcv adds that floor to the penalty and leaves it out of the smoothing
+parameters the fitted object reports, so nothing in the fit records the
+penalty it was made under; refit without \code{min.sp}, which \code{\link[mgcv:bam]{mgcv::bam()}}
+ignores in any case. A fixed penalty from \code{H}, a \code{\link[mgcv:t2]{mgcv::t2()}} smooth, and an
+offset leave the same gap. A
 binomial \code{\link[mgcv:gam]{mgcv::gam()}} of a binary exposure is stacked the same way at its
 penalized logistic score; see \strong{Additive propensity score models for a
 binary exposure} above.
@@ -1582,9 +1599,13 @@ linearization of Kostouraki et al. (2024), read for a binomial
 \code{\link[mgcv:gam]{mgcv::gam()}} at the penalized information of the fit. It is available only
 for a binary exposure and only for the \code{ate}, \code{att}, \code{ato}, and \code{atm}
 estimands; a categorical or continuous exposure, or the \code{atu} or \code{entropy}
-estimand, requires \code{se_method = "mestimation"}. The linearization also
-supports only an outcome model whose formula contains the exposure alone. Its point estimates
-come from g-computation on the fitted outcome model, while its influence
+estimand, requires \code{se_method = "mestimation"}. Its influence functions are
+derived for a propensity score model fit through a logit, probit, or
+complementary log-log link, and a fit through any other link errors with
+class \code{propensity_ipw_link_error}, as it does under M-estimation. The
+linearization also supports only an outcome model whose formula contains the
+exposure alone. Its point estimates come from g-computation on the fitted
+outcome model, while its influence
 functions are those of the Hajek weighted-mean estimator; the two agree only
 for an exposure-only outcome model. A covariate-adjusted outcome model (any
 term beyond the exposure, including covariates, interactions, or transformed
@@ -1921,8 +1942,9 @@ be in \code{.data}; a \code{subset} the fit was made under is not applied again,
 \code{.data} already holds the rows it kept. The weights read are then checked
 against the fit's: they must be its values up to a constant multiple, which
 cancels from the correction, and at the fitted coefficients the weighted
-score over the rows of \code{.data} must vanish as the fit's did, which it does
-only when each weight sits with the unit it was given to. Weights that cannot
+score over the rows of \code{.data}, less the penalty for an additive fit, must
+vanish as the fit's did, which it does only when each weight sits with the
+unit it was given to. Weights that cannot
 be read that way, because a column is missing or because the fit read them
 from outside its data, and weights that fail either check, such as a column
 that shares a name with the weights the fit read or one changed after the

@@ -135,6 +135,16 @@
       x The weights record "control" as the focal level, but `ipw()` treats "treat" as focal: it takes the second sorted level of a binary exposure as the exposed group.
       i Relevel `zf` so that "control" sorts second, then refit both `wt_mod` and `outcome_mod`.
 
+# linearization refuses a propensity link it has no derivation for
+
+    Code
+      expr
+    Condition <propensity_ipw_link_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the "cauchit" link for a binary propensity score model.
+      i Supported links: "logit", "probit", and "cloglog".
+      i Refit `wt_mod` with a supported link, or set `ps_link` to one of them.
+
 # the linearization separation error reads in the user's terms
 
     Code

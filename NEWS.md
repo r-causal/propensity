@@ -5,14 +5,24 @@
   at the values the fit chose, for every estimand and standard error method the
   binary route supports. 0.2.0 refused such a fit
   (`propensity_ipw_se_method_unavailable_error`). The standard errors do not
-  carry the uncertainty of choosing the smoothing parameters, and a fit holding
-  a `paraPen` penalty or a `min.sp` floor is refused, as it is for a gaussian
-  `mgcv::gam()`.
+  carry the uncertainty of choosing the smoothing parameters. A fit holding a
+  `paraPen` penalty, or one whose coefficients are not at the root of the
+  penalized score its record describes (from a `min.sp` floor, a fixed `H`
+  penalty, a `t2()` smooth, an offset, or separation), is refused under
+  `se_method = "mestimation"` and `"linearization"`, as it is for a gaussian
+  `mgcv::gam()`, while `se_method = "robust"` reads it. A fit made with case
+  weights is refused under M-estimation and read at its weighted penalized
+  score under linearization.
 
 * `ipw()` now reads an `mgcv::gam()` propensity score model fit under
   `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as
   though it held a smoothing floor
   (`propensity_ipw_se_method_unavailable_error`).
+
+* `ipw()` with `se_method = "linearization"` now refuses a binary propensity
+  score model fit through a link other than logit, probit, or cloglog with the
+  class M-estimation raises for it (`propensity_ipw_link_error`). 0.2.0 raised
+  an unclassed error from argument matching.
 
 # propensity 0.2.0
 

@@ -288,6 +288,29 @@ first_identical_design_pair <- function(designs) {
   NULL
 }
 
+# The links a binary propensity score model is stacked and linearized through.
+# The score factor, the weight derivatives, and the link derivative are written
+# for these three alone, so a fit through any other is refused by name, the
+# same way on every method that reads the scores.
+check_ipw_binary_ps_link <- function(ps_link, call = rlang::caller_env()) {
+  ps_link_supported <- c("logit", "probit", "cloglog")
+  if (!isTRUE(ps_link %in% ps_link_supported)) {
+    abort(
+      c(
+        "{.fun ipw} does not support the {.val {ps_link}} link for a binary \\
+        propensity score model.",
+        i = "Supported links: {.val {ps_link_supported}}.",
+        i = "Refit {.arg wt_mod} with a supported link, or set {.arg ps_link} \\
+        to one of them."
+      ),
+      error_class = "propensity_ipw_link_error",
+      call = call
+    )
+  }
+
+  invisible(ps_link)
+}
+
 ipw_spec_binary <- function(
   ps_mod,
   outcome_mod,
@@ -388,20 +411,7 @@ ipw_spec_binary <- function(
   # leaving an unsupported propensity model to be estimated without complaint.
   # Membership is all that is checked: a supported link whose weights disagree
   # with the fitted model is the weight-consistency preflight's business.
-  ps_link_supported <- c("logit", "probit", "cloglog")
-  if (!isTRUE(ps_link %in% ps_link_supported)) {
-    abort(
-      c(
-        "{.fun ipw} does not support the {.val {ps_link}} link for a binary \\
-        propensity score model.",
-        i = "Supported links: {.val {ps_link_supported}}.",
-        i = "Refit {.arg wt_mod} with a supported link, or set {.arg ps_link} \\
-        to one of them."
-      ),
-      error_class = "propensity_ipw_link_error",
-      call = call
-    )
-  }
+  check_ipw_binary_ps_link(ps_link, call = call)
 
   estimand <- check_estimand(wts, estimand, call = call)
 

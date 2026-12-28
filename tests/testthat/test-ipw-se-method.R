@@ -3573,7 +3573,7 @@ test_that("linearization leaves a separated cauchit fit to the link rejection", 
   expect_false(inherits(err, "propensity_ipw_separation_error"))
 })
 
-test_that("linearization refuses a binary propensity link it has no derivation for", {
+test_that("linearization refuses a propensity link it has no derivation for", {
   dat <- se_method_data()
   ps_mod <- glm(z ~ x1 + x2, data = dat, family = binomial(link = "cauchit"))
   wts <- withr::with_options(

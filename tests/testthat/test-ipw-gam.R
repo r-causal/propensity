@@ -1467,7 +1467,7 @@ test_that("ipw() refuses a binomial gam fit with case weights", {
   )
 })
 
-test_that("linearization reads a case-weighted binomial gam at its weighted score", {
+test_that("linearization reads a case-weighted binomial gam at its own score", {
   skip_if_not_installed("mgcv")
   skip_on_cran()
   dat <- sim_gam_binary()
