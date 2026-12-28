@@ -4711,25 +4711,37 @@ ipw_mestimation_estimates <- function(
     group <- rows$group
   }
 
-  out <- ipw_estimates_frame(
-    effect = effect,
-    contrast = contrast,
-    group = group,
-    estimate = unname(co[idx]),
-    std.err = ipw_reported_se(diag(vc)[idx], co),
-    conf_level = conf_level
-  )
+  estimate <- unname(co[idx])
+  std.err <- ipw_reported_se(diag(vc)[idx], co)
 
   # A standard error the solve could not resolve between steps is reported
   # only where the degenerate report names it, as one too small beside the
   # estimates to mean anything. Anywhere else it would read as an ordinary
   # standard error.
-  unchecked <- idx %in%
-    unresolved &
-    !ipw_degenerate_se(out$estimate, out$std.err)
+  degenerate <- ipw_degenerate_se(estimate, std.err)
+  unchecked <- idx %in% unresolved & !degenerate
   if (any(unchecked)) {
     abort_ipw_imprecise(call = call)
   }
+
+  # Where it does name it, the row has no spread, and its variance is rounding
+  # whose sign and size depend on the order the arithmetic ran in: reordering
+  # the rows, or running on another build of R, gives a different small value
+  # of either sign. Its standard error is reported as exactly zero. Both tests
+  # are relative: the steps resolve a standard error beside the parameters it
+  # was solved with, and the degenerate report reads it beside the estimates
+  # of its own table. A small standard error that the steps resolve is
+  # reported as computed, whatever the degenerate report says about it.
+  std.err[idx %in% unresolved & degenerate] <- 0
+
+  out <- ipw_estimates_frame(
+    effect = effect,
+    contrast = contrast,
+    group = group,
+    estimate = estimate,
+    std.err = std.err,
+    conf_level = conf_level
+  )
 
   # The covariance of the reported effects, taken from the same rows and columns
   # of the sandwich the standard errors came from. The effect measures are
