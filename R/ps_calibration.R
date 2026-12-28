@@ -382,7 +382,8 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   observation and one column per exposure level, in exposure level order.
 #'   Its `ps_calib_meta` attribute records the calibration method,
 #'   `is_matrix = TRUE`, the number of rows (`n_obs`), and the fitted
-#'   parameters for the selected method:
+#'   parameters for the selected method. `n_obs` is updated when rows are
+#'   subset or combined, so it is always the current number of rows:
 #'   - `temperature` is the fitted temperature.
 #'   - `coefficients` is the multinomial coefficient matrix. It has one row
 #'     per exposure level after the first and one column for the intercept
@@ -2162,7 +2163,41 @@ as.double.ps_calib <- function(x, ...) {
 # the target rather than being invented here.
 #' @export
 vec_cast.ps_calib.double <- function(x, to, ...) {
-  new_ps_calib(vec_cast(x, double()), ps_calib_meta = ps_calib_meta(to))
+  new_ps_calib(
+    vec_cast(x, double()),
+    ps_calib_meta = sized_calib_record(ps_calib_meta(to), length(x))
+  )
+}
+
+# The record of a calibrated score matrix counts the rows its scores hold
+# (`n_obs`), which is the one thing in it about the object that carries it
+# rather than about the calibration, and a subset of the matrix sets it to the
+# rows the subset holds. A column of the matrix, and the weights built from one,
+# carry the same record, so the count is kept equal to the number of scores or
+# weights whenever their number can change: a slice, a combine of pieces, or a
+# cast. A row taken twice is held twice, so pieces that overlap count each copy,
+# as a subset that repeats a row does. A record without a count, as a binary
+# calibration's is, is left as it is.
+sized_calib_record <- function(meta, n) {
+  if (is.null(meta$n_obs)) {
+    return(meta)
+  }
+
+  meta$n_obs <- as.integer(n)
+  meta
+}
+
+# Every slice and combine of `ps_calib` vectors ends in a restore onto the
+# prototype, which carries the record of the first piece, so the count is set
+# here from the data the result holds.
+#' @export
+vec_restore.ps_calib <- function(x, to, ...) {
+  out <- NextMethod()
+  attr(out, "ps_calib_meta") <- sized_calib_record(
+    ps_calib_meta(out),
+    vec_size(out)
+  )
+  out
 }
 
 # Calibrated propensity scores lie strictly between 0 and 1, so meeting an
@@ -2277,10 +2312,29 @@ median.ps_calib <- function(x, na.rm = FALSE, ...) {
   # Get the subset of data using NextMethod to handle vctrs subsetting
   result <- NextMethod()
 
-  # Preserve metadata
-  attr(result, "ps_calib_meta") <- ps_calib_meta(x)
+  # Preserve metadata, with the count of a score matrix's record set to the
+  # scores the subset holds
+  attr(result, "ps_calib_meta") <- sized_calib_record(
+    ps_calib_meta(x),
+    length(result)
+  )
 
   result
+}
+
+# Base `rbind()` of data frames grows the first frame's columns by assigning the
+# later frames' rows past their end, and base `[<-` keeps the target's
+# attributes, so the count is set again from what the assignment leaves. A
+# calibrated score matrix reaches this method too, by inheritance, and counts
+# its rows rather than its cells.
+#' @export
+`[<-.ps_calib` <- function(x, i, ..., value) {
+  out <- NextMethod()
+  attr(out, "ps_calib_meta") <- sized_calib_record(
+    ps_calib_meta(out),
+    if (is.matrix(out)) nrow(out) else length(out)
+  )
+  out
 }
 
 #' @export

@@ -206,7 +206,11 @@
   `vctrs::vec_rbind()`, and `dplyr::bind_rows()` issue a warning and drop the
   metadata. Casting, assignment, and base `rbind()` of data frames containing
   these columns raise an error. Assigning calibrated scores with incompatible
-  metadata to a `ps_calib_matrix` also raises an error.
+  metadata to a `ps_calib_matrix` also raises an error, as does casting or
+  assigning weights built from one calibration into weights built from another.
+  The `n_obs` field of a `ps_calib_matrix` record is the number of rows, and
+  it is updated when rows are subset or combined, on the `ps_calib` columns
+  and on the weights built from them.
 
 ### Joint treatments
 

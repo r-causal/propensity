@@ -1052,6 +1052,32 @@ psw_record_disagreement <- function(x, y) {
   NULL
 }
 
+# Whether two sets of weights were built from scores calibrated alike, named the
+# way the coercion refusal names it, or `NULL` when they agree. The calibration
+# record names a fitted curve rather than positions, and a combine carries it as
+# it carries the other attributes that hold at any length, dropping it with a
+# warning when the inputs disagree. A cast has no result to drop it from: it
+# writes `x`'s values under `to`'s description, so weights calibrated one way
+# would be written under a record of another calibration. The cast compares it
+# the way a cast of the calibrated scores compares it, on the fitted parameters,
+# and refuses as it refuses differently trimmed or truncated weights. A record
+# only one of the two carries has nothing to disagree with.
+psw_calib_problem <- "different calibration parameters"
+
+psw_calib_disagreement <- function(x, y) {
+  x_meta <- attr(x, psw_calib_attr)
+  y_meta <- attr(y, psw_calib_attr)
+  if (
+    !is.null(x_meta) &&
+      !is.null(y_meta) &&
+      !calib_parameters_agree(x_meta, y_meta)
+  ) {
+    return(psw_calib_problem)
+  }
+
+  NULL
+}
+
 # The records a combined prototype carries: each input's description of its
 # modification, without the positions, which would name units of one input
 # among the combined observations. The inputs agree wherever both carry one, so
@@ -1464,7 +1490,10 @@ psw_modification_meta <- c(
 
 # The record a calibrated propensity score leaves on the weights built from it.
 # It names the curve the scores were calibrated with and whether that curve was
-# smoothed, and no unit, so it carries no length of its own.
+# smoothed, and no unit, so it holds at any length. The record of a calibrated
+# score matrix also counts the units it describes (`n_obs`), and that count is
+# kept equal to the number of weights, the way a subset of the matrix keeps it
+# equal to its rows.
 psw_calib_attr <- "ps_calib_meta"
 
 # Attributes describing a categorical exposure. These name the exposure levels
@@ -1679,6 +1708,8 @@ aligned_psw_attrs <- function(to, n, in_place = FALSE, i = NULL) {
   } else if (!modification_meta_aligns(n, to, in_place)) {
     attrs <- drop_psw_record_positions(attrs)
   }
+
+  attrs[psw_calib_attr] <- list(sized_calib_record(attrs[[psw_calib_attr]], n))
 
   attrs[psw_joint_attr] <- list(aligned_joint_wt_meta(
     attrs[[psw_joint_attr]],
@@ -2277,13 +2308,17 @@ cast_to_psw <- function(x, to) {
 #' @export
 vec_cast.psw.psw <- function(x, to, ...) {
   # The modification records are compared too, by what they say about the
-  # modification, as a combine compares them: subassignment would otherwise
-  # write weights modified one way under a record describing another. A value
+  # modification, as a combine compares them, and so is the calibration record,
+  # by its fitted parameters: subassignment would otherwise write weights
+  # modified or calibrated one way under a record describing another. A value
   # with no record, and a prototype that took its record from agreeing inputs,
   # has nothing to disagree with.
   problem <- psw_type_disagreement(x, to)
   if (is.null(problem)) {
     problem <- psw_record_disagreement(x, to)
+  }
+  if (is.null(problem)) {
+    problem <- psw_calib_disagreement(x, to)
   }
   if (!is.null(problem)) {
     vctrs::stop_incompatible_cast(
@@ -2307,7 +2342,7 @@ cast_problem_details <- function(problem, x, to) {
   # same on both sides, so the refusal says what to do about it.
   if (
     problem %in%
-      psw_record_problems &&
+      c(psw_record_problems, psw_calib_problem) &&
       identical(vec_ptype_full(x), vec_ptype_full(to))
   ) {
     return(c(

@@ -129,7 +129,8 @@ For a categorical exposure, a \code{ps_calib_matrix} with one row per
 observation and one column per exposure level, in exposure level order.
 Its \code{ps_calib_meta} attribute records the calibration method,
 \code{is_matrix = TRUE}, the number of rows (\code{n_obs}), and the fitted
-parameters for the selected method:
+parameters for the selected method. \code{n_obs} is updated when rows are
+subset or combined, so it is always the current number of rows:
 \itemize{
 \item \code{temperature} is the fitted temperature.
 \item \code{coefficients} is the multinomial coefficient matrix. It has one row
