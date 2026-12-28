@@ -1895,3 +1895,25 @@ test_that("a clustered fit double precision cannot resolve keeps the precision e
     class = "propensity_ipw_precision_error"
   )
 })
+
+test_that("a refusal that points to a bootstrap says to resample whole clusters", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_cluster()
+  ps_mod <- mgcv::gam(
+    z ~ x1 + s(cl, bs = "re"),
+    data = transform(dat, cl = factor(cl)),
+    family = binomial()
+  )
+  outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_match(
+    gsub("[[:space:]]+", " ", conditionMessage(err)),
+    "whole clusters",
+    fixed = TRUE
+  )
+  expect_propensity_error(ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl))
+})
