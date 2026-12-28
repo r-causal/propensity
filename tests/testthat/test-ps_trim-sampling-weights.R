@@ -1178,7 +1178,15 @@ test_that("ps_trunc() refuses sampling weights on every route", {
 
     # A wrapper forwarding an optional argument it was not given passes NULL,
     # which asks for no sampling weights and is accepted. Scores already
-    # truncated are returned with the warning that says so.
+    # truncated are returned with the warning that says so, and a dose model
+    # is refused for what it is, with or without the argument.
+    if (identical(route, "lm")) {
+      expect_error(
+        truncate(.sampling_weights = NULL),
+        class = "propensity_model_family_error"
+      )
+      next
+    }
     quietly <- function(expr) {
       withCallingHandlers(
         expr,

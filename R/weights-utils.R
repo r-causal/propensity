@@ -2095,6 +2095,11 @@ check_sampling_weights_density <- function(
 # the weight functions and `ps_trim()` take them, and a caller who passes them
 # to a function that does not expects them read. `found` says why they would
 # change nothing, and `remedy` what to do with them instead.
+#
+# `.sampling_weights = NULL` asks for no sampling weights, which is what these
+# functions use, and it is what a wrapper forwarding an optional argument it
+# was not given passes, so it is accepted. Only the other arguments are then
+# held to being empty, and they are reported as the caller wrote them.
 check_modifier_dots <- function(
   ...,
   fn,
@@ -2102,7 +2107,19 @@ check_modifier_dots <- function(
   remedy,
   call = rlang::caller_env()
 ) {
-  if (".sampling_weights" %in% ...names()) {
+  if (!".sampling_weights" %in% ...names()) {
+    rlang::check_dots_empty(call = call)
+    return(invisible(NULL))
+  }
+
+  dots <- rlang::enquos(...)
+  named_s <- names(dots) == ".sampling_weights"
+  supplied <- vapply(
+    dots[named_s],
+    function(quo) !is.null(rlang::eval_tidy(quo)),
+    logical(1)
+  )
+  if (any(supplied)) {
     abort(
       c(
         "{.fun {fn}} does not take {.arg .sampling_weights}.",
@@ -2117,7 +2134,10 @@ check_modifier_dots <- function(
     )
   }
 
-  rlang::check_dots_empty(call = call)
+  rest <- lapply(dots[!named_s], rlang::quo_get_expr)
+  check_rest <- function(...) rlang::check_dots_empty(call = call)
+  rlang::inject(check_rest(!!!rest))
+  invisible(NULL)
 }
 
 # Weights described by sampling weights are the balancing weights times the

@@ -970,12 +970,12 @@ are checked the same way, though a calibration keeps only the flag.
 \code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_calibrate]{ps_calibrate()}} do not accept \code{.sampling_weights}:
 \code{\link[=ps_trunc]{ps_trunc()}} computes quantile-based or adaptive bounds in the sample, and
 \code{\link[=ps_calibrate]{ps_calibrate()}} fits the calibration in the sample. Either raises an error
-of class \code{propensity_sampling_weights_unsupported_error} if given them. Weights built from
-either with \code{.sampling_weights} treat the units the modification bounded or
-calibrated as they would without sampling weights, times the sampling
-weights. \code{\link[=wt_trunc]{wt_trunc()}},
-\code{\link[=wt_trunc_sensitivity]{wt_trunc_sensitivity()}}, and \code{\link[=wt_joint]{wt_joint()}} refuse weights built with sampling
-weights, with an error of class
+of class \code{propensity_sampling_weights_unsupported_error} if given them, and
+accepts \code{.sampling_weights = NULL}. Weights built from either with
+\code{.sampling_weights} treat the units the modification bounded or calibrated
+as they would without sampling weights, times the sampling weights.
+\code{\link[=wt_trunc]{wt_trunc()}}, \code{\link[=wt_trunc_sensitivity]{wt_trunc_sensitivity()}}, and \code{\link[=wt_joint]{wt_joint()}} refuse weights
+built with sampling weights, with an error of class
 \code{propensity_sampling_weights_unsupported_error}: truncating the product
 differs from truncating the balancing weights, and a product of two such
 components would carry the sampling weights twice. \code{\link[=is_sampling_weighted]{is_sampling_weighted()}}

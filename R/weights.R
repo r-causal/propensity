@@ -399,12 +399,12 @@
 #' [ps_trunc()] and [ps_calibrate()] do not accept `.sampling_weights`:
 #' [ps_trunc()] computes quantile-based or adaptive bounds in the sample, and
 #' [ps_calibrate()] fits the calibration in the sample. Either raises an error
-#' of class `propensity_sampling_weights_unsupported_error` if given them. Weights built from
-#' either with `.sampling_weights` treat the units the modification bounded or
-#' calibrated as they would without sampling weights, times the sampling
-#' weights. [wt_trunc()],
-#' [wt_trunc_sensitivity()], and [wt_joint()] refuse weights built with sampling
-#' weights, with an error of class
+#' of class `propensity_sampling_weights_unsupported_error` if given them, and
+#' accepts `.sampling_weights = NULL`. Weights built from either with
+#' `.sampling_weights` treat the units the modification bounded or calibrated
+#' as they would without sampling weights, times the sampling weights.
+#' [wt_trunc()], [wt_trunc_sensitivity()], and [wt_joint()] refuse weights
+#' built with sampling weights, with an error of class
 #' `propensity_sampling_weights_unsupported_error`: truncating the product
 #' differs from truncating the balancing weights, and a product of two such
 #' components would carry the sampling weights twice. [is_sampling_weighted()]
