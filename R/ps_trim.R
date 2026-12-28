@@ -27,7 +27,11 @@
 #'   `propensity_df_class_column_error`. Scores that [ps_trunc()] already
 #'   truncated are trimmed as the values they hold, and the result carries only
 #'   the trim record, which replaces the truncation record; a record that the
-#'   scores were calibrated is kept.
+#'   scores were calibrated is kept. Scores that are already trimmed are
+#'   returned unchanged with a warning of class
+#'   `propensity_already_modified_warning`, and so is a data frame of trimmed
+#'   score columns, such as [as.data.frame()] makes of a trimmed matrix, or a
+#'   data frame whose score column is trimmed.
 #' @param method Trimming method. One of:
 #'
 #'   * **`"ps"`** (default): Fixed threshold. Observations with propensity
@@ -438,10 +442,11 @@
 #' ungrouped `dplyr::reframe()` rebuild the column, so a later [ps_refit()] or
 #' [is_unit_trimmed()] on the result refuses it.
 #'
-#' Selecting columns of a matrix of scores with every row, as in `x[, j]`,
-#' keeps the class and the record when every column is kept, since the result
-#' is still a matrix of scores for the same exposure. Fewer columns describe no
-#' such matrix and return a plain matrix or vector.
+#' Selecting columns of a matrix of scores, as in `x[, j]` or `x[i, j]`, keeps
+#' the class and the record when every column is kept exactly once, in any
+#' order, since the result is still a matrix of scores for the same exposure.
+#' A repeated or omitted column describes no such matrix and returns a plain
+#' matrix or vector.
 #'
 #' [unique()] keeps one element for each distinct value, or one row for each
 #' distinct row of a matrix of scores, and that element or row stands for every
@@ -1292,7 +1297,12 @@ ps_trim.data.frame <- function(
       # A frame of trimmed or truncated score columns is the matrix it was made
       # from, as it is to the weight functions, so its record reaches the
       # matrix method rather than being dropped with the class.
+      # A frame of trim columns is a trim, which is not trimmed again, as its
+      # matrix is not.
       modified <- frame_as_modified_score_matrix(.propensity, call = call)
+      if (identical(modified$modification_type, "trim")) {
+        return(warn_already_trimmed(.propensity, call = call))
+      }
       ps_matrix <- if (is.null(modified)) {
         as.matrix(.propensity)
       } else {
@@ -1325,6 +1335,10 @@ ps_trim.data.frame <- function(
   }
 
   ps_vec <- binary_ps_column(.propensity, "ps_trim")
+  # A frame holding a trim column reads as that trim does.
+  if (inherits(ps_vec, "ps_trim")) {
+    return(warn_already_trimmed(.propensity, call = call))
+  }
 
   # The default method is reached here by a call rather than by dispatch, so it
   # is handed a frame to report against. Left to its own, a refusal on this
@@ -2093,12 +2107,19 @@ ps_trim.ps_trim <- function(
   ps = lifecycle::deprecated()
 ) {
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
+  warn_already_trimmed(.propensity)
+}
 
+# Trimming scores that are already trimmed would replace the record of the
+# first trim with one read off its `NA`s, so the scores are returned as they
+# are, with a warning saying so.
+warn_already_trimmed <- function(x, call = rlang::caller_env()) {
   warn(
     "Propensity scores have already been trimmed. Returning original object.",
-    warning_class = "propensity_already_modified_warning"
+    warning_class = "propensity_already_modified_warning",
+    call = call
   )
-  .propensity
+  x
 }
 
 new_trimmed_ps <- function(x, ps_trim_meta = list()) {
@@ -2523,12 +2544,13 @@ as_tibble.ps_trim_matrix <- function(x, ...) {
   }
 
   # Handle missing i (all rows) - bypass ps_trim method. Every row with every
-  # column is still a score matrix for the same exposure, which the weights can
-  # be built from, so it keeps the class and the record, which describes the
-  # same rows. Fewer columns describe no such matrix and come back plain.
+  # column, each once, is still a score matrix for the same exposure, which the
+  # weights can be built from, so it keeps the class and the record, which
+  # describes the same rows. A repeated or omitted column describes no such
+  # matrix and comes back plain.
   if (missing(i)) {
     result <- unclass(x)[, j, ..., drop = drop]
-    if (is.matrix(result) && identical(ncol(result), ncol(x))) {
+    if (is.matrix(result) && subscript_keeps_every_column(j, x)) {
       attr(result, "ps_trim_meta") <- meta
       class(result) <- class(x)
     }
@@ -2552,6 +2574,13 @@ as_tibble.ps_trim_matrix <- function(x, ...) {
   # If result is a single element, return as numeric (no metadata)
   if (length(result) == 1) {
     return(as.numeric(result))
+  }
+
+  # A row subset follows the same column rule as `x[, j]`: a repeated or
+  # omitted column leaves no score matrix for the exposure, so the rows come
+  # back plain.
+  if (!subscript_keeps_every_column(j, x)) {
+    return(result)
   }
 
   # The rows the result was built from, as positions in `x`, which is what

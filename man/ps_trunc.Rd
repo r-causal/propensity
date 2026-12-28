@@ -324,9 +324,9 @@ units, and \code{\link[=is_unit_truncated]{is_unit_truncated()}} refuses it. Sub
 \code{unique()}, and \code{rep()} know where the units went and re-index the record,
 and \verb{[<-} and \verb{is.na<-} move no unit and keep it, so reorder with \code{[}, or
 put the propensity scores in the order you want before truncating them.
-Selecting columns of a matrix of scores with every row, as in \code{x[, j]},
-keeps the class and the record when every column is kept, and returns a
-plain matrix or vector otherwise.
+Selecting columns of a matrix of scores, as in \code{x[, j]} or \code{x[i, j]}, keeps
+the class and the record when every column is kept exactly once, in any
+order, and returns a plain matrix or vector otherwise.
 
 Casting a numeric vector into a \code{ps_trunc} with \code{\link[vctrs:vec_cast]{vctrs::vec_cast()}} is a type
 operation and not a truncation. The result is described by the method and

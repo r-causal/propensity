@@ -133,10 +133,18 @@
 
 ## Minor improvements and fixes
 
-* Selecting every column of a trimmed or truncated categorical score matrix
-  with every row, as in `x[, 1:3]`, keeps the `ps_trim` or `ps_trunc` class
-  and its record. 0.2.0 returned a plain matrix, from which weights were
-  built as from untrimmed scores.
+* Selecting columns of a trimmed or truncated categorical score matrix keeps
+  the `ps_trim` or `ps_trunc` class and its record only when every column is
+  kept exactly once, with or without a row subscript. 0.2.0 returned a plain
+  matrix for `x[, 1:3]`, from which weights were built as from untrimmed
+  scores, and kept the class for `x[1:5, 1:2]`, which is no score matrix for
+  the exposure.
+
+* `ps_trim()` of a data frame of trimmed score columns, or of a data frame
+  whose score column is trimmed, returns it unchanged with a warning
+  (`propensity_already_modified_warning`), as `ps_trim()` of the trimmed
+  scores themselves does. 0.2.0 trimmed the values again and dropped the first
+  trim's record.
 
 * `ipw()` refuses a binary propensity score model whose iterations diverged,
   one whose deviance exceeds its null deviance, whether or not it reports

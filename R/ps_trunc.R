@@ -281,9 +281,9 @@
 #' `unique()`, and `rep()` know where the units went and re-index the record,
 #' and `[<-` and `is.na<-` move no unit and keep it, so reorder with `[`, or
 #' put the propensity scores in the order you want before truncating them.
-#' Selecting columns of a matrix of scores with every row, as in `x[, j]`,
-#' keeps the class and the record when every column is kept, and returns a
-#' plain matrix or vector otherwise.
+#' Selecting columns of a matrix of scores, as in `x[, j]` or `x[i, j]`, keeps
+#' the class and the record when every column is kept exactly once, in any
+#' order, and returns a plain matrix or vector otherwise.
 #'
 #' Casting a numeric vector into a `ps_trunc` with [vctrs::vec_cast()] is a type
 #' operation and not a truncation. The result is described by the method and
@@ -1627,12 +1627,13 @@ as_tibble.ps_trunc_matrix <- function(x, ...) {
   }
 
   # Handle missing i (all rows) - bypass ps_trunc method. Every row with every
-  # column is still a score matrix for the same exposure, which the weights can
-  # be built from, so it keeps the class and the record, which describes the
-  # same rows. Fewer columns describe no such matrix and come back plain.
+  # column, each once, is still a score matrix for the same exposure, which the
+  # weights can be built from, so it keeps the class and the record, which
+  # describes the same rows. A repeated or omitted column describes no such
+  # matrix and comes back plain.
   if (missing(i)) {
     result <- unclass(x)[, j, ..., drop = drop]
-    if (is.matrix(result) && identical(ncol(result), ncol(x))) {
+    if (is.matrix(result) && subscript_keeps_every_column(j, x)) {
       attr(result, "ps_trunc_meta") <- meta
       class(result) <- class(x)
     }
@@ -1656,6 +1657,13 @@ as_tibble.ps_trunc_matrix <- function(x, ...) {
   # If result is a single element, return as numeric (no metadata)
   if (length(result) == 1) {
     return(as.numeric(result))
+  }
+
+  # A row subset follows the same column rule as `x[, j]`: a repeated or
+  # omitted column leaves no score matrix for the exposure, so the rows come
+  # back plain.
+  if (!subscript_keeps_every_column(j, x)) {
+    return(result)
   }
 
   # The rows the result was built from, as positions in `x`, which is what

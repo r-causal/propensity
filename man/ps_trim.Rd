@@ -42,7 +42,11 @@ than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trunc]{ps_trunc()}} already
 truncated are trimmed as the values they hold, and the result carries only
 the trim record, which replaces the truncation record; a record that the
-scores were calibrated is kept.}
+scores were calibrated is kept. Scores that are already trimmed are
+returned unchanged with a warning of class
+\code{propensity_already_modified_warning}, and so is a data frame of trimmed
+score columns, such as \code{\link[=as.data.frame]{as.data.frame()}} makes of a trimmed matrix, or a
+data frame whose score column is trimmed.}
 
 \item{method}{Trimming method. One of:
 \itemize{
@@ -515,10 +519,11 @@ of one \code{ps_trim} returns it unchanged, record included, but
 ungrouped \code{dplyr::reframe()} rebuild the column, so a later \code{\link[=ps_refit]{ps_refit()}} or
 \code{\link[=is_unit_trimmed]{is_unit_trimmed()}} on the result refuses it.
 
-Selecting columns of a matrix of scores with every row, as in \code{x[, j]},
-keeps the class and the record when every column is kept, since the result
-is still a matrix of scores for the same exposure. Fewer columns describe no
-such matrix and return a plain matrix or vector.
+Selecting columns of a matrix of scores, as in \code{x[, j]} or \code{x[i, j]}, keeps
+the class and the record when every column is kept exactly once, in any
+order, since the result is still a matrix of scores for the same exposure.
+A repeated or omitted column describes no such matrix and returns a plain
+matrix or vector.
 
 \code{\link[=unique]{unique()}} keeps one element for each distinct value, or one row for each
 distinct row of a matrix of scores, and that element or row stands for every
