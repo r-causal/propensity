@@ -408,6 +408,142 @@ test_that("a recorded factor times a continuous censoring weight has no record",
   expect_identical(estimand(out), "uncensored")
 })
 
+# ---- the treatment's exposure records in a censoring product -----------------
+
+# A continuous and a three-level treatment for the units of the fixture, so
+# that both can be multiplied by the fixture's censoring weights.
+cr_continuous_treatment <- function(...) {
+  d <- censoring_record_data
+  withr::with_seed(20270101, {
+    dose <- 1 + 0.5 * d$x + stats::rnorm(nrow(d))
+  })
+  mu <- stats::fitted(stats::lm(dose ~ d$x))
+  muffle_variance_warning(
+    wt_ate(mu, dose, exposure_type = "continuous", ...)
+  )
+}
+
+cr_categorical_data <- local({
+  d <- censoring_record_data
+  withr::with_seed(20270102, {
+    eta_b <- -0.2 + 0.6 * d$x
+    eta_c <- 0.1 - 0.5 * d$x
+    denominator <- 1 + exp(eta_b) + exp(eta_c)
+    probs <- cbind(a = 1, b = exp(eta_b), c = exp(eta_c)) / denominator
+    level <- apply(probs, 1, function(p) sample(c("a", "b", "c"), 1, prob = p))
+  })
+  list(
+    probs = probs,
+    z = factor(level, levels = c("a", "b", "c")),
+    x = d$x
+  )
+})
+
+cr_categorical_treatment <- function(...) {
+  wt_ate(
+    cr_categorical_data$probs,
+    cr_categorical_data$z,
+    exposure_type = "categorical",
+    ...
+  )
+}
+
+expect_exposure_records <- function(out, treatment) {
+  expect_identical(exposure_type(out), exposure_type(treatment))
+  expect_identical(density_meta(out), density_meta(treatment))
+  expect_identical(numerator_model(out), numerator_model(treatment))
+  for (attribute in c("n_categories", "category_names", "focal_category")) {
+    expect_identical(
+      attr(out, attribute),
+      attr(treatment, attribute),
+      label = attribute
+    )
+  }
+  expect_identical(is_stabilized(out), is_stabilized(treatment))
+}
+
+test_that("a continuous treatment keeps its exposure records in a censoring product", {
+  for (stabilize in c(TRUE, FALSE)) {
+    treatment <- cr_continuous_treatment(stabilize = stabilize)
+    expect_identical(exposure_type(treatment), "continuous")
+    expect_false(is.null(density_meta(treatment)))
+
+    for (out in list(
+      expect_silent(treatment * cr_cens1()),
+      expect_silent(cr_cens1() * treatment)
+    )) {
+      expect_exposure_records(out, treatment)
+      expect_identical(censoring_meta(out), censoring_meta(cr_cens1()))
+      expect_identical(estimand(out), "ate, uncensored")
+    }
+
+    three <- expect_silent(cr_cens1() * treatment * cr_cens2())
+    expect_exposure_records(three, treatment)
+    expect_identical(censoring_meta(three)$intervals, 2L)
+  }
+})
+
+test_that("a continuous treatment stabilized on a model keeps it in a censoring product", {
+  d <- censoring_record_data
+  withr::with_seed(20270101, {
+    dose <- 1 + 0.5 * d$x + stats::rnorm(nrow(d))
+  })
+  mu <- stats::fitted(stats::lm(dose ~ d$x))
+  numerator <- stats::lm(dose ~ 1)
+  treatment <- muffle_variance_warning(
+    wt_ate(mu, dose, exposure_type = "continuous", stabilize = numerator)
+  )
+  expect_false(is.null(numerator_model(treatment)))
+
+  out <- expect_silent(cr_cens1(stabilize = TRUE) * treatment)
+  expect_exposure_records(out, treatment)
+})
+
+test_that("a categorical treatment keeps its exposure records in a censoring product", {
+  for (stabilize in c(TRUE, FALSE)) {
+    treatment <- cr_categorical_treatment(stabilize = stabilize)
+    expect_identical(exposure_type(treatment), "categorical")
+    expect_identical(attr(treatment, "n_categories"), 3L)
+
+    for (out in list(
+      expect_silent(treatment * cr_cens1()),
+      expect_silent(cr_cens1() * treatment)
+    )) {
+      expect_exposure_records(out, treatment)
+      expect_identical(censoring_meta(out), censoring_meta(cr_cens1()))
+    }
+
+    three <- expect_silent(treatment * cr_cens1() * cr_cens2())
+    expect_exposure_records(three, treatment)
+  }
+
+  att <- wt_att(
+    cr_categorical_data$probs,
+    cr_categorical_data$z,
+    exposure_type = "categorical",
+    .focal_level = "b"
+  )
+  out <- expect_silent(cr_cens1() * att)
+  expect_exposure_records(out, att)
+  expect_identical(estimand(out), "att, uncensored")
+})
+
+test_that("a categorical treatment stabilized on a model keeps it in a censoring product", {
+  skip_if_not_installed("nnet")
+  frame <- data.frame(z = cr_categorical_data$z, x = cr_categorical_data$x)
+  numerator <- nnet::multinom(z ~ 1, data = frame, trace = FALSE)
+  treatment <- cr_categorical_treatment(stabilize = numerator)
+  expect_false(is.null(numerator_model(treatment)))
+
+  out <- expect_silent(treatment * cr_cens1())
+  expect_exposure_records(out, treatment)
+})
+
+test_that("a binary treatment keeps its exposure type in a censoring product", {
+  out <- expect_silent(cr_ate() * cr_cens1())
+  expect_identical(exposure_type(out), "binary")
+})
+
 test_that("a factor missing for a unit neither interval censored stays missing", {
   d <- censoring_record_data
   pc2 <- d$pc2
@@ -677,6 +813,19 @@ test_that("the adaptive refusal counts uncensored weights when units are censore
   expect_snapshot(error = TRUE, wt_trunc(w))
   expect_error(wt_trunc(w), class = "propensity_range_error")
   expect_snapshot(error = TRUE, wt_trunc(w, method = "pctl", upper = 0.9))
+})
+
+test_that("the count refusals count uncensored weights when units are censored", {
+  w <- wt_cens(
+    c(0.2, 0.3, 0.4, 0.5, 0.25),
+    c(0, 0, 1, 1, 1),
+    exposure_type = "binary"
+  )
+  expect_snapshot(error = TRUE, wt_trunc(w, method = "count", upper = 2))
+  expect_snapshot(
+    error = TRUE,
+    wt_trunc(w, method = "count", lower = 1, upper = 1)
+  )
 })
 
 test_that("the adaptive bound leaves out missing weights as well as censored ones", {
