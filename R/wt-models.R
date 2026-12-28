@@ -45,8 +45,9 @@
 #' exposure, its type ([exposure_type()]), the density record of a continuous
 #' exposure ([density_meta()]), and the attributes of a categorical exposure,
 #' is kept as well, without the warning a disagreement with the censoring
-#' indicator's own exposure type would otherwise raise. Its label names the treatment part first and
-#' `"uncensored"` once, whatever the order of the operands: both
+#' indicator's own exposure type would otherwise raise. Its label names the
+#' treatment part first and `"uncensored"` once, whatever the order of the
+#' operands: both
 #' `wt_ate(ps) * wt_cens(cm)` and `wt_cens(cm) * wt_ate(ps)` are labeled
 #' `"ate, uncensored"`. A modifier stays with the single `"uncensored"`, so
 #' censoring weights from a trimmed score times other censoring weights are
@@ -62,6 +63,11 @@
 #' is missing there. The product is stabilized when both factors are, unless
 #' exactly one operand also names a treatment estimand, whose stabilization
 #' then stands for the product.
+#'
+#' Weights that name no estimand name no treatment either, so in a product with
+#' censoring weights they do not stand for the treatment: the product is
+#' stabilized only when both operands are, and its other attributes follow the
+#' general rules in [psw], whatever the order of the operands.
 #'
 #' A record is carried only when every censoring factor in a product records
 #' itself. A product of a recorded factor with weights whose label names
@@ -257,9 +263,12 @@ estimand_factor_heads <- function(estimand) {
 # The product of treatment weights and a censoring factor is the treatment
 # weights times that factor, so the treatment operand decides whether the
 # product is stabilized and on what. With one record, the other operand is the
-# treatment part. With a record on both sides, the treatment part is the one
-# operand whose label names a treatment estimand, and the product is
-# stabilized only when both are if neither or both name one.
+# treatment part when its label names a treatment estimand. With a record on
+# both sides, the treatment part is the one operand whose label names a
+# treatment estimand. Where no operand is the treatment part, such as weights
+# that name no estimand at all, the product is stabilized only when both are,
+# and the general merge settles the rest, so the order of the operands changes
+# nothing.
 #
 # A censoring factor is a ratio of probabilities that carries no sampling
 # weights, so a product carries them once exactly when one operand does.
@@ -280,13 +289,13 @@ censoring_product <- function(op, x, y, n) {
       return(NULL)
     }
     record <- x_record
-    treatment <- y
+    treatment <- if (estimand_names_treatment(estimand(y))) y
   } else if (is.null(x_record)) {
     if (estimand_records_censoring(estimand(x))) {
       return(NULL)
     }
     record <- y_record
-    treatment <- x
+    treatment <- if (estimand_names_treatment(estimand(x))) x
   } else {
     record <- multiply_censoring_records(x_record, y_record)
     x_treatment <- estimand_names_treatment(estimand(x))

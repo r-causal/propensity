@@ -203,9 +203,14 @@ Censoring is the exception to the first three rules. A label naming
 \code{wt_cens(cm) * wt_ate(ps)} is \code{"ate, uncensored"}. A product with censoring
 weights that record their censoring takes its stabilization, its
 \code{stabilization_score}, and its numerator model from the treatment weights,
-and is sampling-weighted when exactly one operand is. See
+and is sampling-weighted when exactly one operand is. It also takes the
+exposure records from the treatment weights, the exposure type, the density
+record, the attributes describing a categorical exposure, and the joint
+record, without a warning, since the censoring weights' own exposure type
+describes the censoring indicator rather than the treatment. See
 \code{\link[=censoring_meta]{censoring_meta()}} for these rules and for the censoring record itself.
-The remaining attributes, the \code{stabilization_score}, the records left by a
+Outside such a product, the remaining attributes, the
+\code{stabilization_score}, the records left by a
 modified propensity score, the attributes describing a categorical exposure,
 and the exposure records, are carried by agreement: one only a single
 operand records carries, and one both record with the same value carries. One

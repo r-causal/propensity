@@ -58,8 +58,9 @@ factor's own stabilization. What the treatment weights record about their
 exposure, its type (\code{\link[=exposure_type]{exposure_type()}}), the density record of a continuous
 exposure (\code{\link[=density_meta]{density_meta()}}), and the attributes of a categorical exposure,
 is kept as well, without the warning a disagreement with the censoring
-indicator's own exposure type would otherwise raise. Its label names the treatment part first and
-\code{"uncensored"} once, whatever the order of the operands: both
+indicator's own exposure type would otherwise raise. Its label names the
+treatment part first and \code{"uncensored"} once, whatever the order of the
+operands: both
 \code{wt_ate(ps) * wt_cens(cm)} and \code{wt_cens(cm) * wt_ate(ps)} are labeled
 \code{"ate, uncensored"}. A modifier stays with the single \code{"uncensored"}, so
 censoring weights from a trimmed score times other censoring weights are
@@ -75,6 +76,11 @@ interval therefore leaves the record's factor 0, although the weight itself
 is missing there. The product is stabilized when both factors are, unless
 exactly one operand also names a treatment estimand, whose stabilization
 then stands for the product.
+
+Weights that name no estimand name no treatment either, so in a product with
+censoring weights they do not stand for the treatment: the product is
+stabilized only when both operands are, and its other attributes follow the
+general rules in \link{psw}, whatever the order of the operands.
 
 A record is carried only when every censoring factor in a product records
 itself. A product of a recorded factor with weights whose label names
