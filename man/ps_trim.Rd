@@ -364,7 +364,10 @@ theirs (see \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}):
 al. (2009) are sampling-weighted means.
 \item \code{"pctl"}: the bounds are sampling-weighted quantiles of the scores.
 \item \code{"pref"}: the proportion exposed that centers the preference score is the
-sampling-weighted proportion.
+sampling-weighted proportion. An exposure group whose units all have a
+sampling weight of zero would leave a proportion of 0 or 1, at which
+every preference score is the same, and raises an error of class
+\code{propensity_sampling_weights_error}.
 \item \code{"cr"}: the common range is read over the units with a positive sampling
 weight. A positive weight moves neither end of a range, so only the zeros
 matter. An exposure group whose units with a propensity score all have a
@@ -388,9 +391,9 @@ The sampling-weighted quantile generalizes the type 7 quantile that
 position \eqn{k} is placed at the cumulative weight up to the middle of its
 own weight, \eqn{c_k = \sum_{j \le k} s_j - s_k / 2}, rescaled to run from
 0 at the smallest score to 1 at the largest, \eqn{(c_k - c_1) / (c_n -
-c_1)}, and the quantile interpolates linearly between those positions. With equal weights
-the positions are \eqn{(k - 1) / (n - 1)}, and the quantile is exactly the
-type 7 quantile.
+c_1)}, and the quantile interpolates linearly between those positions. With
+equal weights the positions are \eqn{(k - 1) / (n - 1)}, and the quantile is
+exactly the type 7 quantile.
 
 A unit with a sampling weight of zero stands for no one in the population,
 so it takes no part in any cutoff, but the cutoff applies to it like any
@@ -411,6 +414,17 @@ weights from a trim set with them would mix the population's cutoffs with
 the sample's weights. A \code{"ps"} trim and a \code{"resid"} trim at a supplied
 \code{.sigma} accept either, since their cutoffs do not depend on the sampling
 weights.
+
+The record holds the sampling weights themselves only while it covers the
+units in front of it. Subsetting with \code{[}, \code{\link[=sort]{sort()}}, or \code{\link[=na.omit]{na.omit()}}
+re-indexes them, but after \code{\link[vctrs:vec_slice]{vctrs::vec_slice()}}, a dplyr verb, or \code{\link[=c]{c()}} only
+the flag is kept, so the sampling weights are then checked for presence but
+not compared.
+
+\code{\link[=ps_trunc]{ps_trunc()}} replaces the record of a trim it truncates, but keeps the part
+that says the trim used sampling weights, so weights built from the
+truncated scores are checked the same way. A truncation of a trim set
+without sampling weights, or of a \code{"ps"} trim, reads as any truncation does.
 
 Combining a trim set with sampling weights and one set without them is a
 combination of different trimming parameters, which warns and returns a

@@ -928,6 +928,42 @@ check_cr_groups_sampled <- function(
   )
 }
 
+# The preference score centers each score on the proportion exposed, and in the
+# population the sampling weights describe that proportion is 0 or 1 when one
+# exposure group holds no unit of positive sampling weight. Every preference
+# score is then 1 or 0 whatever the propensity score, so the bounds either keep
+# or set aside every unit, and the default ones set aside every unit without
+# saying why. `exposure` holds the 0/1 exposure of the units the proportion is
+# read over, those of positive sampling weight.
+check_pref_groups_sampled <- function(exposure, call = rlang::caller_env()) {
+  empty <- c(
+    "focal" = !any(exposure == 1),
+    "reference" = !any(exposure == 0)
+  )
+
+  if (!any(empty)) {
+    return(invisible(TRUE))
+  }
+
+  groups <- names(empty)[empty]
+  prevalence <- if (empty[["focal"]]) 0 else 1
+  preference <- 1 - prevalence
+  abort(
+    c(
+      "For {.code method = 'pref'}, every exposure group must hold a unit with
+       a positive sampling weight.",
+      x = "Every {groups} unit has a sampling weight of zero.",
+      i = "A unit of sampling weight zero stands for no one, so the proportion
+           exposed in the population is {prevalence}, and every preference
+           score is {preference} whatever the propensity score, so the bounds
+           cannot tell the units apart. Check the sampling weights, or bound
+           the scores with {.code method = 'ps'}."
+    ),
+    call = call,
+    error_class = "propensity_sampling_weights_error"
+  )
+}
+
 # The shape a continuous exposure's `.propensity` has to have. The weights are
 # a ratio of densities evaluated at one conditional mean for each unit, and the
 # arithmetic that evaluates them vectorizes over whatever it is handed, so a
@@ -1402,9 +1438,15 @@ calculate_weight_from_modified_ps <- function(
   # Only check refit for trim. A trim read in one population and weights read
   # in another are refused first, since the reminder to refit would describe
   # weights that are never built. A kernel density takes no sampling weights
-  # at any step, so that refusal comes before either.
-  if (modification_type == "trim") {
-    trim_meta <- attr(.propensity, "ps_trim_meta")
+  # at any step, so that refusal comes before either. A truncation of a trim
+  # read with sampling weights keeps that part of the trim's record, and is
+  # held to it the same way.
+  trim_meta <- switch(
+    modification_type,
+    trim = attr(.propensity, "ps_trim_meta"),
+    trunc = trunc_trim_sampling_meta(ps_trunc_meta(.propensity))
+  )
+  if (modification_type == "trim" || !is.null(trim_meta)) {
     sampling_weights <- list(...)[[".sampling_weights"]]
     if (!is.null(sampling_weights)) {
       sampling_weights <- check_sampling_weights(
@@ -1426,6 +1468,8 @@ calculate_weight_from_modified_ps <- function(
       product = "weights",
       call = call
     )
+  }
+  if (modification_type == "trim") {
     check_refit(.propensity, call = call)
   }
 
@@ -2087,7 +2131,15 @@ sampling_weighted_quantile <- function(x, probs, weights = NULL) {
   middles <- cumsum(weights) - weights / 2
   positions <- (middles - middles[[1]]) / (middles[[length(x)]] - middles[[1]])
 
-  stats::approx(positions, x, xout = probs)$y
+  # Positions can tie in floating point: beside a weight many orders of
+  # magnitude larger, a small weight is below the spacing of the doubles, and
+  # the middles of the values that follow it coincide. Tied positions are a
+  # step in the quantile function, which `ties = "ordered"` reads as one,
+  # interpolating towards the first of the tied values from below and away from
+  # the last of them above, so the largest value is still read at 1. `cummax()`
+  # holds the positions to the order that reading assumes, which rounding can
+  # otherwise break by the last digit.
+  stats::approx(cummax(positions), x, xout = probs, ties = "ordered")$y
 }
 
 # Whether a fitted model was fit with the sampling weights as its case weights.

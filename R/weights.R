@@ -387,7 +387,11 @@
 #' them, and sampling weights that are not a constant multiple of the ones the
 #' trim used each raise an error of class
 #' `propensity_sampling_weights_trim_error`, unless the trim estimated nothing
-#' (`method = "ps"`, or `method = "resid"` at a supplied `.sigma`).
+#' (`method = "ps"`, or `method = "resid"` at a supplied `.sigma`). After
+#' [vctrs::vec_slice()], a dplyr verb, or [c()], the trim keeps only the flag
+#' that it used sampling weights, so they are checked for presence but not
+#' compared. Scores trimmed with sampling weights and then truncated with
+#' [ps_trunc()] keep the same record and are checked the same way.
 #'
 #' [ps_trunc()] and [ps_calibrate()] do not accept `.sampling_weights`:
 #' [ps_trunc()] computes quantile-based or adaptive bounds in the sample, and

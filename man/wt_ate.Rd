@@ -958,7 +958,11 @@ and weighted without them, scores trimmed without them and weighted with
 them, and sampling weights that are not a constant multiple of the ones the
 trim used each raise an error of class
 \code{propensity_sampling_weights_trim_error}, unless the trim estimated nothing
-(\code{method = "ps"}, or \code{method = "resid"} at a supplied \code{.sigma}).
+(\code{method = "ps"}, or \code{method = "resid"} at a supplied \code{.sigma}). After
+\code{\link[vctrs:vec_slice]{vctrs::vec_slice()}}, a dplyr verb, or \code{\link[=c]{c()}}, the trim keeps only the flag
+that it used sampling weights, so they are checked for presence but not
+compared. Scores trimmed with sampling weights and then truncated with
+\code{\link[=ps_trunc]{ps_trunc()}} keep the same record and are checked the same way.
 
 \code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_calibrate]{ps_calibrate()}} do not accept \code{.sampling_weights}:
 \code{\link[=ps_trunc]{ps_trunc()}} computes quantile-based or adaptive bounds in the sample, and

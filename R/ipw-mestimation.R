@@ -3498,7 +3498,9 @@ ipw_check_weight_consistency <- function(
         observed_wts,
         spec$sampling_weights,
         sampled_outcome = isTRUE(spec$outcome$sampling_weighted),
-        exposure_type = spec$exposure_type
+        exposure_type = spec$exposure_type,
+        estimand = spec$estimand,
+        numerator_model = !is.null(spec$stab$model)
       )
     },
     call = call
@@ -3577,7 +3579,9 @@ ipw_weights_without_sampling <- function(
 #   never reads them off a model on its own. With the default stabilizer the
 #   weights it builds then stabilize by the unweighted share of each level,
 #   which is what `unsampled` holds. Such weights can also be meant for the
-#   unweighted sample, which the linearization reads for a binary exposure;
+#   unweighted sample, which the linearization reads for a binary exposure
+#   where it accepts the call: one of the estimands it has influence functions
+#   for, and a stabilizer that is not a fitted numerator model;
 # * the outcome weights are a constant multiple of the rebuilt ones: the weight
 #   function was handed sampling weights proportional to the case weights,
 #   which it accepts, while `ipw()` reads the case weights themselves;
@@ -3594,7 +3598,9 @@ ipw_sampling_weights_hint <- function(
   observed,
   sampling_weights,
   sampled_outcome,
-  exposure_type
+  exposure_type,
+  estimand = NULL,
+  numerator_model = FALSE
 ) {
   observed <- as.double(observed)
   agrees <- function(rebuilt) {
@@ -3607,8 +3613,14 @@ ipw_sampling_weights_hint <- function(
     if (agrees(unsampled)) {
       # Weights without the case weights describe the unweighted sample, which
       # is an analysis of its own rather than a mistake, and for a binary
-      # exposure the linearization reads it.
-      unweighted_sample <- if (identical(exposure_type, "binary")) {
+      # exposure the linearization reads it. The linearization refuses the atu
+      # and entropy estimands and weights stabilized on a numerator model, each
+      # with a pointer back to M-estimation, so it is named only where it would
+      # accept the call.
+      linearization_reads <- identical(exposure_type, "binary") &&
+        isTRUE(estimand %in% c("ate", "att", "ato", "atm")) &&
+        !isTRUE(numerator_model)
+      unweighted_sample <- if (linearization_reads) {
         " To describe the unweighted sample instead, keep these weights and \\
         use {.code se_method = \"linearization\"}, which carries the case \\
         weights into its correction for the estimated propensity scores."

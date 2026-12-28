@@ -22,10 +22,15 @@ the bounds were read at
 \item \code{is_matrix} -- \code{TRUE} for a categorical score matrix, whose single
 threshold under \code{method = "ps"} is \code{lower_bound}, with \code{upper_bound}
 \code{NA}
+\item \code{trim_method}, \code{trim_sampling_weighted}, \code{trim_sampling_weights} --
+for scores that \code{\link[=ps_trim]{ps_trim()}} trimmed with \code{.sampling_weights} before
+they were truncated, the trim's method, \code{TRUE}, and the sampling
+weights the trim used, one value per observation
 }
 
-\code{truncated_idx} and \code{n_obs} are absent when an operation that changed the
-number of observations dropped the record; see \code{\link[=ps_trunc]{ps_trunc()}}.
+\code{truncated_idx}, \code{n_obs}, and \code{trim_sampling_weights} are absent when an
+operation that changed the number of observations dropped the record; see
+\code{\link[=ps_trunc]{ps_trunc()}}.
 }
 \description{
 Returns the metadata list attached to a \code{\link{ps_trunc}}

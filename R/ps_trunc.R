@@ -27,7 +27,9 @@
 #'   `propensity_df_class_column_error`. Scores that [ps_trim()] already
 #'   trimmed are truncated as the values they hold, and the result carries
 #'   only the truncation record, which replaces the trim record; a record that
-#'   the scores were calibrated is kept.
+#'   the scores were calibrated is kept, and so is the record of a trim set
+#'   with sampling weights, which the weight functions check as they check
+#'   the trim's (see **Sampling weights** in [ps_trim()]).
 #' @param .exposure An exposure vector. Required for method `"cr"` (binary
 #'   exposure vector) and for categorical exposures (factor or character vector)
 #'   with any method.
@@ -415,7 +417,9 @@ ps_trunc.default <- function(
   #
   # A score that was already trimmed or truncated by the other function is
   # read the same way: this function truncates the scores it holds, and its own
-  # record replaces the one the class carried.
+  # record replaces the one the class carried, apart from what a trim recorded
+  # about sampling weights.
+  trim_sampling <- trunc_trim_sampling_record(.propensity)
   if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
     .propensity <- as.numeric(.propensity)
   }
@@ -426,6 +430,7 @@ ps_trunc.default <- function(
   if (calibrated) {
     meta_list$calibrated <- TRUE
   }
+  meta_list <- c(meta_list, trim_sampling)
 
   # Handle deprecation
   focal_params <- handle_focal_deprecation(
@@ -602,6 +607,10 @@ ps_trunc.matrix <- function(
   # Transform to factor and validate
   .exposure <- transform_exposure_categorical(.exposure, call = call)
 
+  # Read before the scores are validated, while they still carry the trim
+  # record, if any, that the truncation replaces.
+  trim_sampling <- trunc_trim_sampling_record(.propensity)
+
   # Validate matrix. Truncation exists to pull a score at an endpoint back
   # inside the interval, which is the repair a separated multinomial fit needs,
   # so this route reads the closed interval: a cell of exactly 0 or 1 is bounded
@@ -746,9 +755,52 @@ ps_trunc.matrix <- function(
   }
 
   # Scores trimmed before they were truncated are truncated as the values they
-  # hold, and the trim record describes an operation this one replaces.
+  # hold, and the trim record describes an operation this one replaces, apart
+  # from what it recorded about sampling weights.
   attr(bounded, "ps_trim_meta") <- NULL
-  new_ps_trunc(bounded, meta)
+  new_ps_trunc(bounded, c(meta, trim_sampling))
+}
+
+# A truncation replaces the record of the trim it is applied to, but a trim
+# read with sampling weights set its cutoffs in the population they describe,
+# and weights built from the truncated scores without them would mix that
+# population with the sample. The part of the trim's record that says so is
+# kept, for the weight functions to check as they check a trim's: the trim's
+# method, which their refusal names, the flag, and the sampling weights the
+# trim used, one per unit, which follow the units the way the truncation's own
+# positions do. A trim that read no sampling weights, or used a rule they do not
+# change, leaves nothing to keep, so its truncation reads as any truncation
+# does.
+trunc_trim_sampling_record <- function(x) {
+  if (!inherits(x, "ps_trim")) {
+    return(NULL)
+  }
+
+  meta <- ps_trim_meta(x)
+  if (!isTRUE(meta$sampling_weighted) || !trim_reads_sampling_weights(meta)) {
+    return(NULL)
+  }
+
+  record <- list(
+    trim_method = meta$method,
+    trim_sampling_weighted = TRUE,
+    trim_sampling_weights = meta$sampling_weights
+  )
+  record[!vapply(record, is.null, logical(1))]
+}
+
+# The trim record a truncation kept, in the form `check_trim_sampling_weights()`
+# reads, or `NULL` for a truncation that kept none.
+trunc_trim_sampling_meta <- function(meta) {
+  if (!isTRUE(meta$trim_sampling_weighted)) {
+    return(NULL)
+  }
+
+  list(
+    method = meta$trim_method,
+    sampling_weighted = TRUE,
+    sampling_weights = meta$trim_sampling_weights
+  )
 }
 
 # The categorical matrix route reads the closed interval because bounding a
@@ -1284,6 +1336,9 @@ cast_to_unbounded_ps_trunc <- function(x, call = rlang::caller_env()) {
 reindex_trunc_record <- function(meta, i) {
   meta$truncated_idx <- reindex_positions(meta$truncated_idx, i)
   meta$n_obs <- length(i)
+  if (!is.null(meta$trim_sampling_weights)) {
+    meta$trim_sampling_weights <- meta$trim_sampling_weights[i]
+  }
 
   meta
 }
@@ -1299,6 +1354,7 @@ reindex_trunc_record <- function(meta, i) {
 drop_trunc_record <- function(meta) {
   meta[["truncated_idx"]] <- NULL
   meta[["n_obs"]] <- NULL
+  meta[["trim_sampling_weights"]] <- NULL
 
   meta
 }
@@ -1370,9 +1426,14 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
 #'   * `is_matrix` -- `TRUE` for a categorical score matrix, whose single
 #'     threshold under `method = "ps"` is `lower_bound`, with `upper_bound`
 #'     `NA`
+#'   * `trim_method`, `trim_sampling_weighted`, `trim_sampling_weights` --
+#'     for scores that [ps_trim()] trimmed with `.sampling_weights` before
+#'     they were truncated, the trim's method, `TRUE`, and the sampling
+#'     weights the trim used, one value per observation
 #'
-#'   `truncated_idx` and `n_obs` are absent when an operation that changed the
-#'   number of observations dropped the record; see [ps_trunc()].
+#'   `truncated_idx`, `n_obs`, and `trim_sampling_weights` are absent when an
+#'   operation that changed the number of observations dropped the record; see
+#'   [ps_trunc()].
 #'
 #' @seealso [ps_trunc()], [is_ps_truncated()], [is_unit_truncated()]
 #'
@@ -1737,14 +1798,19 @@ vec_arith.ps_trunc.integer <- function(op, x, y, ...) {
 # How a truncation is described, as opposed to which units it pinned: the
 # method, the bounds it applied, and the percentiles those bounds came from. A
 # bound is read off the scores for every method but `"ps"`, so two objects that
-# agree on the method can still have been bounded at different places.
+# agree on the method can still have been bounded at different places. A
+# truncation of a trim read with sampling weights also describes the population
+# the trim's cutoffs were set in, so the record it kept of that trim is part of
+# the description; the trim's sampling weights are one per unit and are not.
 trunc_parameters <- function(meta) {
   fields <- c(
     "method",
     "lower_bound",
     "upper_bound",
     "lower_pctl",
-    "upper_pctl"
+    "upper_pctl",
+    "trim_method",
+    "trim_sampling_weighted"
   )
 
   rlang::set_names(lapply(fields, function(field) meta[[field]]), fields)

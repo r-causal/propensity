@@ -40,8 +40,12 @@
   scores trimmed without them and given some, and sampling weights that are
   not a constant multiple of the ones the trim used
   (`propensity_sampling_weights_trim_error`). A `"ps"` trim, and a `"resid"`
-  trim at a supplied `.sigma`, estimate nothing and accept either.
-  `ps_trunc()` and `ps_calibrate()` still take no sampling weights.
+  trim at a supplied `.sigma`, estimate nothing and accept either. After
+  `vctrs::vec_slice()`, a dplyr verb, or `c()`, the trim keeps only the flag
+  that it used sampling weights, so they are checked for presence but not
+  compared. `ps_trunc()` and `ps_calibrate()` still take no sampling weights,
+  but `ps_trunc()` of scores trimmed with sampling weights keeps the trim's
+  record, and the weight functions check it the same way.
 
 * A unit of sampling weight zero gets a weight of exactly zero, unless its
   exposure, fitted mean, or per-observation `.sigma` is missing, which gives a
@@ -102,9 +106,11 @@
 * `ipw(se_method = "mestimation")` refuses outcome weights that leave the
   case weights of the propensity score model out, or that carry sampling
   weights while the propensity score model has no case weights, with a hint
-  saying so (`propensity_ipw_weights_mismatch_error`). For a binary exposure,
-  the hint for outcome weights that leave the case weights out also names
-  `se_method = "linearization"`, which describes the unweighted sample.
+  saying so (`propensity_ipw_weights_mismatch_error`). For a binary exposure
+  and the ATE, ATT, ATO, or ATM, the hint for outcome weights that leave the
+  case weights out also names `se_method = "linearization"`, which describes
+  the unweighted sample, unless the weights are stabilized on a numerator
+  model, which the linearization refuses.
 
 * `ipw()` with `se_method = "linearization"` or `se_method = "robust"`
   refuses outcome weights equal to the balancing weights times the case

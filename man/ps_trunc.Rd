@@ -39,7 +39,9 @@ than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trim]{ps_trim()}} already
 trimmed are truncated as the values they hold, and the result carries
 only the truncation record, which replaces the trim record; a record that
-the scores were calibrated is kept.}
+the scores were calibrated is kept, and so is the record of a trim set
+with sampling weights, which the weight functions check as they check
+the trim's (see \strong{Sampling weights} in \code{\link[=ps_trim]{ps_trim()}}).}
 
 \item{method}{One of \code{"ps"}, \code{"adaptive"}, \code{"pctl"}, or \code{"cr"}:
 \itemize{

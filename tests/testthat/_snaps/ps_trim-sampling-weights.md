@@ -8,6 +8,16 @@
       x Every focal unit with an observed score has a sampling weight of zero.
       i A unit of sampling weight zero stands for no one, so the focal group holds no unit to read its bound off. Check the sampling weights, or bound the scores with `method = 'ps'`.
 
+# a preference score trim refuses a group whose units all have sampling weight zero
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `ps_trim()`:
+      ! For `method = 'pref'`, every exposure group must hold a unit with a positive sampling weight.
+      x Every focal unit has a sampling weight of zero.
+      i A unit of sampling weight zero stands for no one, so the proportion exposed in the population is 0, and every preference score is 1 whatever the propensity score, so the bounds cannot tell the units apart. Check the sampling weights, or bound the scores with `method = 'ps'`.
+
 # a dose trim refuses a kernel density with sampling weights
 
     Code
@@ -105,4 +115,14 @@
       ! These propensity scores were trimmed with sampling weights, so `.sampling_weights` must be supplied.
       x The trim with method "density" set its cutoffs with `.sampling_weights`, and none are supplied here.
       i The trim describes the population the sampling weights stand for, and a refit made without them would describe the sample. Pass the same sampling weights to `.sampling_weights`.
+
+# truncating a trim read with sampling weights keeps their record
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_trim_error>
+      Error in `wt_ate()`:
+      ! These propensity scores were trimmed with sampling weights, so `.sampling_weights` must be supplied.
+      x The trim with method "adaptive" set its cutoffs with `.sampling_weights`, and none are supplied here.
+      i The trim describes the population the sampling weights stand for, and weights built without them would describe the sample. Pass the same sampling weights to `.sampling_weights`.
 
