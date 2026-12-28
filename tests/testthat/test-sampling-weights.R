@@ -1721,6 +1721,74 @@ test_that("continuous sampling weights of one give the weights built without the
   )
 })
 
+test_that("equal continuous sampling weights give exactly the unweighted moments", {
+  skip_if_not_installed("MASS")
+  fit <- sampling_lm(weights = rep(1, nrow(sampling_data)))
+  mu <- unname(fitted(fit))
+  a <- sampling_data$a
+  num <- stats::lm(a ~ x2, data = sampling_data)
+
+  settings <- list(
+    list(),
+    list(stabilize = FALSE),
+    list(numerator = "integrated"),
+    list(.density = dens_t(df = 4)),
+    list(.density = dens_t(df = 4, sigma_method = "mle")),
+    list(.density = "laplace"),
+    list(.density = dens_laplace(sigma_method = "mle")),
+    list(stabilize = num)
+  )
+
+  # Weights of three times the unweighted weights are exact, so any difference
+  # is in the spreads, the location, or the numerator they were read at.
+  three <- rep(3, length(a))
+  for (setting in settings) {
+    with_s <- rlang::exec(wt_ate, mu, a, !!!setting, .sampling_weights = three)
+    without <- rlang::exec(wt_ate, mu, a, !!!setting)
+    expect_identical(as.numeric(with_s), 3 * as.numeric(without))
+  }
+
+  # A unit of sampling weight zero is set aside, and the rest are read as the
+  # unweighted units they then are.
+  zeroed <- three
+  zeroed[1:5] <- 0
+  expect_identical(
+    density_scale_estimate(a - mu, NULL, weights = zeroed),
+    density_scale_estimate((a - mu)[-(1:5)], NULL)
+  )
+  expect_identical(
+    density_scale_estimate(
+      a - mu,
+      dens_t(df = 4, sigma_method = "mle"),
+      weights = zeroed
+    ),
+    density_scale_estimate(
+      (a - mu)[-(1:5)],
+      dens_t(df = 4, sigma_method = "mle")
+    )
+  )
+
+  # The trims of a dose read the same spreads.
+  for (method in c("density", "resid")) {
+    for (density in list(
+      list(),
+      list(.density = dens_t(df = 4, sigma_method = "mle"))
+    )) {
+      args <- c(
+        list(fit, method = method, upper = if (method == "resid") 2.5),
+        density
+      )
+      with_s <- rlang::exec(ps_trim, !!!args, .sampling_weights = three)
+      without <- rlang::exec(ps_trim, !!!args)
+      expect_identical(ps_trim_meta(with_s)$sigma, ps_trim_meta(without)$sigma)
+      expect_identical(
+        ps_trim_meta(with_s)$threshold,
+        ps_trim_meta(without)$threshold
+      )
+    }
+  }
+})
+
 test_that("the continuous balancing part is unchanged when s is rescaled", {
   s <- sampling_data$s
   fit <- sampling_lm(weights = s)
@@ -2561,6 +2629,45 @@ test_that("joint weights refuse sampling-weighted components", {
   )
 })
 
+test_that("every sampling weight refusal is a sampling weight error", {
+  skip_if_not_installed("MASS")
+  s <- sampling_data$s
+  z <- sampling_data$z
+  a <- sampling_data$a
+  data <- sampling_data
+  data$w_fit <- s
+  data$w_other <- rev(s)
+  fit <- sampling_lm()
+  mu <- unname(fitted(fit))
+  w <- wt_ate(fitted(sampling_glm()), z, .sampling_weights = s)
+  num_other <- stats::lm(a ~ x2, data = data, weights = w_other)
+  rlm_fit <- MASS::rlm(a ~ x1 + x2 + x3, data = data, weights = w_fit)
+
+  refusals <- list(
+    propensity_sampling_weights_model_error = list(
+      function() wt_ate(sampling_glm(weights = rev(s)), .sampling_weights = s),
+      function() wt_ate(fit, stabilize = num_other, .sampling_weights = s),
+      function() wt_ate(rlm_fit, .sampling_weights = s)
+    ),
+    propensity_sampling_weights_density_error = list(
+      function() wt_ate(mu, a, .density = dens_kernel(), .sampling_weights = s)
+    ),
+    propensity_sampling_weights_unsupported_error = list(
+      function() wt_trunc(w),
+      function() wt_joint(w, w),
+      function() ps_calibrate(fitted(sampling_glm()), z, .sampling_weights = s)
+    )
+  )
+
+  for (class in names(refusals)) {
+    for (refusal in refusals[[class]]) {
+      cnd <- rlang::catch_cnd(refusal(), classes = "error")
+      expect_s3_class(cnd, class)
+      expect_s3_class(cnd, "propensity_sampling_weights_error")
+    }
+  }
+})
+
 # ---- the psw record ---------------------------------------------------------
 
 test_that("psw records whether the weights carry sampling weights", {
@@ -2615,6 +2722,27 @@ test_that("the flag survives subsetting and arithmetic", {
   unweighted <- wt_ate(e, z, stabilize = TRUE)
   expect_false(is_sampling_weighted(w * unweighted))
   expect_false(is_sampling_weighted(unweighted + w))
+})
+
+test_that("a product or ratio of sampling-weighted weights is not marked", {
+  e <- fitted(sampling_glm())
+  z <- sampling_data$z
+  s <- sampling_data$s
+  w <- wt_ate(e, z, stabilize = TRUE, .sampling_weights = s)
+
+  # Each operand is its balancing weights times the sampling weights, so their
+  # product carries the sampling weights twice and their ratio not at all.
+  # Neither is a set of weights in the sampling-weighted population.
+  expect_false(is_sampling_weighted(w * w))
+  expect_false(is_sampling_weighted(w / w))
+  expect_identical(as.numeric(w * w), as.numeric(w)^2)
+
+  # A sum or difference still carries them once.
+  expect_true(is_sampling_weighted(w + w))
+  expect_true(is_sampling_weighted(w - w / 2))
+
+  # Dropping the flag is not a disagreement between the operands.
+  expect_no_warning(w * w)
 })
 
 test_that("combining needs every input to agree on the flag", {

@@ -1622,6 +1622,64 @@ test_that("a diverged fit that reports convergence is reported as divergence", {
   )
 })
 
+test_that("a binomial outcome model that diverged is reported as divergence", {
+  skip_on_cran()
+  # With sampling weights of mean 111 the propensity score model converges,
+  # but the binomial outcome model fit with the weights they give diverges, to
+  # coefficients of the order of 1e15 and a deviance above its null deviance.
+  # The stacked system cannot be evaluated at such coefficients.
+  dat <- ipw_sampling_data
+  dat$big <- dat$s * 37
+  ps_mod <- ipw_sampling_ps(weights = dat$big)
+  expect_lt(ps_mod$deviance, ps_mod$null.deviance)
+  dat$wts <- wt_ate(ps_mod, .sampling_weights = dat$big)
+  outcome_mod <- suppressWarnings(stats::glm(
+    yb ~ z,
+    data = dat,
+    weights = wts,
+    family = stats::quasibinomial()
+  ))
+  expect_gt(outcome_mod$deviance, outcome_mod$null.deviance)
+
+  expect_propensity_error(ipw(ps_mod, outcome_mod))
+  for (se_method in c("mestimation", "linearization")) {
+    expect_error(
+      ipw(ps_mod, outcome_mod, se_method = se_method),
+      class = "propensity_ipw_convergence_error"
+    )
+  }
+  expect_identical(condition_call_name(ipw(ps_mod, outcome_mod)), "ipw")
+
+  # The remedy the message gives: the same sampling weights divided by their
+  # mean give fits that converge, and the estimates of the weights of mean
+  # three.
+  fit_with <- function(s) {
+    ps_mod <- ipw_sampling_ps(weights = s)
+    dat$wts <- wt_ate(ps_mod, .sampling_weights = s)
+    outcome_mod <- stats::glm(
+      yb ~ z,
+      data = dat,
+      weights = wts,
+      family = stats::quasibinomial()
+    )
+    ipw(ps_mod, outcome_mod)
+  }
+  fit <- fit_with(dat$big / mean(dat$big))
+  base <- fit_with(dat$s)
+  expect_equal(
+    fit$estimates$estimate,
+    base$estimates$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(fit$estimates$std.err, base$estimates$std.err, tolerance = 1e-6)
+
+  # Outcome weights that carry no sampling weights have none to rescale, so
+  # the remedy is the generic one.
+  expect_propensity_error(
+    check_ipw_outcome_convergence(outcome_mod, as.numeric(dat$wts))
+  )
+})
+
 # ---- standard error methods and sampling-weighted outcome weights -----------
 
 test_that("linearization and robust errors refuse sampling-weighted outcome weights", {

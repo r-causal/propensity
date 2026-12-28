@@ -401,17 +401,57 @@ test_that("an optimal trim reads Yang's rule with sampling weights", {
   )
 })
 
-test_that("a fixed bound reads no sampling weights but records them", {
-  ps <- fitted(trim_sw_glm())
+test_that("a rule that reads no sampling weights records none", {
+  skip_if_not_installed("nnet")
+  fit <- trim_sw_glm()
+  ps <- fitted(fit)
   s <- trim_sw_data$s
+  z <- trim_sw_data$z
 
+  # A fixed bound reads only the scores, so the trim is the one made without
+  # the sampling weights, record and all.
   trimmed <- ps_trim(ps, .sampling_weights = s)
-  expect_identical(vec_data(trimmed), vec_data(ps_trim(ps)))
+  expect_identical(trimmed, ps_trim(ps))
+  expect_null(ps_trim_meta(trimmed)$sampling_weighted)
+  expect_null(ps_trim_meta(trimmed)$sampling_weights)
   expect_identical(
-    without_sampling_record(ps_trim_meta(trimmed)),
-    ps_trim_meta(ps_trim(ps))
+    ps_trim(fit, .sampling_weights = s),
+    ps_trim(fit)
   )
-  expect_true(ps_trim_meta(trimmed)$sampling_weighted)
+
+  # So it combines with the trim made without them, with nothing to report.
+  combined <- expect_no_warning(vec_c(trimmed, ps_trim(ps)))
+  expect_s3_class(combined, "ps_trim")
+
+  # Neither a truncation nor a calibration of it carries a record either.
+  expect_identical(
+    ps_trunc(trimmed, method = "ps"),
+    ps_trunc(ps_trim(ps), method = "ps")
+  )
+  expect_identical(
+    ps_calibrate(trimmed, z, smooth = FALSE),
+    ps_calibrate(ps_trim(ps), z, smooth = FALSE)
+  )
+
+  # The same holds for a matrix of scores.
+  fit_m <- trim_sw_multinom()
+  expect_identical(
+    ps_trim(fit_m, method = "ps", .sampling_weights = s),
+    ps_trim(fit_m, method = "ps")
+  )
+
+  # And for a bound on the standardized residual read at a supplied spread.
+  fit_a <- trim_sw_lm()
+  expect_identical(
+    ps_trim(
+      fit_a,
+      method = "resid",
+      upper = 2.5,
+      .sigma = 1.2,
+      .sampling_weights = s
+    ),
+    ps_trim(fit_a, method = "resid", upper = 2.5, .sigma = 1.2)
+  )
 })
 
 # ---- a dose -----------------------------------------------------------------

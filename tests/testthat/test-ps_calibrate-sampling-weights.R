@@ -165,3 +165,54 @@ test_that("truncation and calibration pass the trim's flag to each other", {
     "psw"
   )
 })
+
+# ---- sampling weights as an argument ----------------------------------------
+
+test_that("ps_calibrate() refuses sampling weights on every route", {
+  skip_if_not_installed("nnet")
+  fit <- calib_sw_glm()
+  s <- calib_sw_data$s
+  z <- calib_sw_data$z
+  e <- unname(fitted(fit))
+  frame <- data.frame(.pred_0 = 1 - e, .pred_1 = e)
+  two_level <- nnet::multinom(
+    factor(z) ~ x1 + x2,
+    data = calib_sw_data,
+    weights = s,
+    trace = FALSE
+  )
+
+  routes <- list(
+    default = function(...) ps_calibrate(e, z, ...),
+    data.frame = function(...) ps_calibrate(frame, z, ...),
+    glm = function(...) ps_calibrate(fit, ...),
+    multinom = function(...) ps_calibrate(two_level, ...)
+  )
+
+  for (method in c("logistic", "isoreg")) {
+    for (route in names(routes)) {
+      calibrate <- routes[[route]]
+      expect_error(
+        calibrate(method = method, .sampling_weights = s),
+        class = "propensity_sampling_weights_unsupported_error"
+      )
+      expect_error(
+        calibrate(method = method, .sampling_weights = s),
+        class = "propensity_sampling_weights_error"
+      )
+      expect_identical(
+        condition_call_name(calibrate(method = method, .sampling_weights = s)),
+        "ps_calibrate"
+      )
+
+      # Any other argument the methods do not take is refused too.
+      expect_error(
+        calibrate(method = method, foo = 1),
+        class = "rlib_error_dots_nonempty"
+      )
+    }
+  }
+
+  expect_propensity_error(ps_calibrate(e, z, .sampling_weights = s))
+  expect_propensity_error(ps_calibrate(e, z, foo = 1))
+})
