@@ -1960,9 +1960,15 @@ calib_multinom_summ_data <- function() {
   dat
 }
 
-calib_quiet_multinom <- function(...) {
-  utils::capture.output(fit <- nnet::multinom(..., trace = FALSE))
-  fit
+# The value of `summ` is written into the fitting call, since a fit made
+# through a forwarded argument records only the name it was forwarded under.
+calib_quiet_multinom <- function(formula, data, summ) {
+  withr::with_output_sink(
+    nullfile(),
+    rlang::inject(
+      nnet::multinom(formula, data = data, summ = !!summ, trace = FALSE)
+    )
+  )
 }
 
 test_that("a multinomial fit made with a nonzero summ is refused", {
@@ -2003,15 +2009,10 @@ test_that("summ is read where the model formula was written", {
   dat <- calib_multinom_summ_data()
   fit_with <- function(value) {
     level <- value
-    utils::capture.output(
-      fit <- nnet::multinom(
-        trt ~ hi1 + hi2,
-        data = dat,
-        summ = level,
-        trace = FALSE
-      )
+    withr::with_output_sink(
+      nullfile(),
+      nnet::multinom(trt ~ hi1 + hi2, data = dat, summ = level, trace = FALSE)
     )
-    fit
   }
 
   expect_s3_class(

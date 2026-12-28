@@ -257,7 +257,15 @@ ipw_spec_joint_models <- function(
   # nobody fit. The single-treatment routes refuse such a fit by name, and this
   # one refuses each component in turn, naming the component rather than the
   # container the models arrived in.
+  #
+  # A multinomial component fit with a nonzero `summ` also carries case
+  # weights: the counts of the rows it merged before fitting. Its fit no longer
+  # describes the units one row at a time, and that is reported first, since it
+  # is what is wrong with such a fit.
   for (i in seq_along(fits)) {
+    if (inherits(fits[[i]], "multinom")) {
+      check_multinom_unsummarized(fits[[i]], arg = names[[i]], call = call)
+    }
     check_ipw_joint_model_weights(fits[[i]], names[[i]], call = call)
   }
 

@@ -537,6 +537,13 @@ check_numerator_model <- function(
   # weighted fit is not at the root of. `ipw()` refuses such a fit again where
   # it stacks it, for weights built by hand or by an older version, but a caller
   # who builds the weights here is told in the call that supplied the model.
+  #
+  # A multinomial fit made with a nonzero `summ` carries case weights too, the
+  # counts of the rows it merged, and those are not weights anyone chose. The
+  # merge is what is wrong with such a fit, so it is reported first.
+  if (inherits(numerator_model, "multinom")) {
+    check_multinom_unsummarized(numerator_model, arg = "stabilize", call = call)
+  }
   numerator_weights <- ipw_model_prior_weights(numerator_model)
   if (!is.null(numerator_weights) && !all(numerator_weights == 1)) {
     abort(

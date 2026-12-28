@@ -250,6 +250,15 @@ probabilities as a score matrix and applies the categorical calibration
 methods and defaults. In this case, \code{method = "logistic"}, \code{smooth},
 \code{.focal_level}, and \code{.reference_level} raise an error.
 
+Calibration counts every unit once, so a fitted model with case weights
+other than 1 raises an error of class \code{propensity_model_weights_error}. To
+calibrate its scores without the weights, pass them directly, as in
+\code{ps_calibrate(fitted(fit), .exposure = exposure)}. A \code{nnet::multinom()} fit
+made with a nonzero \code{summ} raises an error of class
+\code{propensity_multinom_summ_error}, because its fitted values describe sorted,
+merged rows rather than one row per unit. Refit it with the default
+\code{summ = 0}.
+
 Temperature scaling and multinomial calibration generally leave in-sample
 predictions nearly unchanged when the original multinomial logistic model
 includes an intercept and has converged to an unweighted, unpenalized
@@ -259,9 +268,9 @@ observations and exposure values as the original fit.
 Under these conditions, the score equations of the original fit imply that
 \code{T = 1} maximizes the temperature likelihood. The original fitted log odds
 also maximize the likelihood of the multinomial calibration model, up to
-numerical tolerance. Recalibration can
-change the predictions when the original model uses case weights or a
-penalty such as \code{decay}, omits the intercept, or stops before convergence.
+numerical tolerance. Recalibration can change the predictions when the
+original model uses a penalty such as \code{decay}, omits the intercept, or stops
+before convergence.
 
 When you supply a fitted categorical model, \code{"temperature"} and
 \code{"multinomial"} display a message recommending out-of-fold predictions. To

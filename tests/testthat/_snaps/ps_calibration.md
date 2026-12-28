@@ -102,6 +102,16 @@
       Error in `ps_calibrate()`:
       ! No method for objects of class lm
 
+# ps_calibrate() refuses a binomial fit made with case weights
+
+    Code
+      expr
+    Condition <propensity_model_weights_error>
+      Error in `ps_calibrate()`:
+      ! `ps_calibrate()` does not use the case weights of a fitted model.
+      x `.propensity` was fit with `weights` other than 1, and calibration counts every unit once.
+      i To calibrate without the weights, pass the fitted values and the exposure instead, as in `ps_calibrate(fitted(fit), .exposure = exposure)`.
+
 # ps_calibrate() names the exposure it was not given
 
     Code

@@ -541,16 +541,20 @@ summarized_multinom_data <- local({
   dat
 })
 
+# The value of `summ` is written into the fitting call, since a fit made
+# through a forwarded argument records only the name it was forwarded under.
 fit_summarized_multinom <- function(formula, summ = 2) {
-  utils::capture.output(
-    fit <- nnet::multinom(
-      formula,
-      data = summarized_multinom_data,
-      summ = summ,
-      trace = FALSE
+  withr::with_output_sink(
+    nullfile(),
+    rlang::inject(
+      nnet::multinom(
+        formula,
+        data = summarized_multinom_data,
+        summ = !!summ,
+        trace = FALSE
+      )
     )
   )
-  fit
 }
 
 test_that("a multinomial fit made with a nonzero summ is refused by every reader", {

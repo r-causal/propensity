@@ -227,6 +227,15 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' methods and defaults. In this case, `method = "logistic"`, `smooth`,
 #' `.focal_level`, and `.reference_level` raise an error.
 #'
+#' Calibration counts every unit once, so a fitted model with case weights
+#' other than 1 raises an error of class `propensity_model_weights_error`. To
+#' calibrate its scores without the weights, pass them directly, as in
+#' `ps_calibrate(fitted(fit), .exposure = exposure)`. A `nnet::multinom()` fit
+#' made with a nonzero `summ` raises an error of class
+#' `propensity_multinom_summ_error`, because its fitted values describe sorted,
+#' merged rows rather than one row per unit. Refit it with the default
+#' `summ = 0`.
+#'
 #' Temperature scaling and multinomial calibration generally leave in-sample
 #' predictions nearly unchanged when the original multinomial logistic model
 #' includes an intercept and has converged to an unweighted, unpenalized
@@ -236,9 +245,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' Under these conditions, the score equations of the original fit imply that
 #' `T = 1` maximizes the temperature likelihood. The original fitted log odds
 #' also maximize the likelihood of the multinomial calibration model, up to
-#' numerical tolerance. Recalibration can
-#' change the predictions when the original model uses case weights or a
-#' penalty such as `decay`, omits the intercept, or stops before convergence.
+#' numerical tolerance. Recalibration can change the predictions when the
+#' original model uses a penalty such as `decay`, omits the intercept, or stops
+#' before convergence.
 #'
 #' When you supply a fitted categorical model, `"temperature"` and
 #' `"multinomial"` display a message recommending out-of-fold predictions. To
@@ -1613,6 +1622,7 @@ ps_calibrate.glm <- function(
 ) {
   check_call_arg(call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
+  check_calibrate_model_weights(.propensity, call = call)
 
   calibrate_from_model(
     .propensity,
@@ -1653,6 +1663,7 @@ ps_calibrate.multinom <- function(
   check_call_arg(call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_multinom_response(.propensity, call = call)
+  check_calibrate_model_weights(.propensity, call = call)
 
   if (model_fits_levels(.propensity)) {
     rlang::check_dots_empty(call = call)
@@ -1682,6 +1693,35 @@ ps_calibrate.multinom <- function(
     .untreated = .untreated,
     call = call,
     user_env = rlang::caller_env()
+  )
+}
+
+# Calibration fits its own model of the exposure on the scores, and every unit
+# counts once in it. A fit made under case weights reports scores fitted to a
+# reweighted sample, and calibrating them as though each unit counted once
+# would quietly drop the weights the fit was made under. Weights of 1 are no
+# weights at all. The weights are those of the rows the fit kept, so a row its
+# `na.action` dropped, for a missing weight or anything else, has no weight to
+# read. The refusal comes before anything is announced, and names the remedy
+# for a caller who wants the unweighted calibration: the fitted values
+# themselves, calibrated against the exposure.
+check_calibrate_model_weights <- function(model, call = rlang::caller_env()) {
+  weights <- ipw_model_prior_weights(model)
+  if (is.null(weights) || isTRUE(all(weights == 1))) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.fn ps_calibrate} does not use the case weights of a fitted model.",
+      x = "{.arg .propensity} was fit with {.arg weights} other than 1, and
+           calibration counts every unit once.",
+      i = "To calibrate without the weights, pass the fitted values and the
+           exposure instead, as in
+           {.code ps_calibrate(fitted(fit), .exposure = exposure)}."
+    ),
+    error_class = "propensity_model_weights_error",
+    call = call
   )
 }
 

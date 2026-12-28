@@ -37,3 +37,13 @@
       i `nnet::multinom()` drops a level no unit took, so an exposure declaring "d" with no unit there is fit one column short; call `droplevels()` on `.exposure` if that is the disagreement.
       i Fit the propensity score model to the exposure being weighted.
 
+# a multinomial fit made with a nonzero summ is refused by every reader
+
+    Code
+      expr
+    Condition <propensity_multinom_summ_error>
+      Error in `wt_ate()`:
+      ! `.propensity` can't be used, because it was fit with `summ = 2`.
+      x With a nonzero `summ`, `nnet::multinom()` sorts the rows, and merges duplicate ones, before fitting, so the fitted values no longer line up with the data.
+      i Refit the model with the default `summ = 0`.
+

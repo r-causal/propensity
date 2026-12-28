@@ -249,7 +249,8 @@ extract_model_exposure.multinom <- function(model) {
 # that could be matched to an exposure. The model methods run this before
 # anything reads the model, including before the exposure is taken off it, so
 # that a fit the route cannot read is reported as such rather than as whatever
-# the exposure detector makes of a matrix of counts.
+# the exposure detector makes of a matrix of counts. A fit to a factor is then
+# checked for the other way its fitted values can fail to be one row per unit.
 #
 # `arg` names the argument the fit arrived as, since the estimator takes it as
 # `wt_mod` and the weight functions as `.propensity`, and the refusal is the
@@ -263,6 +264,7 @@ check_multinom_response <- function(
   call = rlang::caller_env()
 ) {
   if (length(model$lev) > 0) {
+    check_multinom_unsummarized(model, arg = arg, call = call)
     return(invisible(NULL))
   }
 
@@ -275,6 +277,57 @@ check_multinom_response <- function(
            in {.code nnet::multinom(exposure ~ x)}."
     ),
     error_class = "propensity_model_family_error",
+    call = call
+  )
+}
+
+# With a nonzero `summ`, `nnet::multinom()` sorts the rows and merges duplicate
+# ones before fitting, and its fitted values are those of the merged rows, in
+# the sorted order. Everything that reads a fit takes its fitted values to be
+# one row per unit, in the order of the data, so such a fit is refused before
+# anything reads it.
+#
+# The fit records `summ` only in its call, so the value is read by evaluating
+# that argument where the model formula was written, which is where the call
+# found it. 0, `0L`, `FALSE`, and no `summ` at all mean no merge. Anything else
+# is refused, including an argument that can no longer be evaluated, since
+# nothing then shows that the rows were left alone.
+check_multinom_unsummarized <- function(
+  model,
+  arg = ".propensity",
+  call = rlang::caller_env()
+) {
+  summ <- model$call$summ
+  if (is.null(summ)) {
+    return(invisible(NULL))
+  }
+
+  value <- tryCatch(
+    eval(summ, environment(model$terms)),
+    error = function(e) summ
+  )
+  if (
+    isFALSE(value) ||
+      (is.numeric(value) && length(value) == 1L && isTRUE(value == 0))
+  ) {
+    return(invisible(NULL))
+  }
+
+  shown <- if (is.numeric(value) && length(value) == 1L) {
+    format(value)
+  } else {
+    paste(rlang::expr_deparse(summ), collapse = " ")
+  }
+  abort(
+    c(
+      "{.arg {arg}} can't be used, because it was fit with
+       {.code summ = {shown}}.",
+      x = "With a nonzero {.arg summ}, {.fun nnet::multinom} sorts the rows, and
+           merges duplicate ones, before fitting, so the fitted values no
+           longer line up with the data.",
+      i = "Refit the model with the default {.code summ = 0}."
+    ),
+    error_class = "propensity_multinom_summ_error",
     call = call
   )
 }

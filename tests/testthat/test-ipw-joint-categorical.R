@@ -3431,13 +3431,9 @@ test_that("ipw() refuses a joint categorical treatment model fit with a nonzero 
   dat <- sim_joint_categorical_saturated()
   ps_a <- glm(a ~ x2, data = dat, family = binomial())
   ps_z <- nnet::multinom(z ~ a * x2, data = dat, trace = FALSE)
-  utils::capture.output(
-    ps_z_summarized <- nnet::multinom(
-      z ~ a * x2,
-      data = dat,
-      summ = 2,
-      trace = FALSE
-    )
+  ps_z_summarized <- withr::with_output_sink(
+    nullfile(),
+    nnet::multinom(z ~ a * x2, data = dat, summ = 2, trace = FALSE)
   )
   wts <- withr::with_options(
     list(propensity.quiet = TRUE),

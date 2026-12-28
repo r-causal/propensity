@@ -245,6 +245,26 @@
       i Treating `.exposure` as categorical
       i Method "multinomial" usually changes in-sample predictions very little for a converged, unweighted, unpenalized multinomial logistic model with an intercept. For calibration, supply out-of-fold predictions when possible.
 
+# a multinomial fit made with case weights is refused
+
+    Code
+      expr
+    Condition <propensity_model_weights_error>
+      Error in `ps_calibrate()`:
+      ! `ps_calibrate()` does not use the case weights of a fitted model.
+      x `.propensity` was fit with `weights` other than 1, and calibration counts every unit once.
+      i To calibrate without the weights, pass the fitted values and the exposure instead, as in `ps_calibrate(fitted(fit), .exposure = exposure)`.
+
+# a multinomial fit made with a nonzero summ is refused
+
+    Code
+      expr
+    Condition <propensity_multinom_summ_error>
+      Error in `ps_calibrate()`:
+      ! `.propensity` can't be used, because it was fit with `summ = 2`.
+      x With a nonzero `summ`, `nnet::multinom()` sorts the rows, and merges duplicate ones, before fitting, so the fitted values no longer line up with the data.
+      i Refit the model with the default `summ = 0`.
+
 # a multinomial fit of three or more levels refuses what the matrix path refuses
 
     Code

@@ -186,6 +186,17 @@
   converged, unweighted, unpenalized maximum likelihood fit with an intercept.
   Score matrices for binary exposures use the binary calibration methods.
 
+* `ps_calibrate()` now refuses a fitted `glm` or `nnet::multinom()` model with
+  case weights other than 1 (`propensity_model_weights_error`), because
+  calibration counts every unit once. Pass `fitted(fit)` and the exposure to
+  calibrate without the weights.
+
+* The weight functions, `ps_trim()`, `ps_trunc()`, `ps_tilt()`,
+  `ps_calibrate()`, and `ipw()` now refuse a `nnet::multinom()` fit made with
+  a nonzero `summ` (`propensity_multinom_summ_error`). With a nonzero `summ`,
+  `nnet::multinom()` sorts and merges rows before fitting, so the fitted values
+  no longer line up with the data. Refit with the default `summ = 0`.
+
 * For categorical exposures, `ps_calibrate()` returns a `ps_calib_matrix`.
   Each complete row sums to 1. The weight functions, `ps_trunc()`, and
   `ps_trim()` accept the calibrated score matrix. `as.data.frame()` and

@@ -2045,8 +2045,9 @@ test_that("ps_calibrate() refuses a two-level multinomial fit made with case wei
 test_that("ps_calibrate() refuses a two-level multinomial fit made with a nonzero summ", {
   skip_if_not_installed("nnet")
   dat <- calib_model_data
-  utils::capture.output(
-    summarized <- nnet::multinom(
+  summarized <- withr::with_output_sink(
+    nullfile(),
+    nnet::multinom(
       a2 ~ I(x1 > 0) + I(x2 > 0),
       data = dat,
       summ = 1,
