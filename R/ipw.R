@@ -1512,11 +1512,10 @@
 #'   no record, such as a hand-built [psw()], are refused.
 #' * The outcome model has to keep every uncensored unit, and drop either
 #'   every censored unit or none, and a censored unit it kept has to have
-#'   weight 0. An uncensored unit with
-#'   a missing outcome is refused, and so is a covariate of the outcome model
-#'   that is missing for any unit, since the counterfactual means need a
-#'   prediction for every unit. An outcome model fit with `subset =` is
-#'   refused.
+#'   weight 0. An uncensored unit with a missing outcome is refused, and so is
+#'   a covariate of the outcome model that is missing for any unit, since the
+#'   counterfactual means need a prediction for every unit. An outcome model
+#'   fit with `subset =` is refused.
 #' * `.data` is required when the outcome model dropped the censored units.
 #'   Its rows are compared with the propensity score model for every unit,
 #'   censored units included, by the exposure and by the model's predictions,
@@ -1530,15 +1529,16 @@
 #' known censoring factor: a truncated or calibrated censoring score is
 #' accepted, and the label names the modification, such as
 #' `"ate, uncensored; truncated"`. A trim of the censoring score leaves each
-#' unit it sets aside without a censoring factor. When it sets aside an
+#' unit it sets aside without a censoring weight. When it sets aside an
 #' uncensored unit, the weights are refused. A trim that sets aside only
 #' censored units is accepted, since every uncensored unit keeps its factor;
-#' the outcome model drops the units it set aside, for their missing weight,
-#' and may keep the other censored units at weight 0. The treatment weights are
-#' held to the same requirements as weights without censoring. With sampling
-#' weights, fit the propensity score model with them as case weights, build the
-#' treatment weights with `.sampling_weights`, and build the censoring weights
-#' without them, so that the product carries the sampling weights once.
+#' the outcome model drops the units the trim set aside, because their weight
+#' is missing, and may keep the other censored units at weight 0. The treatment
+#' weights are held to the same requirements as weights without censoring. With
+#' sampling weights, fit the propensity score model with them as case weights,
+#' build the treatment weights with `.sampling_weights`, and build the
+#' censoring weights without them, so that the product carries the sampling
+#' weights once.
 #'
 #' [`glance()`][glance.ipw()] reports the number of units and of censored
 #' units, and [`augment()`][augment.ipw()] returns the outcome model's rows.

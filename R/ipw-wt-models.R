@@ -661,12 +661,12 @@ check_ipw_censoring_design <- function(design, call = rlang::caller_env()) {
       c(
         "{.arg .data} must hold the rows {.arg wt_mod} was fit to, in the \\
         order it was fit to them.",
-        x = "In {n_differ} of the {n_units} unit{?s} {.arg wt_mod} was fit to, \\
+        x = "For {n_differ} of the {n_units} unit{?s} {.arg wt_mod} was fit to, \\
         the exposure or the treatment model's predictions rebuilt from \\
         {.arg .data} differ from the fit.",
-        i = "The treatment model's equations and the counterfactual means read \\
-        every unit, censored units included, though the outcome model does \\
-        not read the censored units.",
+        i = "The treatment model's equations and the counterfactual means are \\
+        taken over every unit, censored units included, though the outcome \\
+        model is fit to the uncensored units alone.",
         i = "Supply the data frame the models were fit to."
       ),
       error_class = "propensity_ipw_data_mismatch_error",

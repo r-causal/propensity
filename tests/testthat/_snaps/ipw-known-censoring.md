@@ -145,8 +145,8 @@
     Condition <propensity_ipw_data_mismatch_error>
       Error in `ipw()`:
       ! `.data` must hold the rows `wt_mod` was fit to, in the order it was fit to them.
-      x In 150 of the 500 units `wt_mod` was fit to, the exposure or the treatment model's predictions rebuilt from `.data` differ from the fit.
-      i The treatment model's equations and the counterfactual means read every unit, censored units included, though the outcome model does not read the censored units.
+      x For 150 of the 500 units `wt_mod` was fit to, the exposure or the treatment model's predictions rebuilt from `.data` differ from the fit.
+      i The treatment model's equations and the counterfactual means are taken over every unit, censored units included, though the outcome model is fit to the uncensored units alone.
       i Supply the data frame the models were fit to.
 
 # a trimmed censoring score is refused by name
