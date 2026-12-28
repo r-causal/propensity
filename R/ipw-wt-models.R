@@ -608,8 +608,8 @@ check_ipw_censoring_covariates <- function(
   n_rows <- sum(!stats::complete.cases(data[incomplete]))
   abort(
     c(
-      "Every covariate {.arg outcome_mod} reads must be known for every unit \\
-      {.arg wt_mod} was fit to.",
+      "Every covariate {.arg outcome_mod} reads must be known for every unit in \\
+      the data of {.arg wt_mod}.",
       x = "{.val {incomplete}} {?is/are} missing for {n_rows} unit{?s}.",
       i = "The stacked system is built over every unit, censored units \\
       included, so the covariates the outcome model reads are needed for each \\
@@ -938,10 +938,11 @@ check_ipw_censoring_exposure <- function(
 #' `.focal_level`, which is refused with an error of class
 #' `propensity_focal_level_error` on a record of any other treatment. A
 #' continuous treatment's numerator, whether its marginal density, a numerator
-#' model, or `numerator = "integrated"`, is stacked as the `lm` method stacks
-#' it, and the `lm` method's refusals apply: `.by` is refused with an error of
-#' class `propensity_ipw_by_exposure_error`, and an estimand other than `"ate"`
-#' with an error of class `propensity_ipw_estimand_error`.
+#' model, or `numerator = "integrated"`, is stacked as `ipw()` stacks it for an
+#' `lm()` treatment model, and the `lm` method's refusals apply: `.by` is
+#' refused with an error of class `propensity_ipw_by_exposure_error`, and an
+#' estimand other than `"ate"` with an error of class
+#' `propensity_ipw_estimand_error`.
 #'
 #' The data and the sampling weights are read from the record. Supplying a
 #' `.data` other than the record's own is refused with an error of class

@@ -33,7 +33,7 @@
       expr
     Condition <propensity_ipw_censoring_rows_error>
       Error in `ipw()`:
-      ! Every covariate `outcome_mod` reads must be known for every unit `wt_mod` was fit to.
+      ! Every covariate `outcome_mod` reads must be known for every unit in the data of `wt_mod`.
       x "z" is missing for 1 unit.
       i The stacked system is built over every unit, censored units included, so the covariates the outcome model reads are needed for each of them.
 

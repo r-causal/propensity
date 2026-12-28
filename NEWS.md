@@ -245,7 +245,8 @@
   gives the result of `ipw()` on its treatment model. A categorical
   treatment's focal level may be given as `.focal_level`, and a continuous
   treatment's numerator, whether its marginal density, a numerator model, or
-  `numerator = "integrated"`, is stacked as the `lm` method stacks it.
+  `numerator = "integrated"`, is stacked as `ipw()` stacks it for an `lm()`
+  treatment model.
 
 * On a `wt_models()` record, `ipw()` refuses `se_method = "linearization"`
   and `"robust"`, and a record holding an `lme4::glmer()` model

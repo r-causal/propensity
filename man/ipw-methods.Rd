@@ -537,10 +537,11 @@ the \code{att} or \code{atu} estimand is read from the weights or given as
 \code{.focal_level}, which is refused with an error of class
 \code{propensity_focal_level_error} on a record of any other treatment. A
 continuous treatment's numerator, whether its marginal density, a numerator
-model, or \code{numerator = "integrated"}, is stacked as the \code{lm} method stacks
-it, and the \code{lm} method's refusals apply: \code{.by} is refused with an error of
-class \code{propensity_ipw_by_exposure_error}, and an estimand other than \code{"ate"}
-with an error of class \code{propensity_ipw_estimand_error}.
+model, or \code{numerator = "integrated"}, is stacked as \code{ipw()} stacks it for an
+\code{lm()} treatment model, and the \code{lm} method's refusals apply: \code{.by} is
+refused with an error of class \code{propensity_ipw_by_exposure_error}, and an
+estimand other than \code{"ate"} with an error of class
+\code{propensity_ipw_estimand_error}.
 
 The data and the sampling weights are read from the record. Supplying a
 \code{.data} other than the record's own is refused with an error of class
