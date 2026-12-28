@@ -42,7 +42,12 @@ only the truncation record, which replaces the trim record; a record that
 the scores were calibrated is kept, and so is the part of the record of
 a trim set with sampling weights that is about the sampling weights,
 which the weight functions check as they check the trim's (see
-\strong{Sampling weights} in \code{\link[=ps_trim]{ps_trim()}}).}
+\strong{Sampling weights} in \code{\link[=ps_trim]{ps_trim()}}).
+
+\code{ps_trunc()} takes no sampling weights: every bound it sets is fixed or
+read in the sample. Passing \code{.sampling_weights} raises an error of class
+\code{propensity_sampling_weights_unsupported_error}, which also has class
+\code{propensity_sampling_weights_error}.}
 
 \item{method}{One of \code{"ps"}, \code{"adaptive"}, \code{"pctl"}, or \code{"cr"}:
 \itemize{
@@ -100,7 +105,7 @@ probability of the named level.}
 the same consequence for \code{.propensity}, and a level the exposure never
 takes is an error. Automatically detected if not supplied.}
 
-\item{...}{Additional arguments passed to methods.}
+\item{...}{Not used; must be empty.}
 
 \item{.treated}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{.focal_level} instead.}
 

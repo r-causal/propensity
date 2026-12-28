@@ -969,8 +969,8 @@ are checked the same way, though a calibration keeps only the flag.
 
 \code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_calibrate]{ps_calibrate()}} do not accept \code{.sampling_weights}:
 \code{\link[=ps_trunc]{ps_trunc()}} computes quantile-based or adaptive bounds in the sample, and
-\code{\link[=ps_calibrate]{ps_calibrate()}} fits the calibration in the sample and raises an error of
-class \code{propensity_sampling_weights_unsupported_error} if given them. Weights built from
+\code{\link[=ps_calibrate]{ps_calibrate()}} fits the calibration in the sample. Either raises an error
+of class \code{propensity_sampling_weights_unsupported_error} if given them. Weights built from
 either with \code{.sampling_weights} treat the units the modification bounded or
 calibrated as they would without sampling weights, times the sampling
 weights. \code{\link[=wt_trunc]{wt_trunc()}},

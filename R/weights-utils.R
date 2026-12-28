@@ -2089,6 +2089,37 @@ check_sampling_weights_density <- function(
   )
 }
 
+# A modification of the propensity scores that takes no sampling weights takes
+# the arguments its generic names and nothing else, so an argument it does not
+# know is refused rather than dropped. Sampling weights are named on their own:
+# the weight functions and `ps_trim()` take them, and a caller who passes them
+# to a function that does not expects them read. `found` says why they would
+# change nothing, and `remedy` what to do with them instead.
+check_modifier_dots <- function(
+  ...,
+  fn,
+  found,
+  remedy,
+  call = rlang::caller_env()
+) {
+  if (".sampling_weights" %in% ...names()) {
+    abort(
+      c(
+        "{.fun {fn}} does not take {.arg .sampling_weights}.",
+        x = found,
+        i = remedy
+      ),
+      error_class = c(
+        "propensity_sampling_weights_unsupported_error",
+        "propensity_sampling_weights_error"
+      ),
+      call = call
+    )
+  }
+
+  rlang::check_dots_empty(call = call)
+}
+
 # Weights described by sampling weights are the balancing weights times the
 # sampling weights. The product keeps the attributes the formula wrote on the
 # balancing weights, since the sampling weights arrive as a bare vector.

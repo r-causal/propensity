@@ -32,7 +32,10 @@
 #'   difference of two sets of sampling-weighted weights is sampling-weighted
 #'   too. A product carries the sampling weights twice and a ratio not at all,
 #'   so neither is marked. Nor is the result of arithmetic with weights that
-#'   carry no sampling weights.
+#'   carry no sampling weights. Arithmetic with a number keeps the mark only
+#'   for a constant multiple, `w * k`, `k * w`, or `w / k`; a power such as
+#'   `w^2`, a number divided by the weights, a shift such as `w + 1`, and a
+#'   remainder are not marked.
 #' * `stabilization_score()` returns the user-supplied stabilization score, or
 #'   `NULL` when none was recorded or when a per-observation score was dropped
 #'   because an operation changed the length of the weights.
@@ -1300,7 +1303,8 @@ vec_arith.psw.numeric <- function(op, x, y, ...) {
     return(arith_with_array(op, x, y))
   }
 
-  restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  out <- restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  keep_sampling_flag_if(out, op %in% c("*", "/"))
 }
 
 #' @export
@@ -1310,7 +1314,8 @@ vec_arith.numeric.psw <- function(op, x, y, ...) {
     return(arith_with_array(op, x, y))
   }
 
-  restore_psw(vec_arith_base(op, x, y), y, in_place = TRUE)
+  out <- restore_psw(vec_arith_base(op, x, y), y, in_place = TRUE)
+  keep_sampling_flag_if(out, identical(op, "*"))
 }
 
 #' @export
@@ -1320,7 +1325,24 @@ vec_arith.psw.integer <- function(op, x, y, ...) {
     return(arith_with_array(op, x, y))
   }
 
-  restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  out <- restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  keep_sampling_flag_if(out, op %in% c("*", "/"))
+}
+
+# Sampling-weighted weights are the balancing weights times the sampling
+# weights, and arithmetic with a number leaves them that only when it multiplies
+# them by the number or divides them by it: a constant multiple describes the
+# same population. A power carries the sampling weights to that power, a number
+# divided by the weights carries their inverse, and a shift or a remainder
+# carries no multiple of them at all, so those results are not marked. Every
+# other record is kept as before. A negation is a multiple by -1 and goes
+# through the method for a missing operand, which keeps the flag.
+keep_sampling_flag_if <- function(x, keep) {
+  if (!keep && is_sampling_weighted(x)) {
+    attr(x, "sampling_weighted") <- FALSE
+  }
+
+  x
 }
 
 #' @export

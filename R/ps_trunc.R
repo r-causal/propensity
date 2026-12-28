@@ -31,6 +31,11 @@
 #'   a trim set with sampling weights that is about the sampling weights,
 #'   which the weight functions check as they check the trim's (see
 #'   **Sampling weights** in [ps_trim()]).
+#'
+#'   `ps_trunc()` takes no sampling weights: every bound it sets is fixed or
+#'   read in the sample. Passing `.sampling_weights` raises an error of class
+#'   `propensity_sampling_weights_unsupported_error`, which also has class
+#'   `propensity_sampling_weights_error`.
 #' @param .exposure An exposure vector. Required for method `"cr"` (binary
 #'   exposure vector) and for categorical exposures (factor or character vector)
 #'   with any method.
@@ -79,7 +84,7 @@
 #'   (control) group. Naming it makes the exposure's other level focal, with
 #'   the same consequence for `.propensity`, and a level the exposure never
 #'   takes is an error. Automatically detected if not supplied.
-#' @param ... Additional arguments passed to methods.
+#' @param ... Not used; must be empty.
 #' @param ps `r lifecycle::badge("deprecated")` Use `.propensity` instead. A
 #'   call that names `ps` must name the arguments after it as well, since a
 #'   positional argument binds to `.propensity`.
@@ -402,9 +407,9 @@ ps_trunc.default <- function(
   check_call_arg(call)
   # The dots reach every route but are read by none of them, so a misspelled
   # bound such as `lowr` would bound the scores at the default the caller
-  # believed they had replaced. The model methods forward their dots here, so
-  # the refusal covers a fit as well as a vector.
-  rlang::check_dots_empty(call = call)
+  # believed they had replaced. Every method refuses them first, so a fit is
+  # refused for them rather than for whatever else it would run into.
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_ps_method(.propensity, call = call)
 
@@ -567,7 +572,7 @@ ps_trunc.matrix <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
-  rlang::check_dots_empty(call = call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   # The generic offers every method, so match against that full set and then
@@ -881,6 +886,7 @@ ps_trunc.data.frame <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_predicted_class_column(.propensity, call = call)
 
@@ -966,6 +972,7 @@ ps_trunc.glm <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   ps_trunc_from_model(
@@ -1007,6 +1014,7 @@ ps_trunc.lm <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   ps_trunc_from_model(
@@ -1061,6 +1069,7 @@ ps_trunc.multinom <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_multinom_response(.propensity, call = call)
 
@@ -1174,6 +1183,7 @@ ps_trunc.ps_trunc <- function(
   .untreated = NULL,
   ps = lifecycle::deprecated()
 ) {
+  check_trunc_dots(...)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   warn(
@@ -1181,6 +1191,20 @@ ps_trunc.ps_trunc <- function(
     warning_class = "propensity_already_modified_warning"
   )
   .propensity
+}
+
+# Every bound truncation sets is read in the sample, or fixed, whatever the
+# sampling weights are.
+check_trunc_dots <- function(..., call = rlang::caller_env()) {
+  check_modifier_dots(
+    ...,
+    fn = "ps_trunc",
+    found = "Truncation reads its bounds from the sample or takes them as
+             given, so sampling weights would not change them.",
+    remedy = "Truncate without them, and pass the sampling weights to the
+              weight function the truncated scores are given to.",
+    call = call
+  )
 }
 
 abort_adaptive_categorical <- function(call = rlang::caller_env()) {

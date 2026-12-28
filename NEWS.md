@@ -78,6 +78,9 @@
 * `ps_calibrate()` refuses `.sampling_weights`, since the calibration is fit
   in the sample (`propensity_sampling_weights_unsupported_error`), and
   refuses any other argument it does not take. 0.2.0 ignored both.
+  `ps_trunc()`, whose bounds are fixed or read in the sample, refuses
+  `.sampling_weights` with the same class, and on scores it already
+  truncated now refuses an argument it does not take instead of ignoring it.
 
 * The classes `propensity_sampling_weights_model_error`,
   `propensity_sampling_weights_density_error`,
@@ -92,7 +95,9 @@
   warning (`propensity_coercion_warning`). A sum or difference of two
   sampling-weighted vectors is sampling-weighted, while a product, which
   carries the sampling weights twice, and a ratio, which carries none, are
-  not.
+  not. Arithmetic with a number keeps the flag only for a constant multiple
+  (`w * k`, `k * w`, `w / k`), and drops it for a power such as `w^2`, a
+  number divided by the weights, a shift such as `w + 1`, and a remainder.
 
 * `ipw()` accepts sampling weights with `se_method = "mestimation"` for a
   binary exposure fit with `glm()`, a categorical exposure fit with

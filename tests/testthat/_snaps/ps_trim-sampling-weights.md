@@ -116,6 +116,16 @@
       x The trim with method "density" set its cutoffs with `.sampling_weights`, and none are supplied here.
       i The trim describes the population the sampling weights stand for, and a refit made without them would describe the sample. Pass the same sampling weights to `.sampling_weights`.
 
+# ps_trunc() refuses sampling weights on every route
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_unsupported_error>
+      Error in `ps_trunc()`:
+      ! `ps_trunc()` does not take `.sampling_weights`.
+      x Truncation reads its bounds from the sample or takes them as given, so sampling weights would not change them.
+      i Truncate without them, and pass the sampling weights to the weight function the truncated scores are given to.
+
 # truncating a trim read with sampling weights keeps their record
 
     Code

@@ -648,30 +648,17 @@ ps_calibrate.multinom <- function(
   )
 }
 
-# Every method takes the arguments the generic names and nothing else, so an
-# argument it does not know is refused rather than dropped. Sampling weights are
-# named on their own: the weight functions and `ps_trim()` take them, and a
-# caller who passes them here expects them read, while the calibration curve is
-# fit in the sample whatever they are.
+# The calibration curve is fit in the sample whatever the sampling weights are.
 check_calibrate_dots <- function(..., call = rlang::caller_env()) {
-  if (".sampling_weights" %in% ...names()) {
-    abort(
-      c(
-        "{.fun ps_calibrate} does not take {.arg .sampling_weights}.",
-        x = "The calibration is fit in the sample, so sampling weights would
+  check_modifier_dots(
+    ...,
+    fn = "ps_calibrate",
+    found = "The calibration is fit in the sample, so sampling weights would
              not change it.",
-        i = "Calibrate without them, and pass the sampling weights to the
-             weight function the calibrated scores are given to."
-      ),
-      error_class = c(
-        "propensity_sampling_weights_unsupported_error",
-        "propensity_sampling_weights_error"
-      ),
-      call = call
-    )
-  }
-
-  rlang::check_dots_empty(call = call)
+    remedy = "Calibrate without them, and pass the sampling weights to the
+              weight function the calibrated scores are given to.",
+    call = call
+  )
 }
 
 # Calibration reads one propensity score for each unit and the exposure those

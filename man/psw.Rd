@@ -125,7 +125,10 @@ the sampling weights. See \strong{Sampling weights} in \code{\link[=wt_ate]{wt_a
 difference of two sets of sampling-weighted weights is sampling-weighted
 too. A product carries the sampling weights twice and a ratio not at all,
 so neither is marked. Nor is the result of arithmetic with weights that
-carry no sampling weights.
+carry no sampling weights. Arithmetic with a number keeps the mark only
+for a constant multiple, \code{w * k}, \code{k * w}, or \code{w / k}; a power such as
+\code{w^2}, a number divided by the weights, a shift such as \code{w + 1}, and a
+remainder are not marked.
 \item \code{stabilization_score()} returns the user-supplied stabilization score, or
 \code{NULL} when none was recorded or when a per-observation score was dropped
 because an operation changed the length of the weights.
