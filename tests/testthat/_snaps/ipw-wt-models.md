@@ -1,3 +1,22 @@
+# plain numeric weights are read with the estimand argument
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw()`:
+      ! Can't determine the estimand from weights.
+      i Please specify `estimand`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw()`:
+      ! `estimand` must name a treatment estimand.
+      x "uncensored" names censoring alone.
+      i Supply the estimand the treatment weights were built for, such as `estimand = "ate"`.
+
 # the linearization and the robust diagnostic are refused
 
     Code
@@ -91,4 +110,35 @@
       x Rebuilding the censoring probabilities gives a probability of exactly 1 for 6 units that remained uncensored, whose weights are then undefined.
       x The saturated probabilities are in interval "1".
       i This is usually separation: some covariate pattern predicts censoring without error. Check the censoring model for a covariate that separates, and drop, combine, or penalize it.
+
+# a censoring model with an offset is refused, naming the offset
+
+    Code
+      expr
+    Condition <propensity_ipw_offset_error>
+      Error in `ipw()`:
+      ! `ipw()` cannot stack a censoring model fit with an offset.
+      x In the record, the censoring model for interval "1" was fit with an offset.
+      i The stacked estimating equations rebuild each censoring model's probabilities from its coefficients and covariates, without the offset.
+      i Refit the censoring model without the offset, such as with the offset's variable as a covariate.
+
+# an outcome model reading a column the record's data lacks is refused
+
+    Code
+      expr
+    Condition <propensity_columns_exist_error>
+      Error in `ipw()`:
+      ! The data in the <wt_models> record must hold every column `outcome_mod` reads.
+      x The record's data is missing the "q" column.
+      i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds these columns.
+
+---
+
+    Code
+      expr
+    Condition <propensity_columns_exist_error>
+      Error in `ipw()`:
+      ! The data in the <wt_models> record must hold every column `outcome_mod` reads.
+      x The record's data is missing the "q" column.
+      i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds these columns.
 

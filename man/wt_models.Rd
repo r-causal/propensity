@@ -122,6 +122,10 @@ rows. Over the rows the treatment model was fit to, the sampling weights
 must be finite and not negative, and they must not all be zero over the
 rows of any one model. A unit with sampling weight 0 is allowed. The
 sampling weights of the other rows of \code{.data} are not read.
+\item Without \code{.sampling_weights}, every model was fit without case weights, or
+with case weights that are the same for every row. A model fit with case
+weights that vary is refused: supply those weights as
+\code{.sampling_weights}.
 }
 
 Each refusal is an error of class \code{propensity_wt_models_error}, along with

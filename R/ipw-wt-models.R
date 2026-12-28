@@ -42,11 +42,18 @@ ipw_weights_name_censoring <- function(wts) {
 # stabilizer switch on. An `estimand` argument may name the treatment estimand
 # alone or the whole label, and its treatment part has to be the weights' own.
 # The label the result reports is built by `ipw_censoring_label()`.
+#
+# Plain numeric weights, which a `wt_models()` record accepts, carry no label,
+# so the treatment estimand is read from the `estimand` argument alone.
 check_censoring_estimand <- function(
   wts,
   estimand,
   call = rlang::caller_env()
 ) {
+  if (!is_causal_wt(wts)) {
+    return(check_censoring_estimand_requested(estimand, call = call))
+  }
+
   label <- estimand(wts)
   parts <- split_censoring_estimand(label)
 
@@ -95,6 +102,45 @@ check_censoring_estimand <- function(
   }
 
   parts$treatment
+}
+
+# The treatment estimand an `estimand` argument names, for weights that record
+# none. The argument may name the treatment estimand alone or the whole label.
+check_censoring_estimand_requested <- function(
+  estimand,
+  call = rlang::caller_env()
+) {
+  if (is.null(estimand)) {
+    abort(
+      c(
+        "Can't determine the estimand from weights.",
+        i = "Please specify {.arg estimand}."
+      ),
+      error_class = "propensity_ipw_estimand_error",
+      call = call
+    )
+  }
+
+  # The type before the label is split, as `check_estimand_known()` reads it.
+  if (!is.character(estimand) || length(estimand) != 1L) {
+    check_estimand_known(estimand, from_weights = FALSE, call = call)
+  }
+  requested <- split_censoring_estimand(estimand)$treatment
+  if (is.null(requested)) {
+    abort(
+      c(
+        "{.arg estimand} must name a treatment estimand.",
+        x = "{.val {estimand}} names censoring alone.",
+        i = "Supply the estimand the treatment weights were built for, such \\
+        as {.code estimand = \"ate\"}."
+      ),
+      error_class = "propensity_ipw_estimand_error",
+      call = call
+    )
+  }
+  check_estimand_known(requested, from_weights = FALSE, call = call)
+
+  requested
 }
 
 # The label a result on this route reports: the treatment estimand, then the
@@ -346,6 +392,13 @@ ipw_extract_censored_design <- function(
   data_rows <- ipw_censoring_ps_rows(ps_mod, .data, call = call)
   data_n <- if (is.null(data_rows)) .data else .data[data_rows, , drop = FALSE]
   n <- nrow(data_n)
+  # The row names of `.data` itself, read before the restriction above: a
+  # tibble numbers the rows it keeps afresh, and the outcome model's frame
+  # names them as `.data` did.
+  row_names <- rownames(.data)
+  if (!is.null(data_rows)) {
+    row_names <- row_names[data_rows]
+  }
 
   if (length(record$censored) != n) {
     abort_ipw_censoring_record(
@@ -422,7 +475,7 @@ ipw_extract_censored_design <- function(
 
   kept <- ipw_censoring_kept_rows(
     outcome_frame,
-    data_n,
+    row_names,
     censored,
     outcome,
     trimmed = "trimmed" %in% censoring_record_modified(record),
@@ -563,9 +616,8 @@ check_ipw_censoring_covariates <- function(
 # its frame, which name the rows of `.data` it kept when it was fit to that
 # frame, and otherwise, or when the rows they name disagree with the record, by
 # which units have an outcome, which are the rows a fit drops for a missing
-# outcome. Row names renumbered after the treatment model dropped rows, as a
-# tibble renumbers them, can name rows of `.data` that are not the ones the fit
-# kept.
+# outcome. `row_names` holds the row names `.data` gives the units, read before
+# the rows the treatment model dropped were taken out.
 #
 # Either way the units the model dropped have to be censored, and it has to
 # drop every censored unit or none. A trimmed censoring score is the exception:
@@ -573,13 +625,13 @@ check_ipw_censoring_covariates <- function(
 # can keep the other censored units at weight 0.
 ipw_censoring_kept_rows <- function(
   outcome_frame,
-  data_n,
+  row_names,
   censored,
   outcome,
   trimmed = FALSE,
   call = rlang::caller_env()
 ) {
-  n <- nrow(data_n)
+  n <- length(row_names)
   n_out <- nrow(outcome_frame)
 
   if (n_out == n) {
@@ -596,7 +648,7 @@ ipw_censoring_kept_rows <- function(
 
   by_outcome <- !ipw_censoring_missing(outcome)
   candidates <- list(by_outcome)
-  positions <- match(rownames(outcome_frame), rownames(data_n))
+  positions <- match(rownames(outcome_frame), row_names)
   placed <- !anyNA(positions) &&
     !anyDuplicated(positions) &&
     !is.unsorted(positions)
@@ -862,8 +914,8 @@ check_ipw_censoring_exposure <- function(
 #' @description
 #' The `wt_models` method estimates causal effects from a [wt_models()] record
 #' of a binary treatment and the censoring models of each follow-up interval,
-#' and an outcome model fit to the uncensored units with weights the record
-#' gives, such as `wt_ate(mods)`. The treatment model, every censoring model,
+#' and an outcome model fit to the uncensored units with weights built from the
+#' record, such as `wt_ate(mods)`. The treatment model, every censoring model,
 #' the outcome model, and the effects are estimated together in one stacked
 #' system, so the standard errors account for having estimated the censoring
 #' models as well as the treatment model. The estimand is reported as the
@@ -881,16 +933,23 @@ check_ipw_censoring_exposure <- function(
 #' or with the cluster means of its covariates (a Mundlak model), or use a
 #' cluster bootstrap. A record of a categorical or continuous treatment is not
 #' yet supported, and is refused with an error of class
-#' `propensity_ipw_censoring_exposure_error`.
+#' `propensity_ipw_censoring_exposure_error`. A censoring model fit with an
+#' offset is refused with an error of class `propensity_ipw_offset_error`,
+#' since the stacked system does not carry the offset into its score. Every
+#' column the outcome model reads must be in the record's data, or the call is
+#' refused with an error of class `propensity_columns_exist_error`.
 #'
 #' The outcome model must be fit to the uncensored units, in one of three
 #' ways: to the record's data with the outcome missing for the censored units,
 #' so that the fit drops them; to every unit with the censored units at weight
 #' 0; or with `subset =` to the uncensored units. The record says which units
-#' were censored. Its weights must be the ones the record gives for the
-#' estimand, which is checked against the weights rebuilt from the models, so
-#' that weights from another record are refused with an error of class
-#' `propensity_ipw_weights_mismatch_error`.
+#' were censored. The outcome model's weights must be the ones built from the
+#' record for the estimand, such as `wt_ate(mods)`. `ipw()` rebuilds the
+#' weights from the models and compares them, so weights from another record
+#' are refused with an error of class `propensity_ipw_weights_mismatch_error`.
+#' The estimand is read from weights that record one. Plain numeric weights
+#' record none, so `estimand` must be supplied with them, or the call is
+#' refused with an error of class `propensity_ipw_estimand_error`.
 #'
 #' The stacked system is built over every unit the treatment model was fit
 #' to, censored units included. The treatment model's equations and the
@@ -909,8 +968,9 @@ check_ipw_censoring_exposure <- function(
 #' so that [stats::vcov()] on it reports that block. [generics::glance()]
 #' reports the number of units in the stacked system as `n_units` and the
 #' number censored as `n_censored`, and [generics::augment()] returns the rows
-#' of the uncensored units the outcome model was fit to. A record with no
-#' censoring models gives the result of `ipw()` on its treatment model.
+#' the outcome model was fit to, which include the censored units when the
+#' outcome model kept them at weight 0. A record with no censoring models gives
+#' the result of `ipw()` on its treatment model.
 #'
 #' @name ipw-methods
 #' @exportS3Method causalgenerics::ipw wt_models
@@ -935,7 +995,9 @@ ipw.wt_models <- function(
   check_ipw_wt_models_data(wt_mod, .data)
   check_ipw_wt_models_method(se_method)
   check_ipw_wt_models_mixed(wt_mod)
+  check_ipw_wt_models_offset(wt_mod)
   check_ipw_wt_models_treatment(wt_mod)
+  check_ipw_wt_models_columns(wt_mod, outcome_mod)
 
   treatment <- wt_mod$treatment
   if (length(wt_mod$censoring) == 0) {
@@ -1075,6 +1137,39 @@ check_ipw_wt_models_mixed <- function(x, call = rlang::caller_env()) {
   )
 }
 
+# The stacked system rebuilds each censoring model's probabilities from its
+# coefficients and its design alone, so a model fit with an offset would be
+# read as some other model, and its weights would not match the ones built from
+# the record.
+check_ipw_wt_models_offset <- function(x, call = rlang::caller_env()) {
+  offset <- vapply(
+    x$censoring,
+    function(model) {
+      !is.null(attr(stats::terms(model), "offset")) ||
+        !is.null(stats::model.offset(stats::model.frame(model)))
+    },
+    logical(1)
+  )
+  if (!any(offset)) {
+    return(invisible(TRUE))
+  }
+
+  intervals <- x$censoring_names[offset]
+  abort(
+    c(
+      "{.fun ipw} cannot stack a censoring model fit with an offset.",
+      x = "In the record, the censoring model for interval{?s} \
+      {.val {intervals}} {?was/were} fit with an offset.",
+      i = "The stacked estimating equations rebuild each censoring model's \
+      probabilities from its coefficients and covariates, without the offset.",
+      i = "Refit the censoring model without the offset, such as with the \
+      offset's variable as a covariate."
+    ),
+    error_class = "propensity_ipw_offset_error",
+    call = call
+  )
+}
+
 check_ipw_wt_models_treatment <- function(x, call = rlang::caller_env()) {
   type <- x$treatment_type
   if (identical(type, "binary")) {
@@ -1089,6 +1184,37 @@ check_ipw_wt_models_treatment <- function(x, call = rlang::caller_env()) {
       models."
     ),
     error_class = "propensity_ipw_censoring_exposure_error",
+    call = call
+  )
+}
+
+# `ipw()` reads the outcome model's columns from the record's data, which need
+# not be the data frame the outcome model was fit to, so a column missing from
+# it is reported against the record rather than against `.data`.
+check_ipw_wt_models_columns <- function(
+  x,
+  outcome_mod,
+  call = rlang::caller_env()
+) {
+  required <- unique(c(
+    fmla_extract_left_vars(outcome_mod),
+    ipw_model_covariates(outcome_mod)
+  ))
+  missing <- setdiff(required, names(x$data))
+  if (!length(missing)) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "The data in the {.cls wt_models} record must hold every column \
+      {.arg outcome_mod} reads.",
+      x = "The record's data is missing the {.val {missing}} column{?s}.",
+      i = "{.fun ipw} reads the data from the record. Fit {.arg outcome_mod} \
+      to the data the record holds, or build the record with \
+      {.fun wt_models} from a data frame that holds these columns."
+    ),
+    error_class = "propensity_columns_exist_error",
     call = call
   )
 }

@@ -520,8 +520,8 @@ fitted ones.
 
 The \code{wt_models} method estimates causal effects from a \code{\link[=wt_models]{wt_models()}} record
 of a binary treatment and the censoring models of each follow-up interval,
-and an outcome model fit to the uncensored units with weights the record
-gives, such as \code{wt_ate(mods)}. The treatment model, every censoring model,
+and an outcome model fit to the uncensored units with weights built from the
+record, such as \code{wt_ate(mods)}. The treatment model, every censoring model,
 the outcome model, and the effects are estimated together in one stacked
 system, so the standard errors account for having estimated the censoring
 models as well as the treatment model. The estimand is reported as the
@@ -539,16 +539,23 @@ Refit such a model as a \code{\link[stats:glm]{stats::glm()}} with the cluster a
 or with the cluster means of its covariates (a Mundlak model), or use a
 cluster bootstrap. A record of a categorical or continuous treatment is not
 yet supported, and is refused with an error of class
-\code{propensity_ipw_censoring_exposure_error}.
+\code{propensity_ipw_censoring_exposure_error}. A censoring model fit with an
+offset is refused with an error of class \code{propensity_ipw_offset_error},
+since the stacked system does not carry the offset into its score. Every
+column the outcome model reads must be in the record's data, or the call is
+refused with an error of class \code{propensity_columns_exist_error}.
 
 The outcome model must be fit to the uncensored units, in one of three
 ways: to the record's data with the outcome missing for the censored units,
 so that the fit drops them; to every unit with the censored units at weight
 0; or with \verb{subset =} to the uncensored units. The record says which units
-were censored. Its weights must be the ones the record gives for the
-estimand, which is checked against the weights rebuilt from the models, so
-that weights from another record are refused with an error of class
-\code{propensity_ipw_weights_mismatch_error}.
+were censored. The outcome model's weights must be the ones built from the
+record for the estimand, such as \code{wt_ate(mods)}. \code{ipw()} rebuilds the
+weights from the models and compares them, so weights from another record
+are refused with an error of class \code{propensity_ipw_weights_mismatch_error}.
+The estimand is read from weights that record one. Plain numeric weights
+record none, so \code{estimand} must be supplied with them, or the call is
+refused with an error of class \code{propensity_ipw_estimand_error}.
 
 The stacked system is built over every unit the treatment model was fit
 to, censored units included. The treatment model's equations and the
@@ -567,8 +574,9 @@ named by interval, each model carrying its block of the stacked covariance,
 so that \code{\link[stats:vcov]{stats::vcov()}} on it reports that block. \code{\link[generics:glance]{generics::glance()}}
 reports the number of units in the stacked system as \code{n_units} and the
 number censored as \code{n_censored}, and \code{\link[generics:augment]{generics::augment()}} returns the rows
-of the uncensored units the outcome model was fit to. A record with no
-censoring models gives the result of \code{ipw()} on its treatment model.
+the outcome model was fit to, which include the censored units when the
+outcome model kept them at weight 0. A record with no censoring models gives
+the result of \code{ipw()} on its treatment model.
 
 \code{ipw()} is a bring-your-own-model (BYOM) inverse probability weighted
 estimator for causal inference. You supply a fitted propensity score model

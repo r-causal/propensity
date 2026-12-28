@@ -244,10 +244,12 @@
   (`propensity_ipw_se_method_unavailable_error`); a `.data` other than the
   record's (`propensity_ipw_data_error`); a categorical or continuous
   treatment, for now (`propensity_ipw_censoring_exposure_error`); outcome
-  weights other than the ones the record gives
-  (`propensity_ipw_weights_mismatch_error`); and a censoring probability of
+  weights other than the ones built from the record
+  (`propensity_ipw_weights_mismatch_error`); a censoring model fit with an
+  offset (`propensity_ipw_offset_error`); and a censoring probability of
   exactly 1 for a unit that remained uncensored
-  (`propensity_ipw_censoring_separation_error`).
+  (`propensity_ipw_censoring_separation_error`). Plain numeric outcome
+  weights are read with the treatment estimand named in `estimand`.
 
 ## Minor improvements and fixes
 

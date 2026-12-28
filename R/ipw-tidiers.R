@@ -811,9 +811,13 @@ augment.ipw <- function(x, data = NULL, ...) {
   propensity <- augment_propensity_columns(x$wt_mod)
   # Weights with a censoring factor were read over every unit the treatment
   # model was fit to, and the outcome model over the uncensored ones among
-  # them, whose positions the result records.
+  # them, whose positions the result records. Those positions count the rows
+  # the treatment model was fit to, so a prediction padded under `na.exclude`
+  # is unpadded before they are read.
   if (!is.null(x$censoring)) {
-    propensity <- lapply(propensity, function(p) p[x$censoring$rows])
+    propensity <- lapply(propensity, function(p) {
+      wt_models_unpadded(x$wt_mod, p)[x$censoring$rows]
+    })
   }
   fitted <- unname(stats::predict(x$outcome_mod, type = "response"))
   check_augment_alignment(x$wt_mod, propensity, fitted, outcome_frame)
