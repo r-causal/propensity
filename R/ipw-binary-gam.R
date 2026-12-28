@@ -66,6 +66,7 @@ ipw_binary_gam_model <- function(
   fit <- ipw_gam_penalized_fit(
     ps_mod,
     score = ipw_binary_ps_score(link),
+    residual = ipw_binary_ps_residual(link),
     label = label,
     role = role,
     read_at_fit = read_at_fit
@@ -95,4 +96,18 @@ ipw_binary_ps_score <- function(link, penalty = NULL) {
   }
 
   ipw_penalized_score_fns(fns, penalty)$score
+}
+
+# The factor the binomial score through `link` multiplies each design column by
+# at a unit: `(z - e) e' / (e (1 - e))`, where `e'` is the derivative of the
+# probability in the linear predictor, which is `z - e` for the logit link.
+# `ipw_gam_score_gap()` reads the scale of an additive fit's score from it.
+ipw_binary_ps_residual <- function(link) {
+  link_fns <- stats::make.link(link)
+
+  function(alpha, X, y) {
+    eta <- as.vector(X %*% alpha)
+    e <- link_fns$linkinv(eta)
+    (y - e) * link_fns$mu.eta(eta) / (e * (1 - e))
+  }
 }

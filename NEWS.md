@@ -24,9 +24,9 @@
   where the scale of the weights is kept, since the penalty does not scale with
   them. The check that a fit's coefficients sit at the root of its penalized
   score reads each element of the score per unit of case weight and against
-  the size of the contributions summed into it, so neither the scale of the
-  weights nor the units of a covariate decide it, and under linearization it
-  allows a probit or cloglog `mgcv::bam()` the wider margin its convergence
+  the scale of its design column and of the residuals, so neither the scale of
+  the weights nor the scale of a covariate decides it, and under linearization
+  it allows a probit or cloglog `mgcv::bam()` the wider margin its convergence
   criterion leaves.
   `se_method = "robust"` reads the fits the other methods refuse for a
   `paraPen` penalty, a `min.sp` floor, an `H` penalty, a `t2()` smooth, an
@@ -48,10 +48,10 @@
 * `ipw()` now reads a gaussian `mgcv::gam()` dose model with a covariate or a
   dose in large units, such as dollars, whose penalized score its coefficients
   solve to rounding. The check that the coefficients sit at the root of that
-  score reads each element against the size of the contributions summed into
-  it, so the units no longer decide it. 0.2.0 read the score per observation
-  and could refuse such a fit for a gap of rounding
-  (`propensity_ipw_se_method_unavailable_error`).
+  score reads each element against the scale of its design column and of the
+  residuals, so rescaling a covariate or the dose no longer decides it. 0.2.0
+  read the score per observation and could refuse such a fit for a gap of
+  rounding (`propensity_ipw_se_method_unavailable_error`).
 
 * `ipw()` now reads an `mgcv::gam()` propensity score model fit under
   `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as

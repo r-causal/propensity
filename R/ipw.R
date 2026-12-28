@@ -1038,11 +1038,14 @@
 #' smooth at the root of its score and is read. Each refused fit errors with
 #' class `propensity_ipw_se_method_unavailable_error` under
 #' `se_method = "mestimation"` and `se_method = "linearization"`. The check
-#' divides each element of the score by the total of the case weights and by
-#' the root mean square, over those weights, of the contributions single
-#' observations make to it, so neither the scale of the weights nor the units
-#' of a covariate or of the dose decide it, and the largest element must be
-#' below `1e-6`.
+#' divides each element of the score by the total of the case weights, by the
+#' root mean square of its column of the design, and by the root mean square of
+#' the residuals over every observation, each taken over those weights, and
+#' the largest element must be below `1e-6`. Rescaling the weights, a
+#' covariate, or the dose therefore does not decide it, and neither does a
+#' column held by few observations, such as a rare factor level. Shifting a
+#' covariate does: one whose values sit far from zero beside their spread is
+#' read against a scale set by its mean, as the intercept is.
 #'
 #' Under `se_method = "linearization"`, which reads the fit at the coefficients
 #' it reports rather than solving for them again, a binomial [mgcv::bam()]
