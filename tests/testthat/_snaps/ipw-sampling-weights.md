@@ -238,3 +238,15 @@
       i `.data` values that differ from the data the models were fit to move the recomputed weights on their own and leave the supplied weights exactly right.
       i Refit `outcome_mod` with weights from this propensity score model and estimand if the weights are the cause.
 
+# the refusal of sampled outcome weights asks for case weights on an unweighted model
+
+    Code
+      expr
+    Condition <propensity_ipw_ps_weights_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "linearization" standard errors for outcome weights that carry sampling weights.
+      x The weights `outcome_mod` was fit with were built with `.sampling_weights`.
+      i The linearization and the robust diagnostic have no influence functions for sampling weights.
+      i `wt_mod` was fit without case weights, and `se_method = "mestimation"` reads the sampling weights off it. Refit `wt_mod` with the sampling weights as case weights, as in `glm(..., weights = s)`, and use M-estimation.
+      i To describe the unweighted sample instead, fit `outcome_mod` with the weights built from `wt_mod` without `.sampling_weights`.
+

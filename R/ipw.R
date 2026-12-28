@@ -2061,7 +2061,7 @@ ipw.glm <- function(
   # obliquely. Both standard error methods share these guards.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
-  check_ipw_sampling_weights_method(wts, se_method)
+  check_ipw_sampling_weights_method(wts, se_method, wt_mod)
   check_ipw_binary_focal(wts, wt_mod, .data = .data, estimand = estimand)
   check_ipw_linearization_numerator(wts, se_method)
 
@@ -2808,16 +2808,34 @@ ipw_padded_prior_weights <- function(fit) {
 # before any data is rebuilt. Plain weights that carry the case weights without
 # a record of them are caught where the weights are compared, by
 # `check_ipw_sampled_outcome_weights()`.
+#
+# M-estimation reads the sampling weights off `wt_mod`, so the refusal points
+# there only when `wt_mod` carries case weights to read. A model fit without
+# them is refused by M-estimation too, and the refusal asks for the refit first.
 check_ipw_sampling_weights_method <- function(
   wts,
   se_method,
+  wt_mod,
   call = rlang::caller_env()
 ) {
   if (identical(se_method, "mestimation") || !is_sampling_weighted(wts)) {
     return(invisible(TRUE))
   }
 
-  abort_ipw_sampled_outcome_weights(se_method, recorded = TRUE, call = call)
+  abort_ipw_sampled_outcome_weights(
+    se_method,
+    recorded = TRUE,
+    case_weighted = ipw_model_case_weighted(wt_mod),
+    call = call
+  )
+}
+
+# Whether a fitted model carries case weights that vary across its units. Prior
+# weights that are all the same number move no estimate, so a model fit with
+# them is read as one fit without case weights.
+ipw_model_case_weighted <- function(fit) {
+  fit_weights <- ipw_model_prior_weights(fit)
+  !is.null(fit_weights) && any(fit_weights != fit_weights[[1]])
 }
 
 # Refuse outcome weights that are the balancing weights times the case weights
@@ -2839,10 +2857,10 @@ check_ipw_sampled_outcome_weights <- function(
   se_method,
   call = rlang::caller_env()
 ) {
-  fit_weights <- ipw_model_prior_weights(wt_mod)
-  if (is.null(fit_weights) || all(fit_weights == fit_weights[[1]])) {
+  if (!ipw_model_case_weighted(wt_mod)) {
     return(invisible(TRUE))
   }
+  fit_weights <- ipw_model_prior_weights(wt_mod)
 
   recomputed <- as.double(recomputed)
   observed <- as.double(wts)
@@ -2894,12 +2912,26 @@ ipw_weights_proportional <- function(rebuilt, observed) {
 # The refusal both checks above make, naming what carried the sampling weights
 # into the outcome weights: the record `.sampling_weights` leaves on them when
 # `recorded` is `TRUE`, and their agreement with the rebuilt weights times the
-# case weights otherwise.
+# case weights otherwise. `case_weighted` says whether `wt_mod` carries case
+# weights for M-estimation to read as sampling weights; the second reading
+# implies it does.
 abort_ipw_sampled_outcome_weights <- function(
   se_method,
   recorded,
+  case_weighted = TRUE,
   call = rlang::caller_env()
 ) {
+  mestimation <- if (case_weighted) {
+    "Use {.code se_method = \"mestimation\"}, which reads the case \\
+    weights {.arg wt_mod} was fit with as sampling weights and carries them \\
+    into every estimating function."
+  } else {
+    "{.arg wt_mod} was fit without case weights, and \\
+    {.code se_method = \"mestimation\"} reads the sampling weights off it. \\
+    Refit {.arg wt_mod} with the sampling weights as case weights, as in \\
+    {.code glm(..., weights = s)}, and use M-estimation."
+  }
+
   abort(
     c(
       "{.fun ipw} does not support {.val {se_method}} standard errors for \\
@@ -2914,9 +2946,7 @@ abort_ipw_sampled_outcome_weights <- function(
       },
       i = "The linearization and the robust diagnostic have no influence \\
       functions for sampling weights.",
-      i = "Use {.code se_method = \"mestimation\"}, which reads the case \\
-      weights {.arg wt_mod} was fit with as sampling weights and carries them \\
-      into every estimating function.",
+      i = mestimation,
       i = "To describe the unweighted sample instead, fit {.arg outcome_mod} \\
       with the weights built from {.arg wt_mod} without \\
       {.arg .sampling_weights}."
