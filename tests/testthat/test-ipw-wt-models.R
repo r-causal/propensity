@@ -673,6 +673,33 @@ test_that("sampling weights of 1 reproduce the record without them", {
   expect_equal(stats::vcov(weighted$fit), stats::vcov(result$fit))
 })
 
+test_that("case weights the same for every row reproduce the record without them", {
+  d <- iw_data
+  d$two <- 2
+  ps <- glm(a ~ x + z, data = d, family = binomial(), weights = two)
+  cms <- list(
+    glm(c1 ~ x + a, data = d, family = binomial(), weights = two),
+    glm(c2 ~ l2 + a, data = d, family = binomial()),
+    glm(c3 ~ l3 + z, data = d, family = binomial(), weights = two)
+  )
+  constant <- wt_models(ps, cms, .data = d)
+  plain <- wt_models(iw_ps(), iw_cens(3), .data = d)
+
+  result <- ipw(
+    constant,
+    glm(y3 ~ a * x, data = d, weights = wt_ate(constant))
+  )
+  reference <- ipw(plain, glm(y3 ~ a * x, data = d, weights = wt_ate(plain)))
+  # The weighted fits converge to the unweighted coefficients only to the
+  # tolerance of their iterations.
+  expect_equal(result$estimates, reference$estimates, tolerance = 1e-6)
+  expect_equal(
+    stats::vcov(result$fit),
+    stats::vcov(reference$fit),
+    tolerance = 1e-6
+  )
+})
+
 test_that("censored rows dropped, kept at weight 0, or left out by subset agree", {
   d <- iw_data
   ps <- iw_ps()
@@ -816,6 +843,22 @@ test_that("the result reports the censoring models, the label, and the counts", 
   expect_equal(augmented$.fitted, unname(stats::fitted(om)))
 })
 
+test_that("augment() reads an outcome model fit under na.exclude", {
+  d <- iw_data
+  mods <- wt_models(iw_ps(), iw_cens(3), .data = d)
+  d$w <- wt_ate(mods)
+  omitted <- ipw(mods, glm(y3 ~ a * x, data = d, weights = w))
+  excluded <- ipw(
+    mods,
+    glm(y3 ~ a * x, data = d, weights = w, na.action = na.exclude)
+  )
+
+  expect_equal(excluded$estimates, omitted$estimates)
+  augmented <- augment(excluded)
+  expect_identical(nrow(augmented), sum(!iw_censored(3)))
+  expect_equal(augmented, augment(omitted))
+})
+
 test_that("an estimand argument names the treatment estimand or the label", {
   d <- iw_data
   ps <- iw_ps()
@@ -854,6 +897,38 @@ test_that("plain numeric weights are read with the estimand argument", {
     class = "propensity_ipw_estimand_error"
   )
   expect_propensity_error(ipw(mods, om, estimand = "uncensored"))
+
+  # An estimand the package does not know is refused, alone or in a label.
+  expect_error(
+    ipw(mods, om, estimand = "foo"),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_error(
+    ipw(mods, om, estimand = "foo, uncensored"),
+    class = "propensity_ipw_estimand_error"
+  )
+})
+
+test_that("plain numeric weights for the att give the result of their psw", {
+  d <- iw_data
+  mods <- wt_models(iw_ps(), iw_cens(3), .data = d)
+  d$w <- wt_att(mods)
+  d$w_numeric <- vec_data(d$w)
+  reference <- ipw(mods, glm(y3 ~ a * x, data = d, weights = w))
+  om <- glm(y3 ~ a * x, data = d, weights = w_numeric)
+
+  result <- ipw(mods, om, estimand = "att")
+  expect_identical(result$estimand, "att, uncensored")
+  expect_identical(result$estimand, reference$estimand)
+  expect_equal(result$estimates, reference$estimates)
+  expect_equal(stats::vcov(result$fit), stats::vcov(reference$fit))
+
+  # The att weights read as some other estimand's are not the weights the
+  # record builds for it.
+  expect_error(
+    ipw(mods, om, estimand = "ate"),
+    class = "propensity_ipw_weights_mismatch_error"
+  )
 })
 
 test_that("conf_level and effects reach the stacked result", {
@@ -1019,6 +1094,17 @@ test_that("a censoring model with an offset is refused, naming the offset", {
     expect_error(ipw(mods, om), class = "propensity_ipw_offset_error")
   }
   expect_propensity_error(ipw(mods, om))
+
+  # Two censoring models fit with an offset are named together.
+  second <- glm(c2 ~ l2 + a, offset = o, data = d, family = binomial())
+  mods <- wt_models(
+    ps,
+    list(first = in_formula, second = second),
+    .data = d
+  )
+  om <- glm(y1 ~ a, data = d, weights = wt_ate(mods))
+  expect_error(ipw(mods, om), class = "propensity_ipw_offset_error")
+  expect_propensity_error(ipw(mods, om))
 })
 
 test_that("an outcome model reading a column the record's data lacks is refused", {
@@ -1037,6 +1123,15 @@ test_that("an outcome model reading a column the record's data lacks is refused"
   )
   expect_propensity_error(ipw(mods, om))
 
+  # The outcome itself is a column the record's data must hold.
+  other$yq <- other$y1 + 1
+  om <- glm(yq ~ a, data = other, weights = w)
+  expect_error(
+    ipw(mods, om),
+    regexp = "yq",
+    class = "propensity_columns_exist_error"
+  )
+
   # The same on a record with no censoring models.
   mods <- wt_models(ps, .data = d)
   other$w <- wt_ate(mods)
@@ -1047,4 +1142,32 @@ test_that("an outcome model reading a column the record's data lacks is refused"
     class = "propensity_columns_exist_error"
   )
   expect_propensity_error(ipw(mods, om))
+})
+
+test_that("a model fit with case weights that vary is refused without sampling weights", {
+  d <- iw_data
+  cms <- iw_cens(3)
+  cms[[2]] <- iw_glm(c2 ~ l2 + a, "s")
+  mods <- wt_models(iw_ps(), cms, .data = d)
+  om <- glm(y3 ~ a * x, data = d, weights = wt_ate(mods))
+  expect_error(
+    ipw(mods, om),
+    class = "propensity_sampling_weights_model_error"
+  )
+  expect_error(ipw(mods, om), class = "propensity_sampling_weights_error")
+  expect_error(ipw(mods, om), class = "propensity_wt_models_error")
+  expect_propensity_error(ipw(mods, om))
+
+  # Every such model is named.
+  mods <- wt_models(iw_ps("s"), cms, .data = d)
+  om <- glm(y3 ~ a * x, data = d, weights = wt_ate(mods))
+  expect_propensity_error(ipw(mods, om))
+
+  # The same on a record with no censoring models.
+  mods <- wt_models(iw_ps("s"), .data = d)
+  om <- glm(yfull ~ a * x, data = d, weights = wt_ate(mods))
+  expect_error(
+    ipw(mods, om),
+    class = "propensity_sampling_weights_model_error"
+  )
 })

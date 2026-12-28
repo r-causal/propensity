@@ -772,28 +772,33 @@ test_that("wt_models() refuses models not fit with the sampling weights", {
   )
 })
 
-test_that("a model fit with case weights is refused without sampling weights", {
+test_that("models fit with case weights are recorded without sampling weights", {
   d <- wm_data
+  ps <- wm_ps("s")
   cms <- wm_cens()
   cms[[2]] <- wm_glm(c2 ~ l2 + a, "s")
-  expect_error(
-    wt_models(wm_ps(), cms, .data = d),
-    class = "propensity_sampling_weights_model_error"
-  )
-  expect_propensity_error(wt_models(wm_ps(), cms, .data = d))
+  mods <- wt_models(ps, cms, .data = d)
+  expect_s3_class(mods, "wt_models")
+  expect_null(mods$sampling_weights)
 
-  expect_error(
-    wt_models(wm_ps("s"), wm_cens(), .data = d),
-    class = "propensity_wt_models_error"
+  # The weight functions read each model's fitted values as they are, and
+  # multiply in no sampling weights.
+  reference <- wm_reference_factor(cms, list(d$c1, d$c2, d$c3))
+  fns <- list(
+    ate = wt_ate,
+    att = wt_att,
+    atu = wt_atu,
+    atm = wt_atm,
+    ato = wt_ato,
+    entropy = wt_entropy
   )
-  expect_propensity_error(wt_models(wm_ps("s"), wm_cens(), .data = d))
-
-  # Case weights that are the same for every row weight no row more than
-  # another, so they are accepted.
-  d$two <- 2
-  ps <- glm(a ~ x + z, data = d, family = binomial(), weights = two)
-  cms[[2]] <- glm(c2 ~ l2 + a, data = d, family = binomial(), weights = two)
-  expect_no_error(wt_models(ps, cms, .data = d))
+  for (name in names(fns)) {
+    fn <- fns[[name]]
+    w <- fn(mods)
+    expect_equal(vec_data(w), vec_data(fn(ps)) * reference, info = name)
+    expect_identical(estimand(w), paste0(name, ", uncensored"), info = name)
+    expect_false(is_sampling_weighted(w), info = name)
+  }
 })
 
 test_that("an unweighted fit is accepted when the sampling weights are constant", {
