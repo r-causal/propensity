@@ -46,7 +46,9 @@
 #'
 #' Stabilization and censoring weights are not tilts. Stabilization multiplies a
 #' weight by a marginal quantity that does not depend on the covariates, and
-#' `wt_cens()` reuses the `"ate"` formula, so neither has an entry here.
+#' `wt_cens()` gives each uncensored unit the reciprocal of its probability of
+#' remaining uncensored and each censored unit a weight of 0, so neither has an
+#' entry here.
 #'
 #' # Standardizing model predictions
 #'

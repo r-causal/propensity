@@ -1710,3 +1710,168 @@ test_that("a joint treatment model that relabels its response the other way roun
   # from the level comparison.
   expect_s3_class(cnd, "propensity_ipw_weights_mismatch_error")
 })
+
+test_that("the joint designs follow the outcome model's coding of each treatment", {
+  withr::local_seed(5)
+  n <- 600
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  d$z <- rbinom(n, 1, plogis(0.4 * d$x))
+  d$z2 <- rbinom(n, 1, plogis(0.3 * d$z - 0.3 * d$x))
+  d$y <- rnorm(n, d$z + 0.5 * d$z2 + d$x)
+  labeled <- d
+  labeled$z <- factor(c("a", "b")[d$z + 1])
+  labeled$z2 <- factor(c("p", "q")[d$z2 + 1])
+
+  # Treatment models of labeled treatments, and an outcome model of their 0
+  # and 1. The designs write the outcome model's numbers, so the contrasts in
+  # force at the call do not code the treatments the fit read as numbers.
+  pa <- glm(z ~ x + v, data = labeled, family = binomial())
+  pz <- glm(z2 ~ z + x, data = labeled, family = binomial())
+  d$w <- wt_joint(wt_ate(pa), wt_ate(pz))
+  mods <- joint_wt_models(z = pa, z2 = pz)
+  outcome_mod <- lm(y ~ z * z2, data = d, weights = w)
+  expected <- ipw(mods, outcome_mod)$estimates$estimate
+
+  for (contrast in c("contr.sum", "contr.SAS")) {
+    withr::with_options(list(contrasts = c(contrast, "contr.poly")), {
+      expect_equal(
+        ipw(mods, outcome_mod)$estimates$estimate,
+        expected,
+        tolerance = 1e-8,
+        label = contrast
+      )
+    })
+  }
+})
+
+test_that("the joint route reads each treatment's values from its rows and refuses a coding it cannot", {
+  withr::local_seed(5)
+  n <- 600
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  z <- rbinom(n, 1, plogis(0.4 * d$x))
+  z2 <- rbinom(n, 1, plogis(0.3 * z - 0.3 * d$x))
+  d$y <- rnorm(n, z + 0.5 * z2 + d$x)
+  numeric_d <- transform(d, z = z, z2 = z2)
+  pa <- glm(z ~ x + v, data = numeric_d, family = binomial())
+  pz <- glm(z2 ~ z + x, data = numeric_d, family = binomial())
+  numeric_d$w <- wt_joint(wt_ate(pa), wt_ate(pz))
+  mods <- joint_wt_models(z = pa, z2 = pz)
+  reference <- ipw(
+    mods,
+    lm(y ~ z * z2, data = numeric_d, weights = w)
+  )$estimates
+  expected <- reference$estimate
+  expected_se <- reference$std.err
+  outcome_on <- function(coding) {
+    do <- numeric_d
+    do$z <- coding
+    lm(y ~ z * z2, data = do, weights = w)
+  }
+
+  # Codings of `z` that pair with the treatment model's 0 and 1 arm by arm.
+  for (coding in list(z == 1, factor(c("a", "b")[z + 1]), as.character(z))) {
+    expect_equal(
+      ipw(mods, outcome_on(coding))$estimates$estimate,
+      expected,
+      tolerance = 1e-8
+    )
+  }
+
+  # Codings that hold another value on each arm, the arms reversed among
+  # them: the joint route reads the treatments only through its designs,
+  # which write each arm's value as the outcome model holds it on that arm's
+  # rows, so each one gives the reference with or without `.data`.
+  recoded <- list(
+    "levels b,a" = factor(c("a", "b")[z + 1], levels = c("b", "a")),
+    "reversed logical" = z == 0,
+    "factor(1 - z)" = factor(1 - z),
+    "reversed 0/1" = 1 - z,
+    "1/2" = z + 1,
+    "-1/1" = 2 * z - 1
+  )
+  for (label in names(recoded)) {
+    for (supplied in list(NULL, numeric_d)) {
+      res <- ipw(mods, outcome_on(recoded[[label]]), .data = supplied)
+      expect_equal(
+        res$estimates$estimate,
+        expected,
+        tolerance = 1e-8,
+        label = label
+      )
+      expect_equal(
+        res$estimates$std.err,
+        expected_se,
+        tolerance = 1e-6,
+        label = paste(label, "standard errors")
+      )
+    }
+  }
+
+  # A coding that holds two values on one arm's rows pairs with no value to
+  # write and is refused.
+  shuffled <- z
+  shuffled[which(z == 1)[1:20]] <- 0
+  shuffled[which(z == 0)[1:20]] <- 1
+  for (supplied in list(NULL, numeric_d)) {
+    expect_error(
+      ipw(mods, outcome_on(shuffled), .data = supplied),
+      class = "propensity_ipw_rows_mismatch_error"
+    )
+  }
+
+  # Treatment models of labels: an outcome factor on the same labels in
+  # another level order is read by label from a `.data` in the treatment
+  # models' coding, and an outcome model that gives the labels to the
+  # opposite arms is refused.
+  labeled <- transform(
+    d,
+    z = factor(c("a", "b")[z + 1]),
+    z2 = factor(c("p", "q")[z2 + 1])
+  )
+  pa2 <- glm(z ~ x + v, data = labeled, family = binomial())
+  pz2 <- glm(z2 ~ z + x, data = labeled, family = binomial())
+  numeric_d$w <- wt_joint(wt_ate(pa2), wt_ate(pz2))
+  labeled$w <- numeric_d$w
+  mods2 <- joint_wt_models(z = pa2, z2 = pz2)
+  expected2 <- ipw(mods2, outcome_on(z))$estimates$estimate
+  expect_equal(
+    ipw(
+      mods2,
+      outcome_on(factor(c("a", "b")[z + 1], levels = c("b", "a"))),
+      .data = labeled
+    )$estimates$estimate,
+    expected2,
+    tolerance = 1e-8
+  )
+  for (coding in list(factor(c("a", "b")[2 - z]), c("a", "b")[2 - z])) {
+    for (supplied in list(NULL, labeled)) {
+      expect_error(
+        ipw(mods2, outcome_on(coding), .data = supplied),
+        class = "propensity_ipw_rows_mismatch_error"
+      )
+    }
+  }
+})
+
+test_that("the joint refusal reads as it is written", {
+  skip_on_cran()
+  withr::local_seed(5)
+  n <- 300
+  d <- data.frame(x = rnorm(n), v = rbinom(n, 1, 0.5))
+  z <- rbinom(n, 1, plogis(0.4 * d$x))
+  z2 <- rbinom(n, 1, plogis(0.3 * z - 0.3 * d$x))
+  d$y <- rnorm(n, z + 0.5 * z2 + d$x)
+  d$z <- z
+  d$z2 <- z2
+  pa <- glm(z ~ x + v, data = d, family = binomial())
+  pz <- glm(z2 ~ z + x, data = d, family = binomial())
+  d$w <- wt_joint(wt_ate(pa), wt_ate(pz))
+  mods <- joint_wt_models(z = pa, z2 = pz)
+  # A treatment that holds two values on one arm's rows in the outcome fit.
+  do <- d
+  do$z[which(z == 1)[1:20]] <- 0
+  do$z[which(z == 0)[1:20]] <- 1
+  outcome_mod <- lm(y ~ z * z2, data = do, weights = w)
+  expect_snapshot(ipw(mods, outcome_mod), error = TRUE)
+  expect_snapshot(ipw(mods, outcome_mod, .data = d), error = TRUE)
+})

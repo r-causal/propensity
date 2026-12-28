@@ -1200,3 +1200,135 @@ test_that("an upper percentile agrees with WeightIt::trim() where the quantile r
     weightit_trim(w, at = 0.99)
   )
 })
+
+test_that("a percentile bound on censoring weights reads the uncensored units", {
+  ps <- c(0.9, 0.8, 0.5, 0.4, 0.3, 0.2, 0.6, 0.7)
+  status <- c(0, 0, 0, 0, 0, 0, 1, 1)
+  w <- wt_cens(ps, status, exposure_type = "binary")
+  kept <- 1 / (1 - ps[status == 0])
+
+  out <- wt_trunc(w, method = "pctl", lower = 0.1, upper = 0.9)
+
+  upper_value <- unname(quantile(kept, 0.9))
+  lower_value <- unname(quantile(kept, 0.1))
+  expect_equal(
+    as.numeric(out),
+    c(pmin(pmax(kept, lower_value), upper_value), 0, 0)
+  )
+  expect_equal(attr(out, "psw_trunc_meta")$upper_value, upper_value)
+  expect_equal(attr(out, "psw_trunc_meta")$lower_value, lower_value)
+})
+
+test_that("a lower bound leaves a censored unit's zero weight at zero", {
+  ps <- c(0.9, 0.8, 0.5, 0.4, 0.6)
+  status <- c(0, 0, 0, 0, 1)
+  w_ate <- wt_ate(ps, c(1, 0, 1, 0, 1), exposure_type = "binary")
+  w <- w_ate * wt_cens(ps, status, exposure_type = "binary")
+  expect_equal(estimand(w), "ate, uncensored")
+
+  out <- wt_trunc(w, method = "wt", lower = 1.5, upper = 10)
+  expect_identical(as.numeric(out)[5], 0)
+  expect_false(5 %in% attr(out, "psw_trunc_meta")$truncated_idx)
+
+  counted <- wt_trunc(w, method = "count", lower = 1, upper = 1)
+  values <- sort(as.numeric(w)[1:4])
+  expect_identical(as.numeric(counted)[5], 0)
+  expect_equal(min(as.numeric(counted)[1:4]), values[[2]])
+})
+
+# A censoring weight multiplied with an exposure weight on a modified score, in
+# either order. Modifying the score suffixes the exposure weight's label with
+# "; trimmed", "; truncated", or "; calibrated", so when the exposure weight is
+# the first factor the suffix falls between the two parts of the product's
+# label, as in "ate; truncated, uncensored".
+censored_modified_product <- function(modify, exposure_first) {
+  dat <- wt_trunc_data(n = 200)
+  withr::local_seed(20261226)
+  dat$status <- rbinom(nrow(dat), 1, stats::plogis(-0.8 + 0.6 * dat$x2))
+  fit <- binary_wt_trunc_fit(dat)
+  p_cens <- stats::fitted(
+    stats::glm(status ~ x2, data = dat, family = stats::binomial())
+  )
+
+  score <- switch(
+    modify,
+    trim = ps_refit(ps_trim(fit, method = "ps", lower = 0.2, upper = 0.8), fit),
+    trunc = ps_trunc(fit, method = "ps", lower = 0.2, upper = 0.8),
+    calib = ps_calibrate(stats::fitted(fit), dat$z, smooth = FALSE)
+  )
+  w_exposure <- wt_ate(score, .exposure = dat$z)
+  w_cens <- wt_cens(p_cens, dat$status, exposure_type = "binary")
+
+  w <- if (exposure_first) w_exposure * w_cens else w_cens * w_exposure
+  list(w = w, censored = dat$status == 1)
+}
+
+for (modify in c("trim", "trunc", "calib")) {
+  for (exposure_first in c(TRUE, FALSE)) {
+    order_label <- if (exposure_first) {
+      "exposure weight first"
+    } else {
+      "censoring weight first"
+    }
+
+    test_that(
+      paste0(
+        "censored zeros are kept and bounds read from the uncensored units ",
+        "for a ps_",
+        modify,
+        " exposure weight times a censoring weight, ",
+        order_label
+      ),
+      {
+        product <- censored_modified_product(modify, exposure_first)
+        w <- product$w
+        x <- as.numeric(w)
+        present <- !is.na(x)
+        censored <- product$censored & present
+        kept <- x[!product$censored & present]
+
+        suffix <- c(trim = "trimmed", trunc = "truncated", calib = "calibrated")
+        expected_estimand <- if (exposure_first) {
+          paste0("ate; ", suffix[[modify]], ", uncensored")
+        } else {
+          paste0("uncensored, ate; ", suffix[[modify]])
+        }
+        expect_identical(estimand(w), expected_estimand)
+        expect_true(all(x[censored] == 0))
+        expect_true(all(kept > 1))
+
+        # A floor above every weight that remains leaves the zeros at zero.
+        floored <- wt_trunc(w, method = "wt", lower = 1.5, upper = 20)
+        expect_identical(
+          sum(as.numeric(floored) == 0, na.rm = TRUE),
+          sum(censored)
+        )
+        expect_false(
+          any(
+            which(censored) %in% attr(floored, "psw_trunc_meta")$truncated_idx
+          )
+        )
+
+        pctl <- wt_trunc(w, method = "pctl", lower = 0.1, upper = 0.9)
+        pctl_meta <- attr(pctl, "psw_trunc_meta")
+        expect_equal(pctl_meta$lower_value, unname(quantile(kept, 0.1)))
+        expect_equal(pctl_meta$upper_value, unname(quantile(kept, 0.9)))
+        expect_true(all(as.numeric(pctl)[censored] == 0))
+
+        counted <- wt_trunc(w, method = "count", lower = 2, upper = 2)
+        count_meta <- attr(counted, "psw_trunc_meta")
+        expect_equal(count_meta$lower_value, sort(kept)[[3]])
+        expect_equal(
+          count_meta$upper_value,
+          sort(kept, decreasing = TRUE)[[3]]
+        )
+        expect_true(all(as.numeric(counted)[censored] == 0))
+      }
+    )
+  }
+}
+
+test_that("a zero in weights that record no censoring is read as a weight", {
+  out <- wt_trunc(c(0, 1, 2, 3, 4, 5), method = "wt", lower = 0.5, upper = 10)
+  expect_equal(as.numeric(out), c(0.5, 1, 2, 3, 4, 5))
+})

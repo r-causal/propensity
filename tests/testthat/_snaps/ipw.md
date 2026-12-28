@@ -111,11 +111,13 @@
 
     Code
       expr
-    Condition <propensity_length_error>
+    Condition <propensity_ipw_rows_mismatch_error>
       Error in `ipw()`:
-      ! `exposure` and `outcome` must be the same length.
-      x `exposure` is length 400
-      x `outcome` is length 100
+      ! `outcome_mod` must be fit to every row `wt_mod` was fit to for "mestimation" standard errors.
+      x `wt_mod` was fit to 400 observations and `outcome_mod` to 100.
+      i A missing outcome is the usual cause: the outcome model drops the row, and the propensity score model, which does not read the outcome, keeps it. Solving the propensity score equations again over the rows with an outcome would estimate another model than the one the weights came from.
+      i `se_method = "linearization"`, with `.data` holding every row `wt_mod` was fit to, reads the propensity score model over its own rows.
+      i Refit `wt_mod` on the rows `outcome_mod` uses.
 
 ---
 

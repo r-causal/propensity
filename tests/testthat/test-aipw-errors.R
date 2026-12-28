@@ -475,3 +475,38 @@ test_that("the outcome rank refusal names aipw() when it is the caller", {
   )
   expect_propensity_error(aipw(fx$ps_mod, out_rank))
 })
+
+test_that("aipw() never solves on placeholder counterfactual designs", {
+  withr::local_seed(77)
+  n <- 300
+  dat <- data.frame(x = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(0.4 * dat$x))
+  dat$y <- rnorm(n, dat$z + dat$x)
+
+  # The labels a and b given to opposite arms in each fit leave no pairing the
+  # counterfactual designs can be written from. The row checks refuse such a
+  # pair, and with them out of the way the solve refuses to read the designs
+  # built in the meantime.
+  ps_dat <- dat
+  ps_dat$z <- factor(c("a", "b")[dat$z + 1])
+  out_dat <- dat
+  out_dat$z <- factor(c("b", "a")[dat$z + 1], levels = c("b", "a"))
+  ps_mod <- glm(z ~ x, family = binomial(), data = ps_dat)
+  out_mod <- lm(y ~ z + x, data = out_dat)
+
+  expect_error(
+    aipw(ps_mod, out_mod, .data = ps_dat),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
+
+  local_mocked_bindings(
+    check_aipw_rows = function(...) invisible(TRUE),
+    check_aipw_data_rows = function(...) invisible(TRUE),
+    ipw_run_rows_check = function(...) invisible(TRUE)
+  )
+  expect_error(
+    aipw(ps_mod, out_mod, .data = ps_dat),
+    "placeholder",
+    class = "propensity_internal_error"
+  )
+})

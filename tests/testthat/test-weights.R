@@ -175,8 +175,11 @@ test_that("wt_cens uses ATE formula with uncensored estimand", {
   wts_ate <- wt_ate(ps, exposure, exposure_type = "binary")
   wts_cens <- wt_cens(ps, exposure, exposure_type = "binary")
 
-  # The numeric values should be identical
-  expect_equal(as.numeric(wts_ate), as.numeric(wts_cens))
+  # The indicator is 1 for a censored unit: the uncensored units take the ATE
+  # formula's weights and the censored ones take zero
+  censored <- exposure == 1
+  expect_equal(as.numeric(wts_cens)[!censored], as.numeric(wts_ate)[!censored])
+  expect_identical(as.numeric(wts_cens)[censored], rep(0, sum(censored)))
 
   # But the estimand should be different
   expect_equal(estimand(wts_ate), "ate")
@@ -196,7 +199,11 @@ test_that("wt_cens uses ATE formula with uncensored estimand", {
     stabilize = TRUE
   )
 
-  expect_equal(as.numeric(wts_ate_stab), as.numeric(wts_cens_stab))
+  expect_equal(
+    as.numeric(wts_cens_stab)[!censored],
+    as.numeric(wts_ate_stab)[!censored]
+  )
+  expect_identical(as.numeric(wts_cens_stab)[censored], rep(0, sum(censored)))
   expect_true(is_stabilized(wts_cens_stab))
   expect_equal(estimand(wts_cens_stab), "uncensored")
 
@@ -240,6 +247,117 @@ test_that("wt_cens uses ATE formula with uncensored estimand", {
 
   expect_equal(estimand(wts_cens_trunc), "uncensored; truncated")
   expect_true(is_ps_truncated(wts_cens_trunc))
+})
+
+test_that("wt_cens() reads 1 as censored and gives a censored unit weight zero", {
+  withr::local_options(propensity.quiet = TRUE)
+  withr::local_seed(4417)
+  n <- 200
+  x <- rnorm(n)
+  censored <- rbinom(n, 1, plogis(-1 + 0.5 * x))
+  dat <- data.frame(x, censored)
+  cens_mod <- glm(censored ~ x, data = dat, family = binomial())
+  p <- unname(fitted(cens_mod))
+  kept <- censored == 0
+
+  # The score is the probability of being censored, so an uncensored unit's
+  # weight is the reciprocal of one minus it, stabilized by the share of units
+  # that remained uncensored, and a censored unit's weight is zero.
+  by_hand <- list(
+    unstabilized = ifelse(kept, 1 / (1 - p), 0),
+    stabilized = ifelse(kept, mean(kept) / (1 - p), 0)
+  )
+
+  expect_censoring_weights <- function(w, expected) {
+    expect_true(is_psw(w))
+    expect_match(estimand(w), "^uncensored")
+    expect_identical(as.numeric(w)[!kept], rep(0, sum(!kept)))
+    expect_equal(as.numeric(w), expected, tolerance = 1e-12)
+  }
+
+  for (stabilize in c(FALSE, TRUE)) {
+    expected <- by_hand[[if (stabilize) "stabilized" else "unstabilized"]]
+
+    expect_censoring_weights(
+      wt_cens(p, censored, stabilize = stabilize),
+      expected
+    )
+    expect_censoring_weights(wt_cens(cens_mod, stabilize = stabilize), expected)
+    expect_censoring_weights(
+      wt_cens(
+        data.frame(`0` = 1 - p, `1` = p, check.names = FALSE),
+        censored,
+        stabilize = stabilize
+      ),
+      expected
+    )
+  }
+
+  # A modified score reaches the same formula, read off the modified values.
+  truncated <- ps_trunc(p, .exposure = censored)
+  expect_censoring_weights(
+    wt_cens(truncated, censored),
+    ifelse(kept, 1 / (1 - as.numeric(truncated)), 0)
+  )
+  calibrated <- ps_calibrate(p, censored)
+  expect_censoring_weights(
+    wt_cens(calibrated, censored),
+    ifelse(kept, 1 / (1 - as.numeric(calibrated)), 0)
+  )
+  trimmed <- ps_trim(p, .exposure = censored)
+  expect_warning(
+    trimmed_cens <- wt_cens(trimmed, censored),
+    class = "propensity_no_refit_warning"
+  )
+  expect_censoring_weights(
+    trimmed_cens,
+    ifelse(kept, 1 / (1 - as.numeric(trimmed)), 0)
+  )
+})
+
+test_that("wt_cens() matches WeightIt's censoring weights", {
+  skip_if_not_installed("WeightIt", minimum_version = "2.2.0")
+  withr::local_options(propensity.quiet = TRUE)
+  withr::local_seed(5120)
+  n <- 300
+  dat <- data.frame(x1 = rnorm(n), x2 = rbinom(n, 1, 0.4))
+  dat$censored <- rbinom(n, 1, plogis(-0.8 + 0.6 * dat$x1 - 0.5 * dat$x2))
+  cens_mod <- glm(censored ~ x1 + x2, data = dat, family = binomial())
+
+  for (stabilize in c(FALSE, TRUE)) {
+    reference <- WeightIt::weightit(
+      .cens(censored) ~ x1 + x2,
+      data = dat,
+      method = "glm",
+      stabilize = stabilize
+    )
+    expect_equal(
+      as.numeric(wt_cens(cens_mod, stabilize = stabilize)),
+      unname(reference$weights),
+      tolerance = 1e-10
+    )
+  }
+})
+
+test_that("wt_cens() reads the focal level as being censored", {
+  ps <- c(0.2, 0.4, 0.3, 0.1, 0.5)
+  status <- factor(c("kept", "lost", "kept", "kept", "lost"))
+
+  w <- wt_cens(ps, status, .focal_level = "lost")
+  expect_equal(as.numeric(w), c(1 / 0.8, 0, 1 / 0.7, 1 / 0.9, 0))
+
+  # A unit whose censoring status is missing keeps a missing weight rather than
+  # being read as censored.
+  w_na <- wt_cens(ps, c(0, 1, NA, 0, 1), exposure_type = "binary")
+  expect_equal(as.numeric(w_na), c(1 / 0.8, 0, NA, 1 / 0.9, 0))
+
+  # A unit a trimmed score set aside stays set aside, censored or not.
+  trimmed <- ps_trim(c(0.05, 0.5, 0.4, 0.3), .exposure = c(1, 1, 0, 0))
+  expect_warning(
+    w_trim <- wt_cens(trimmed, c(1, 1, 0, 0)),
+    class = "propensity_no_refit_warning"
+  )
+  expect_equal(as.numeric(w_trim), c(NA, 0, 1 / 0.6, 1 / 0.7))
 })
 
 test_that("wt_cens() refuses a categorical exposure", {

@@ -53,6 +53,19 @@
 
 ## Breaking changes
 
+* **`wt_cens()` codes its indicator as 1 for a censored unit and gives
+  censored units weight 0.** A numeric `.propensity` is each unit's
+  probability of being censored, as `glm(censored ~ x, family = binomial())`
+  fits, and an uncensored unit's weight is `1 / (1 - p)`. 0.1.0 used the
+  `wt_ate()` formula, which gives an uncensored unit the same weight,
+  `1 / P(uncensored)`, under either coding, and gave censored units a nonzero
+  weight. Code that coded 1 as uncensored, as the 0.1.0 vignette did, must
+  recode, or it silently gets inverted weights. Code that already passed 1 for
+  censored with the probability of being censored keeps its uncensored units'
+  weights, and its censored units now get 0. `wt_trunc()` reads these zeros as
+  censored units: no lower bound raises them, and `method = "pctl"` and
+  `"count"` read their bounds from the other units.
+
 * `ipw()` is now an S3 generic owned by causalgenerics and re-exported here,
   with methods for `glm`, `lm`, `multinom`, `joint_wt_models`, and a default;
   register methods against `causalgenerics::ipw()`. `estimand()`,
@@ -92,9 +105,9 @@
 * `ipw()` refuses inputs that 0.1.0 accepted and estimated incorrectly: an
   outcome model with an offset, an outcome family or link it cannot stack (such
   as `poisson()`), an outcome model that omits the exposure or has no baseline
-  at some level (such as `y ~ z - 1`), a propensity score model fit with case
-  weights or that separates the exposure, and a `.data` whose row count
-  disagrees with the models.
+  at some level (such as `y ~ z - 1`), a propensity score model that separates
+  the exposure or, under `se_method = "mestimation"`, one fit with case
+  weights, and a `.data` whose row count disagrees with the models.
 
 * `ipw()` now rebuilds the weights from `wt_mod` and refuses outcome weights
   that differ from them, such as `w * 2`, `w / mean(w)`, or numeric weights
@@ -276,7 +289,10 @@
 
 * `ipw()` warns when standard errors collapse to zero, when the estimating
   equations have no unique root, and when a contrast is undefined along the
-  solver's path, and reports a variance that cannot be built.
+  solver's path, and reports a variance that cannot be built. M-estimation
+  solves data far from zero beside its spread, such as an outcome in large
+  units, on a balanced scale, and refuses standard errors that double precision
+  cannot resolve with `propensity_ipw_precision_error`.
 
 ### Tidiers
 
@@ -288,6 +304,10 @@
   data.
 
 ## Minor improvements and fixes
+
+* `ps_trim()` of scores `ps_trunc()` truncated, and `ps_trunc()` of scores
+  `ps_trim()` trimmed, modify the values the scores hold, and the second
+  record replaces the first. 0.1.0 failed with an internal vctrs error.
 
 * Trimming, truncation, calibration, and stabilization records follow the
   values through `[`, `rev()`, `sort()`, `unique()`, `rep()`, `c()`,
@@ -337,6 +357,59 @@
   `.data`, and refuses matrix responses, rank-deficient designs, and
   unsupported families or links with classed errors. `ps_link` is deprecated,
   since the link is always read from `wt_mod`.
+
+* `ipw(se_method = "linearization")` now carries the case weights a
+  propensity score model was fit with into its correction for estimating the
+  scores. For a logit model its standard errors then match the stacked
+  sandwich of the weighted fit, up to a factor of `sqrt(n / (n - 1))`; other
+  links use the expected information. 0.1.0 applied the correction for an
+  unweighted fit, which can make the standard errors far too small. With
+  `.data`, the weights are read from its rows and checked against the fit's,
+  so a sorted or shuffled frame is handled, and weights it lacks the columns
+  for, or holds other values or other placements of, are refused with
+  `propensity_ipw_ps_weights_error`.
+
+* When the outcome model drops rows the propensity score model kept, as a
+  missing outcome does, `ipw(se_method = "linearization")` now reads the
+  propensity score equations over every row that model was fit to, so its
+  standard errors are those of the stacked sandwich rather than ones that fall
+  further below it the more outcomes are missing. `.data` must then hold every
+  row the propensity score model was fit to.
+
+* `ipw(se_method = "mestimation")`, the default, refuses an outcome model fit
+  to fewer rows than the propensity score model, or to more, with
+  `propensity_ipw_rows_mismatch_error`, with or without `.data`, since solving
+  the propensity score equations over the outcome model's rows would estimate
+  another model than the one the weights came from. For a missing outcome, use
+  `se_method = "linearization"` with `.data`, which reads the propensity score
+  model over its own rows, or refit the propensity score model on the rows the
+  outcome model uses.
+
+* `ipw()` refuses a propensity score model and an outcome model fit to the
+  same units in different orders, and a `.data` whose rows are not the outcome
+  model's in its order, with `propensity_ipw_rows_mismatch_error` and
+  `propensity_ipw_data_mismatch_error`. 0.1.0 paired the rows by position and
+  returned an estimate of no analysis without a condition.
+
+* `ipw()` refuses an outcome model whose exposure is coded differently from
+  the propensity score model's with `propensity_ipw_rows_mismatch_error`.
+  M-estimation reads the same levels under other labels in the same order,
+  and a factor, character, or logical exposure against the 0 and 1 that
+  indicate its second level, as the same exposure, with or without `.data`; a
+  factor whose levels are in another order is refused unless `.data` supplies
+  the propensity score model's coding, and labels given to other arms in each
+  fit are refused on every route. For each level, its counterfactual designs
+  write the value the outcome model holds on that level's rows, so an ordered
+  factor against its 0 and 1, or a `contrasts` option other than the one the
+  outcome model was fit under, no longer scales or reverses the effect. The
+  joint route, which reads the treatments only through these designs, accepts
+  any coding in which each level of a treatment holds one value of its own,
+  such as 1 - z or -1/1 against 0/1, and refuses any other, as well as labels
+  the two fits give to different arms. The linearization and the robust
+  diagnostic require the same exposure type and levels in both fits, and
+  refuse any other coding with `propensity_ipw_exposure_error`.
+  0.1.0 predicted at the propensity model's exposure values and so reported
+  wrong contrasts.
 
 * Categorical weights are faster to compute.
 

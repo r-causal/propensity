@@ -938,6 +938,7 @@ aipw_spec_binary <- function(
     outcome_mod,
     .data = .data,
     exposure_name = exposure_name,
+    exposure_type = "binary",
     check_exposure_levels = TRUE,
     fn = "aipw",
     call = call
@@ -976,6 +977,11 @@ aipw_spec_binary <- function(
       outcome = outcome_y,
       call = call
     )
+    # The row checks `ipw()` makes on `.data` once its weights are compared,
+    # which `aipw()`, with no weights to compare, makes here. They refuse an
+    # exposure `.data` holds in a coding the outcome model was not fit to, on
+    # which the counterfactual designs would otherwise be written.
+    ipw_run_rows_check(extracted$rows_check, call = call)
   }
 
   list(
@@ -997,7 +1003,7 @@ aipw_spec_binary <- function(
       family = designs$family,
       link = designs$link,
       coefs = stats::coef(outcome_mod),
-      X_counterfactual = list(X1 = designs$x1, X0 = designs$x0),
+      X_counterfactual = designs$X_counterfactual,
       weights = NULL
     ),
     contrasts = designs$contrasts,
@@ -1253,13 +1259,22 @@ aipw_mestimation <- function(
   }
 
   layout <- aipw_theta_layout(solved_spec, plugin)
-  psi <- aipw_psi_binary(solved_spec, layout, call = call)
+  build_psi <- function() aipw_psi_binary(solved_spec, layout, call = call)
 
+  # The standard errors the solve has to resolve are those of the estimates
+  # table: the augmented means and their contrasts. The blocks behind them can
+  # hold a parameter with no variance to resolve. The att and atu fix the focal
+  # arm's weighted residual mean at zero whenever the outcome model fits that
+  # arm exactly, and an outcome that never varies within an arm separates the
+  # outcome model, whose coefficients along that arm then have a variance no
+  # step resolves. Either would refuse a fit whose reported standard errors
+  # agree.
   fit <- ipw_mestimation_solve(
     solved_spec,
     layout,
-    psi,
+    build_psi,
     conf_level = conf_level,
+    resolve = unlist(layout$idx[c("mu", "contrast")]),
     fn = "aipw",
     call = call
   )
