@@ -210,6 +210,13 @@ test_that("ps_calibrate() refuses sampling weights on every route", {
         calibrate(method = method, foo = 1),
         class = "rlib_error_dots_nonempty"
       )
+
+      # A wrapper forwarding an optional argument it was not given passes
+      # NULL, which asks for no sampling weights and is accepted.
+      expect_identical(
+        calibrate(method = method, .sampling_weights = NULL),
+        calibrate(method = method)
+      )
     }
   }
 

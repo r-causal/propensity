@@ -1175,6 +1175,22 @@ test_that("ps_trunc() refuses sampling weights on every route", {
 
     # Any other argument the methods do not take is still refused.
     expect_error(truncate(foo = 1), class = "rlib_error_dots_nonempty")
+
+    # A wrapper forwarding an optional argument it was not given passes NULL,
+    # which asks for no sampling weights and is accepted. Scores already
+    # truncated are returned with the warning that says so.
+    quietly <- function(expr) {
+      withCallingHandlers(
+        expr,
+        propensity_already_modified_warning = function(cnd) {
+          invokeRestart("muffleWarning")
+        }
+      )
+    }
+    expect_identical(
+      quietly(truncate(.sampling_weights = NULL)),
+      quietly(truncate())
+    )
   }
 
   expect_propensity_error(ps_trunc(e, .sampling_weights = s))

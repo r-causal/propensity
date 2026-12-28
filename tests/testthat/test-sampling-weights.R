@@ -2782,6 +2782,18 @@ test_that("arithmetic with a number keeps the flag only for a constant multiple"
   }
   expect_identical(as.numeric(w^2), as.numeric(w)^2)
   expect_no_warning(w^2)
+
+  # A vector is a constant multiple only when it holds one value throughout.
+  n <- length(w)
+  expect_true(is_sampling_weighted(w * rep(2, n)))
+  expect_true(is_sampling_weighted(rep(2, n) * w))
+  expect_true(is_sampling_weighted(w / rep(2, n)))
+  expect_true(is_sampling_weighted(w * rep(2L, n)))
+  expect_false(is_sampling_weighted(w * seq_len(n)))
+  expect_false(is_sampling_weighted(seq_len(n) * w))
+  expect_false(is_sampling_weighted(w / seq_len(n)))
+  expect_false(is_sampling_weighted(w * as.numeric(seq_len(n))))
+  expect_s3_class(w * seq_len(n), "psw")
 })
 
 test_that("combining needs every input to agree on the flag", {
