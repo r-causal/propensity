@@ -2115,6 +2115,30 @@ without_observation_scores <- function(x) {
 # scores, so its restore has nothing to drop and announce; the result is then
 # rebuilt from the weights as given. An empty result is built as a restore
 # builds it, since a prototype keeps what it was sliced with.
+# Assignment past the end grows the weights, and base `[<-` keeps the target's
+# attributes, which is how base `rbind()` of data frames grows a column. The
+# count a calibration record keeps is set again from the weights the
+# assignment leaves, as on the calibrated scores themselves. The cast behind
+# the assignment, which compares the records, runs first, in the method this
+# one passes on to.
+#' @export
+`[<-.psw` <- function(x, i, ..., value) {
+  size_psw_calib_record(NextMethod())
+}
+
+#' @export
+`[[<-.psw` <- function(x, i, ..., value) {
+  size_psw_calib_record(NextMethod())
+}
+
+size_psw_calib_record <- function(x) {
+  meta <- attr(x, psw_calib_attr)
+  if (!is.null(meta$n_obs)) {
+    attr(x, psw_calib_attr) <- sized_calib_record(meta, length(x))
+  }
+  x
+}
+
 #' @export
 `[.psw` <- function(x, i, ...) {
   if (missing(i)) {

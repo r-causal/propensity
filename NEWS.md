@@ -188,8 +188,9 @@
 
 * `ps_calibrate()` now refuses a fitted `glm` or `nnet::multinom()` model with
   case weights other than 1 (`propensity_model_weights_error`), because
-  calibration counts every unit once. Pass `fitted(fit)` and the exposure to
-  calibrate without the weights.
+  calibration counts every unit once. This includes a `survey::svyglm()` fit,
+  whose survey design weights act as case weights. Pass `fitted(fit)` and the
+  exposure to calibrate without the weights.
 
 * The weight functions, `ps_trim()`, `ps_trunc()`, `ps_tilt()`,
   `ps_calibrate()`, and `ipw()` now refuse a `nnet::multinom()` fit made with

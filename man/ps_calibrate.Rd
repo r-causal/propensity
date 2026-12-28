@@ -254,7 +254,9 @@ methods and defaults. In this case, \code{method = "logistic"}, \code{smooth},
 Calibration counts every unit once, so a fitted model with case weights
 other than 1 raises an error of class \code{propensity_model_weights_error}. To
 calibrate its scores without the weights, pass them directly, as in
-\code{ps_calibrate(fitted(fit), .exposure = exposure)}. A \code{nnet::multinom()} fit
+\code{ps_calibrate(fitted(fit), .exposure = exposure)}. This includes a
+\code{survey::svyglm()} fit, whose survey design weights act as case weights; pass
+its fitted values and the exposure in the same way. A \code{nnet::multinom()} fit
 made with a nonzero \code{summ} raises an error of class
 \code{propensity_multinom_summ_error}, because its fitted values describe sorted,
 merged rows rather than one row per unit. Refit it with the default

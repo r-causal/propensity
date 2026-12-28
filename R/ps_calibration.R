@@ -230,7 +230,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' Calibration counts every unit once, so a fitted model with case weights
 #' other than 1 raises an error of class `propensity_model_weights_error`. To
 #' calibrate its scores without the weights, pass them directly, as in
-#' `ps_calibrate(fitted(fit), .exposure = exposure)`. A `nnet::multinom()` fit
+#' `ps_calibrate(fitted(fit), .exposure = exposure)`. This includes a
+#' `survey::svyglm()` fit, whose survey design weights act as case weights; pass
+#' its fitted values and the exposure in the same way. A `nnet::multinom()` fit
 #' made with a nonzero `summ` raises an error of class
 #' `propensity_multinom_summ_error`, because its fitted values describe sorted,
 #' merged rows rather than one row per unit. Refit it with the default
@@ -1706,17 +1708,28 @@ ps_calibrate.multinom <- function(
 # read. The refusal comes before anything is announced, and names the remedy
 # for a caller who wants the unweighted calibration: the fitted values
 # themselves, calibrated against the exposure.
+#
+# A `survey::svyglm()` fit is a `glm` whose prior weights are the weights of
+# its survey design, which act as case weights in the fit. Its caller supplied
+# a design rather than a `weights` argument, so the refusal names the design.
 check_calibrate_model_weights <- function(model, call = rlang::caller_env()) {
   weights <- ipw_model_prior_weights(model)
   if (is.null(weights) || isTRUE(all(weights == 1))) {
     return(invisible(NULL))
   }
 
+  problem <- if (inherits(model, "svyglm")) {
+    "{.arg .propensity} is a {.fn survey::svyglm} fit, whose survey design
+     weights act as case weights, and calibration counts every unit once."
+  } else {
+    "{.arg .propensity} was fit with {.arg weights} other than 1, and
+     calibration counts every unit once."
+  }
+
   abort(
     c(
       "{.fn ps_calibrate} does not use the case weights of a fitted model.",
-      x = "{.arg .propensity} was fit with {.arg weights} other than 1, and
-           calibration counts every unit once.",
+      x = problem,
       i = "To calibrate without the weights, pass the fitted values and the
            exposure instead, as in
            {.code ps_calibrate(fitted(fit), .exposure = exposure)}."
