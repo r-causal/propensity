@@ -1705,6 +1705,154 @@ test_that("a binomial gam fit with a constant case weight is read at its scale",
   }
 })
 
+# The sandwich of the risk difference the linearization reports for a binomial
+# additive fit through any of the links it reads, written out at the fit's own
+# coefficients rather than solved again. The propensity score block is the
+# case-weighted score through the link less the penalty, and its derivative is
+# the expected information the linearization inverts, case-weighted, plus the
+# penalty. The mean equations are those of the two Hajek means under `ate`
+# weights, differentiated through the link by hand.
+gam_binary_link_sandwich <- function(ps_mod, dat, case_weights) {
+  X <- stats::predict(ps_mod, type = "lpmatrix")
+  S <- gam_hand_penalty(ps_mod)
+  link <- stats::make.link(ps_mod$family$link)
+  z <- dat$z
+  y <- dat$y
+  n <- length(z)
+  p <- ncol(X)
+
+  alpha <- unname(coef(ps_mod))
+  eta <- as.vector(X %*% alpha)
+  e <- link$linkinv(eta)
+  d_e <- link$mu.eta(eta)
+  w <- z / e + (1 - z) / (1 - e)
+  mu1 <- sum(z * w * y) / sum(z * w)
+  mu0 <- sum((1 - z) * w * y) / sum((1 - z) * w)
+
+  score <- case_weights * (z - e) * d_e / (e * (1 - e)) * X
+  score <- sweep(score, 2, as.vector(S %*% alpha) / n)
+  psi <- cbind(z * w * (y - mu1), (1 - z) * w * (y - mu0), score)
+
+  bread <- matrix(0, p + 2, p + 2)
+  bread[1, 1] <- sum(z * w) / n
+  bread[2, 2] <- sum((1 - z) * w) / n
+  bread[1, -(1:2)] <- colSums(z / e^2 * d_e * (y - mu1) * X) / n
+  bread[2, -(1:2)] <- -colSums((1 - z) / (1 - e)^2 * d_e * (y - mu0) * X) / n
+  bread[-(1:2), -(1:2)] <- (crossprod(
+    X,
+    case_weights * d_e^2 / (e * (1 - e)) * X
+  ) +
+    S) /
+    n
+
+  bread_inv <- solve(bread)
+  vcov <- bread_inv %*% (crossprod(psi) / n) %*% t(bread_inv) / n
+  list(
+    estimate = mu1 - mu0,
+    std.err = sqrt(vcov[1, 1] + vcov[2, 2] - 2 * vcov[1, 2]),
+    gap = max(abs(colSums(score))) / n
+  )
+}
+
+test_that("linearization reads a probit or cloglog bam at a heavy case weight", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  dat$wc <- 50
+  n <- nrow(dat)
+
+  # `bam()` stops its iterations on the relative change in the deviance, which
+  # leaves a fit through a link other than the canonical one short of the root
+  # of its score by more than a `gam()` is left, and further at a heavy case
+  # weight. Read per unit of case weight, the cloglog fit here is still beyond
+  # the tolerance a `gam()` is held to, and both fits are inside the one a
+  # `bam()` is held to. Both are read under linearization, at the coefficients
+  # the fit reports, as the hand-built sandwich is.
+  for (link in c("probit", "cloglog")) {
+    ps_mod <- mgcv::bam(
+      z ~ s(x1) + s(x2) + x3,
+      data = dat,
+      family = binomial(link = link),
+      weights = wc
+    )
+    mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+    hand <- gam_binary_link_sandwich(mods$ps_mod, dat, case_weights = dat$wc)
+    expect_gt(hand$gap, ipw_gam_score_tolerance, label = paste(link, "gap"))
+    if (link == "cloglog") {
+      expect_gt(
+        hand$gap / 50,
+        ipw_gam_score_tolerance,
+        label = "cloglog gap per unit of weight"
+      )
+    }
+
+    for (data in list(NULL, dat)) {
+      lin <- gam_binary_rd(ipw(
+        mods$ps_mod,
+        mods$outcome_mod,
+        .data = data,
+        se_method = "linearization"
+      ))
+      expect_equal(lin$estimate, hand$estimate, tolerance = 1e-8, label = link)
+      expect_equal(
+        lin$std.err,
+        hand$std.err * sqrt(n / (n - 1)),
+        tolerance = 1e-6,
+        label = paste(link, "standard error")
+      )
+    }
+  }
+})
+
+test_that("the score check refuses a smoothing floor at any case weight scale", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  dat$off <- rep(c(-0.1, 0.1), length.out = nrow(dat))
+
+  # The score of a case-weighted fit is on the scale of its weights, and so is
+  # the gap a record that misses it leaves, so the check reads the gap per unit
+  # of case weight. Under weights of 0.02 the floor's gap is below the tolerance
+  # in absolute terms and above it per unit of weight; under weights of 50 it
+  # is above it either way. An offset in a `bam()` is refused alike at both
+  # scales, under the wider tolerance a `bam()` is held to.
+  for (weight in c(50, 0.02)) {
+    dat$wc <- weight
+    fits <- list(
+      min.sp = mgcv::gam(
+        z ~ s(x1) + s(x2) + x3,
+        data = dat,
+        family = binomial(),
+        weights = wc,
+        method = "REML",
+        min.sp = c(5, 5)
+      ),
+      offset = mgcv::bam(
+        z ~ s(x1) + s(x2) + x3 + offset(off),
+        data = dat,
+        family = binomial(),
+        weights = wc
+      )
+    )
+
+    for (name in names(fits)) {
+      label <- paste(name, "at weight", weight)
+      mods <- fit_gam_binary(dat, ps_mod = fits[[name]])
+      err <- expect_error(
+        ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+        class = "propensity_ipw_se_method_unavailable_error",
+        label = label
+      )
+      expect_match(
+        cli::ansi_strip(conditionMessage(err)),
+        "is not zero",
+        fixed = TRUE,
+        label = label
+      )
+    }
+  }
+})
+
 test_that("case weights read from .data are put on a binomial gam's scale", {
   skip_if_not_installed("mgcv")
   skip_on_cran()
