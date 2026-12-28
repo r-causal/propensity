@@ -297,6 +297,50 @@ test_that("M-estimation inference follows an outcome shifted by up to 2e8", {
   }
 })
 
+test_that("a standard error too small for the steps to hold to the tolerance keeps its value where they agree on it", {
+  # Beside estimates far from zero, an outcome reports standard errors that the
+  # degenerate report reads as carrying no information and that fall below
+  # what the steps hold to the tolerance. The steps still agree on them, so
+  # they are reported as computed: an outcome shifted by 1e13 keeps the
+  # standard errors of the unshifted fit, and one near 1000 that varies by
+  # 1e-10 keeps them times 1e-10. Neither is reported as zero. Where the
+  # solver says the equations are not resolved, only the second holds.
+  d <- scale_data()
+  cases <- list(
+    shifted = list(move = function(y) y + 1e13, units = 1),
+    level = list(move = function(y) 1000 + 1e-10 * y, units = 1e-10)
+  )
+  for (route in c("binary", "aipw_ate")) {
+    r <- scale_shift_routes[[route]]
+    reference <- as.data.frame(r$fit(d)$estimates)$std.err
+    for (case in names(cases)) {
+      label <- paste(route, case)
+      moved <- d
+      moved[[r$outcome]] <- cases[[case]]$move(d[[r$outcome]])
+      attempt <- scale_attempt(r$fit, moved)
+      expect_false(inherits(attempt$out, "error"), label = label)
+      for (cnd in attempt$warnings) {
+        expect_s3_class(cnd, "propensity_warning")
+      }
+      std.err <- as.data.frame(attempt$out$estimates)$std.err
+      expect_true(all(std.err > 0), label = label)
+      unsolved <- any(vapply(
+        attempt$warnings,
+        inherits,
+        logical(1),
+        "propensity_ipw_solver_warning"
+      ))
+      if (!unsolved) {
+        expect_lt(
+          max(abs(std.err / (cases[[case]]$units * reference) - 1)),
+          1e-3,
+          label = label
+        )
+      }
+    }
+  }
+})
+
 test_that("an error the equations raise at a longer step is not the fit's error", {
   # A continuous exposure with a covariate near 3e4 that varies by 1. The
   # conditional density is positive at the fit, but at the longest steps the
