@@ -495,6 +495,33 @@ test_that("a treatment model with an aliased coefficient is accepted without a w
   expect_no_warning(wt_models(binary, .data = d))
 })
 
+test_that("an aliased fit is refused against a .data its fit cannot predict", {
+  d <- wm_data
+  d$x2 <- 2 * d$x
+  withr::local_seed(12)
+  changed <- d
+  changed$x2 <- changed$x2 + stats::rnorm(nrow(changed))
+
+  # The aliased column no longer equals twice `x`, so the rows of `.data` are
+  # not the ones the fits were made to.
+  continuous <- lm(dose ~ x + x2, data = d)
+  expect_no_warning(
+    expect_error(
+      wt_models(continuous, .data = changed),
+      class = "propensity_wt_models_rows_error"
+    )
+  )
+
+  ps <- glm(a ~ z, data = changed, family = binomial())
+  censoring <- glm(c1 ~ x + x2, data = d, family = binomial())
+  expect_no_warning(
+    expect_error(
+      wt_models(ps, censoring, .data = changed),
+      class = "propensity_wt_models_rows_error"
+    )
+  )
+})
+
 test_that("wt_models() refuses a treatment model fit to its rows in another order", {
   d <- wm_data
   withr::local_seed(11)
