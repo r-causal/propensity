@@ -3715,7 +3715,7 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
 # which the direct solve diagnoses and reports in the terms the user reads.
 ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   p <- length(init)
-  jacobian <- ipw_summed_jacobian(psi, init)
+  jacobian <- ipw_initial_jacobian(psi, init)
   base <- unname(init)
   coordinates <- ipw_solve_coordinates(jacobian)
   if (!coordinates$inverted) {
@@ -3796,13 +3796,63 @@ ipw_summed_jacobian <- function(
   theta <- unname(theta)
   p <- length(theta)
   columns <- lapply(seq_len(p), function(j) {
-    upper <- theta
-    upper[[j]] <- upper[[j]] + step[[j]]
-    lower <- theta
-    lower[[j]] <- lower[[j]] - step[[j]]
-    (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step[[j]])
+    ipw_summed_derivative(psi, theta, j, step[[j]])
   })
   matrix(unlist(columns), nrow = p, ncol = p)
+}
+
+# The derivatives of the summed estimating equations in the `j`th parameter,
+# by a central difference of half-width `step`.
+ipw_summed_derivative <- function(psi, theta, j, step) {
+  upper <- theta
+  upper[[j]] <- upper[[j]] + step
+  lower <- theta
+  lower[[j]] <- lower[[j]] - step
+  (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step)
+}
+
+# The derivatives the coordinates of `ipw_solve_balanced()` are built from,
+# taken at the initial values with the step deli takes, as
+# `ipw_summed_jacobian()` takes them.
+#
+# A parameter near zero whose equations add it to values far larger, such as
+# the weighted residual mean of the att's focal arm, which is zero at the root,
+# beside outcomes near 1e9, moves those values by less than their last place
+# at that step, and its column comes back as zeros. The derivatives would then
+# read as singular, and the system would be solved directly, as one whose
+# equations leave a direction undetermined. Such a column is taken again with
+# steps ten times as long, then a hundred, and so on up to a hundred million,
+# until two neighbouring steps give columns that agree to within `tolerance` of
+# their largest entry, and the longer of the two, which carries less rounding,
+# is used. The coordinates need only be near the ones the derivatives define,
+# since the estimates and their variance are read back through them exactly,
+# so a percent is ample. A column that no step resolves stays as it was.
+ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
+  theta <- unname(theta)
+  step <- pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
+  jacobian <- ipw_summed_jacobian(psi, theta, step)
+  resolved <- function(column) {
+    all(is.finite(column)) && any(column != 0)
+  }
+
+  for (j in which(colSums(abs(jacobian)) == 0)) {
+    previous <- NULL
+    for (stretch in 10^(1:8)) {
+      column <- ipw_summed_derivative(psi, theta, j, stretch * step[[j]])
+      if (
+        !is.null(previous) &&
+          resolved(previous) &&
+          resolved(column) &&
+          max(abs(column - previous)) <= tolerance * max(abs(column))
+      ) {
+        jacobian[, j] <- column
+        break
+      }
+      previous <- column
+    }
+  }
+
+  jacobian
 }
 
 # The derivatives and variance of a solve in balanced coordinates, checked
@@ -3823,6 +3873,16 @@ ipw_summed_jacobian <- function(
 # no step resolves the equations in double precision, and the fit is reported
 # as such rather than with standard errors that look like any others.
 #
+# Half a percent is what the pair has to agree to, not what the standard errors
+# are left at. Where the pair agrees less closely than `precision`, as it does
+# for an outcome in units of 1e9, whose parameters deli steps by only ten
+# thousand units in their last place, the ladder goes on for as long as each
+# step agrees with the last more closely than the last agreed with the one
+# before it. Rounding is then still shrinking faster than the curvature of the
+# equations grows, and the standard errors of an outcome in units of 1e9 are
+# left as precise as those of the same outcome in units of 1. A healthy fit
+# whose first pair agrees to `precision` costs nothing more.
+#
 # `resolve` holds the positions of the parameters whose standard errors are
 # compared. `NULL` compares every one of them, and refuses a step at which any
 # variance is negative. A caller that names the parameters it reports has only
@@ -3837,6 +3897,7 @@ ipw_solve_variance <- function(
   Tm,
   theta,
   tolerance = 5e-3,
+  precision = 1e-6,
   resolve = NULL
 ) {
   named <- !is.null(resolve)
@@ -3872,14 +3933,16 @@ ipw_solve_variance <- function(
   # is rounding at any step, and is left to the degenerate report rather than
   # read as a disagreement.
   scale <- max(abs(theta))
-  agree <- function(a, b) {
+  gap <- function(a, b) {
     if (is.null(a) || is.null(b)) {
-      return(FALSE)
+      return(Inf)
     }
     floor <- 1e3 * .Machine$double.eps * max(scale, a, b)
     reported <- pmax(a, b) > floor
-    !any(reported) ||
-      max(abs(a - b)[reported] / pmax(a, b)[reported]) <= tolerance
+    if (!any(reported)) {
+      return(0)
+    }
+    max(abs(a - b)[reported] / pmax(a, b)[reported])
   }
   at_step <- function(stretch) {
     if (stretch == 1) {
@@ -3892,15 +3955,36 @@ ipw_solve_variance <- function(
     list(bread = bread, asymptotic_variance = v, se = se(v))
   }
 
+  stretches <- 10^(0:8)
   previous <- at_step(1)
-  for (stretch in 10^(1:8)) {
-    current <- at_step(stretch)
-    if (agree(previous$se, current$se)) {
-      return(current[c("bread", "asymptotic_variance")])
+  for (k in seq_along(stretches)[-1]) {
+    current <- at_step(stretches[[k]])
+    agreement <- gap(previous$se, current$se)
+    if (agreement <= tolerance) {
+      break
     }
     previous <- current
   }
-  NULL
+  if (agreement > tolerance) {
+    return(NULL)
+  }
+
+  # The pair agrees to within the tolerance, and rounding can still be most
+  # of what is left. Longer steps are tried while the agreement is short of
+  # `precision`, and each is kept only if it agrees with the last more closely
+  # than the last agreed with the one before.
+  while (agreement > precision && k < length(stretches)) {
+    k <- k + 1L
+    candidate <- at_step(stretches[[k]])
+    closer <- gap(current$se, candidate$se)
+    if (closer >= agreement) {
+      break
+    }
+    current <- candidate
+    agreement <- closer
+  }
+
+  current[c("bread", "asymptotic_variance")]
 }
 
 # The coordinates `ipw_solve_balanced()` solves in. Rows and columns are balanced

@@ -160,9 +160,27 @@ test_that("M-estimation refuses standard errors double precision cannot resolve"
   expect_match(message, "extreme outcome values", fixed = TRUE)
 })
 
+test_that("M-estimation inference is unchanged by an outcome shifted by 1e8", {
+  # The outcome model's coefficient on the exposure is far below its
+  # intercept, so the step deli takes in it moves the fitted values by less
+  # than their last place, and the derivatives in it are found with longer
+  # steps.
+  d <- scale_data()
+  reference <- as.data.frame(scale_specs$binary$fit(d)$estimates)
+  shifted <- d
+  shifted$y <- shifted$y + 1e8
+
+  out <- expect_no_warning(scale_specs$binary$fit(shifted))
+  expect_equal(
+    as.data.frame(out$estimates)$std.err,
+    reference$std.err,
+    tolerance = 1e-5
+  )
+})
+
 test_that("the unsolved-equations warning names data far from zero as a cause", {
   d <- scale_data()
-  d$y <- d$y + 1e8
+  d$y <- d$y + 1e14
   w <- expect_warning(
     scale_specs$binary$fit(d),
     class = "propensity_ipw_solver_warning",
