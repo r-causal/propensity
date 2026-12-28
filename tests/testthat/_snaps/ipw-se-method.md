@@ -153,7 +153,7 @@
     Condition <propensity_ipw_precision_error>
       Error in `ipw()`:
       ! Can't compute standard errors for this fit in double precision.
-      x The information matrix for `wt_mod` is singular in double precision at the fitted coefficients, and it would stay nearly singular even if the units with fitted probabilities nearest 0 or 1 carried as much information as any other unit. The correction for estimating the propensity scores cannot be computed.
+      x The information matrix for `wt_mod` is singular in double precision at the fitted coefficients, and it would stay singular or nearly so, with a reciprocal condition number below 1000 times the machine epsilon, even if the units with fitted probabilities nearest 0 or 1 carried as much information as any other unit. The correction for estimating the propensity scores cannot be computed.
       i A common cause is a covariate with a large mean relative to its spread, such as calendar year in a model that also includes its square. Other causes include multiplying a covariate by a large constant or fixing a smoothing parameter far above the value the data support.
       i Centering or rescaling such a covariate before fitting `wt_mod` is a common remedy; for an unpenalized parametric term it leaves the fitted probabilities and the weights unchanged. For a fixed smoothing parameter, let the fit choose its smoothing parameters. `se_method = "mestimation"`, which solves on a balanced scale, reads some such fits as they are.
 

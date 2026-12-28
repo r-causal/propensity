@@ -1064,9 +1064,11 @@
 #' unexposed units can stop short of the root of its score. In the logit fits
 #' checked, the gap has been seen between about `1e-6` and `1e-5` from about
 #' 850 units on, and those fits were rejected. Such a fit can need a smaller
-#' `epsilon` in `control`, such as `1e-8`. Shifting a covariate can affect the
-#' check. When its mean is large relative to its spread, the mean determines
-#' the scale, as it does for the intercept.
+#' `epsilon` in `control`, such as `1e-8`, or smaller still for larger samples:
+#' in the fits checked, the gap at `1e-8` grew with the sample size and was
+#' only about 2.4 times below the tolerance at 20000 units. Shifting a
+#' covariate can affect the check. When its mean is large relative to its
+#' spread, the mean determines the scale, as it does for the intercept.
 #'
 #' For a binomial [mgcv::bam()] with a probit or complementary log-log link,
 #' `se_method = "linearization"` uses a tolerance of `sqrt(1e-7)`, about
@@ -1724,22 +1726,29 @@
 #' to separation when the units with fitted probabilities near 0 or 1 are what
 #' make it singular. It rebuilds the matrix with each unit whose share of the
 #' information is below `1e-4` of the largest share given that largest share
-#' instead; if the rebuilt matrix has a reciprocal condition number of at least
-#' `1e-12`, the fit is separated. The rebuilding lifts the condition number of
-#' a badly scaled matrix a little even when nothing is separated, so the margin
-#' sits well above the machine epsilon: in the fits checked, separated ones
-#' rebuilt to at least `1e-9` and the others to at most `4e-15`. How close to 0
-#' or 1 a separated fit comes before its information is singular depends on the
-#' model, within about `1e-12` for a [stats::glm()] and within about `3e-8` for
-#' an [mgcv::bam()] in the fits checked. If the rebuilt matrix falls short of
-#' that margin, the fit errors with class `propensity_ipw_precision_error`, the
-#' class M-estimation raises for a fit it cannot resolve, whatever its fitted
-#' probabilities. A common cause is columns on scales double precision cannot
-#' hold together, such as a calendar year entered with its square. A fit with
-#' such columns that also separates the exposure is reported as separated once
-#' the columns are rescaled. Centering or rescaling such a covariate is a common
-#' remedy, and for an unpenalized parametric term it leaves the fitted
-#' probabilities and the weights unchanged. M-estimation counts saturation
+#' instead. The fit is separated if at least one unit was given it and the
+#' rebuilt matrix has a reciprocal condition number that is at least the
+#' machine epsilon and at least `1000` times the original matrix's. The rule
+#' reads how far the rebuilding lifts the matrix rather than where it lands,
+#' since how well conditioned the rest of the matrix is depends on the model:
+#' a separated fit beside a calendar year or a date counted in days can rebuild
+#' to a reciprocal condition number below `1e-12`. In the fits checked,
+#' separated ones were lifted by a factor of at least about `2e4`, and badly
+#' scaled ones that separate nothing by at most about `21`. How close to 0 or 1
+#' a separated fit comes before its information is singular depends on the
+#' model as well. In the fits checked, it was within about `1e-12` for a
+#' [stats::glm()] with well scaled columns, within about `3e-8` for an
+#' [mgcv::bam()], and within about `3e-7` for a [stats::glm()] beside a date
+#' counted in days. A fit that falls short of the rule
+#' errors with class `propensity_ipw_precision_error`, the class M-estimation
+#' raises for a fit it cannot resolve, whatever its fitted probabilities. A
+#' common cause is columns on scales double precision cannot hold together,
+#' such as a calendar year entered with its square. A fit with such columns
+#' that also separates the exposure can be reported for its columns first;
+#' once they are rescaled, it is reported as separated if its information is
+#' still singular. Centering or rescaling such a covariate is a common remedy,
+#' and for an unpenalized parametric term it leaves the fitted probabilities and
+#' the weights unchanged. M-estimation counts saturation
 #' alone. For a categorical exposure, which runs on the
 #' M-estimation path alone, the threshold is narrower: only a probability of
 #' exactly zero at the level a unit was actually assigned is rejected, since that
@@ -4778,34 +4787,47 @@ linearize_variables_for_ps <- function(
 # the boundary a separated cell has to come before the information is singular
 # depends on how well conditioned the rest of the information is: a glm's
 # cell reaches it within about 1e-12 of 0 or 1, while a `bam()` whose smooths
-# leave its information far worse conditioned reaches it within 3e-8. And a fit
-# with a strong covariate and badly scaled columns can have probabilities
-# within 1e-8 of the boundary and no separation at all, its information
-# singular for its columns alone. So the information itself is asked. Each
-# unit whose information per unit of case weight is below 1e-4 of the largest
-# any unit carries is given that largest share, and the information is
-# rebuilt. If the rebuilt information has a reciprocal condition number of at
-# least 1e-12, the units near the boundary are what made it singular, and the
-# fit is separated. Below that, the columns are, and the fit needs them
-# rescaled whatever its probabilities; once they are, any separation is
-# reported in turn.
+# leave its information far worse conditioned reaches it within 3e-8, and a glm
+# beside a date counted in days within 3e-7. And a fit with a strong covariate
+# and badly scaled columns can have probabilities within 1e-8 of the boundary
+# and no separation at all, its information singular for its columns alone. So
+# the information itself is asked. Each unit whose information per unit of
+# case weight is below 1e-4 of the largest any unit carries is given that
+# largest share, and the information is rebuilt. The fit is separated if some
+# unit was replaced and the rebuilt information has a reciprocal condition
+# number that both clears the machine epsilon and is at least 1000 times the
+# original's. Otherwise the columns are what made it singular, and the fit
+# needs them rescaled whatever its probabilities. Only the units the fit was
+# made with count, so a row carrying a case weight of zero says nothing either
+# way, and a small case weight does not by itself put a unit near the boundary.
 #
-# The margin above the machine epsilon is there because giving the units near
-# the boundary more of the information lifts any information a little, the
-# badly scaled ones included. In the fits checked, the separated ones rebuilt
-# to a reciprocal condition number of at least 1e-9. Of those singular for
-# their columns alone, the ones with every probability well inside (0, 1) kept
-# every unit above a tenth of the largest share, so none of their units was
-# replaced and the rebuilt information was the one already found singular. The
-# ones beside a strong covariate had up to 773 units replaced: with a calendar
-# year and its square they stayed below 1e-22, and with a covariate multiplied
-# by about 10^7.5 their reciprocal condition number rose about 7 to 21 times,
-# from just below the machine epsilon to at most 4e-15. Fits with badly scaled
-# columns that also held a separated cell rebuilt to at most 2e-18, and are
-# reported for their columns first. A margin of 1e-12 stands about three orders
-# of magnitude from each side. Only the units the fit was made with count, so
-# a row carrying a case weight of zero says nothing either way, and a small
-# case weight does not by itself put a unit near the boundary.
+# The rule reads how far the rebuilding lifts the information rather than
+# where it lands, because how well conditioned the rest of the information is
+# depends on the model and not on the separation. Beside a calendar year or a
+# date counted in days, or in a `bam()` with large bases, a separated fit's
+# rebuilt information can have a reciprocal condition number below 1e-12, as
+# low as 4e-14 in the fits checked, and still sit many orders of magnitude
+# above the original. In the fits checked, the separated ones were lifted by a
+# factor of at least 1.9e4, and those with well scaled columns by at least
+# 9.8e6. Giving the units near the
+# boundary more of the information lifts a badly scaled one a little too: with
+# a covariate multiplied by about 10^7 to 10^8 beside a strong one, between
+# 169 and 3649 units were replaced and the lift was 6.3 to 21.3. Of the other
+# fits singular for their columns alone, those with every probability well
+# inside (0, 1) had no unit replaced, and those with a calendar year and its
+# square beside a strong covariate had up to 773 replaced and a lift of at
+# most 1.04. A factor of 1000 stands about 47 times above the largest of those
+# lifts and about 19 times below the smallest lift of a separated fit.
+#
+# The machine epsilon is asked as well because a fit whose badly scaled
+# columns sit beside a separated cell is lifted a long way, by up to about 1e7
+# in the fits checked, while its rebuilt information stays below 2e-18: the
+# columns keep it singular whatever the cell carries. It is reported for its
+# columns, and once they are rescaled it is reported as separated if its
+# information is still singular and read as any other fit if not. A separated
+# fit whose information is only just singular, and whose rebuilt information
+# is below 1000 times the machine epsilon, can fall short of the factor and be
+# reported for its columns as well.
 compute_ps_correction_matrix_inv <- function(
   weight_matrix,
   ps,
@@ -4854,7 +4876,14 @@ compute_ps_correction_matrix_inv <- function(
     if (!is.null(penalty)) {
       rebuilt <- rebuilt + penalty / n
     }
-    if (any(near_boundary) && rcond(rebuilt) >= 1e-12) {
+    original_rcond <- rcond(correction_mat)
+    rebuilt_rcond <- rcond(rebuilt)
+    lift <- if (original_rcond > 0) rebuilt_rcond / original_rcond else Inf
+    if (
+      any(near_boundary) &&
+        rebuilt_rcond >= .Machine$double.eps &&
+        lift >= 1e3
+    ) {
       abort_ipw_ps_singular_information(call = call)
     }
     abort_ipw_ps_imprecise_information(call = call)
@@ -4902,10 +4931,11 @@ abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
     c(
       "Can't compute standard errors for this fit in double precision.",
       x = "The information matrix for {.arg wt_mod} is singular in double \\
-      precision at the fitted coefficients, and it would stay nearly singular \\
-      even if the units with fitted probabilities nearest 0 or 1 carried as \\
-      much information as any other unit. The correction for estimating the \\
-      propensity scores cannot be computed.",
+      precision at the fitted coefficients, and it would stay singular or \\
+      nearly so, with a reciprocal condition number below 1000 times the \\
+      machine epsilon, even if the units with fitted probabilities nearest 0 \\
+      or 1 carried as much information as any other unit. The correction for \\
+      estimating the propensity scores cannot be computed.",
       i = "A common cause is a covariate with a large mean relative to its \\
       spread, such as calendar year in a model that also includes its \\
       square. Other causes include multiplying a covariate by a large \\
