@@ -1383,3 +1383,45 @@ test_that("ps_trim() refuses focal levels on the categorical path", {
   expect_focal_refusal(fixture$ps_matrix)
   expect_focal_refusal(as.data.frame(fixture$ps_matrix))
 })
+
+test_that("column selection keeps the class only when every column is kept once", {
+  fixture <- valid_trim_matrix_fixture()
+  trimmed <- ps_trim(fixture$ps_matrix, .exposure = fixture$exposure)
+  truncated <- ps_trunc(fixture$ps_matrix, .exposure = fixture$exposure)
+
+  for (scores in list(trimmed, truncated)) {
+    record_attr <- if (inherits(scores, "ps_trim")) {
+      "ps_trim_meta"
+    } else {
+      "ps_trunc_meta"
+    }
+    cls <- class(scores)
+
+    # Every column, once each, in any order, is the same scores.
+    every <- scores[, seq_len(ncol(scores))]
+    expect_identical(class(every), cls)
+    expect_identical(attr(every, record_attr), attr(scores, record_attr))
+    expect_identical(class(scores[, c(3, 1, 2)]), cls)
+    expect_identical(class(scores[, c("a", "b", "c")]), cls)
+    expect_identical(class(scores[, c(TRUE, TRUE, TRUE)]), cls)
+
+    # A repeated column, or fewer columns, is no score matrix for this
+    # exposure, with or without a row subscript.
+    for (picked in list(
+      scores[, c(1, 1, 2)],
+      scores[, 1:2],
+      scores[, -1],
+      scores[1:4, 1:2],
+      scores[1:4, c(1, 1, 2)]
+    )) {
+      expect_false(inherits(picked, "ps_trim") || inherits(picked, "ps_trunc"))
+      expect_null(attr(picked, record_attr))
+    }
+
+    # Rows with every column keep the class and a record for those rows.
+    rows <- scores[1:4, ]
+    expect_identical(class(rows), cls)
+    expect_identical(attr(rows, record_attr)$n_obs, 4L)
+    expect_identical(class(scores[1:4, c(2, 3, 1)]), cls)
+  }
+})

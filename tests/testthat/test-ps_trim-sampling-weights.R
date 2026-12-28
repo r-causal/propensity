@@ -1379,3 +1379,39 @@ test_that("the weighted quantile reads weights near the largest double", {
     )
   }
 })
+
+test_that("a data frame of trim columns is already trimmed, as its matrix is", {
+  skip_if_not_installed("nnet")
+  fit <- trim_sw_multinom()
+  s <- trim_sw_data$s
+  zm <- trim_sw_data$zm
+
+  for (trimmed in list(
+    ps_trim(fit, method = "optimal", .sampling_weights = s),
+    ps_trim(fit, method = "optimal")
+  )) {
+    expect_warning(
+      ps_trim(trimmed, .exposure = zm),
+      class = "propensity_already_modified_warning"
+    )
+    frame <- as.data.frame(trimmed)
+    expect_warning(
+      out <- ps_trim(frame, .exposure = zm),
+      class = "propensity_already_modified_warning"
+    )
+    expect_identical(out, frame)
+  }
+
+  # A binary frame holding a trim column reads as that trim does.
+  binary <- ps_trim(trim_sw_glm(), method = "adaptive", .sampling_weights = s)
+  frame <- data.frame(ps = binary)
+  expect_warning(
+    ps_trim(binary),
+    class = "propensity_already_modified_warning"
+  )
+  expect_warning(
+    out <- ps_trim(frame),
+    class = "propensity_already_modified_warning"
+  )
+  expect_identical(out, frame)
+})
