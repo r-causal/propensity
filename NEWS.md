@@ -53,12 +53,13 @@
   one exposure level only can produce such a fit; a penalty may keep a
   penalized fit's coefficients finite while its fitted probabilities still
   reach the boundary in double precision. If the information matrix is
-  singular but all fitted probabilities are well away from 0 and 1, as can
-  happen when a model includes both calendar year and its square, `ipw()`
-  raises `propensity_ipw_precision_error`, the class M-estimation raises for a
-  fit it cannot resolve, and suggests centering or rescaling the covariate.
-  Version 0.2.0 raised base R's error about a computationally singular system
-  in both cases.
+  singular for another reason, as can happen when a model includes both
+  calendar year and its square, `ipw()` raises `propensity_ipw_precision_error`,
+  the class M-estimation raises for a fit it cannot resolve, and suggests
+  centering or rescaling the covariate. The two are told apart by whether the
+  information could be inverted if the units with fitted probabilities near 0
+  or 1 carried as much information as any other unit. Version 0.2.0 raised base
+  R's error about a computationally singular system in both cases.
 
 * `ipw()` now accepts a gaussian `mgcv::gam()` dose model whose coefficients
   solve its penalized score up to rounding error, even when a covariate or the

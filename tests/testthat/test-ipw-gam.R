@@ -2234,8 +2234,8 @@ test_that("a default logit bam with a single unexposed unit in a level is refuse
   # roughly two times the tolerance here and more at much larger samples. The
   # refusal is accurate, and its remedy, a smaller `epsilon`, gives a fit at
   # the root that both methods read. An `epsilon` of `1e-9` stops with the
-  # smallest probability near `2e-7`, well away from the boundary within which
-  # the linearization reads a singular information as separation.
+  # smallest probability near `2e-7`, where the information the linearization
+  # inverts is still invertible.
   n <- 1000
   dat <- sim_gam_binary(n = n)
   cell <- which(dat$z == 0)[1]

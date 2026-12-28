@@ -1092,10 +1092,10 @@
 #' probabilities reach 0 or 1. `se_method = "linearization"` also raises it for
 #' a quasi-separated fit with a singular information matrix.
 #'
-#' If the information matrix is singular but all fitted probabilities are well
-#' away from 0 and 1, linearization raises `propensity_ipw_precision_error`
-#' instead. This can occur when a smoothing parameter is fixed far above the
-#' value the data support. See **Model requirements**.
+#' If the information matrix is singular for reasons other than the units near 0
+#' or 1, linearization raises `propensity_ipw_precision_error` instead. This can
+#' occur when a smoothing parameter is fixed far above the value the data
+#' support. See **Model requirements**.
 #'
 #' The additive part of an [mgcv::gamm()] fit has only the `gam` class. Every
 #' method raises `propensity_method_error` for it. Refit the model with
@@ -1721,15 +1721,22 @@
 #' only can produce such a fit. For a penalized fit, the penalty may keep the
 #' coefficients finite while the fitted probabilities still reach the boundary
 #' in double precision. Linearization attributes a singular information matrix
-#' to separation only if at least one fitted probability lies within
-#' `sqrt(.Machine$double.eps)`, about `1.5e-8`, of 0 or 1. If the information
-#' matrix is singular and every fitted probability lies farther from 0 and 1,
-#' the fit errors with class `propensity_ipw_precision_error`, the class
-#' M-estimation raises for a fit it cannot resolve. A common cause is columns
+#' to separation when the units with fitted probabilities near 0 or 1 are what
+#' make it singular. It rebuilds the matrix with each unit whose share of the
+#' information is below `1e-4` of the largest share given that largest share
+#' instead; if the rebuilt matrix can be inverted, the fit is separated. How
+#' close to 0 or 1 a separated fit comes before its information is singular
+#' depends on the model, within about `1e-12` for a [stats::glm()] and within
+#' about `3e-8` for an [mgcv::bam()] in the fits checked. If the information
+#' matrix is still singular when rebuilt, the fit errors with class
+#' `propensity_ipw_precision_error`, the class M-estimation raises for a fit it
+#' cannot resolve, whatever its fitted probabilities. A common cause is columns
 #' on scales double precision cannot hold together, such as a calendar year
-#' entered with its square. Centering or rescaling such a covariate is a common
-#' remedy, and for an unpenalized parametric term it leaves the fitted
-#' probabilities and the weights unchanged. M-estimation counts saturation
+#' entered with its square. A fit with such columns that also separates the
+#' exposure is reported as separated once the columns are rescaled. Centering or
+#' rescaling such a covariate is a common remedy, and for an unpenalized
+#' parametric term it leaves the fitted probabilities and the weights unchanged.
+#' M-estimation counts saturation
 #' alone. For a categorical exposure, which runs on the
 #' M-estimation path alone, the threshold is narrower: only a probability of
 #' exactly zero at the level a unit was actually assigned is rejected, since that
@@ -4764,20 +4771,27 @@ linearize_variables_for_ps <- function(
 # their spread, such as a calendar year entered with its square, or a smoothing
 # parameter fixed many orders of magnitude above what the data support, leave
 # the information singular in double precision with every probability well
-# inside (0, 1). The two are told apart by the probabilities themselves. A
-# unit's share of the information shrinks with its probability's distance from
-# the boundary, so for a separated cell to leave the information singular that
-# distance has to be of the order of the machine epsilon over the share of the
-# units the cell holds. Separated fits run their probabilities out to the clamp
-# the inverse links apply, about 2e-16 from the boundary, and the last value
-# the logit inverse returns short of that clamp is 9e-14, where a cell of a few
-# units still leaves the information singular. The cut is therefore the
-# square root of the machine epsilon, about 1.5e-8, which those fits pass with
-# room and which a fit that merely needs its columns rescaled, its
-# probabilities ordinary, is nowhere near. A fit with both badly scaled columns
-# and probabilities that close to the boundary is reported as the separation
-# it is close to. Only the units the fit was made with count, so a row
-# carrying a case weight of zero says nothing either way.
+# inside (0, 1). No cut on the probabilities tells the two apart. How close to
+# the boundary a separated cell has to come before the information is singular
+# depends on how well conditioned the rest of the information is: a glm's
+# cell reaches it within about 1e-12 of 0 or 1, while a `bam()` whose smooths
+# leave its information far worse conditioned reaches it within 3e-8. And a fit
+# with a strong covariate and badly scaled columns can have probabilities
+# within 1e-8 of the boundary and no separation at all, its information
+# singular for its columns alone. So the information itself is asked. Each
+# unit whose information per unit of case weight is below 1e-4 of the largest
+# any unit carries is given that largest share, and the information is
+# rebuilt. If the rebuilt information is invertible, the units near the
+# boundary are what made it singular, and the fit is separated. If it is still
+# singular, the columns are, and the fit needs them rescaled whatever its
+# probabilities; once they are, any separation is reported in turn. In the fits
+# checked, those singular for their columns alone kept every unit above a tenth
+# of the largest share, so none of their units was replaced and the rebuilt
+# information was the one already found singular, while the separated fits
+# rebuilt to a reciprocal condition number of at least 1e-9, more than six
+# orders of magnitude clear of the machine epsilon. Only the units the fit was made with
+# count, so a row carrying a case weight of zero says nothing either way, and a
+# small case weight does not by itself put a unit near the boundary.
 compute_ps_correction_matrix_inv <- function(
   weight_matrix,
   ps,
@@ -4813,9 +4827,20 @@ compute_ps_correction_matrix_inv <- function(
     all(is.finite(correction_mat)) &&
       rcond(correction_mat) < .Machine$double.eps
   ) {
-    fitted_ps <- ps[prior_weights > 0]
-    boundary <- sqrt(.Machine$double.eps)
-    if (any(pmin(fitted_ps, 1 - fitted_ps) < boundary, na.rm = TRUE)) {
+    unit_info <- 1 / (ps * (1 - ps) * (deriv_link_f(ps)^2))
+    kept <- prior_weights > 0
+    largest <- max(unit_info[kept])
+    near_boundary <- kept & unit_info < 1e-4 * largest
+    unit_info[near_boundary] <- largest
+    rebuilt <- matrix(
+      colSums(crossprods * prior_weights * unit_info) / n,
+      ncol(weight_matrix),
+      ncol(weight_matrix)
+    )
+    if (!is.null(penalty)) {
+      rebuilt <- rebuilt + penalty / n
+    }
+    if (any(near_boundary) && rcond(rebuilt) >= .Machine$double.eps) {
       abort_ipw_ps_singular_information(call = call)
     }
     abort_ipw_ps_imprecise_information(call = call)
@@ -4824,10 +4849,10 @@ compute_ps_correction_matrix_inv <- function(
   solve(correction_mat)
 }
 
-# The refusal of a propensity score fit whose information is singular and some
-# of whose probabilities sit at the boundary. It is separation reached short of
-# saturation, so it carries the class and the remedy of the saturation guard's
-# refusal and differs in what it found.
+# The refusal of a propensity score fit whose information is singular because
+# of the units whose probabilities sit near the boundary. It is separation
+# reached short of saturation, so it carries the class and the remedy of the
+# saturation guard's refusal and differs in what it found.
 abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
   abort(
     c(
@@ -4851,21 +4876,22 @@ abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
   )
 }
 
-# The refusal of a propensity score fit whose information is singular with
-# every probability well inside (0, 1). Nothing is separated: the columns the
-# information is built from are on scales double precision cannot hold
-# together. That is the condition M-estimation reports when it cannot resolve
-# a fit, so this carries its class and its remedy. M-estimation solves its
-# equations on a balanced scale and reads some of these fits, such as a
-# covariate multiplied by a large constant, so it is named as well.
+# The refusal of a propensity score fit whose information is singular whatever
+# the units near the boundary carry. The columns the information is built from
+# are on scales double precision cannot hold together. That is the condition
+# M-estimation reports when it cannot resolve a fit, so this carries its class
+# and its remedy. M-estimation solves its equations on a balanced scale and
+# reads some of these fits, such as a covariate multiplied by a large constant,
+# so it is named as well.
 abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
   abort(
     c(
       "Can't compute standard errors for this fit in double precision.",
       x = "The information matrix for {.arg wt_mod} is singular in double \\
-      precision at the fitted coefficients. No fitted probability is within \\
-      about 1e-8 of 0 or 1. The correction for estimating the propensity \\
-      scores cannot be computed.",
+      precision at the fitted coefficients, and it would stay singular even \\
+      if the units with fitted probabilities nearest 0 or 1 carried as much \\
+      information as any other unit. The correction for estimating the \\
+      propensity scores cannot be computed.",
       i = "A common cause is a covariate with a large mean relative to its \\
       spread, such as calendar year in a model that also includes its \\
       square. Other causes include multiplying a covariate by a large \\

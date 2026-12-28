@@ -1373,10 +1373,10 @@ raises \code{propensity_ipw_separation_error} for a separated fit whose fitted
 probabilities reach 0 or 1. \code{se_method = "linearization"} also raises it for
 a quasi-separated fit with a singular information matrix.
 
-If the information matrix is singular but all fitted probabilities are well
-away from 0 and 1, linearization raises \code{propensity_ipw_precision_error}
-instead. This can occur when a smoothing parameter is fixed far above the
-value the data support. See \strong{Model requirements}.
+If the information matrix is singular for reasons other than the units near 0
+or 1, linearization raises \code{propensity_ipw_precision_error} instead. This can
+occur when a smoothing parameter is fixed far above the value the data
+support. See \strong{Model requirements}.
 
 The additive part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit has only the \code{gam} class. Every
 method raises \code{propensity_method_error} for it. Refit the model with
@@ -2007,15 +2007,22 @@ double precision. A covariate pattern holding units of one exposure level
 only can produce such a fit. For a penalized fit, the penalty may keep the
 coefficients finite while the fitted probabilities still reach the boundary
 in double precision. Linearization attributes a singular information matrix
-to separation only if at least one fitted probability lies within
-\code{sqrt(.Machine$double.eps)}, about \code{1.5e-8}, of 0 or 1. If the information
-matrix is singular and every fitted probability lies farther from 0 and 1,
-the fit errors with class \code{propensity_ipw_precision_error}, the class
-M-estimation raises for a fit it cannot resolve. A common cause is columns
+to separation when the units with fitted probabilities near 0 or 1 are what
+make it singular. It rebuilds the matrix with each unit whose share of the
+information is below \code{1e-4} of the largest share given that largest share
+instead; if the rebuilt matrix can be inverted, the fit is separated. How
+close to 0 or 1 a separated fit comes before its information is singular
+depends on the model, within about \code{1e-12} for a \code{\link[stats:glm]{stats::glm()}} and within
+about \code{3e-8} for an \code{\link[mgcv:bam]{mgcv::bam()}} in the fits checked. If the information
+matrix is still singular when rebuilt, the fit errors with class
+\code{propensity_ipw_precision_error}, the class M-estimation raises for a fit it
+cannot resolve, whatever its fitted probabilities. A common cause is columns
 on scales double precision cannot hold together, such as a calendar year
-entered with its square. Centering or rescaling such a covariate is a common
-remedy, and for an unpenalized parametric term it leaves the fitted
-probabilities and the weights unchanged. M-estimation counts saturation
+entered with its square. A fit with such columns that also separates the
+exposure is reported as separated once the columns are rescaled. Centering or
+rescaling such a covariate is a common remedy, and for an unpenalized
+parametric term it leaves the fitted probabilities and the weights unchanged.
+M-estimation counts saturation
 alone. For a categorical exposure, which runs on the
 M-estimation path alone, the threshold is narrower: only a probability of
 exactly zero at the level a unit was actually assigned is rejected, since that
