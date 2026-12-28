@@ -3562,16 +3562,43 @@ test_that("linearization leaves a separated cauchit fit to the link rejection", 
 
   # It does not apply. The guard measures saturation through the link's
   # unclamped inverse, and there is none for cauchit, so it steps aside rather
-  # than aborting. What speaks instead is the rejection this path already made
-  # of a link its influence functions are not derived for, unchanged and
-  # carrying none of the package's own error classes.
+  # than aborting. What speaks instead is the rejection of a link the influence
+  # functions are not derived for, made before the guard and with the class the
+  # M-estimation path raises for the same link.
   err <- expect_error(
     ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
-    class = "rlang_error"
+    class = "propensity_ipw_link_error"
   )
   expect_match(conditionMessage(err), "cauchit", fixed = TRUE)
   expect_false(inherits(err, "propensity_ipw_separation_error"))
-  expect_false(inherits(err, "propensity_error"))
+})
+
+test_that("linearization refuses a binary propensity link it has no derivation for", {
+  dat <- se_method_data()
+  ps_mod <- glm(z ~ x1 + x2, data = dat, family = binomial(link = "cauchit"))
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(ps_mod, dat$z)
+  )
+  outcome_mod <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts)
+
+  # The same refusal and class the M-estimation path makes for the same fit,
+  # rather than whatever the influence functions trip over first.
+  for (method in c("mestimation", "linearization")) {
+    err <- expect_error(
+      ipw(ps_mod, outcome_mod, se_method = method),
+      class = "propensity_ipw_link_error",
+      label = method
+    )
+    expect_match(conditionMessage(err), "cauchit", fixed = TRUE)
+    expect_identical(
+      condition_call_name(ipw(ps_mod, outcome_mod, se_method = method)),
+      "ipw"
+    )
+  }
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization")
+  )
 })
 
 test_that("the linearization separation error reads in the user's terms", {

@@ -889,11 +889,24 @@ gam_hand_penalty <- function(ps_mod) {
 # sandwiched by deli directly. The outcome model the package stacks is saturated
 # in the exposure, so its means are these Hajek means reparameterized, and the
 # sandwich of the difference is the same.
-gam_binary_oracle <- function(ps_mod, dat, estimand = "ate", outcome = "y") {
+#
+# `case_weights` are the prior weights the propensity score model was fit with,
+# which multiply each unit's logistic score and leave the penalty, a property of
+# the fit rather than of any unit, as it is. `observed` marks the units with an
+# outcome: a unit without one enters the propensity score equations alone, with
+# its weight and its outcome read as zero in the mean equations.
+gam_binary_oracle <- function(
+  ps_mod,
+  dat,
+  estimand = "ate",
+  outcome = "y",
+  case_weights = rep(1, nrow(dat)),
+  observed = rep(TRUE, nrow(dat))
+) {
   X <- stats::predict(ps_mod, type = "lpmatrix")
   S <- gam_hand_penalty(ps_mod)
   z <- dat$z
-  y <- dat[[outcome]]
+  y <- ifelse(observed, dat[[outcome]], 0)
   n <- length(z)
   p <- ncol(X)
 
@@ -909,8 +922,8 @@ gam_binary_oracle <- function(ps_mod, dat, estimand = "ate", outcome = "y") {
   psi <- function(theta) {
     alpha <- theta[3 + seq_len(p)]
     e <- plogis(as.vector(X %*% alpha))
-    w <- weight(e)
-    ps <- t(X * (z - e)) - as.vector(S %*% alpha) / n
+    w <- weight(e) * observed
+    ps <- t(case_weights * X * (z - e)) - as.vector(S %*% alpha) / n
     rbind(
       theta[[2]] - theta[[3]] - theta[[1]],
       z * w * (y - theta[[2]]),
@@ -919,7 +932,7 @@ gam_binary_oracle <- function(ps_mod, dat, estimand = "ate", outcome = "y") {
     )
   }
 
-  w <- weight(as.double(fitted(ps_mod)))
+  w <- weight(as.double(fitted(ps_mod))) * observed
   mu1 <- weighted.mean(y[z == 1], w[z == 1])
   mu0 <- weighted.mean(y[z == 0], w[z == 0])
   fit <- deli::m_estimate(
@@ -1207,6 +1220,78 @@ test_that("probit and cloglog binomial gams are stacked at their own score", {
   }
 })
 
+test_that("binomial gams with several penalties match the hand-built psi", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  dat$f <- factor(rep(c("a", "b"), length.out = nrow(dat)))
+  n <- nrow(dat)
+
+  # A tensor product and a smooth under `select = TRUE` each carry two penalty
+  # matrices with a smoothing parameter apiece, and a by-factor smooth is one
+  # smooth term per level. Each penalty is placed at the coefficients its own
+  # term owns, so every one of them is read off the fit rather than one per
+  # term, and a `bam()` reports them the way a `gam()` does.
+  fits <- list(
+    te = mgcv::gam(
+      z ~ te(x1, x2) + x3,
+      data = dat,
+      family = binomial(),
+      method = "REML"
+    ),
+    by = mgcv::gam(
+      z ~ f + s(x1, by = f) + x3,
+      data = dat,
+      family = binomial(),
+      method = "REML"
+    ),
+    select = gam_binary_ps(dat, select = TRUE),
+    bam = mgcv::bam(z ~ s(x1) + s(x2) + x3, data = dat, family = binomial())
+  )
+  expect_length(fits$te$smooth[[1]]$S, 2)
+  expect_length(fits$select$smooth[[1]]$S, 2)
+  expect_length(fits$by$smooth, 2)
+
+  for (name in names(fits)) {
+    mods <- fit_gam_binary(dat, ps_mod = fits[[name]])
+    oracle <- gam_binary_oracle(mods$ps_mod, dat)
+
+    mest <- gam_binary_rd(ipw(mods$ps_mod, mods$outcome_mod))
+    expect_equal(
+      oracle$alpha,
+      unname(coef(mods$ps_mod)),
+      tolerance = 1e-8,
+      label = paste(name, "oracle coefficients")
+    )
+    expect_equal(
+      mest$estimate,
+      oracle$estimate,
+      tolerance = 1e-8,
+      label = paste(name, "estimate")
+    )
+    expect_equal(
+      mest$std.err,
+      oracle$std.err,
+      tolerance = 1e-5,
+      label = paste(name, "standard error")
+    )
+
+    # The linearization reads the same penalized information, and rescales the
+    # variance by n / (n - 1).
+    lin <- gam_binary_rd(ipw(
+      mods$ps_mod,
+      mods$outcome_mod,
+      se_method = "linearization"
+    ))
+    expect_equal(
+      lin$std.err,
+      oracle$std.err * sqrt(n / (n - 1)),
+      tolerance = 1e-4,
+      label = paste(name, "linearization standard error")
+    )
+  }
+})
+
 test_that("a binomial gam through a link the binary route refuses is refused", {
   skip_if_not_installed("mgcv")
   dat <- sim_gam_binary()
@@ -1221,10 +1306,18 @@ test_that("a binomial gam through a link the binary route refuses is refused", {
   )
   mods <- fit_gam_binary(dat, ps_mod = ps_mod)
 
-  expect_error(
-    ipw(mods$ps_mod, mods$outcome_mod),
-    class = "propensity_ipw_link_error"
-  )
+  for (method in c("mestimation", "linearization")) {
+    err <- expect_error(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = method),
+      class = "propensity_ipw_link_error"
+    )
+    expect_match(conditionMessage(err), "cauchit", fixed = TRUE)
+  }
+
+  # The diagnostic reads the weights as known constants and never the link the
+  # scores were fit through.
+  res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "robust")
+  expect_true(all(is.finite(res$estimates$std.err)))
 })
 
 test_that("a binomial gam holding a parametric penalty is refused", {
@@ -1270,6 +1363,56 @@ test_that("a binomial gam holding a smoothing floor is refused", {
   }
 
   expect_propensity_error(ipw(mods$ps_mod, mods$outcome_mod))
+})
+
+test_that("a binomial gam whose record misses its score is refused", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  dat$off <- rep(c(-0.1, 0.1), length.out = nrow(dat))
+
+  # A smoothing floor is one way for the penalty a fit records to miss the
+  # score its coefficients solve, and not the only one: a `t2()` smooth, an
+  # offset, and a fixed penalty from `H` leave the same gap, and the refusal
+  # names the gap rather than any one of them.
+  fits <- list(
+    t2 = mgcv::gam(
+      z ~ t2(x1, x2) + x3,
+      data = dat,
+      family = binomial(),
+      method = "REML"
+    ),
+    offset = mgcv::gam(
+      z ~ s(x1) + s(x2) + x3 + offset(off),
+      data = dat,
+      family = binomial(),
+      method = "REML"
+    ),
+    H = mgcv::gam(
+      z ~ s(x1) + x3,
+      data = dat,
+      family = binomial(),
+      method = "REML",
+      H = diag(c(0, rep(0.5, 9), 0))
+    )
+  )
+
+  for (name in names(fits)) {
+    mods <- fit_gam_binary(dat, ps_mod = fits[[name]])
+    for (method in c("mestimation", "linearization")) {
+      err <- expect_error(
+        ipw(mods$ps_mod, mods$outcome_mod, se_method = method),
+        class = "propensity_ipw_se_method_unavailable_error",
+        label = paste(name, method)
+      )
+      expect_s3_class(err, "propensity_method_error")
+      expect_match(
+        cli::ansi_strip(conditionMessage(err)),
+        "is not zero",
+        fixed = TRUE,
+        label = paste(name, method)
+      )
+    }
+  }
 })
 
 test_that("the robust diagnostic reads a binomial gam whose score is refused", {
@@ -1322,6 +1465,150 @@ test_that("ipw() refuses a binomial gam fit with case weights", {
     ipw(mods$ps_mod, mods$outcome_mod),
     class = "propensity_ipw_ps_weights_error"
   )
+})
+
+test_that("linearization reads a case-weighted binomial gam at its weighted score", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  dat$w <- 1 + (dat$x2 > 0) + 2 * (dat$x1 > 1)
+  n <- nrow(dat)
+
+  # A fit made with case weights solves the weighted logistic score less the
+  # penalty, which is not weighted, since it belongs to the fit rather than to
+  # any unit. The linearization's propensity score correction is the influence
+  # function of that fit, so its information is the case-weighted one plus the
+  # penalty, and its standard error is the hand-built sandwich of the weighted
+  # penalized score rescaled by n / (n - 1).
+  ps_mod <- mgcv::gam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    weights = w,
+    method = "REML"
+  )
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+  oracle <- gam_binary_oracle(mods$ps_mod, dat, case_weights = dat$w)
+  unweighted <- gam_binary_oracle(mods$ps_mod, dat)
+
+  for (data in list(NULL, dat)) {
+    lin <- gam_binary_rd(ipw(
+      mods$ps_mod,
+      mods$outcome_mod,
+      .data = data,
+      se_method = "linearization"
+    ))
+    expect_equal(lin$estimate, oracle$estimate, tolerance = 1e-8)
+    expect_equal(
+      lin$std.err,
+      oracle$std.err * sqrt(n / (n - 1)),
+      tolerance = 1e-4
+    )
+  }
+
+  # What the case weights are worth to the correction: read without them, the
+  # same sandwich is far enough off that the agreement above could not come from
+  # it.
+  expect_gt(abs(oracle$std.err - unweighted$std.err) / oracle$std.err, 0.01)
+
+  # The diagnostic reads none of the propensity score model, and M-estimation
+  # stacks the unweighted score, which a case-weighted fit is not at the root
+  # of, so it refuses the fit.
+  expect_no_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "robust")
+  )
+  expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
+test_that("linearization checks the case weights of a binomial gam in .data", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  dat$w <- 1 + (dat$x2 > 0) + 2 * (dat$x1 > 1)
+
+  ps_mod <- mgcv::gam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    weights = w,
+    method = "REML"
+  )
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+
+  # The weights read from `.data` are checked by the weighted score at the
+  # fitted coefficients, and an additive fit's is the penalized one. Read
+  # without its penalty, the fit's own score is far from zero, and a column
+  # holding the fit's weights on other units would pass beside it.
+  shifted <- dat
+  shifted$w <- dat$w[c(seq(2, nrow(dat)), 1)]
+  expect_error(
+    ipw(
+      mods$ps_mod,
+      mods$outcome_mod,
+      .data = shifted,
+      se_method = "linearization"
+    ),
+    class = "propensity_ipw_ps_weights_error"
+  )
+})
+
+test_that("linearization reads a case-weighted binomial gam under na.exclude", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  dat$w <- 1 + (dat$x2 > 0) + 2 * (dat$x1 > 1)
+  dat$x1[c(5, 17)] <- NA
+  kept <- dat[stats::complete.cases(dat), ]
+
+  ps_exclude <- mgcv::gam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    weights = w,
+    method = "REML",
+    na.action = na.exclude
+  )
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(ps_exclude, dat$z)
+  )
+  outcome_exclude <- glm(
+    y ~ z,
+    data = dat,
+    family = quasibinomial(),
+    weights = wts,
+    na.action = na.exclude,
+    control = glm.control(epsilon = 1e-14, maxit = 200)
+  )
+  omitted <- fit_gam_binary(
+    kept,
+    ps_mod = mgcv::gam(
+      z ~ s(x1) + s(x2) + x3,
+      data = kept,
+      family = binomial(),
+      weights = w,
+      method = "REML"
+    )
+  )
+  expected <- ipw(
+    omitted$ps_mod,
+    omitted$outcome_mod,
+    se_method = "linearization"
+  )$estimates
+
+  for (data in list(NULL, dat)) {
+    expect_equal(
+      ipw(
+        ps_exclude,
+        outcome_exclude,
+        .data = data,
+        se_method = "linearization"
+      )$estimates,
+      expected,
+      tolerance = 1e-6
+    )
+  }
 })
 
 test_that("the gam component of a binomial gamm fit is refused for its class", {
@@ -1436,6 +1723,91 @@ test_that("a gam dose model fit under na.exclude is read over the rows it kept",
   )
 })
 
+test_that("a bam dose model fit under na.exclude is stacked over its rows", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_dose()
+  dat$x1[c(5, 17)] <- NA
+  kept <- dat[stats::complete.cases(dat), ]
+
+  # Unlike `gam()`, `bam()` returns its design over the rows it kept under
+  # `na.exclude` rather than padding it back to the full data, so there are no
+  # rows to drop from it, and dropping them anyway would leave a design shorter
+  # than the response. Read over the rows it kept, the fit is the one made on
+  # them directly.
+  ps_mod <- mgcv::bam(
+    A ~ s(x1) + s(x2),
+    data = dat,
+    method = "fREML",
+    na.action = na.exclude
+  )
+  expect_identical(nrow(stats::model.matrix(ps_mod)), length(ps_mod$y))
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(ps_mod, dat$A, exposure_type = "continuous", stabilize = TRUE)
+  )
+  outcome_mod <- lm(yc ~ A, data = dat, weights = wts, na.action = na.exclude)
+
+  omitted <- fit_gam_models(
+    kept,
+    mgcv::bam(A ~ s(x1) + s(x2), data = kept, method = "fREML")
+  )
+
+  expect_equal(
+    ipw(ps_mod, outcome_mod)$estimates,
+    ipw(omitted$ps_mod, omitted$outcome_mod)$estimates,
+    tolerance = 1e-6
+  )
+})
+
+test_that("a binomial bam fit under na.exclude is read over the rows it kept", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_gam_binary()
+  dat$x1[c(5, 17)] <- NA
+  kept <- dat[stats::complete.cases(dat), ]
+
+  ps_exclude <- mgcv::bam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    na.action = na.exclude
+  )
+  expect_identical(
+    nrow(stats::model.matrix(ps_exclude)),
+    length(ps_exclude$y)
+  )
+  # The weights are built from the fitted probabilities padded back to the full
+  # data, one per row of it, which is what `fitted()` returns for this fit.
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(as.double(fitted(ps_exclude)), dat$z)
+  )
+  outcome_exclude <- glm(
+    y ~ z,
+    data = dat,
+    family = quasibinomial(),
+    weights = wts,
+    na.action = na.exclude,
+    control = glm.control(epsilon = 1e-14, maxit = 200)
+  )
+  omitted <- fit_gam_binary(
+    kept,
+    ps_mod = mgcv::bam(
+      z ~ s(x1) + s(x2) + x3,
+      data = kept,
+      family = binomial()
+    )
+  )
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    expect_equal(
+      ipw(ps_exclude, outcome_exclude, se_method = method)$estimates,
+      ipw(omitted$ps_mod, omitted$outcome_mod, se_method = method)$estimates,
+      tolerance = 1e-6,
+      label = paste(method, "estimates")
+    )
+  }
+})
+
 # ---- linearization for a binomial gam ---------------------------------------
 
 test_that("linearization reads a binomial gam at its penalized information", {
@@ -1500,6 +1872,35 @@ test_that("linearization of a binomial gam differs from the unpenalized reading"
   unpenalized_se <- sqrt(var(unpenalized$l1 - unpenalized$l0) / length(z))
 
   expect_gt(abs(lin$std.err - unpenalized_se) / lin$std.err, 0.01)
+})
+
+test_that("linearization reads a binomial gam over rows with no outcome", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  dat$y[c(3, 9, 40)] <- NA
+  n <- nrow(dat)
+
+  # The propensity score model keeps the rows the outcome model drops for a
+  # missing outcome, and with `.data` holding them the linearization reads the
+  # propensity score equations over every row that model was fit to. A unit
+  # with no outcome enters those equations alone, which is the system the
+  # hand-built sandwich solves.
+  mods <- fit_gam_binary(dat)
+  oracle <- gam_binary_oracle(mods$ps_mod, dat, observed = !is.na(dat$y))
+
+  lin <- gam_binary_rd(ipw(
+    mods$ps_mod,
+    mods$outcome_mod,
+    .data = dat,
+    se_method = "linearization"
+  ))
+  expect_equal(lin$estimate, oracle$estimate, tolerance = 1e-8)
+  expect_equal(
+    lin$std.err,
+    oracle$std.err * sqrt(n / (n - 1)),
+    tolerance = 1e-4
+  )
 })
 
 # ---- modified propensity scores from a binomial gam -------------------------
