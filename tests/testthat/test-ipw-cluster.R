@@ -555,6 +555,39 @@ test_that("a vector held in a variable is read as the clusters", {
   expect_equal(from_variable$estimates, from_column$estimates)
 })
 
+test_that("a column name held in a variable names the column", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  from_column <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  column_name <- "cl"
+  from_variable <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = column_name
+  )
+  expect_equal(from_variable$estimates, from_column$estimates)
+
+  # A wrapper that forwards the name it was given reaches the same column.
+  wrapper <- function(d, g) {
+    ipw(fits$ps_mod, fits$outcome_mod, .data = d, .cluster = g)
+  }
+  expect_equal(wrapper(dat, "cl")$estimates, from_column$estimates)
+
+  # A name held in a variable that is not a column is reported as the missing
+  # column it names.
+  absent <- "hospital_id"
+  expect_error(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = absent),
+    class = "propensity_ipw_cluster_arg_error"
+  )
+  expect_error(
+    wrapper(dat, "hospital_id"),
+    class = "propensity_ipw_cluster_arg_error"
+  )
+})
+
 test_that("the number of clusters is recorded and reported by glance()", {
   dat <- sim_cluster()
   fits <- fit_cluster_binary(dat)
@@ -808,6 +841,99 @@ test_that("the clusters are aligned to the rows the models kept", {
   }
 })
 
+test_that("a vector as long as .data is aligned by the rows .data is restricted to", {
+  dat <- sim_cluster()
+  dropped <- c(3L, 17L, 40L, 88L, 150L)
+  dat$x1[dropped] <- NA
+  complete <- dat[-dropped, ]
+
+  # The models are fit to the complete rows, so neither records the rows
+  # `.data` holds beyond them, and `.data` is restricted to the rows complete
+  # over the columns the models read. The outcome model reads the exposure
+  # alone, which is what the linearization takes.
+  ps_mod <- glm(z ~ x1, data = complete, family = binomial())
+  outcome_mod <- glm(
+    y ~ z,
+    data = complete,
+    family = quasibinomial(),
+    weights = wt_ate(ps_mod)
+  )
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    oracle <- ipw(
+      ps_mod,
+      outcome_mod,
+      .data = complete,
+      .cluster = cl,
+      se_method = method
+    )
+    full_vector <- ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      .cluster = dat$cl,
+      se_method = method
+    )
+    full_column <- ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      .cluster = cl,
+      se_method = method
+    )
+
+    expect_equal(full_vector$estimates, oracle$estimates, tolerance = 1e-8)
+    expect_equal(full_column$estimates, oracle$estimates, tolerance = 1e-8)
+  }
+
+  # Without `.data` there is no restriction to align by, and the longer
+  # vector is refused.
+  expect_error(
+    ipw(ps_mod, outcome_mod, .cluster = dat$cl),
+    class = "propensity_ipw_cluster_length_error"
+  )
+})
+
+test_that("a vector as long as .data is aligned to the propensity model's rows", {
+  dat <- sim_cluster()
+  missing_outcome <- c(5L, 21L, 60L, 61L, 133L, 200L, 245L, 310L)
+  missing_x <- c(9L, 77L, 140L)
+  dat$yc[missing_outcome] <- NA
+  dat$x1[missing_x] <- NA
+  ps_data <- dat[-missing_x, ]
+
+  # The propensity score model is fit to the rows with a covariate, which
+  # include rows with no outcome, and `.data` holds the rows with no covariate
+  # as well.
+  ps_mod <- glm(
+    z ~ x1,
+    data = ps_data,
+    family = binomial(),
+    control = glm.control(epsilon = 1e-12, maxit = 100)
+  )
+  ps_data$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(yc ~ z, data = ps_data, weights = w)
+  dat$w <- NA_real_
+  dat$w[-missing_x] <- ps_data$w
+
+  oracle <- ipw(
+    ps_mod,
+    outcome_mod,
+    .data = ps_data,
+    .cluster = cl,
+    se_method = "linearization"
+  )
+  full_vector <- ipw(
+    ps_mod,
+    outcome_mod,
+    .data = dat,
+    .cluster = dat$cl,
+    se_method = "linearization"
+  )
+
+  expect_equal(full_vector$estimates, oracle$estimates, tolerance = 1e-10)
+})
+
 test_that("a missing cluster on a row the models dropped is not an error", {
   dat <- sim_cluster()
   dropped <- c(3L, 17L, 40L)
@@ -1041,6 +1167,105 @@ test_that("the clustered linearization is its sample-covariance reading scaled b
   )
 })
 
+test_that("the clustered linearization matches a hand-computed influence-function variance", {
+  dat <- sim_cluster()
+  ps_mod <- glm(
+    z ~ x1,
+    data = dat,
+    family = binomial(),
+    control = glm.control(epsilon = 1e-12, maxit = 100)
+  )
+  outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
+  n <- nrow(dat)
+
+  # The estimating functions of the propensity score model and the weighted
+  # outcome model, one column per unit, written out by hand.
+  X_ps <- cbind(1, dat$x1)
+  X_out <- cbind(1, dat$z)
+  psi_unit <- function(theta) {
+    e <- plogis(drop(X_ps %*% theta[1:2]))
+    w <- dat$z / e + (1 - dat$z) / (1 - e)
+    resid <- dat$yc - drop(X_out %*% theta[3:4])
+    rbind(t((dat$z - e) * X_ps), t(w * resid * X_out))
+  }
+  theta <- c(unname(stats::coef(ps_mod)), unname(stats::coef(outcome_mod)))
+
+  # The derivative of the mean estimating function, by central differences,
+  # and the influence function of each parameter, one row per unit.
+  step <- 1e-6
+  jacobian <- vapply(
+    seq_along(theta),
+    function(j) {
+      h <- replace(numeric(length(theta)), j, step)
+      (rowMeans(psi_unit(theta + h)) - rowMeans(psi_unit(theta - h))) /
+        (2 * step)
+    },
+    numeric(length(theta))
+  )
+  influence <- -t(solve(jacobian, psi_unit(theta)))
+
+  # The two means and their difference are the intercept, the intercept plus
+  # the slope, and the slope of the saturated outcome model.
+  contrasts <- cbind(c(0, 0, 1, 0), c(0, 0, 1, 1), c(0, 0, 0, 1))
+  effect_influence <- influence %*% contrasts
+
+  # The sample-covariance reading of the influence values, summed within each
+  # cluster before they are squared and scaled by CR1 over the two outcome and
+  # two propensity score coefficients.
+  centered <- sweep(effect_influence, 2L, colMeans(effect_influence))
+  meat <- matrix(0, 3, 3)
+  for (g in unique(dat$cl)) {
+    total <- colSums(centered[dat$cl == g, , drop = FALSE])
+    meat <- meat + tcrossprod(total)
+  }
+  V <- meat / (n * (n - 1)) * cr1_factor(40, n, 4)
+
+  clustered <- ipw(
+    ps_mod,
+    outcome_mod,
+    .data = dat,
+    .cluster = cl,
+    se_method = "linearization"
+  )
+
+  expect_equal(clustered$estimates$std.err, sqrt(diag(V)), tolerance = 1e-6)
+})
+
+test_that("a cluster vector of the wrong length over the propensity model's rows errors", {
+  dat <- sim_cluster()
+  dat$yc[c(5L, 21L, 60L)] <- NA
+  dat$x1[c(9L, 77L)] <- NA
+  ps_mod <- glm(
+    z ~ x1,
+    data = dat,
+    family = binomial(),
+    na.action = stats::na.exclude
+  )
+  dat$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(yc ~ z, data = dat, weights = w)
+  short <- dat$cl[-1]
+
+  expect_error(
+    ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      .cluster = short,
+      se_method = "linearization"
+    ),
+    class = "propensity_ipw_cluster_length_error"
+  )
+  expect_propensity_error(
+    ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      .cluster = short,
+      se_method = "linearization"
+    )
+  )
+})
+
 # ---- inference on t(G - 1) --------------------------------------------------
 
 test_that("clustered intervals and p-values are referred to t on G - 1 degrees of freedom", {
@@ -1175,6 +1400,88 @@ test_that("tidy() and confint() rebuild clustered intervals on t(G - 1) at any l
       exp(est$estimate[ratio] - t_val * est$std.err[ratio])
     )
   }
+})
+
+test_that("as.data.frame() rebuilds at the default level a result stored at another", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  result <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = cl,
+    conf_level = 0.9
+  )
+  est <- result$estimates
+  t_val <- stats::qt(0.975, df = 39)
+
+  # No level is named, so the interval is built at the default 0.95 rather
+  # than at the 0.9 the result was fit at, on the same t(G - 1).
+  frame <- as.data.frame(result, conf.int = TRUE)
+  expect_equal(frame$conf.low, est$estimate - t_val * est$std.err)
+  expect_equal(frame$conf.high, est$estimate + t_val * est$std.err)
+  expect_equal(frame$p.value, est$p.value)
+})
+
+# ---- printing ---------------------------------------------------------------
+
+test_that("printing a clustered result names the clusters and the reference", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  last_line <- function(x) {
+    out <- utils::capture.output(print(x))
+    out[[length(out)]]
+  }
+
+  marginal <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+  expect_snapshot(print(marginal))
+  expect_identical(
+    last_line(marginal),
+    paste0(
+      "Clustered standard errors: 40 clusters, CR1 correction; ",
+      "intervals and p-values use t(39)"
+    )
+  )
+
+  # The conditional reading is referred to the standard normal.
+  expect_identical(
+    last_line(as_conditional(marginal)),
+    paste0(
+      "Clustered standard errors: 40 clusters, CR1 correction; ",
+      "conditional p-values use the standard normal"
+    )
+  )
+
+  # A conditional reading that reports no standard errors says nothing of
+  # them.
+  linearization <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = cl,
+    se_method = "linearization"
+  )
+  conditional <- utils::capture.output(print(as_conditional(linearization)))
+  expect_false(any(grepl("Clustered", conditional)))
+
+  # The robust diagnostic names itself after the clusters.
+  robust <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = cl,
+    se_method = "robust"
+  )
+  out <- utils::capture.output(print(robust))
+  expect_true(any(grepl("^Clustered standard errors: 40 clusters", out)))
+  expect_match(
+    out[[length(out)]],
+    "a diagnostic that treats the weights as known"
+  )
+
+  # An unclustered result prints no such line.
+  plain <- utils::capture.output(print(ipw(fits$ps_mod, fits$outcome_mod)))
+  expect_false(any(grepl("Clustered", plain)))
 })
 
 # ---- the residual degrees of freedom ----------------------------------------
