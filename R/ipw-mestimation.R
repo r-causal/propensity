@@ -3515,7 +3515,11 @@ ipw_mestimation <- function(
     )
   }
 
-  solved <- ipw_solve_scaled(build_psi, layout$init)
+  solved <- ipw_solve_scaled(
+    build_psi,
+    layout$init,
+    resolve = ipw_cluster_resolve(spec$cluster, layout)
+  )
 
   # Before the estimates are read, because reading them is where a fit with no
   # variance dies: the standard errors come from the variance the solve did not
@@ -3524,12 +3528,6 @@ ipw_mestimation <- function(
     abort_ipw_no_variance(spec, call = call)
   }
   if (isTRUE(solved$imprecise)) {
-    check_ipw_cluster_identified(
-      build_ipw_psi(spec, layout, call = call),
-      spec,
-      layout,
-      call = call
-    )
     abort_ipw_imprecise(call = call)
   }
 
@@ -3607,7 +3605,10 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
 # coordinates does not settle, as when the equations really do leave a
 # direction undetermined, the system is solved directly instead and reports
 # what it always reported about such a system.
-ipw_solve_scaled <- function(build_psi, init) {
+#
+# `resolve` names the parameters whose standard errors the solve has to resolve
+# (see `ipw_solve_variance()`), and `NULL` names every one of them.
+ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
   solve_directly <- function() {
     ipw_solve(deli::MEstimator(stacked_equations = build_psi(), init = init))
   }
@@ -3620,7 +3621,7 @@ ipw_solve_scaled <- function(build_psi, init) {
   held <- new.env(parent = emptyenv())
   held$warnings <- list()
   attempt <- withCallingHandlers(
-    ipw_solve_balanced(build_psi(), init),
+    ipw_solve_balanced(build_psi(), init, resolve = resolve),
     warning = function(cnd) {
       held$warnings[[length(held$warnings) + 1L]] <- cnd
       rlang::cnd_muffle(cnd)
@@ -3640,7 +3641,7 @@ ipw_solve_scaled <- function(build_psi, init) {
 # the equations unsolved, wandered to values that are not finite, or built no
 # variance. Those are systems whose equations leave a direction undetermined,
 # which the direct solve diagnoses and reports in the terms the user reads.
-ipw_solve_balanced <- function(psi, init) {
+ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   p <- length(init)
   jacobian <- ipw_summed_jacobian(psi, init)
   base <- unname(init)
@@ -3683,7 +3684,8 @@ ipw_solve_balanced <- function(psi, init) {
     psi_phi,
     fit,
     Tm,
-    theta = base + drop(Tm %*% fit@theta)
+    theta = base + drop(Tm %*% fit@theta),
+    resolve = resolve
   )
   if (is.null(resolved)) {
     solved$imprecise <- TRUE
@@ -3758,7 +3760,25 @@ ipw_summed_jacobian <- function(
 # check costs one more set of derivatives. A ladder with no agreeing pair means
 # no step resolves the equations in double precision, and the fit is reported
 # as such rather than with standard errors that look like any others.
-ipw_solve_variance <- function(psi_phi, fit, Tm, theta, tolerance = 5e-3) {
+#
+# `resolve` holds the positions of the parameters whose standard errors are
+# compared, and `NULL` compares every one of them. A caller names the
+# parameters it reports where the stack can hold others whose variance no step
+# resolves, because it is zero: a clustered stack can, and the standard errors
+# of those parameters are rounding of either sign at any step, which the
+# comparison would read as a disagreement or a negative variance. The variance
+# of the parameters left out is still read off the step the ladder settles on.
+ipw_solve_variance <- function(
+  psi_phi,
+  fit,
+  Tm,
+  theta,
+  tolerance = 5e-3,
+  resolve = NULL
+) {
+  if (is.null(resolve)) {
+    resolve <- seq_along(theta)
+  }
   phi <- unname(fit@theta)
   own_step <- pmax(1e-9, 1e4 * .Machine$double.eps * abs(phi))
   sandwich <- function(bread) {
@@ -3774,7 +3794,7 @@ ipw_solve_variance <- function(psi_phi, fit, Tm, theta, tolerance = 5e-3) {
     if (is.null(v) || !all(is.finite(v))) {
       return(NULL)
     }
-    v <- diag(Tm %*% v %*% t(Tm))
+    v <- diag(Tm %*% v %*% t(Tm))[resolve]
     if (any(v < 0)) {
       return(NULL)
     }

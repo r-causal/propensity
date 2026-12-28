@@ -1706,14 +1706,16 @@ outcome model dropped. With one observation per cluster the correction is
 \code{.cluster}. The correction is defined whenever there are at least two
 clusters and more observations than parameters, so a propensity score model
 with a fixed effect per cluster is supported, including one with more
-coefficients than there are clusters. A parameter the clusters carry no
-information about is not: where its influence sums to zero within every
-cluster, its clustered variance is not defined, and M-estimation refuses the
-fit with an error of class \code{propensity_ipw_cluster_unidentified_error} that
-names the parameter. The usual cause is a treatment that every unit in a
-cluster shares, modeled on a unit covariate beside its own cluster mean,
-whose coefficient is then 0 in every sample; model such a treatment with
-cluster-level covariates alone.
+coefficients than there are clusters. So is a parameter whose influence
+sums to zero within every cluster, whose clustered variance is then 0, such
+as the coefficient on a unit covariate beside its own cluster mean under a
+treatment that every unit in a cluster shares. That coefficient is 0 in every
+sample and leaves the weights as they are without it, so the covariate is
+redundant, and such a treatment is modeled with cluster-level covariates
+alone. M-estimation checks that the standard errors it reports, those of the
+outcome model's coefficients, the counterfactual means, and the effects, are
+resolved in double precision, and holds the other parameters of a clustered
+stack to no such check.
 
 The correction and the t reference make the intervals wider than the
 uncorrected sandwich would, but the sandwich is still consistent only as the

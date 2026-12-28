@@ -179,11 +179,11 @@ on_solve_path <- function(code, path = c("balanced", "direct")) {
   seen$kept <- FALSE
   result <- with_mocked_bindings(
     code,
-    ipw_solve_balanced = function(psi, init) {
+    ipw_solve_balanced = function(psi, init, ...) {
       if (identical(path, "direct")) {
         return(NULL)
       }
-      out <- balanced(psi, init)
+      out <- balanced(psi, init, ...)
       seen$kept <- !is.null(out)
       out
     }
@@ -1865,7 +1865,10 @@ test_that("a unit covariate beside its cluster mean under a cluster-level treatm
 
   # The weights are those of the cluster mean alone, and so is every effect's
   # clustered influence. The standard errors differ only by the parameter the
-  # CR1 correction counts, n - p in its denominator.
+  # CR1 correction counts, n - p in its denominator, which moves the variance
+  # by about 0.17% here. The standard errors themselves are read off finite
+  # differences, which leave the ratio about one part in a hundred thousand
+  # from its analytic value, so the tolerance sits between the two.
   ps_bar <- glm(z ~ age_bar, data = dat, family = binomial())
   outcome_bar <- lm(y ~ z, data = dat, weights = wt_ate(ps_bar))
   result_bar <- ipw(ps_bar, outcome_bar, .data = dat, .cluster = cl)
@@ -1877,7 +1880,7 @@ test_that("a unit covariate beside its cluster mean under a cluster-level treatm
   expect_equal(
     (result$estimates$std.err / result_bar$estimates$std.err)^2,
     rep((n - p_small) / (n - p_big), nrow(result$estimates)),
-    tolerance = 1e-6
+    tolerance = 1e-4
   )
 })
 
