@@ -3326,6 +3326,27 @@ wt_cens.numeric <- function(
     values <- vec_data(wts)
     values[which(censored == 1 & !is.na(values))] <- 0
     wts <- restore_psw(values, wts, in_place = TRUE)
+
+    # The record of which units were censored and of the censoring factor
+    # alone, which is a ratio of probabilities and carries no sampling weights.
+    factor <- if (is.null(.sampling_weights)) {
+      values
+    } else {
+      unsampled_censoring_factor(
+        .propensity,
+        .exposure,
+        .focal_level = .focal_level,
+        .reference_level = .reference_level,
+        stabilize = stabilize,
+        stabilization_score = stabilization_score,
+        call = call
+      )
+    }
+    attr(wts, "psw_censoring_meta") <- censoring_record(
+      censored = censored == 1,
+      factor = factor,
+      stabilized = is_stabilized(wts)
+    )
   }
 
   # Update estimand to "uncensored"

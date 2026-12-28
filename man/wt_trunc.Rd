@@ -28,7 +28,8 @@ they are refused with an error of class
 \item{method}{The rule that sets the bound:
 \itemize{
 \item \code{"adaptive"} (default): an upper bound of \eqn{\sqrt{n} \log(n) / 5}
-(Gruber et al., 2022), where \eqn{n} is the number of weights present.
+(Gruber et al., 2022), where \eqn{n} is the number of weights present,
+not counting censored units.
 \item \code{"wt"}: bounds given as weight values.
 \item \code{"pctl"}: bounds read at sample quantiles of the weights.
 \item \code{"count"}: bounds that move a given number of the most extreme weights.
@@ -101,13 +102,20 @@ method leaves a missing weight missing.
 
 \code{\link[=wt_cens]{wt_cens()}} gives a censored unit a weight of exactly 0, and weights whose
 estimand names \code{"uncensored"}, such as \code{wt_ate() * wt_cens()}, carry those
-zeros. In such weights a zero is read as a censored unit: \code{"pctl"} and
-\code{"count"} read their bounds from the weights of the other units, and no
-method raises a zero to a \code{lower} bound. \code{"adaptive"} still counts every
-weight present, censored units included, since the censoring weights
-describe the whole sample rather than the uncensored part of it. A plain
-numeric vector records no estimand, so a zero in one is read as a weight
-like any other.
+zeros. For a binary censoring indicator, \code{wt_cens()} also records which
+units were censored, and products of its weights keep that record (see
+\code{\link[=censoring_meta]{censoring_meta()}}). \code{wt_trunc()} reads the censored units from the record
+when the weights carry one that covers them, and otherwise reads a zero in
+weights whose estimand names \code{"uncensored"} as a censored unit.
+
+Censored units are left out of every bound. \code{"adaptive"} counts only the
+uncensored units with a weight present, so its \eqn{n} is the number of units
+whose outcome the weights describe: 1,000 uncensored units among 1,200 give a
+bound of 43.7, the bound for \eqn{n = 1000}. \code{"pctl"} and \code{"count"} read
+their bounds from the weights of the uncensored units, and no method raises a
+censored unit's zero to a \code{lower} bound. A plain numeric vector records
+neither an estimand nor a censoring record, so a zero in one is read as a
+weight like any other.
 }
 
 \subsection{One-sided by default}{

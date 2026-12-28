@@ -21,7 +21,8 @@
 #'   `propensity_sampling_weights_unsupported_error`.
 #' @param method The rule that sets the bound:
 #'   * `"adaptive"` (default): an upper bound of \eqn{\sqrt{n} \log(n) / 5}
-#'     (Gruber et al., 2022), where \eqn{n} is the number of weights present.
+#'     (Gruber et al., 2022), where \eqn{n} is the number of weights present,
+#'     not counting censored units.
 #'   * `"wt"`: bounds given as weight values.
 #'   * `"pctl"`: bounds read at sample quantiles of the weights.
 #'   * `"count"`: bounds that move a given number of the most extreme weights.
@@ -75,13 +76,20 @@
 #'
 #' [wt_cens()] gives a censored unit a weight of exactly 0, and weights whose
 #' estimand names `"uncensored"`, such as `wt_ate() * wt_cens()`, carry those
-#' zeros. In such weights a zero is read as a censored unit: `"pctl"` and
-#' `"count"` read their bounds from the weights of the other units, and no
-#' method raises a zero to a `lower` bound. `"adaptive"` still counts every
-#' weight present, censored units included, since the censoring weights
-#' describe the whole sample rather than the uncensored part of it. A plain
-#' numeric vector records no estimand, so a zero in one is read as a weight
-#' like any other.
+#' zeros. For a binary censoring indicator, `wt_cens()` also records which
+#' units were censored, and products of its weights keep that record (see
+#' [censoring_meta()]). `wt_trunc()` reads the censored units from the record
+#' when the weights carry one that covers them, and otherwise reads a zero in
+#' weights whose estimand names `"uncensored"` as a censored unit.
+#'
+#' Censored units are left out of every bound. `"adaptive"` counts only the
+#' uncensored units with a weight present, so its \eqn{n} is the number of units
+#' whose outcome the weights describe: 1,000 uncensored units among 1,200 give a
+#' bound of 43.7, the bound for \eqn{n = 1000}. `"pctl"` and `"count"` read
+#' their bounds from the weights of the uncensored units, and no method raises a
+#' censored unit's zero to a `lower` bound. A plain numeric vector records
+#' neither an estimand nor a censoring record, so a zero in one is read as a
+#' weight like any other.
 #'
 #' ## One-sided by default
 #'
@@ -414,14 +422,14 @@ truncate_weights <- function(.weights, method, lower, upper, call) {
   censored <- wt_trunc_censored(.weights, x)
 
   # The adaptive bound reads only how many weights are present, so only the
-  # methods that read their values pay for collecting them. The methods that
-  # read them read the weights of the units the analysis describes, which a
-  # censored unit's zero is not one of: counted among them, the zeros would pull
-  # a percentile down and fill the lower tail a count reads.
+  # methods that read their values pay for collecting them. Every method reads
+  # the weights of the units the analysis describes, which a censored unit's
+  # zero is not one of: counted among them, the zeros would raise the adaptive
+  # bound, pull a percentile down, and fill the lower tail a count reads.
   bounds <- switch(
     method,
     adaptive = wt_trunc_adaptive_bounds(
-      sum(!is.na(x)),
+      sum(!is.na(x) & !censored),
       lower,
       upper,
       call = call
@@ -788,14 +796,21 @@ format_psw_trunc_line <- function(x) {
   )
 }
 
-# The units weights record as censored: those whose weight is exactly zero, in
-# weights whose estimand says a censoring weight is part of them. `wt_cens()`
-# gives a censored unit weight zero, and so does any product it enters, while
-# no estimand's formula gives an uncensored unit a weight of zero, since every
-# one of them divides by a probability the weight functions keep away from 0
-# and 1. Weights that record no censoring have no zero to read this way, and a
-# plain numeric vector records nothing, so every weight in them counts.
+# The units weights record as censored. A censoring record that covers the
+# weights says which they are (`censoring_meta()`). Without one, they are those
+# whose weight is exactly zero, in weights whose estimand says a censoring
+# weight is part of them. `wt_cens()` gives a censored unit weight zero, and so
+# does any product it enters, while no estimand's formula gives an uncensored
+# unit a weight of zero, since every one of them divides by a probability the
+# weight functions keep away from 0 and 1. Weights that record no censoring
+# have no zero to read this way, and a plain numeric vector records nothing, so
+# every weight in them counts.
 wt_trunc_censored <- function(.weights, x) {
+  recorded <- recorded_censored_units(.weights)
+  if (!is.null(recorded)) {
+    return(recorded)
+  }
+
   if (!estimand_records_censoring(estimand(.weights))) {
     return(rep(FALSE, length(x)))
   }

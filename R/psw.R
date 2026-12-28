@@ -1050,7 +1050,10 @@ psw_record_settings <- function(field, meta) {
     field,
     ps_trim_meta = c(trim_parameters(meta), list(refit = isTRUE(meta$refit))),
     ps_trunc_meta = trunc_parameters(meta),
-    psw_trunc_meta = wt_trunc_parameters(unclass(meta))
+    psw_trunc_meta = wt_trunc_parameters(unclass(meta)),
+    # Combining drops the censoring record, and weights censored in different
+    # units describe the same kind of weights, so there is nothing to compare.
+    psw_censoring_meta = NULL
   )
 }
 
@@ -1184,6 +1187,13 @@ obj_print_footer.psw <- function(x, ...) {
     }
   }
 
+  # The units a censoring factor gave weight 0 are part of how the weights were
+  # built.
+  censoring <- format_psw_censoring_line(x)
+  if (!is.null(censoring)) {
+    writeLines(censoring)
+  }
+
   # A bound on the weights themselves is reported after whatever describes how
   # they were built, since it was applied to them afterwards.
   truncation <- format_psw_trunc_line(x)
@@ -1236,9 +1246,34 @@ vec_arith.psw.psw <- function(op, x, y, ...) {
   rslts <- vec_cast(vec_arith_base(op, x, y), to = double())
   attributes(rslts) <- NULL
 
-  merged <- merge_psw_attrs(x, y, length(rslts))
+  # A product with a censoring factor is the treatment weights times that
+  # factor, and settles its stabilization, its sampling weights, and its
+  # censoring record by rules of its own (`censoring_product()`). Any other
+  # result drops the censoring record.
+  censoring <- censoring_product(op, x, y, length(rslts))
+  if (!is.null(censoring)) {
+    stabilized <- censoring$stabilized
+    sampling_weighted <- censoring$sampling_weighted
+  }
+
+  merged <- merge_psw_attrs(
+    x,
+    y,
+    length(rslts),
+    fields = setdiff(psw_carried_attrs, psw_censoring_attr)
+  )
   attrs <- merged$attrs
   conflicts <- merged$conflicts
+  if (!is.null(censoring)) {
+    applied <- apply_censoring_product(
+      attrs,
+      conflicts,
+      censoring,
+      length(rslts)
+    )
+    attrs <- applied$attrs
+    conflicts <- applied$conflicts
+  }
 
   # A score is the value the weights were stabilized on, so a result the merge
   # leaves unstabilized has nothing for it to describe and drops it with the
@@ -1340,6 +1375,10 @@ vec_arith.psw.integer <- function(op, x, y, ...) {
 # carries no multiple of them at all, so those results are not marked. Every
 # other record is kept as before. A negation is a multiple by -1 and goes
 # through the method for a missing operand, which keeps the flag.
+#
+# A censoring record is kept on the same terms: a constant multiple is absorbed
+# by the treatment part of the weights and leaves the censoring factor as it
+# was, while any other result is no longer a weight times that factor.
 is_one_value <- function(x) {
   length(x) <= 1L || isTRUE(all(x == x[[1]]))
 }
@@ -1347,6 +1386,9 @@ is_one_value <- function(x) {
 keep_sampling_flag_if <- function(x, keep) {
   if (!keep && is_sampling_weighted(x)) {
     attr(x, "sampling_weighted") <- FALSE
+  }
+  if (!keep) {
+    attr(x, psw_censoring_attr) <- NULL
   }
 
   x
@@ -1529,8 +1571,15 @@ check_stabilization_score <- function(score, n, call = rlang::caller_env()) {
 psw_modification_meta <- c(
   "ps_trim_meta",
   "ps_trunc_meta",
-  "psw_trunc_meta"
+  "psw_trunc_meta",
+  "psw_censoring_meta"
 )
+
+# The censoring record (`censoring_meta()`) is positional too, and holds one
+# value per unit rather than a list of positions, so it covers weights of its
+# own length. Unlike the other records, it says nothing about the weights once
+# its positions are gone, so it is dropped whole.
+psw_censoring_attr <- "psw_censoring_meta"
 
 # The record a calibrated propensity score leaves on the weights built from it.
 # It names the curve the scores were calibrated with and whether that curve was
@@ -1573,18 +1622,30 @@ modification_meta_aligns <- function(n, to, in_place = FALSE) {
 # any length and in any order, so a drop leaves it for the flags, the footer, and
 # the bound comparison of a later combine to read.
 reindex_psw_record <- function(field, meta, i) {
-  if (identical(field, "ps_trim_meta")) {
-    reindex_trim_record(meta, i)
-  } else {
+  switch(
+    field,
+    ps_trim_meta = reindex_trim_record(meta, i),
+    psw_censoring_meta = reindex_censoring_record(meta, i),
     reindex_trunc_record(meta, i)
-  }
+  )
 }
 
 drop_psw_record <- function(field, meta) {
-  if (identical(field, "ps_trim_meta")) {
-    drop_trim_record(meta)
-  } else {
+  switch(
+    field,
+    ps_trim_meta = drop_trim_record(meta),
+    psw_censoring_meta = NULL,
     drop_trunc_record(meta)
+  )
+}
+
+# Whether a positional record describes `n` observations: a count the record
+# wrote down, or, for the censoring record, its own length.
+psw_record_covers <- function(field, meta, n) {
+  if (identical(field, psw_censoring_attr)) {
+    censoring_record_covers(meta, n)
+  } else {
+    record_covers(meta, n)
   }
 }
 
@@ -1610,7 +1671,7 @@ reindex_psw_records <- function(attrs, x, i) {
     if (is.null(meta)) {
       next
     }
-    attrs[[field]] <- if (record_covers(meta, n_obs)) {
+    attrs[[field]] <- if (psw_record_covers(field, meta, n_obs)) {
       reindex_psw_record(field, meta, i)
     } else {
       drop_psw_record(field, meta)
@@ -1832,6 +1893,11 @@ merge_psw_estimands <- function(x, y) {
 
   if (is.null(x)) {
     return(y)
+  }
+
+  # A censoring factor is written after the treatment part, and once.
+  if (estimand_records_censoring(x) || estimand_records_censoring(y)) {
+    return(merge_censoring_estimands(x, y))
   }
 
   paste0(x, ", ", y)

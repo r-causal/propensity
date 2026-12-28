@@ -155,7 +155,32 @@
   numerator model fit with case weights under `wt.method = "inv.var"`
   (`propensity_ipw_ps_weights_error`).
 
+### Censoring
+
+* `wt_cens()` records, for a binary censoring indicator, which units were
+  censored and the censoring factor itself, read by the new
+  `censoring_meta()`. The factor is recorded without sampling weights. A
+  product such as `wt_ate() * wt_cens()` keeps the record, `[` re-indexes it,
+  a constant multiple keeps it, and other operations drop it. Printed weights
+  report how many units were censored.
+
+* A product of treatment weights and censoring weights takes its
+  stabilization, stabilization score, and numerator model from the treatment
+  weights, so `wt_ate(ps, stabilize = TRUE) * wt_cens(cm)` is stabilized. It
+  is sampling-weighted when exactly one of the two is. Its label names the
+  treatment part first and `"uncensored"` once, whatever the order of the
+  operands: `wt_cens(cm) * wt_ate(ps)` is labeled `"ate, uncensored"`, which
+  0.2.0 labeled `"uncensored, ate"`, and a product of two censoring weights
+  and treatment weights is labeled `"ate, uncensored"`. A product of two
+  censoring weights records a unit as censored when either does.
+
 ## Minor improvements and fixes
+
+* `wt_trunc(method = "adaptive")` counts only uncensored units in the `n`
+  of its bound, reading them from the censoring record, or from the zeros of
+  weights whose estimand names `"uncensored"` when there is no record. 0.2.0
+  counted censored units as well, so the bound on censoring weights is now
+  lower: 43.7 for 1,000 uncensored units among 1,200, where 0.2.0 gave 49.1.
 
 * Selecting columns of a trimmed or truncated categorical score matrix keeps
   the `ps_trim` or `ps_trunc` class and its record only when every column is
