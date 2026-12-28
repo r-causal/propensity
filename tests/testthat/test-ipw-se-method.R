@@ -3625,6 +3625,47 @@ test_that("linearization reports a singular information without separation as im
   expect_true(all(is.finite(res$estimates$std.err)))
 })
 
+test_that("linearization reads a badly scaled fit with extreme probabilities as imprecise", {
+  skip_on_cran()
+
+  # The calendar year and its square again, beside a covariate strong enough to
+  # put some fitted probabilities within 1e-8 of 0. Nothing is separated: the
+  # fit converges, and centering the year gives the same probabilities and an
+  # information that inverts. The information is singular for its columns, and
+  # stays singular however much the units near 0 carry, so the remedy is the
+  # rescaling and not the overlap.
+  withr::local_seed(21)
+  n <- 5000
+  dat <- data.frame(year = sample(1995:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 5 * dat$x2))
+  dat$y <- 1 + dat$z + 0.05 * (dat$year - 2008) + rnorm(n)
+
+  ps_mod <- glm(z ~ year + I(year^2) + x2, data = dat, family = binomial())
+  expect_true(ps_mod$converged)
+  expect_lt(min(fitted(ps_mod)), 1e-8)
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  centered <- glm(
+    z ~ I(year - 2008) + I((year - 2008)^2) + x2,
+    data = dat,
+    family = binomial()
+  )
+  expect_equal(
+    as.double(fitted(centered)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-8
+  )
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
 test_that("linearization rejects a separated probit propensity model", {
   skip_on_cran()
   dat <- se_separation_data()
