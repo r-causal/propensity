@@ -372,18 +372,27 @@ test_that("an error the equations raise at a longer step is not the fit's error"
 test_that("a fit refused for want of precision reports nothing its steps raised", {
   # A quasibinomial outcome with a covariate near 1e4. The steps the ladder
   # takes move the marginal means outside (0, 1), where the ratio contrasts
-  # are undefined, and no pair of steps agrees. The fit is refused, and the
-  # contrast reports about points the steps visited go with it.
+  # are undefined. Where no pair of steps agrees, the fit is refused, and the
+  # contrast reports about points the steps visited go with it. Whether the
+  # steps resolve this fit depends on the platform's rounding, so the fit may
+  # instead be reported, with no warning and with the standard errors of the
+  # unshifted fit.
   d <- scale_data(5)
-  d$x <- d$x + 1e4
   fit <- function(d) {
     ps <- glm(z ~ x + v, data = d, family = binomial())
     d$w <- scale_weights(ps)
     ipw(ps, glm(yb ~ z, data = d, weights = w, family = quasibinomial()))
   }
+  reference <- as.data.frame(fit(d)$estimates)$std.err
+  d$x <- d$x + 1e4
   attempt <- scale_attempt(fit, d)
-  expect_s3_class(attempt$out, "propensity_ipw_precision_error")
   expect_length(attempt$warnings, 0)
+  if (inherits(attempt$out, "error")) {
+    expect_s3_class(attempt$out, "propensity_ipw_precision_error")
+  } else {
+    std.err <- as.data.frame(attempt$out$estimates)$std.err
+    expect_lt(max(abs(std.err / reference - 1)), 1e-4)
+  }
 })
 
 test_that("the unsolved-equations warning names data far from zero as a cause", {
