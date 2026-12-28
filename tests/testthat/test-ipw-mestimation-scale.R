@@ -86,10 +86,12 @@ test_that("M-estimation inference follows an outcome rescaled by any power of te
         tolerance = 1e-8,
         label = label
       )
-      expect_equal(
-        got$std.err / 10^k,
-        reference$std.err,
-        tolerance = 1e-3,
+      # The standard errors come from numerical derivatives, which are
+      # stepped on the scale of the data, so they follow it to far better
+      # than their own precision of a part in a few hundred.
+      expect_lt(
+        max(abs(got$std.err / 10^k / reference$std.err - 1)),
+        1e-6,
         label = label
       )
     }
