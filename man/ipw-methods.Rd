@@ -1715,7 +1715,12 @@ redundant, and such a treatment is modeled with cluster-level covariates
 alone. M-estimation checks that the standard errors it reports, those of the
 outcome model's coefficients, the counterfactual means, and the effects, are
 resolved in double precision, and holds the other parameters of a clustered
-stack to no such check.
+stack to no such check. The variance of one of those other parameters that
+is zero up to rounding, judged against the size of the terms it is computed
+from, is stored as 0, with no covariance with any other parameter, in the
+covariance that \code{vcov()} reports for \code{wt_mod} and for the fit. One that is
+negative by more than rounding is not a variance, and its row and column
+are stored as \code{NA}.
 
 The correction and the t reference make the intervals wider than the
 uncorrected sandwich would, but the sandwich is still consistent only as the
