@@ -1748,12 +1748,14 @@ gam_binary_link_sandwich <- function(ps_mod, dat, case_weights) {
     n
 
   # The gap the score check reads: each element of the penalized score per
-  # unit of case weight, divided by the root mean square of the unit
-  # contributions summed into it, so that it is read in the units of its own
-  # column and response. `gap` is the largest element of the same score per
-  # observation, which moves with those units and with the case weights.
-  contribution <- (z - e) * d_e / (e * (1 - e)) * X
-  scale <- sqrt(colSums(case_weights * contribution^2) / sum(case_weights))
+  # unit of case weight, divided by the root mean square of its design column
+  # and by the root mean square of the score's per-unit factor over every unit,
+  # so that it is read in the units of its own column. `gap` is the largest
+  # element of the same score per observation, which moves with those units
+  # and with the case weights.
+  residual <- (z - e) * d_e / (e * (1 - e))
+  rms <- function(v) sqrt(sum(case_weights * v^2) / sum(case_weights))
+  scale <- apply(X, 2, rms) * rms(residual)
 
   bread_inv <- solve(bread)
   vcov <- bread_inv %*% (crossprod(psi) / n) %*% t(bread_inv) / n
@@ -1915,12 +1917,14 @@ test_that("linearization reads a logit bam with a covariate in natural units", {
 
   # The score of a parametric column is on the scale of that column, and so is
   # what `bam()` leaves of it when its iterations stop, so a covariate entered
-  # in dollars or as a calendar year leaves a gap per unit of case weight that
-  # the same fit with the covariate centered and scaled does not. Each fit here
-  # is an ordinary logit `bam()` at the default `epsilon`, short of its root by
-  # more than the tolerance only in those units, which the premise pins, and
-  # well inside it once each element is read against the contributions summed
-  # into it. The linearization reads each at the coefficients it reports.
+  # in dollars or as a calendar year can leave a gap per unit of case weight
+  # above the tolerance that the same fit with the covariate centered and
+  # scaled does not. How far it does depends on the iteration at which `bam()`
+  # stopped, from rounding to hundreds of times the tolerance across seeds of
+  # this fixture, so no premise is placed on that gap here. Each fit is an
+  # ordinary logit `bam()` at the default `epsilon`, well inside the tolerance
+  # once each element is read against the scale of its column and of the
+  # residuals, and the linearization reads each at the coefficients it reports.
   cases <- list(
     price = list(n = 20000, weight = 1, column = \(x) 300000 + 150000 * x),
     income = list(n = 2000, weight = 50, column = \(x) 50000 + 25000 * x),
@@ -1939,11 +1943,6 @@ test_that("linearization reads a logit bam with a covariate in natural units", {
     )
     mods <- fit_gam_binary(dat, ps_mod = ps_mod)
     hand <- gam_binary_link_sandwich(mods$ps_mod, dat, case_weights = dat$wc)
-    expect_gt(
-      hand$gap / case$weight,
-      ipw_gam_score_tolerance,
-      label = paste(name, "gap per unit of weight")
-    )
     expect_lt(
       hand$relative_gap,
       ipw_gam_score_tolerance / 10,
@@ -1975,11 +1974,14 @@ test_that("the score check refuses a record that misses in natural units", {
   dat$income <- 50000 + 25000 * dat$x3
   dat$off <- rep(c(-0.1, 0.1), length.out = nrow(dat))
 
-  # Reading each element of the score against its own contributions takes the
-  # units of a column out of the check, and nothing else: a smoothing floor, a
-  # fixed penalty, a `t2()` smooth, and an offset beside a covariate in
-  # dollars are refused at every scale of the case weights, as they are beside
-  # the covariate standardized.
+  # Reading each element of the score against the scale of its column and of
+  # the residuals takes the units of a column out of the check, and nothing
+  # else: a smoothing floor, a fixed penalty, a `t2()` smooth, and an offset
+  # beside a covariate in dollars are refused at every scale of the case
+  # weights, as they are beside the covariate standardized. The floor in the
+  # cloglog `bam()` is placed well above the smoothing parameters that fit
+  # chooses at every weight here, so its gap is more than fifty times the wider
+  # tolerance a cloglog `bam()` is allowed under linearization.
   muffle_non_integer <- function(expr) {
     withCallingHandlers(
       expr,
@@ -2030,7 +2032,7 @@ test_that("the score check refuses a record that misses in natural units", {
         family = binomial(link = "cloglog"),
         weights = wc,
         method = "REML",
-        min.sp = c(5, 5)
+        min.sp = c(50, 50)
       )
     ))
 
@@ -2063,17 +2065,19 @@ test_that("a gam dose model in natural units is stacked as it is in standard one
   dat <- sim_gam_dose()
   n <- nrow(dat)
   dat$v <- withr::with_seed(5, rnorm(n))
-  dat$income <- 50000 + 25000 * dat$v
-  dat$A_large <- 1e4 * dat$A
+  dat$income <- 5e6 + 2.5e6 * dat$v
+  dat$A_large <- 1e6 * dat$A
 
   # The gaussian score is the design column times the residual, so it is on
-  # the scale of the column and of the dose both, and a gap of rounding in
-  # those units can exceed the tolerance per observation. Read against the
-  # contributions summed into each element, a fit with a covariate in dollars
-  # and a dose ten thousand times its standard scale is the fit in standard
-  # units, and it is stacked as that one is: the weights are the same ratio,
-  # and the slope and its standard error are the standard ones divided by the
-  # scale of the dose.
+  # the scale of the column and of the dose both, and so is the rounding the
+  # fit leaves in it. With an income in cents and a dose a million times its
+  # standard scale, that rounding is more than a thousand times the tolerance
+  # per observation, which the premise pins; it was above that margin at every
+  # seed of the fixture tried. Read against the scale of its column and of the
+  # residuals, each element of the score is the one the fit in standard units
+  # leaves, and the fit is stacked as that one is: the weights are the same
+  # ratio, and the slope and its standard error are the standard ones divided
+  # by the scale of the dose.
   natural <- mgcv::gam(
     A_large ~ s(x1) + s(x2) + income,
     data = dat,
@@ -2084,7 +2088,7 @@ test_that("a gam dose model in natural units is stacked as it is in standard one
   X <- stats::predict(natural, type = "lpmatrix")
   score <- crossprod(X, dat$A_large - X %*% coef(natural)) -
     gam_hand_penalty(natural) %*% coef(natural)
-  expect_gt(max(abs(score)) / n, ipw_gam_score_tolerance)
+  expect_gt(max(abs(score)) / n, 1000 * ipw_gam_score_tolerance)
 
   std_mods <- fit_gam_models(dat, standard)
   nat_mods <- fit_gam_models(dat, natural, exposure = "A_large")
@@ -2096,8 +2100,111 @@ test_that("a gam dose model in natural units is stacked as it is in standard one
 
   std_res <- ipw(std_mods$ps_mod, std_mods$outcome_mod)$estimates
   nat_res <- ipw(nat_mods$ps_mod, nat_mods$outcome_mod)$estimates
-  expect_equal(1e4 * nat_res$estimate, std_res$estimate, tolerance = 1e-6)
-  expect_equal(1e4 * nat_res$std.err, std_res$std.err, tolerance = 1e-5)
+  expect_equal(1e6 * nat_res$estimate, std_res$estimate, tolerance = 1e-6)
+  expect_equal(1e6 * nat_res$std.err, std_res$std.err, tolerance = 1e-5)
+})
+
+test_that("a gam dose model with a column supported on one unit is stacked", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_dose()
+  n <- nrow(dat)
+  dat$site <- factor(
+    c("rare", rep(c("a", "b"), length.out = n - 1)),
+    levels = c("a", "b", "rare")
+  )
+  dat$flag <- as.numeric(seq_len(n) == 7)
+
+  # A factor level held by a single unit, and an indicator of one unit, give a
+  # design column that is zero everywhere but there. The fit puts that unit's
+  # residual at zero, so the score of the column is zero whatever its scale,
+  # and a check that read the element against the contributions summed into it
+  # alone would read the rounding left at that one unit against a scale that
+  # vanishes with it. These are ordinary fits at the root of their score, and
+  # each is stacked there.
+  fits <- list(
+    level = mgcv::gam(A ~ s(x1) + s(x2) + site, data = dat, method = "REML"),
+    indicator = mgcv::gam(
+      A ~ s(x1) + s(x2) + flag,
+      data = dat,
+      method = "REML"
+    ),
+    bam_level = mgcv::bam(A ~ s(x1) + s(x2) + site, data = dat)
+  )
+  for (name in names(fits)) {
+    ps_mod <- fits[[name]]
+    mods <- fit_gam_models(dat, ps_mod)
+    res <- ipw(mods$ps_mod, mods$outcome_mod)
+    expect_equal(
+      unname(coef(res$fit)[seq_along(coef(ps_mod))]),
+      unname(coef(ps_mod)),
+      tolerance = 1e-6,
+      label = name
+    )
+    expect_true(all(is.finite(res$estimates$std.err)), label = name)
+  }
+})
+
+test_that("a binomial gam with a level held by few unexposed units is read", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+
+  # A factor level whose units are all unexposed is quasi-separated: the fit
+  # drives their probabilities toward zero, and the score of the level's column
+  # is summed over those units alone. A `gam()` carries them to within
+  # rounding of zero, which the linearization refuses for the separation, as it
+  # refuses a separated `glm`, and which M-estimation reads. A `bam()` stops
+  # further from zero. The linearization reads it at the coefficients it
+  # reports, and M-estimation, solving again from there, moves the level's
+  # coefficient further toward minus infinity and warns that the equations
+  # have no unique root. None of these fits is short of the root of its score
+  # as the check reads it, so none is refused for the score check.
+  for (k in c(1, 8)) {
+    dat <- sim_gam_binary(n = 700)
+    cell <- which(dat$z == 0)[seq_len(k)]
+    others <- rep(c("a", "b"), length.out = 700)
+    dat$site <- factor(
+      ifelse(seq_len(700) %in% cell, "rare", others),
+      levels = c("a", "b", "rare")
+    )
+    for (fn in c("gam", "bam")) {
+      label <- paste(fn, "with", k, "units in the level")
+      ps_mod <- if (fn == "gam") {
+        mgcv::gam(
+          z ~ s(x1) + s(x2) + x3 + site,
+          data = dat,
+          family = binomial(),
+          method = "REML"
+        )
+      } else {
+        mgcv::bam(
+          z ~ s(x1) + s(x2) + x3 + site,
+          data = dat,
+          family = binomial()
+        )
+      }
+      mods <- fit_gam_binary(dat, ps_mod = ps_mod, outcome = "yc")
+
+      if (fn == "gam") {
+        res <- ipw(mods$ps_mod, mods$outcome_mod)
+        expect_true(all(is.finite(res$estimates$std.err)), label = label)
+        expect_error(
+          ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+          class = "propensity_ipw_separation_error",
+          label = label
+        )
+      } else {
+        expect_warning(
+          res <- ipw(mods$ps_mod, mods$outcome_mod),
+          class = "propensity_ipw_solver_warning",
+          label = label
+        )
+        expect_true(all(is.finite(res$estimates$estimate)), label = label)
+        lin <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
+        expect_true(all(is.finite(lin$estimates$std.err)), label = label)
+      }
+    }
+  }
 })
 
 test_that("the score check refuses a smoothing floor at any case weight scale", {
