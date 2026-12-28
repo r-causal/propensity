@@ -3904,7 +3904,9 @@ ipw_mestimation <- function(
   check_ipw_model_rank(spec$outcome$coefs, "outcome_mod", call = call)
 
   layout <- ipw_theta_layout(spec, call = call)
-  build_psi <- function() build_ipw_psi(spec, layout, call = call)
+  build_psi <- function() {
+    ipw_censoring_psi(build_ipw_psi(spec, layout, call = call), spec)
+  }
 
   if (!is.null(spec$outcome$weights)) {
     ipw_check_weight_consistency(
@@ -3977,7 +3979,8 @@ ipw_mestimation <- function(
     estimates = estimates,
     fit = solved$fit,
     ps_vcov = ipw_component_vcov(vc, layout, "ps"),
-    outcome_vcov = ipw_component_vcov(vc, layout, "out")
+    outcome_vcov = ipw_component_vcov(vc, layout, "out"),
+    censoring_vcov = ipw_censoring_vcov(vc, layout)
   )
 }
 

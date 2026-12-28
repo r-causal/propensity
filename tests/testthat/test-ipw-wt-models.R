@@ -31,7 +31,11 @@ iw_data <- local({
   c3 <- stats::rbinom(n, 1, stats::plogis(-2 + 0.4 * l3 + 0.3 * z))
   c3[c1 == 1 | c2 %in% 1] <- NA
 
-  yfull <- 1 + a + 0.8 * x + 0.6 * a * x + 0.4 * (v == "hi") * a +
+  yfull <- 1 +
+    a +
+    0.8 * x +
+    0.6 * a * x +
+    0.4 * (v == "hi") * a +
     stats::rnorm(n)
   # The outcome as it is observed: missing for a unit censored in the one
   # interval of `y1`, or in any of the three of `y3`.
@@ -162,7 +166,9 @@ iw_hand_stack <- function(
       p <- as.vector(stats::plogis(XC[[j]] %*% g))
       f[at_risk] <- f[at_risk] / (1 - p)
       rows <- matrix(0, nrow = ncol(XC[[j]]), ncol = n)
-      rows[, at_risk] <- t(XC[[j]] * (s[at_risk] * (indicators[[j]][at_risk] - p)))
+      rows[, at_risk] <- t(
+        XC[[j]] * (s[at_risk] * (indicators[[j]][at_risk] - p))
+      )
       cens_rows[[j]] <- rows
     }
     f[censored] <- 0
@@ -445,7 +451,7 @@ test_that("the estimate agrees with WeightIt's censoring weights", {
     method = "glm",
     stabilize = FALSE
   )
-  expect_equal(W$weights, vec_data(wt_ate(mods)))
+  expect_equal(W$weights, vec_data(wt_ate(mods)), ignore_attr = TRUE)
 
   fit <- WeightIt::lm_weightit(y1 ~ a, data = d, weightit = W, vcov = "asympt")
   diff <- result$estimates[result$estimates$effect == "diff", ]
@@ -513,18 +519,20 @@ test_that("the stacked and the known censoring factor share an estimate and not 
   ps <- iw_ps()
   cm <- iw_cens(1)[[1]]
   mods <- wt_models(ps, cm, .data = d)
-  stacked <- ipw(mods, glm(y1 ~ a * x, data = d, weights = wt_ate(mods)))
+  # An outcome model that does not adjust for the covariates censoring depends
+  # on, so that estimating the censoring model moves the standard errors.
+  stacked <- ipw(mods, glm(y1 ~ a, data = d, weights = wt_ate(mods)))
 
   w <- wt_ate(ps) * wt_cens(cm)
   known <- NULL
   expect_warning(
-    known <- ipw(ps, glm(y1 ~ a * x, data = d, weights = w), .data = d),
+    known <- ipw(ps, glm(y1 ~ a, data = d, weights = w), .data = d),
     class = "propensity_ipw_censoring_known_warning"
   )
 
   expect_equal(stacked$estimates$estimate, known$estimates$estimate)
   ratio <- stacked$estimates$std.err / known$estimates$std.err
-  expect_true(all(abs(ratio - 1) > 1e-4))
+  expect_true(all(abs(ratio - 1) > 1e-3))
 })
 
 test_that("an aliased censoring coefficient is left out of the stack", {

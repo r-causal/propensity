@@ -226,6 +226,29 @@
   the treatment weights are, so `wt_ate(ps) * wt_cens(ps_trunc(cs))` is not
   marked truncated, and its record names the truncation.
 
+* `ipw()` gains a method for a `wt_models()` record of a binary treatment and
+  the censoring models of one or more follow-up intervals. It estimates the
+  treatment model, every censoring model, the outcome model, and the effects
+  in one stacked system, so the standard errors account for having estimated
+  the censoring models as well. The data and the sampling weights are read
+  from the record. The outcome model is fit with weights such as
+  `wt_ate(mods)`, to the uncensored units: with the outcome missing for the
+  censored units, with the censored units at weight 0, or with `subset =`.
+  The result is labeled `"<estimand>, uncensored"`, holds each censoring
+  model with its block of the covariance in `censoring_mods`, and reports
+  `n_units` and `n_censored` in `glance()`. A record with no censoring models
+  gives the result of `ipw()` on its treatment model.
+
+* On a `wt_models()` record, `ipw()` refuses `se_method = "linearization"`
+  and `"robust"`, and a record holding an `lme4::glmer()` model
+  (`propensity_ipw_se_method_unavailable_error`); a `.data` other than the
+  record's (`propensity_ipw_data_error`); a categorical or continuous
+  treatment, for now (`propensity_ipw_censoring_exposure_error`); outcome
+  weights other than the ones the record gives
+  (`propensity_ipw_weights_mismatch_error`); and a censoring probability of
+  exactly 1 for a unit that remained uncensored
+  (`propensity_ipw_censoring_separation_error`).
+
 ## Minor improvements and fixes
 
 * `wt_trunc(method = "adaptive")` counts only uncensored units in the `n`

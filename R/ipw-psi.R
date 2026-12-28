@@ -287,7 +287,7 @@ ipw_theta_layout <- function(spec, call = rlang::caller_env()) {
 
   init <- do.call(c, unname(blocks[block_order]))
 
-  list(idx = idx, init = init)
+  ipw_censoring_layout(spec, list(idx = idx, init = init))
 }
 
 # Labels for the contrast blocks a categorical exposure carries, one per

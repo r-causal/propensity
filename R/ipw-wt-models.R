@@ -761,16 +761,23 @@ ipw_censoring_spec <- function(spec, extracted, censoring, outcome, wts) {
 # carries one, and the treatment weights alone otherwise. A censored unit's
 # factor is 0, and its weight is set to exactly 0, whatever its treatment
 # weight is at the value of theta being evaluated: one that is not finite there
-# would otherwise carry into the rows. On this route the factor is fixed, so
-# `theta` is not read.
+# would otherwise carry into the rows. On the known-censoring route the factor
+# is fixed, so `theta` is not read. On the `wt_models()` route it is rebuilt
+# from the censoring models' coefficients in `theta` (see
+# `ipw_censoring_factor_at()`).
 ipw_censoring_factor <- function(spec, theta, w) {
   censoring <- spec$censoring
   if (is.null(censoring)) {
     return(w)
   }
 
-  out <- w * censoring$factor
-  out[censoring$factor == 0] <- 0
+  factor <- if (is.null(censoring$models)) {
+    censoring$factor
+  } else {
+    ipw_censoring_factor_at(censoring, theta)
+  }
+  out <- w * factor
+  out[factor == 0] <- 0
   out
 }
 
@@ -788,7 +795,8 @@ ipw_uncensored_units <- function(spec) {
 
 # The counts and rows a result on this route records, and the warning that its
 # standard errors treat the censoring factor as known, given once per call
-# after everything that could refuse the call has passed.
+# after everything that could refuse the call has passed. A result on the
+# `wt_models()` route stacks the censoring models, so it is not warned about.
 ipw_censoring_result <- function(
   result,
   censoring,
@@ -805,6 +813,10 @@ ipw_censoring_result <- function(
     n_censored = sum(censored),
     rows = which(kept)
   )
+
+  if (isTRUE(censoring$stacked)) {
+    return(result)
+  }
 
   warn(
     c(
@@ -841,6 +853,466 @@ check_ipw_censoring_exposure <- function(
       categorical exposure."
     ),
     error_class = "propensity_ipw_censoring_exposure_error",
+    call = call
+  )
+}
+
+# ---- the wt_models() route ----------------------------------------------------
+
+#' @description
+#' The `wt_models` method estimates causal effects from a [wt_models()] record
+#' of a binary treatment and the censoring models of each follow-up interval,
+#' and an outcome model fit to the uncensored units with weights the record
+#' gives, such as `wt_ate(mods)`. The treatment model, every censoring model,
+#' the outcome model, and the effects are estimated together in one stacked
+#' system, so the standard errors account for having estimated the censoring
+#' models as well as the treatment model. The estimand is reported as the
+#' treatment estimand followed by `"uncensored"`, such as `"ate, uncensored"`.
+#'
+#' The data and the sampling weights are read from the record. Supplying a
+#' `.data` other than the record's own is refused with an error of class
+#' `propensity_ipw_data_error`. Standard errors are computed by M-estimation
+#' only: neither `se_method = "linearization"` nor `se_method = "robust"` has
+#' influence functions for the censoring models, and both are refused with an
+#' error of class `propensity_ipw_se_method_unavailable_error`. A record that
+#' holds an `lme4::glmer()` treatment or censoring model is refused with the
+#' same class, since the stacked system has no score for its random effects.
+#' Refit such a model as a [stats::glm()] with the cluster as a fixed effect,
+#' or with the cluster means of its covariates (a Mundlak model), or use a
+#' cluster bootstrap. A record of a categorical or continuous treatment is not
+#' yet supported, and is refused with an error of class
+#' `propensity_ipw_censoring_exposure_error`.
+#'
+#' The outcome model must be fit to the uncensored units, in one of three
+#' ways: to the record's data with the outcome missing for the censored units,
+#' so that the fit drops them; to every unit with the censored units at weight
+#' 0; or with `subset =` to the uncensored units. The record says which units
+#' were censored. Its weights must be the ones the record gives for the
+#' estimand, which is checked against the weights rebuilt from the models, so
+#' that weights from another record are refused with an error of class
+#' `propensity_ipw_weights_mismatch_error`.
+#'
+#' The stacked system is built over every unit the treatment model was fit
+#' to, censored units included. The treatment model's equations and the
+#' counterfactual means run over all of them, since the target population is
+#' every unit. The outcome model's equations are weighted by the treatment
+#' weights times the censoring factor, which is rebuilt from the censoring
+#' models' coefficients and is 0 for a censored unit. Each censoring model adds
+#' its own score over the units at risk in its interval. With sampling weights,
+#' every block is multiplied by them once. A censoring probability of exactly 1
+#' for a unit that remained uncensored in that interval leaves its weight
+#' undefined, and is refused with an error of class
+#' `propensity_ipw_censoring_separation_error`.
+#'
+#' The result holds the censoring models in a `censoring_mods` element, a list
+#' named by interval, each model carrying its block of the stacked covariance,
+#' so that [stats::vcov()] on it reports that block. [generics::glance()]
+#' reports the number of units in the stacked system as `n_units` and the
+#' number censored as `n_censored`, and [generics::augment()] returns the rows
+#' of the uncensored units the outcome model was fit to. A record with no
+#' censoring models gives the result of `ipw()` on its treatment model.
+#'
+#' @name ipw-methods
+#' @exportS3Method causalgenerics::ipw wt_models
+ipw.wt_models <- function(
+  wt_mod,
+  outcome_mod,
+  ...,
+  .data = NULL,
+  .by = NULL,
+  estimand = NULL,
+  ps_link = NULL,
+  conf_level = 0.95,
+  se_method = c("mestimation", "linearization", "robust"),
+  effects = c("marginal", "conditional")
+) {
+  rlang::check_dots_empty()
+  .by <- rlang::enquo(.by)
+  se_method <- rlang::arg_match(se_method)
+  effects <- rlang::arg_match(effects)
+  assert_class(outcome_mod, c("glm", "lm"))
+
+  check_ipw_wt_models_data(wt_mod, .data)
+  check_ipw_wt_models_method(se_method)
+  check_ipw_wt_models_mixed(wt_mod)
+  check_ipw_wt_models_treatment(wt_mod)
+
+  treatment <- wt_mod$treatment
+  if (length(wt_mod$censoring) == 0) {
+    return(ipw(
+      treatment,
+      outcome_mod,
+      .data = wt_mod$data,
+      .by = !!.by,
+      estimand = estimand,
+      ps_link = ps_link,
+      conf_level = conf_level,
+      se_method = se_method,
+      effects = effects
+    ))
+  }
+
+  # The guards `ipw.glm()` runs on a binary treatment model and on the weights
+  # that fit the outcome model, in the same order.
+  check_ipw_model_family(treatment)
+  check_ipw_ps_convergence(treatment)
+  if (!is.null(ps_link)) {
+    lifecycle::deprecate_warn(
+      "0.2.0",
+      "ipw(ps_link)",
+      details = "The link is always read from `wt_mod`, so `ps_link` can be \\
+      dropped."
+    )
+  }
+  wts <- extract_weights(outcome_mod)
+  check_ipw_weights(wts)
+  check_ipw_binary_focal(
+    wts,
+    treatment,
+    .data = wt_mod$data,
+    estimand = estimand
+  )
+  check_ipw_stabilizer_coverage(wts, outcome_mod)
+  check_ipw_outcome_convergence(outcome_mod, wts)
+
+  censoring <- ipw_wt_models_route(wt_mod)
+  spec <- ipw_spec_binary(
+    treatment,
+    outcome_mod,
+    .data = wt_mod$data,
+    estimand = estimand,
+    ps_link = ps_link,
+    .by = .by,
+    censoring = censoring
+  )
+  spec <- ipw_wt_models_spec(spec, wt_mod)
+  check_ipw_censoring_separation(spec)
+
+  fit <- ipw_mestimation(spec, conf_level = conf_level)
+  components <- ipw_component_models(treatment, outcome_mod, fit)
+  result <- new_ipw(
+    estimand = spec$estimand_label,
+    wt_mod = components$wt_mod,
+    outcome_mod = components$outcome_mod,
+    estimates = fit$estimates,
+    se_method = "mestimation",
+    fit = fit$fit,
+    effects = effects
+  )
+  result <- ipw_censoring_result(result, censoring, spec$censoring$kept)
+  result$censoring_mods <- ipw_censoring_models(wt_mod, fit$censoring_vcov)
+  result
+}
+
+# The record's data is the data every model was fit to, so a `.data` argument
+# can only repeat it.
+check_ipw_wt_models_data <- function(x, .data, call = rlang::caller_env()) {
+  if (is.null(.data) || identical(.data, x$data)) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.fun ipw} reads {.arg .data} from the {.cls wt_models} record, so a \\
+      different {.arg .data} cannot be supplied.",
+      x = "The {.arg .data} supplied is not identical to the data the record \\
+      holds.",
+      i = "Leave {.arg .data} out, or record the data the models were fit to \\
+      with {.fun wt_models}."
+    ),
+    error_class = "propensity_ipw_data_error",
+    call = call
+  )
+}
+
+check_ipw_wt_models_method <- function(se_method, call = rlang::caller_env()) {
+  if (identical(se_method, "mestimation")) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.fun ipw} does not support {.val {se_method}} standard errors for a \\
+      {.cls wt_models} record.",
+      x = "The {se_method} method has no influence functions for the \\
+      censoring models, so its standard errors cannot account for estimating \\
+      them.",
+      i = "Use {.code se_method = \"mestimation\"}."
+    ),
+    error_class = "propensity_ipw_se_method_unavailable_error",
+    call = call
+  )
+}
+
+# A mixed model's coefficients are not the root of any score the stacked system
+# writes, since its random effects are predicted rather than estimated by one.
+check_ipw_wt_models_mixed <- function(x, call = rlang::caller_env()) {
+  models <- c(list(x$treatment), x$censoring)
+  labels <- c(
+    "the treatment model",
+    paste0("the censoring model for interval \"", x$censoring_names, "\"")
+  )
+  mixed <- vapply(models, inherits, logical(1), what = "merMod")
+  if (!any(mixed)) {
+    return(invisible(TRUE))
+  }
+
+  which_models <- labels[mixed]
+  abort(
+    c(
+      "{.fun ipw} cannot stack a {.cls glmerMod} model from a {.cls wt_models} \\
+      record.",
+      x = "In the record, {which_models} {?is a mixed model/are mixed \\
+      models}.",
+      i = "The stacked estimating equations have no score for the random \\
+      effects, so the standard errors cannot account for them.",
+      i = "Refit the model with {.fun glm}, with the cluster as a fixed \\
+      effect or with the cluster means of its covariates (a Mundlak model), \\
+      or estimate the standard errors with a cluster bootstrap."
+    ),
+    error_class = "propensity_ipw_se_method_unavailable_error",
+    call = call
+  )
+}
+
+check_ipw_wt_models_treatment <- function(x, call = rlang::caller_env()) {
+  type <- x$treatment_type
+  if (identical(type, "binary")) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.fun ipw} does not yet support a {.cls wt_models} record of a {type} \\
+      treatment.",
+      i = "A record of a binary treatment is stacked with its censoring \\
+      models."
+    ),
+    error_class = "propensity_ipw_censoring_exposure_error",
+    call = call
+  )
+}
+
+# The censoring route a record describes, in the shape the known-censoring
+# route reads: which of the units the treatment model was fit to were censored,
+# and their censoring factor at the fitted censoring models. The factor read
+# here places the outcome model's rows and seeds nothing; the stacked system
+# rebuilds it from the censoring models' coefficients.
+ipw_wt_models_route <- function(x) {
+  rows <- wt_models_rows(x)
+  factor <- vctrs::vec_data(wt_models_censoring_weights(x))[rows]
+  list(
+    record = new_censoring_meta(
+      censored = !is.na(x$censored_in[rows]),
+      factor = factor,
+      stabilized = FALSE,
+      intervals = length(x$censoring)
+    ),
+    label_censoring = "uncensored",
+    data_supplied = TRUE,
+    stacked = TRUE
+  )
+}
+
+# The spec of a binary treatment on the censoring route, with the record's
+# sampling weights and one block per censoring model: the design rebuilt from
+# the record's data over the units at risk in its interval, the indicator it
+# was fit to, its link and coefficients, and which units are at risk. A
+# coefficient the fit dropped as aliased leaves the fitted probabilities as
+# they are, so its column is left out of the block.
+ipw_wt_models_spec <- function(spec, x, call = rlang::caller_env()) {
+  rows <- wt_models_rows(x)
+  if (sum(rows) != spec$n) {
+    abort(
+      "The stacked system and the record describe different units.",
+      error_class = "propensity_internal_error",
+      .internal = TRUE,
+      call = call
+    )
+  }
+
+  s <- x$sampling_weights
+  if (!is.null(s)) {
+    s <- s[rows]
+    spec$sampling_weights <- if (!all(s == 1)) s
+  }
+  s <- spec$sampling_weights
+
+  data_n <- x$data[rows, , drop = FALSE]
+  models <- lapply(seq_along(x$censoring), function(k) {
+    model <- x$censoring[[k]]
+    at_risk <- x$at_risk[rows, k]
+    data_k <- data_n[at_risk, , drop = FALSE]
+    coefs <- stats::coef(model)
+    identified <- !is.na(coefs)
+    X <- ipw_rebuild_design(
+      model,
+      stats::delete.response(stats::terms(model)),
+      data_k,
+      call = call
+    )
+    indicator <- wt_models_indicator(
+      model,
+      x$censoring_names[[k]],
+      data_k,
+      call = call
+    )
+
+    list(
+      X = X[, identified, drop = FALSE],
+      y = as.double(indicator$censored),
+      link = model$family$link,
+      coefs = coefs[identified],
+      at_risk = at_risk,
+      weights = if (!is.null(s)) s[at_risk]
+    )
+  })
+  names(models) <- x$censoring_names
+
+  spec$censoring$models <- models
+  spec
+}
+
+# The coefficients of each censoring model within theta. Their blocks are
+# appended after every other block (see `ipw_censoring_layout()`), so they are
+# the last entries, in interval order.
+ipw_censoring_theta <- function(censoring, theta) {
+  widths <- vapply(censoring$models, function(m) length(m$coefs), integer(1))
+  ends <- length(theta) - sum(widths) + cumsum(widths)
+  lapply(seq_along(widths), function(k) {
+    theta[ends[[k]] - widths[[k]] + seq_len(widths[[k]])]
+  })
+}
+
+# The censoring factor at a value of theta: over the intervals a unit was at
+# risk in, the product of the reciprocal of its probability of remaining
+# uncensored, and 0 for a unit censored in any interval.
+ipw_censoring_factor_at <- function(censoring, theta) {
+  gammas <- ipw_censoring_theta(censoring, theta)
+  factor <- rep(1, length(censoring$censored))
+  for (k in seq_along(censoring$models)) {
+    model <- censoring$models[[k]]
+    p <- ipw_inv_link(model$link)(as.vector(model$X %*% gammas[[k]]))
+    factor[model$at_risk] <- factor[model$at_risk] / (1 - p)
+  }
+  factor[censoring$censored] <- 0
+  factor
+}
+
+# The layout with one block per censoring model appended after every other
+# block, so that no other block's position moves. Each is seeded at its
+# model's fitted coefficients.
+ipw_censoring_layout <- function(spec, layout) {
+  models <- spec$censoring$models
+  if (is.null(models)) {
+    return(layout)
+  }
+
+  pos <- length(layout$init)
+  blocks <- vector("list", length(models))
+  for (k in seq_along(models)) {
+    blocks[[k]] <- pos + seq_along(models[[k]]$coefs)
+    pos <- pos + length(models[[k]]$coefs)
+  }
+  layout$idx$censoring <- unlist(blocks)
+  layout$censoring <- blocks
+  layout$init <- c(
+    layout$init,
+    unlist(lapply(unname(models), function(m) m$coefs))
+  )
+  layout
+}
+
+# The stacked equations with the score of each censoring model appended: the
+# binomial score of its fit over the units at risk in its interval, weighted by
+# the sampling weights, and 0 for every other unit.
+ipw_censoring_psi <- function(psi, spec) {
+  censoring <- spec$censoring
+  if (is.null(censoring$models)) {
+    return(psi)
+  }
+
+  n <- spec$n
+  sw <- spec$sampling_weights
+  models <- censoring$models
+
+  function(theta) {
+    gammas <- ipw_censoring_theta(censoring, theta)
+    rows <- lapply(seq_along(models), function(k) {
+      model <- models[[k]]
+      block <- matrix(0, nrow = length(gammas[[k]]), ncol = n)
+      block[, model$at_risk] <- deli::ee_glm(
+        gammas[[k]],
+        X = model$X,
+        y = model$y,
+        distribution = "binomial",
+        link = model$link,
+        weights = model$weights
+      )
+      ipw_sampled_rows(block, sw)
+    })
+
+    rbind(psi(theta), do.call(rbind, rows))
+  }
+}
+
+# Each censoring model's block of the stacked covariance, or `NULL` off the
+# `wt_models()` route.
+ipw_censoring_vcov <- function(vc, layout) {
+  if (is.null(layout$censoring)) {
+    return(NULL)
+  }
+
+  lapply(layout$censoring, function(idx) {
+    ipw_vcov_block(vc, idx, names(layout$init)[idx])
+  })
+}
+
+# The censoring models of a record, each carrying its block of the stacked
+# covariance, named by interval.
+ipw_censoring_models <- function(x, vcovs) {
+  models <- lapply(seq_along(x$censoring), function(k) {
+    new_ipw_model(x$censoring[[k]], vcovs[[k]])
+  })
+  names(models) <- x$censoring_names
+  models
+}
+
+# A censoring probability of exactly 1 for a unit that remained uncensored in
+# its interval makes the unit's weight infinite, the censoring counterpart of
+# the separation `check_ipw_ps_separation()` refuses.
+check_ipw_censoring_separation <- function(spec, call = rlang::caller_env()) {
+  models <- spec$censoring$models
+  saturated <- vapply(
+    models,
+    function(model) {
+      p <- ipw_inv_link(model$link)(as.vector(model$X %*% model$coefs))
+      sum(p == 1 & model$y == 0)
+    },
+    integer(1)
+  )
+  if (!any(saturated > 0)) {
+    return(invisible(TRUE))
+  }
+
+  intervals <- names(models)[saturated > 0]
+  n_saturated <- sum(saturated)
+  abort(
+    c(
+      "Each censoring model must give every unit that remained uncensored a \\
+      probability of remaining uncensored above 0.",
+      x = "Rebuilding the censoring probabilities gives a probability of \\
+      exactly 1 for {n_saturated} unit{?s} that remained uncensored, whose \\
+      weight{?s} {?is/are} then undefined.",
+      x = "The saturated probabilities are in interval{?s} {.val {intervals}}.",
+      i = "This is usually separation: some covariate pattern predicts \\
+      censoring without error. Check the censoring model for a covariate that \\
+      separates, and drop, combine, or penalize it."
+    ),
+    error_class = c(
+      "propensity_ipw_censoring_separation_error",
+      "propensity_ipw_separation_error"
+    ),
     call = call
   )
 }
