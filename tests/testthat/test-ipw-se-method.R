@@ -3666,6 +3666,102 @@ test_that("linearization reads a badly scaled fit with extreme probabilities as 
   expect_true(all(is.finite(res$estimates$std.err)))
 })
 
+test_that("linearization reads a badly scaled fit that its extreme units barely move as imprecise", {
+  skip_on_cran()
+
+  # A covariate multiplied by 10^7.7 beside a covariate strong enough to put
+  # some fitted probabilities within 1e-8 of 0 or 1. Nothing is separated: the
+  # fit converges to the probabilities of the unscaled fit, which reads as any
+  # other. The scaled column leaves the information singular, about five times
+  # below the machine epsilon. Giving the units near the boundary the largest
+  # share lifts it by less than an order of magnitude, to just above the machine
+  # epsilon, where a separated fit is lifted many orders of magnitude clear of
+  # it. So the fit is imprecise, and the remedy is the rescaling.
+  withr::local_seed(21)
+  n <- 5000
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.4 * dat$x1 + 5 * dat$x2))
+  dat$y <- 1 + dat$z + rnorm(n)
+
+  ps_mod <- glm(z ~ I(x1 * 10^7.7) + x2, data = dat, family = binomial())
+  unscaled <- glm(z ~ x1 + x2, data = dat, family = binomial())
+  expect_true(ps_mod$converged)
+  expect_lt(min(pmin(fitted(ps_mod), 1 - fitted(ps_mod))), 1e-8)
+  expect_equal(
+    as.double(fitted(ps_mod)),
+    as.double(fitted(unscaled)),
+    tolerance = 1e-8
+  )
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  res <- ipw(unscaled, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("linearization reports bad scaling before the separation it hides", {
+  skip_on_cran()
+
+  # A calendar year with its square beside a site held by three unexposed
+  # units, fit to a tight `epsilon` so that their probabilities reach about
+  # 1e-12. The year's columns leave the information singular however much those
+  # units carry, so the fit is refused for its scaling first. Centered, the same
+  # fit has an information that is singular only through those three units, and
+  # the separation is reported in turn.
+  withr::local_seed(21)
+  n <- 1000
+  dat <- data.frame(year = sample(1995:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 0.4 * dat$x2))
+  dat$y <- 1 + dat$z + rnorm(n)
+  cell <- which(dat$z == 0)[1:3]
+  dat$site <- factor(
+    ifelse(seq_len(n) %in% cell, "rare", "a"),
+    levels = c("a", "rare")
+  )
+
+  control <- glm.control(epsilon = 1e-14, maxit = 100)
+  ps_mod <- glm(
+    z ~ year + I(year^2) + x2 + site,
+    data = dat,
+    family = binomial(),
+    control = control
+  )
+  centered <- glm(
+    z ~ I(year - 2008) + I((year - 2008)^2) + x2 + site,
+    data = dat,
+    family = binomial(),
+    control = control
+  )
+  expect_true(ps_mod$converged)
+  expect_true(centered$converged)
+  expect_lt(min(fitted(centered)), 1e-10)
+  expect_equal(
+    as.double(fitted(centered)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-8
+  )
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  err <- expect_error(
+    ipw(centered, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_separation_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_precision_error"))
+})
+
 test_that("linearization rejects a separated probit propensity model", {
   skip_on_cran()
   dat <- se_separation_data()
