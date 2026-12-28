@@ -2015,13 +2015,26 @@ ipw.glm <- function(
 
   # The clusters are read off the same frame, which is the one `.by` would be
   # read off on the M-estimation path, so a column is aligned to the units the
-  # influence values below describe.
-  cluster <- ipw_resolve_cluster(
-    .cluster,
-    extracted$mm_data,
-    outcome_mod,
-    from_data = !is.null(.data)
-  )
+  # influence values below describe. Where the linearization reads the
+  # propensity score equations over rows the outcome model dropped, the
+  # influence values describe every row the propensity score model was fit to,
+  # and the clusters are read over those rows instead, with a vector aligned to
+  # the frame that model was given.
+  cluster <- if (is.null(extracted$ps_rows)) {
+    ipw_resolve_cluster(
+      .cluster,
+      extracted$mm_data,
+      outcome_mod,
+      from_data = !is.null(.data)
+    )
+  } else {
+    ipw_resolve_cluster(
+      .cluster,
+      extracted$ps_rows$data,
+      wt_mod,
+      from_data = TRUE
+    )
+  }
 
   # Convert a factor or logical response to its 0/1 coding so the influence
   # values compute Y - mu on numeric values rather than factor level codes.
@@ -2272,7 +2285,7 @@ ipw.glm <- function(
     conf_level = conf_level,
     exposure_levels = marginal_means$levels,
     se_method = se_method,
-    cluster = ipw_cluster_influence(cluster, length(outcome), n_params)
+    cluster = ipw_cluster_influence(cluster, n_lin, n_params)
   )
 
   # The same collapse the M-estimation path reports, from the seam this path
