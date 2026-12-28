@@ -10,15 +10,25 @@
   penalized score its record describes (from a `min.sp` floor, a fixed `H`
   penalty, a `t2()` smooth, or an offset), is refused under
   `se_method = "mestimation"` and `"linearization"`, as it is for a gaussian
-  `mgcv::gam()`. A separated fit is refused under every method as a separated
-  `glm()` is (`propensity_ipw_separation_error`), and so is the additive part
-  of an `mgcv::gamm()` fit (`propensity_method_error`). A fit made with case
-  weights is refused under M-estimation and read at its weighted penalized
-  score under linearization, where the scale of the weights is kept, since the
-  penalty does not scale with them. `se_method = "robust"` reads the fits the
-  other methods refuse for a `paraPen` penalty, a `min.sp` floor, an `H`
-  penalty, a `t2()` smooth, an offset, an unsupported link, or case weights,
-  and weights stabilized on a binomial `mgcv::gam()` numerator.
+  `mgcv::gam()`. A fit separated so that its fitted probabilities reach 0 or 1
+  is refused under every method as a separated `glm()` is
+  (`propensity_ipw_separation_error`), a quasi-separated fit is refused under
+  linearization as such a `glm()` is (see below), and the additive part of an
+  `mgcv::gamm()` fit is refused under every method
+  (`propensity_method_error`). A fit made with case weights is refused under
+  M-estimation and read at its weighted penalized score under linearization,
+  where the scale of the weights is kept, since the penalty does not scale with
+  them. `se_method = "robust"` reads the fits the other methods refuse for a
+  `paraPen` penalty, a `min.sp` floor, an `H` penalty, a `t2()` smooth, an
+  offset, or an unsupported link, the fits M-estimation refuses for case
+  weights, and weights stabilized on a binomial `mgcv::gam()` numerator.
+
+* `ipw()` with `se_method = "linearization"` now refuses a quasi-separated
+  binary propensity score model, one with a covariate pattern holding units of
+  one exposure level only, whose fitted probabilities come close enough to 0 or
+  1 that its information is singular in double precision
+  (`propensity_ipw_separation_error`). 0.2.0 stopped such a `glm()` with base
+  R's error about a computationally singular system.
 
 * `ipw()` now reads an `mgcv::gam()` propensity score model fit under
   `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as

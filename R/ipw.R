@@ -1027,7 +1027,9 @@
 #' `se_method = "mestimation"` and `se_method = "linearization"`. A fit
 #' separated so that its fitted probabilities reach 0 or 1 errors with class
 #' `propensity_ipw_separation_error` under every method, as a separated
-#' [stats::glm()] does. The additive part of an [mgcv::gamm()] fit carries the
+#' [stats::glm()] does, and a quasi-separated fit whose information is singular
+#' errors with the same class under `se_method = "linearization"`, as such a
+#' [stats::glm()] does (see **Model requirements**). The additive part of an [mgcv::gamm()] fit carries the
 #' `gam` class alone and errors with class `propensity_method_error` under every
 #' method; refit it with [mgcv::gam()] or [mgcv::bam()]. A binomial
 #' [mgcv::gam()] passed as the numerator model of stabilized weights is still
@@ -1624,11 +1626,17 @@
 #' or one, leaving the corresponding weights undefined. For a binary exposure,
 #' whose propensity score model is a binomial `glm()`, both standard error
 #' methods reject such a fit at the same threshold: the fitted linear predictors,
-#' put through the link's inverse, saturate for at least one observation. Nothing
-#' short of saturation is rejected. A fitted model's `predict()` cannot show this
-#' on its own, because the inverse link `glm` uses is bounded away from zero and
-#' one, so a separated fit otherwise yields finite weights and a standard error
-#' that looks ordinary. For a categorical exposure, which runs on the
+#' put through the link's inverse, saturate for at least one observation. A
+#' fitted model's `predict()` cannot show this on its own, because the inverse
+#' link `glm` uses is bounded away from zero and one, so a separated fit
+#' otherwise yields finite weights and a standard error that looks ordinary.
+#' Short of saturation, `se_method = "linearization"` also rejects a
+#' quasi-separated fit with `propensity_ipw_separation_error`: one with a
+#' covariate pattern holding units of one exposure level only, whose fitted
+#' probabilities come so close to 0 or 1 that the information of the
+#' propensity score model, which its influence functions invert, is singular in
+#' double precision. M-estimation counts saturation alone. For a categorical
+#' exposure, which runs on the
 #' M-estimation path alone, the threshold is narrower: only a probability of
 #' exactly zero at the level a unit was actually assigned is rejected, since that
 #' alone leaves the unit's own weight undefined, and a softmax column for a level
@@ -1944,7 +1952,10 @@ ipw.glm <- function(
   # stacked system and the linearization, read it with the penalty its
   # smoothing parameters define. A fit whose penalty cannot be rebuilt is
   # refused here for both. The robust diagnostic reads the weights as known
-  # constants and never the score, so it reads any additive fit.
+  # constants and never the score, so it skips this reading. It still refuses
+  # a separated fit, through the saturation guard below, and it never sees the
+  # additive part of a `gamm()` fit, which carries the `gam` class without
+  # `glm` and is refused by the default method.
   ps_gam <- if (!identical(se_method, "robust")) ipw_binary_gam_model(wt_mod)
 
   # Both standard error methods accept only the link `wt_mod` was fit with, so
@@ -2324,7 +2335,8 @@ ipw.glm <- function(
       ),
       stabilizer = on_ps_rows(stabilizer),
       penalty = ps_gam$penalty,
-      ps_coefs = stats::coef(wt_mod)
+      ps_coefs = stats::coef(wt_mod),
+      call = rlang::current_env()
     )
   }
 
@@ -4557,7 +4569,8 @@ linearize_variables_for_ps <- function(
   prior_weights = rep(1, length(exposure)),
   stabilizer = effective_stabilizer(wts, exposure, estimand),
   penalty = NULL,
-  ps_coefs = NULL
+  ps_coefs = NULL,
+  call = rlang::caller_env()
 ) {
   n <- length(exposure)
   score_factor_f <- derive_score_factor(ps_link)
@@ -4581,7 +4594,8 @@ linearize_variables_for_ps <- function(
     ps_link = ps_link,
     n = n,
     prior_weights = prior_weights,
-    penalty = penalty
+    penalty = penalty,
+    call = call
   )
 
   # An additive fit's score is the logistic one less its penalty, which is a
@@ -4630,13 +4644,28 @@ linearize_variables_for_ps <- function(
 
 # The information of the propensity score model, each unit's contribution scaled
 # by the case weight it was fit with.
+#
+# A unit whose fitted probability sits near 0 or 1 contributes next to nothing
+# to the information, so a fit with some direction of its coefficients held up
+# by such units alone has an information that is singular in double precision.
+# That is quasi-complete separation: a covariate pattern that holds units of one
+# exposure level only, whose coefficient the iterations push out until they
+# stop. Its probabilities come close to the boundary without reaching it, so
+# the saturation guard passes the fit, and it would otherwise stop at the solve
+# below with base R's report about a computationally singular system. The test
+# is the one `solve()` makes, a reciprocal condition number below the machine
+# epsilon, so every matrix that solve accepted is still inverted as before and
+# it reads the same on whichever side of 0.5 the probabilities sit. A design
+# whose columns depend on one another does not reach here: its fit drops a
+# coefficient, and that is refused when the coefficients are read.
 compute_ps_correction_matrix_inv <- function(
   weight_matrix,
   ps,
   ps_link,
   n,
   prior_weights = rep(1, length(ps)),
-  penalty = NULL
+  penalty = NULL,
+  call = rlang::caller_env()
 ) {
   deriv_link_f <- derive_link(ps_link)
 
@@ -4660,7 +4689,38 @@ compute_ps_correction_matrix_inv <- function(
     correction_mat <- correction_mat + penalty / n
   }
 
+  if (
+    all(is.finite(correction_mat)) &&
+      rcond(correction_mat) < .Machine$double.eps
+  ) {
+    abort_ipw_ps_singular_information(call = call)
+  }
+
   solve(correction_mat)
+}
+
+# The refusal of a propensity score fit whose information is singular. It is
+# separation reached short of saturation, so it carries the class and the remedy
+# of the saturation guard's refusal and differs in what it found.
+abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
+  abort(
+    c(
+      "{.arg wt_mod} must not separate the exposure.",
+      x = "The information of {.arg wt_mod} at its fitted coefficients is \
+      singular in double precision, so the correction for having estimated \
+      the propensity scores cannot be computed.",
+      i = "This is usually quasi-complete separation: some covariate pattern \
+      holds units of one exposure level only, and the fit drives their \
+      probabilities so close to 0 or 1 that they carry no information about \
+      its coefficients. The fit has no finite maximum likelihood estimate, \
+      however its iterations ended.",
+      i = "Check overlap in {.arg wt_mod} rather than the weights. Dropping \
+      or combining the covariate that separates, or penalizing the fit, \
+      gives a model with finite coefficients."
+    ),
+    error_class = "propensity_ipw_separation_error",
+    call = call
+  )
 }
 
 # faster than `t(apply(mat, 1, \(x) tcrossprod(x)))`

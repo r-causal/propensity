@@ -1307,7 +1307,9 @@ errors with class \code{propensity_ipw_se_method_unavailable_error} under
 \code{se_method = "mestimation"} and \code{se_method = "linearization"}. A fit
 separated so that its fitted probabilities reach 0 or 1 errors with class
 \code{propensity_ipw_separation_error} under every method, as a separated
-\code{\link[stats:glm]{stats::glm()}} does. The additive part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit carries the
+\code{\link[stats:glm]{stats::glm()}} does, and a quasi-separated fit whose information is singular
+errors with the same class under \code{se_method = "linearization"}, as such a
+\code{\link[stats:glm]{stats::glm()}} does (see \strong{Model requirements}). The additive part of an \code{\link[mgcv:gamm]{mgcv::gamm()}} fit carries the
 \code{gam} class alone and errors with class \code{propensity_method_error} under every
 method; refit it with \code{\link[mgcv:gam]{mgcv::gam()}} or \code{\link[mgcv:bam]{mgcv::bam()}}. A binomial
 \code{\link[mgcv:gam]{mgcv::gam()}} passed as the numerator model of stabilized weights is still
@@ -1909,11 +1911,17 @@ estimate, and the propensity scores its coefficients imply reach exactly zero
 or one, leaving the corresponding weights undefined. For a binary exposure,
 whose propensity score model is a binomial \code{glm()}, both standard error
 methods reject such a fit at the same threshold: the fitted linear predictors,
-put through the link's inverse, saturate for at least one observation. Nothing
-short of saturation is rejected. A fitted model's \code{predict()} cannot show this
-on its own, because the inverse link \code{glm} uses is bounded away from zero and
-one, so a separated fit otherwise yields finite weights and a standard error
-that looks ordinary. For a categorical exposure, which runs on the
+put through the link's inverse, saturate for at least one observation. A
+fitted model's \code{predict()} cannot show this on its own, because the inverse
+link \code{glm} uses is bounded away from zero and one, so a separated fit
+otherwise yields finite weights and a standard error that looks ordinary.
+Short of saturation, \code{se_method = "linearization"} also rejects a
+quasi-separated fit with \code{propensity_ipw_separation_error}: one with a
+covariate pattern holding units of one exposure level only, whose fitted
+probabilities come so close to 0 or 1 that the information of the
+propensity score model, which its influence functions invert, is singular in
+double precision. M-estimation counts saturation alone. For a categorical
+exposure, which runs on the
 M-estimation path alone, the threshold is narrower: only a probability of
 exactly zero at the level a unit was actually assigned is rejected, since that
 alone leaves the unit's own weight undefined, and a softmax column for a level

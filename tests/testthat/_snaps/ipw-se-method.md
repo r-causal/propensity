@@ -215,3 +215,14 @@
       x `outcome_mod` is adjusted for terms beyond "z".
       i Use `se_method = "mestimation"` for a covariate-adjusted outcome model.
 
+# linearization rejects a quasi-separated glm on either side
+
+    Code
+      expr
+    Condition <propensity_ipw_separation_error>
+      Error in `ipw()`:
+      ! `wt_mod` must not separate the exposure.
+      x The information of `wt_mod` at its fitted coefficients is singular in double precision, so the correction for having estimated the propensity scores cannot be computed.
+      i This is usually quasi-complete separation: some covariate pattern holds units of one exposure level only, and the fit drives their probabilities so close to 0 or 1 that they carry no information about its coefficients. The fit has no finite maximum likelihood estimate, however its iterations ended.
+      i Check overlap in `wt_mod` rather than the weights. Dropping or combining the covariate that separates, or penalizing the fit, gives a model with finite coefficients.
+
