@@ -1778,3 +1778,57 @@ test_that("pool_ipw() reads G - 1 as the complete-data degrees of freedom", {
     expect_true(all(pooled$estimates$df > 0))
   }
 })
+
+# ---- parameters the clusters cannot identify ------------------------------
+
+# A treatment assigned to whole clusters, drawn from the cluster means of the
+# confounder, with the unit-level confounder and its cluster mean both at hand.
+sim_cluster_treatment <- function(seed = 4111, n_clusters = 30, size = 20) {
+  dat <- sim_cluster(seed = seed, n_clusters = n_clusters, size = size)
+  withr::local_seed(seed + 1)
+  dat$x1_bar <- stats::ave(dat$x1, dat$cl)
+  cluster_mean <- dat$x1_bar[!duplicated(dat$cl)]
+  dat$z <- rbinom(n_clusters, 1, plogis(0.8 * cluster_mean))[dat$cl]
+  dat$yc <- 1 + 0.6 * dat$z + 0.5 * dat$x1 + rnorm(nrow(dat))
+  dat
+}
+
+test_that("a unit covariate beside its cluster mean under a cluster-level treatment is named", {
+  dat <- sim_cluster_treatment()
+  ps_mod <- glm(z ~ x1 + x1_bar, data = dat, family = binomial())
+  outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
+
+  # Every unit in a cluster shares the treatment, so the coefficient on the
+  # unit covariate beside its cluster mean is 0, and its score sums to 0 within
+  # every cluster.
+  expect_lt(abs(stats::coef(ps_mod)[["x1"]]), 1e-10)
+
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl),
+    class = "propensity_ipw_cluster_unidentified_error"
+  )
+  expect_propensity_error(ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl))
+
+  # Without the clusters the fit is what it always was.
+  expect_s3_class(ipw(ps_mod, outcome_mod), "ipw")
+
+  # Cluster-level covariates alone identify every parameter.
+  ps_bar <- glm(z ~ x1_bar, data = dat, family = binomial())
+  outcome_bar <- lm(yc ~ z, data = dat, weights = wt_ate(ps_bar))
+  expect_s3_class(
+    ipw(ps_bar, outcome_bar, .data = dat, .cluster = cl),
+    "ipw_clustered"
+  )
+})
+
+test_that("a clustered fit double precision cannot resolve keeps the precision error", {
+  dat <- sim_cluster(seed = 4112)
+  dat$x1 <- dat$x1 + 1e6
+  ps_mod <- glm(z ~ x1, data = dat, family = binomial())
+  outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
+
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl),
+    class = "propensity_ipw_precision_error"
+  )
+})
