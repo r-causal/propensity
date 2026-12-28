@@ -109,7 +109,9 @@ iw_censored <- function(k, d = iw_data) {
 # censoring factor rebuilt from the censoring coefficients, the counterfactual
 # means over every unit, their difference, and the score of each censoring
 # model over its risk set, 0 for a unit not at risk. `s` is the sampling
-# weights, and each row is multiplied by them once.
+# weights, and each row is multiplied by them once. `link` is the censoring
+# models' link, whose binomial score is the residual times the derivative of
+# the inverse link over the variance.
 iw_hand_stack <- function(
   d,
   out_formula,
@@ -117,8 +119,10 @@ iw_hand_stack <- function(
   estimand = "ate",
   stabilize = FALSE,
   s = rep(1, nrow(d)),
+  link = "logit",
   init
 ) {
+  censoring_family <- stats::binomial(link)
   n <- nrow(d)
   XA <- stats::model.matrix(~ x + z, d)
   z_a <- d$a
@@ -163,12 +167,14 @@ iw_hand_stack <- function(
       g <- theta[pos + seq_len(ncol(XC[[j]]))]
       pos <- pos + ncol(XC[[j]])
       at_risk <- risk[[j]]
-      p <- as.vector(stats::plogis(XC[[j]] %*% g))
+      eta <- as.vector(XC[[j]] %*% g)
+      p <- censoring_family$linkinv(eta)
       f[at_risk] <- f[at_risk] / (1 - p)
+      score <- (indicators[[j]][at_risk] - p) *
+        censoring_family$mu.eta(eta) /
+        censoring_family$variance(p)
       rows <- matrix(0, nrow = ncol(XC[[j]]), ncol = n)
-      rows[, at_risk] <- t(
-        XC[[j]] * (s[at_risk] * (indicators[[j]][at_risk] - p))
-      )
+      rows[, at_risk] <- t(XC[[j]] * (s[at_risk] * score))
       cens_rows[[j]] <- rows
     }
     f[censored] <- 0
@@ -395,6 +401,97 @@ test_that("sampling weights enter every block once", {
   iw_expect_matches_hand(result, hand, ps, om, cms)
 })
 
+test_that("sampling weights proportional to the case weights give the same stack", {
+  d <- iw_data
+  d$s2 <- 2 * d$s
+  ps <- iw_ps("s")
+  cms <- iw_cens(3, "s")
+  equal <- wt_models(ps, cms, .data = d, .sampling_weights = s)
+  doubled <- wt_models(ps, cms, .data = d, .sampling_weights = s2)
+
+  result <- ipw(
+    doubled,
+    glm(y3 ~ a * x, data = d, weights = wt_ate(doubled, stabilize = TRUE))
+  )
+  reference <- ipw(
+    equal,
+    glm(y3 ~ a * x, data = d, weights = wt_ate(equal, stabilize = TRUE))
+  )
+  expect_equal(result$estimates, reference$estimates, tolerance = 1e-6)
+  expect_equal(
+    stats::vcov(result$fit),
+    stats::vcov(reference$fit),
+    tolerance = 1e-6
+  )
+})
+
+test_that("a unit of sampling weight zero adds nothing to the stack", {
+  d <- iw_data
+  censored <- iw_censored(3)
+  zero <- c(which(censored)[[1]], which(!censored)[[1]])
+  d$s0 <- d$s
+  d$s0[zero] <- 0
+  ps <- glm(a ~ x + z, data = d, family = binomial(), weights = s0)
+  cms <- list(
+    glm(c1 ~ x + a, data = d, family = binomial(), weights = s0),
+    glm(c2 ~ l2 + a, data = d, family = binomial(), weights = s0),
+    glm(c3 ~ l3 + z, data = d, family = binomial(), weights = s0)
+  )
+  mods <- wt_models(ps, cms, .data = d, .sampling_weights = s0)
+  d$w <- wt_ate(mods)
+  result <- ipw(mods, glm(y3 ~ a * x, data = d, weights = w))
+
+  # The same record with those units left out of the data.
+  kept <- d[-zero, ]
+  rownames(kept) <- NULL
+  ps <- glm(a ~ x + z, data = kept, family = binomial(), weights = s)
+  cms <- list(
+    glm(c1 ~ x + a, data = kept, family = binomial(), weights = s),
+    glm(c2 ~ l2 + a, data = kept, family = binomial(), weights = s),
+    glm(c3 ~ l3 + z, data = kept, family = binomial(), weights = s)
+  )
+  mods <- wt_models(ps, cms, .data = kept, .sampling_weights = s)
+  kept$w <- wt_ate(mods)
+  reference <- ipw(mods, glm(y3 ~ a * x, data = kept, weights = w))
+
+  expect_equal(result$estimates, reference$estimates, tolerance = 1e-6)
+  expect_equal(
+    stats::vcov(result$fit),
+    stats::vcov(reference$fit),
+    tolerance = 1e-6
+  )
+})
+
+test_that("probit and cloglog censoring models stack with the hand system", {
+  d <- iw_data
+  ps <- iw_ps()
+  for (link in c("probit", "cloglog")) {
+    # Fit to a tight tolerance, since the default leaves a non-canonical fit's
+    # coefficients further from the root of its score than the comparison
+    # below allows.
+    cms <- lapply(iw_cens_formulas, function(formula) {
+      eval(bquote(stats::glm(
+        .(formula),
+        data = iw_data,
+        family = stats::binomial(.(link)),
+        control = stats::glm.control(epsilon = 1e-12, maxit = 100)
+      )))
+    })
+    mods <- wt_models(ps, cms, .data = d)
+    om <- glm(y3 ~ a * x, data = d, weights = wt_ate(mods))
+    result <- ipw(mods, om)
+
+    hand <- iw_hand_stack(
+      d,
+      y3 ~ a * x,
+      k = 3,
+      link = link,
+      init = iw_init(ps, om, cms)
+    )
+    iw_expect_matches_hand(result, hand, ps, om, cms)
+  }
+})
+
 test_that("the effects within the strata of .by are read over every unit", {
   d <- iw_data
   ps <- iw_ps()
@@ -479,6 +576,90 @@ test_that("a record with no censoring reproduces ipw() on the treatment model", 
   expect_null(result$censoring_mods)
 })
 
+test_that("a record with no censoring forwards every argument", {
+  d <- iw_data
+  ps <- iw_ps()
+  mods <- wt_models(ps, .data = d)
+  om <- glm(yfull ~ a * v + x, data = d, weights = wt_ate(mods))
+
+  result <- ipw(mods, om, .by = v, conf_level = 0.9, effects = "conditional")
+  plain <- ipw(ps, om, .by = v, conf_level = 0.9, effects = "conditional")
+  expect_equal(result$estimates, plain$estimates)
+  expect_identical(result$effects, "conditional")
+  expect_true(all(c("v = lo", "v = hi") %in% result$estimates$group))
+
+  expect_error(
+    ipw(mods, om, estimand = "att"),
+    class = "propensity_ipw_estimand_error"
+  )
+})
+
+test_that("a treatment model that drops rows agrees with the complete-case record", {
+  d <- iw_data
+  d$z[c(4, 50, 222, 301)] <- NA
+  complete <- d[!is.na(d$z), ]
+  rownames(complete) <- NULL
+
+  # The censoring models of the first two intervals read no `z`, so they are
+  # fit to the rows the treatment model kept with `subset =`.
+  record <- function(data, ps) {
+    cms <- list(
+      glm(
+        c1 ~ x + a,
+        data = data,
+        family = binomial(),
+        weights = s,
+        subset = !is.na(z)
+      ),
+      glm(
+        c2 ~ l2 + a,
+        data = data,
+        family = binomial(),
+        weights = s,
+        subset = !is.na(z)
+      ),
+      glm(c3 ~ l3 + z, data = data, family = binomial(), weights = s)
+    )
+    wt_models(ps, cms, .data = data, .sampling_weights = s)
+  }
+
+  ps <- glm(a ~ x + z, data = complete, family = binomial(), weights = s)
+  mods <- record(complete, ps)
+  complete$w <- wt_ate(mods, stabilize = TRUE)
+  reference <- ipw(mods, glm(y3 ~ a * x, data = complete, weights = w))
+
+  omitted <- glm(a ~ x + z, data = d, family = binomial(), weights = s)
+  excluded <- glm(
+    a ~ x + z,
+    data = d,
+    family = binomial(),
+    weights = s,
+    na.action = na.exclude
+  )
+  uncensored <- !iw_censored(3, complete)
+  for (ps in list(omitted, excluded)) {
+    mods <- record(d, ps)
+    d$w <- wt_ate(mods, stabilize = TRUE)
+    result <- ipw(mods, glm(y3 ~ a * x, data = d, weights = w))
+
+    expect_equal(result$estimates, reference$estimates, tolerance = 1e-6)
+    expect_equal(
+      stats::vcov(result$fit),
+      stats::vcov(reference$fit),
+      tolerance = 1e-6
+    )
+
+    # Each row `augment()` returns carries its own unit's propensity score.
+    augmented <- augment(result)
+    expect_identical(nrow(augmented), sum(uncensored))
+    expect_equal(
+      augmented$.propensity,
+      unname(ps$fitted.values)[uncensored]
+    )
+    expect_equal(augmented$.propensity, augment(reference)$.propensity)
+  }
+})
+
 test_that("sampling weights of 1 reproduce the record without them", {
   d <- iw_data
   ps <- iw_ps()
@@ -512,6 +693,39 @@ test_that("censored rows dropped, kept at weight 0, or left out by subset agree"
   expect_equal(stats::vcov(zero$fit), stats::vcov(dropped$fit))
   expect_equal(subset$estimates, dropped$estimates)
   expect_equal(stats::vcov(subset$fit), stats::vcov(dropped$fit))
+
+  # The same three fits when the treatment model dropped rows, from a data
+  # frame and from a tibble, which numbers its rows afresh when rows are taken
+  # out of it.
+  fits <- function(data) {
+    ps <- glm(a ~ x + z, data = data, family = binomial())
+    cms <- list(
+      glm(c1 ~ x + a, data = data, family = binomial(), subset = !is.na(z)),
+      glm(c2 ~ l2 + a, data = data, family = binomial(), subset = !is.na(z)),
+      glm(c3 ~ l3 + z, data = data, family = binomial())
+    )
+    mods <- wt_models(ps, cms, .data = data)
+    data$w <- wt_ate(mods)
+    kept <- !iw_censored(3, data) & !is.na(data$z)
+    list(
+      dropped = ipw(mods, glm(y3 ~ a * x, data = data, weights = w)),
+      zero = ipw(mods, glm(yfull ~ a * x, data = data, weights = w)),
+      subset = ipw(
+        mods,
+        glm(yfull ~ a * x, data = data, weights = w, subset = kept)
+      )
+    )
+  }
+
+  d <- iw_data
+  d$z[c(4, 50, 222)] <- NA
+  reference <- fits(d)$dropped
+  for (data in list(d, tibble::as_tibble(d))) {
+    for (result in fits(data)) {
+      expect_equal(result$estimates, reference$estimates)
+      expect_equal(stats::vcov(result$fit), stats::vcov(reference$fit))
+    }
+  }
 })
 
 test_that("the stacked and the known censoring factor share an estimate and not an SE", {
@@ -615,6 +829,64 @@ test_that("an estimand argument names the treatment estimand or the label", {
     ipw(mods, om, estimand = "att"),
     class = "propensity_ipw_estimand_error"
   )
+})
+
+test_that("plain numeric weights are read with the estimand argument", {
+  d <- iw_data
+  mods <- wt_models(iw_ps(), iw_cens(1), .data = d)
+  d$w <- wt_ate(mods)
+  d$w_numeric <- vec_data(d$w)
+  reference <- ipw(mods, glm(y1 ~ a, data = d, weights = w))
+  om <- glm(y1 ~ a, data = d, weights = w_numeric)
+
+  bare <- ipw(mods, om, estimand = "ate")
+  expect_identical(bare$estimand, "ate, uncensored")
+  expect_equal(bare$estimates, reference$estimates)
+  expect_equal(stats::vcov(bare$fit), stats::vcov(reference$fit))
+  label <- ipw(mods, om, estimand = "ate, uncensored")
+  expect_equal(label$estimates, reference$estimates)
+
+  # Plain weights record no estimand, so one has to be named.
+  expect_error(ipw(mods, om), class = "propensity_ipw_estimand_error")
+  expect_propensity_error(ipw(mods, om))
+  expect_error(
+    ipw(mods, om, estimand = "uncensored"),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_propensity_error(ipw(mods, om, estimand = "uncensored"))
+})
+
+test_that("conf_level and effects reach the stacked result", {
+  d <- iw_data
+  mods <- wt_models(iw_ps(), iw_cens(1), .data = d)
+  om <- glm(y1 ~ a, data = d, weights = wt_ate(mods))
+
+  default <- ipw(mods, om)
+  result <- ipw(mods, om, conf_level = 0.9, effects = "conditional")
+  expect_identical(result$effects, "conditional")
+  expect_equal(result$estimates$estimate, default$estimates$estimate)
+  expect_equal(result$estimates$std.err, default$estimates$std.err)
+
+  diff <- result$estimates[result$estimates$effect == "diff", ]
+  expect_equal(
+    diff$ci.upper - diff$ci.lower,
+    2 * stats::qnorm(0.95) * diff$std.err
+  )
+})
+
+test_that("ps_link is deprecated on a wt_models() record", {
+  d <- iw_data
+  mods <- wt_models(iw_ps(), iw_cens(1), .data = d)
+  om <- glm(y1 ~ a, data = d, weights = wt_ate(mods))
+
+  result <- NULL
+  with_always_deprecated(
+    expect_warning(
+      result <- ipw(mods, om, ps_link = "logit"),
+      class = "lifecycle_warning_deprecated"
+    )
+  )
+  expect_equal(result$estimates, ipw(mods, om)$estimates)
 })
 
 # ---- refusals ---------------------------------------------------------------
@@ -730,6 +1002,49 @@ test_that("a censoring probability of 1 for an uncensored unit is refused", {
   expect_error(
     ipw(mods, om),
     class = "propensity_ipw_censoring_separation_error"
+  )
+  expect_propensity_error(ipw(mods, om))
+})
+
+test_that("a censoring model with an offset is refused, naming the offset", {
+  d <- iw_data
+  d$o <- 0.3 * d$z
+  ps <- iw_ps()
+  in_formula <- glm(c1 ~ x + a + offset(o), data = d, family = binomial())
+  as_argument <- glm(c1 ~ x + a, offset = o, data = d, family = binomial())
+
+  for (cm in list(in_formula, as_argument)) {
+    mods <- wt_models(ps, cm, .data = d)
+    om <- glm(y1 ~ a, data = d, weights = wt_ate(mods))
+    expect_error(ipw(mods, om), class = "propensity_ipw_offset_error")
+  }
+  expect_propensity_error(ipw(mods, om))
+})
+
+test_that("an outcome model reading a column the record's data lacks is refused", {
+  d <- iw_data
+  ps <- iw_ps()
+  other <- d
+  other$q <- seq_len(nrow(d)) %% 3
+
+  mods <- wt_models(ps, iw_cens(1), .data = d)
+  other$w <- wt_ate(mods)
+  om <- glm(y1 ~ a + q, data = other, weights = w)
+  expect_error(
+    ipw(mods, om),
+    regexp = "wt_models",
+    class = "propensity_columns_exist_error"
+  )
+  expect_propensity_error(ipw(mods, om))
+
+  # The same on a record with no censoring models.
+  mods <- wt_models(ps, .data = d)
+  other$w <- wt_ate(mods)
+  om <- glm(yfull ~ a + q, data = other, weights = w)
+  expect_error(
+    ipw(mods, om),
+    regexp = "wt_models",
+    class = "propensity_columns_exist_error"
   )
   expect_propensity_error(ipw(mods, om))
 })

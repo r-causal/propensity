@@ -772,6 +772,30 @@ test_that("wt_models() refuses models not fit with the sampling weights", {
   )
 })
 
+test_that("a model fit with case weights is refused without sampling weights", {
+  d <- wm_data
+  cms <- wm_cens()
+  cms[[2]] <- wm_glm(c2 ~ l2 + a, "s")
+  expect_error(
+    wt_models(wm_ps(), cms, .data = d),
+    class = "propensity_sampling_weights_model_error"
+  )
+  expect_propensity_error(wt_models(wm_ps(), cms, .data = d))
+
+  expect_error(
+    wt_models(wm_ps("s"), wm_cens(), .data = d),
+    class = "propensity_wt_models_error"
+  )
+  expect_propensity_error(wt_models(wm_ps("s"), wm_cens(), .data = d))
+
+  # Case weights that are the same for every row weight no row more than
+  # another, so they are accepted.
+  d$two <- 2
+  ps <- glm(a ~ x + z, data = d, family = binomial(), weights = two)
+  cms[[2]] <- glm(c2 ~ l2 + a, data = d, family = binomial(), weights = two)
+  expect_no_error(wt_models(ps, cms, .data = d))
+})
+
 test_that("an unweighted fit is accepted when the sampling weights are constant", {
   d <- wm_data
   mods <- wt_models(
