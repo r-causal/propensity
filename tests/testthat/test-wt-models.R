@@ -590,6 +590,65 @@ test_that("a censoring model that reads a covariate outside .data is refused by 
   expect_propensity_error(wt_models(wm_ps(), cms, .data = d))
 })
 
+test_that("a vector constant in a censoring formula is not read as a covariate", {
+  d <- wm_data
+  # `knots` holds two values, a constant of the spline rather than a covariate,
+  # and the first-interval model is fit to the rows in another order.
+  knots <- c(-0.5, 0.5)
+  cms <- wm_cens()
+  cms[[1]] <- glm(
+    c1 ~ splines::ns(x, knots = knots) + a,
+    data = d[order(d$x), ],
+    family = binomial()
+  )
+
+  err <- expect_error(
+    wt_models(wm_ps(), cms, .data = d),
+    class = "propensity_wt_models_rows_error"
+  )
+  expect_no_match(conditionMessage(err), "knots", fixed = TRUE)
+  expect_match(conditionMessage(err), "in another", fixed = TRUE)
+  expect_propensity_error(wt_models(wm_ps(), cms, .data = d))
+
+  # Fit to the rows in order, the same formula is accepted.
+  cms[[1]] <- glm(
+    c1 ~ splines::ns(x, knots = knots) + a,
+    data = d,
+    family = binomial()
+  )
+  expect_s3_class(wt_models(wm_ps(), cms, .data = d), "wt_models")
+})
+
+test_that("the treatment model is refused by name or by its rows as the censoring models are", {
+  d <- wm_data
+  # A vector constant in a treatment model fit to the rows in another order.
+  breaks <- c(-Inf, -1, 0, 1, Inf)
+  ps <- glm(
+    a ~ cut(x, breaks = breaks) + z,
+    data = d[order(d$z), ],
+    family = binomial()
+  )
+  err <- expect_error(
+    wt_models(ps, wm_cens(), .data = d),
+    class = "propensity_wt_models_rows_error"
+  )
+  expect_no_match(conditionMessage(err), "breaks", fixed = TRUE)
+  expect_propensity_error(wt_models(ps, wm_cens(), .data = d))
+
+  # A covariate read from outside `.data`, which the rows of a fit in another
+  # order cannot be rebuilt from.
+  xe <- d$x
+  ps <- glm(a ~ xe + z, data = d[order(d$z), ], family = binomial())
+  expect_no_warning(
+    err <- expect_error(
+      wt_models(ps, wm_cens(), .data = d),
+      class = "propensity_wt_models_rows_error"
+    )
+  )
+  expect_match(conditionMessage(err), "xe", fixed = TRUE)
+  expect_propensity_error(wt_models(ps, wm_cens(), .data = d))
+})
+
 test_that("wt_models() refuses indicators that are not monotone", {
   d <- wm_data
   # Two units censored in the first interval that are uncensored in the second.

@@ -642,6 +642,185 @@ test_that("the linearization is refused for censoring weights", {
   expect_propensity_error(ipw(ps, om, .data = d, se_method = "linearization"))
 })
 
+test_that("an outcome model that dropped an uncensored unit is refused", {
+  d <- kc_data
+  ps <- kc_ps()
+  w <- wt_ate(ps) * wt_cens(kc_cens())
+  # A missing weight drops the unit from the fit, though its outcome is known.
+  w[which(d$c == 0)[3]] <- NA
+  expect_false(is.null(censoring_meta(w)))
+  om <- glm(y ~ a, data = d, weights = w)
+
+  expect_error(
+    ipw(ps, om, .data = d),
+    class = "propensity_ipw_censoring_record_error"
+  )
+  expect_propensity_error(ipw(ps, om, .data = d))
+})
+
+test_that("an outcome model that kept some censored units and dropped others is refused", {
+  d <- kc_data
+  ps <- kc_ps()
+  w <- wt_ate(ps) * wt_cens(kc_cens())
+  # Five censored units with an outcome are kept at weight 0, and the others
+  # are dropped for their missing outcome.
+  d$y[which(d$c == 1)[1:5]] <- 0
+  om <- glm(y ~ a, data = d, weights = w)
+
+  expect_error(
+    ipw(ps, om, .data = d),
+    class = "propensity_ipw_censoring_record_error"
+  )
+  expect_propensity_error(ipw(ps, om, .data = d))
+})
+
+test_that("the outcome design rebuilt from .data has to be the fitted one", {
+  fitted <- cbind(1, c(0, 1, 0))
+  expect_true(check_ipw_censoring_design(NULL))
+  expect_true(check_ipw_censoring_design(list(
+    rebuilt = fitted,
+    fitted = fitted
+  )))
+  expect_error(
+    check_ipw_censoring_design(list(
+      rebuilt = cbind(1, c(0, 1, 1)),
+      fitted = fitted
+    )),
+    class = "propensity_ipw_data_mismatch_error"
+  )
+})
+
+# ---- the rows of .data ----------------------------------------------------------
+
+test_that("the rows of censored units in .data are checked against the treatment model", {
+  d <- kc_data
+  ps <- kc_ps()
+  w <- wt_ate(ps) * wt_cens(kc_cens())
+  om <- glm(y ~ a * x, data = d, weights = w)
+  censored <- which(d$c == 1)
+
+  # The outcome model never reads these rows, so only the treatment model can
+  # tell that they are not the ones it was fit to.
+  shifted <- d
+  shifted$x[censored] <- shifted$x[censored] + 2
+  expect_error(
+    ipw(ps, om, .data = shifted),
+    class = "propensity_ipw_data_mismatch_error"
+  )
+  expect_propensity_error(ipw(ps, om, .data = shifted))
+
+  flipped <- d
+  flipped$a[censored[1:20]] <- 1 - flipped$a[censored[1:20]]
+  expect_error(
+    ipw(ps, om, .data = flipped),
+    class = "propensity_ipw_data_mismatch_error"
+  )
+
+  # The same refusal on the robust route, which reads an outcome model of the
+  # exposure alone.
+  om_exposure <- glm(y ~ a, data = d, weights = w)
+  expect_error(
+    ipw(ps, om_exposure, .data = shifted, se_method = "robust"),
+    class = "propensity_ipw_data_mismatch_error"
+  )
+})
+
+test_that("an aliased treatment model is refused by its rank with .data", {
+  d <- kc_data
+  d$x2 <- 2 * d$x
+  ps <- glm(a ~ x + x2, data = d, family = binomial())
+  expect_true(anyNA(stats::coef(ps)))
+  w <- wt_ate(ps) * wt_cens(kc_cens())
+  om <- glm(y ~ a, data = d, weights = w)
+
+  expect_error(ipw(ps, om, .data = d), class = "propensity_ipw_rank_error")
+  expect_error(
+    ipw(ps, om, .data = d, se_method = "robust"),
+    class = "propensity_ipw_rank_error"
+  )
+})
+
+test_that("a treatment model that dropped rows of .data is read over its own rows", {
+  d <- kc_data
+  d$x[c(3, 40, 77)] <- NA
+  ps <- kc_ps(d)
+  w <- wt_ate(ps) * wt_cens(kc_cens(d))
+  complete <- d[!is.na(d$x), ]
+  om <- glm(y ~ a, data = complete, weights = w)
+
+  from_all <- kc_ipw(ps, om, .data = d)
+  from_complete <- kc_ipw(ps, om, .data = complete)
+  expect_equal(from_all$estimates, from_complete$estimates)
+  expect_identical(from_all$censoring$n_units, nrow(complete))
+})
+
+test_that("rows renumbered after the treatment model dropped rows are placed by their outcome", {
+  d <- kc_data
+  n <- nrow(d)
+  # The last two units are censored, so the renumbered row names of the outcome
+  # model's frame all name rows of `.data`, though not the right ones.
+  d$c[(n - 1):n] <- 1
+  d$y[(n - 1):n] <- NA
+  d$x[c(3, 40)] <- NA
+  ps <- kc_ps(d)
+  w <- wt_ate(ps) * wt_cens(kc_cens(d))
+  complete <- d[!is.na(d$x), ]
+  om <- glm(y ~ a, data = complete, weights = w)
+
+  from_tibble <- kc_ipw(ps, om, .data = tibble::as_tibble(d))
+  from_complete <- kc_ipw(ps, om, .data = complete)
+  expect_equal(from_tibble$estimates, from_complete$estimates)
+})
+
+test_that("a degenerate exposure arm is read over the uncensored units", {
+  d <- kc_data
+  withr::local_seed(1)
+  d$yb <- stats::rbinom(nrow(d), 1, 0.5)
+  # Every uncensored exposed unit is an event; the placeholder of a censored
+  # unit is not part of the arm.
+  d$yb[d$a == 1] <- 1L
+  d$yb[d$c == 1] <- NA
+  ps <- kc_ps()
+  w <- wt_ate(ps) * wt_cens(kc_cens())
+  om <- suppressWarnings(
+    glm(yb ~ a, data = d, family = quasibinomial(), weights = w)
+  )
+
+  # The odds ratio is undefined at a mean of 1, which is reported on the way
+  # to the refusal.
+  expect_warning(
+    err <- expect_error(
+      ipw(ps, om, .data = d),
+      class = "propensity_ipw_variance_error"
+    ),
+    class = "propensity_ipw_contrast_warning"
+  )
+  msg <- gsub("[[:space:]]+", " ", conditionMessage(err))
+  expect_match(msg, "exposed group", fixed = TRUE)
+  expect_match(msg, "nothing but events", fixed = TRUE)
+})
+
+test_that("att weights for the first level are refused as a focal mismatch", {
+  d <- kc_data
+  ps <- kc_ps()
+  w <- wt_att(ps, .focal_level = 0) * wt_cens(kc_cens())
+  expect_identical(estimand(w), "att, uncensored")
+  om <- glm(y ~ a, data = d, weights = w)
+
+  expect_error(ipw(ps, om, .data = d), class = "propensity_focal_level_error")
+})
+
+test_that("a censored unit's weight is 0 whatever its treatment weight", {
+  spec <- list(
+    censoring = list(censored = c(TRUE, FALSE, FALSE), factor = c(0, 2, 1))
+  )
+  expect_identical(
+    ipw_censoring_factor(spec, NULL, c(Inf, 1.5, 2)),
+    c(0, 3, 2)
+  )
+  expect_identical(ipw_censoring_factor(list(), NULL, c(1, 2)), c(1, 2))
+})
+
 # ---- modified scores -------------------------------------------------------------
 
 test_that("a truncated censoring score is a known factor", {
@@ -696,4 +875,30 @@ test_that("a trimmed censoring score is refused by name", {
     class = "propensity_ipw_censoring_record_error"
   )
   expect_propensity_error(ipw(ps, om, .data = d))
+})
+
+test_that("a trim that sets aside only censored units is accepted", {
+  d <- kc_data
+  ps <- kc_ps()
+  cens_mod <- kc_cens()
+  p <- stats::fitted(cens_mod)
+  upper <- max(p[d$c == 0]) + 1e-6
+  expect_gt(sum(p > upper), 0)
+  trimmed <- ps_trim(cens_mod, method = "ps", lower = 0, upper = upper)
+  w <- wt_ate(ps) * wt_cens(ps_refit(trimmed, cens_mod), .exposure = d$c)
+  expect_identical(censoring_meta(w)$modified, "trimmed")
+  # Every unit the trim set aside is censored, so every uncensored unit keeps
+  # its censoring factor.
+  expect_true(all(d$c[is.na(as.double(w))] == 1))
+
+  # Censored units dropped, as a missing outcome drops them.
+  dropped <- kc_ipw(ps, glm(y ~ a, data = d, weights = w), .data = d)
+  expect_identical(dropped$estimand, "ate, uncensored; trimmed")
+
+  # Censored units kept at weight 0, apart from those the trim set aside, whose
+  # missing weight drops them from the fit.
+  filled <- d
+  filled$y[filled$c == 1] <- 0
+  kept <- kc_ipw(ps, glm(y ~ a, data = filled, weights = w), .data = filled)
+  expect_equal(kept$estimates, dropped$estimates)
 })
