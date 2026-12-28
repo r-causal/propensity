@@ -158,3 +158,88 @@ test_that("combines still cast their inputs to the prototype", {
   expect_silent(vctrs::vec_cast(a, vctrs::vec_ptype(a)))
   expect_silent(vctrs::vec_cast(a, out))
 })
+
+# Assigning weights into weights from a calibrated score -----------------------
+
+# Weights built from calibrated scores carry the record of the calibration, and
+# weights calibrated by another fit are a different calibration even when the
+# method is the same. The cast behind `[<-` compares the records by the fitted
+# parameters, as a cast of the scores themselves does, and refuses the way it
+# refuses differently trimmed or truncated weights. The count of units a record
+# of a score matrix keeps is not part of the comparison.
+assign_calibrated <- function(temperature = 1.2, n_obs = 5L) {
+  w <- psw(
+    c(1.4, 2, 1.6, 3.1, 3.3),
+    estimand = "ate; calibrated",
+    calibrated = TRUE
+  )
+  attr(w, "ps_calib_meta") <- list(
+    method = "temperature",
+    temperature = temperature,
+    is_matrix = TRUE,
+    n_obs = n_obs
+  )
+  w
+}
+
+assign_calibrated_binary <- function(smooth = TRUE) {
+  w <- psw(c(1.4, 2, 1.6), estimand = "ate; calibrated", calibrated = TRUE)
+  attr(w, "ps_calib_meta") <- list(method = "logistic", smooth = smooth)
+  w
+}
+
+test_that("assigning weights from another calibration is refused", {
+  target <- assign_calibrated(1.2)
+  value <- assign_calibrated(0.8)
+  meta <- attr(target, "ps_calib_meta")
+
+  cnd <- expect_error(
+    {
+      target[1:3] <- value[1:3]
+    },
+    class = "vctrs_error_cast"
+  )
+  expect_match(conditionMessage(cnd), "different calibration parameters")
+  expect_identical(attr(target, "ps_calib_meta"), meta)
+  expect_identical(vec_data(target), vec_data(assign_calibrated(1.2)))
+
+  expect_error(
+    vctrs::vec_cast(value, target),
+    class = "vctrs_error_cast"
+  )
+  expect_error(
+    vctrs::vec_c(value, .ptype = target),
+    class = "vctrs_error_cast"
+  )
+
+  binary <- assign_calibrated_binary(smooth = TRUE)
+  cnd <- expect_error(
+    {
+      binary[2] <- assign_calibrated_binary(smooth = FALSE)[2]
+    },
+    class = "vctrs_error_cast"
+  )
+  expect_match(conditionMessage(cnd), "different calibration parameters")
+
+  # The two types print alike, so the refusal says what to do.
+  expect_snapshot(error = TRUE, {
+    target[1:3] <- value[1:3]
+  })
+})
+
+test_that("assigning weights from the same calibration keeps the target's record", {
+  target <- assign_calibrated(1.2)
+  meta <- attr(target, "ps_calib_meta")
+
+  expect_silent({
+    target[1:2] <- assign_calibrated(1.2, n_obs = 2L)[4:5]
+  })
+  expect_identical(attr(target, "ps_calib_meta"), meta)
+  expect_identical(vec_data(target)[1:2], c(3.1, 3.3))
+
+  # Values that carry no record have nothing to disagree with.
+  expect_silent({
+    target[3] <- vec_data(assign_calibrated(0.8))[3]
+  })
+  expect_identical(attr(target, "ps_calib_meta"), meta)
+})

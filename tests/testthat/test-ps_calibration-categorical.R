@@ -2143,6 +2143,45 @@ test_that("columns of one calibrated score matrix combine and keep its record", 
   expect_s3_class(rows$b, "ps_calib")
 })
 
+# A calibration record of a score matrix counts the rows the scores hold
+# (`n_obs`), as a subset of the matrix shows. Combining pieces of one fit gives
+# scores holding the rows of every piece, so the count is the number of rows
+# the result holds. That is so even when the pieces overlap: a row taken twice
+# is held twice, as a subset that repeats a row holds it twice.
+test_that("combining calibrated columns counts the rows the result holds", {
+  fits <- calib_combine_fits()
+  calibrated <- fits$first
+  head_rows <- as.data.frame(calibrated[1:100, ])
+  odd_rows <- as.data.frame(calibrated[c(TRUE, FALSE), ])
+  expect_identical(ps_calib_meta(calibrated[c(1, 1, 2), ])$n_obs, 3L)
+
+  n_obs <- function(column) ps_calib_meta(column)$n_obs
+
+  expect_identical(n_obs(head_rows$a[1:10]), 10L)
+  expect_identical(n_obs(vctrs::vec_c(head_rows$a, odd_rows$a)), 250L)
+  expect_identical(n_obs(vctrs::vec_rbind(head_rows, odd_rows)$b), 250L)
+  expect_identical(n_obs(rbind(head_rows, odd_rows)$c), 250L)
+
+  overlapping <- as.data.frame(calibrated[51:150, ])
+  expect_identical(n_obs(vctrs::vec_rbind(head_rows, overlapping)$a), 200L)
+
+  skip_if_not_installed("dplyr")
+  expect_identical(n_obs(dplyr::bind_rows(head_rows, odd_rows)$a), 250L)
+})
+
+# Weights carry the calibration record of a score matrix, count included, and
+# the count follows the weights the way it follows the scores.
+test_that("weights from a calibrated score matrix count the weights they hold", {
+  fits <- calib_combine_fits()
+  weights <- wt_ate(fits$first, .exposure = fits$exposure)
+  n_obs <- function(w) attr(w, "ps_calib_meta")$n_obs
+
+  expect_identical(n_obs(weights), 300L)
+  expect_identical(n_obs(weights[1:10]), 10L)
+  expect_identical(n_obs(c(weights[1:10], weights[101:140])), 50L)
+  expect_identical(n_obs(vctrs::vec_c(weights[1:10], weights[1:5])), 15L)
+})
+
 test_that("columns of differently fitted calibrations combine only as numbers", {
   for (method in c("temperature", "multinomial", "isoreg")) {
     fits <- calib_combine_fits(method)
@@ -2227,6 +2266,34 @@ test_that("the warning for differently fitted calibrations names the disagreemen
   expect_propensity_warning(
     vctrs::vec_c(as.data.frame(fits$first)$a, as.data.frame(fits$second)$a)
   )
+})
+
+test_that("weights from a differently fitted calibration cannot be cast or assigned into another", {
+  second_data <- calib_matrix_data(scale = 2, seed = 20251227)
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    fits <- calib_combine_fits(method)
+    first <- wt_ate(fits$first, .exposure = fits$exposure)
+    second <- wt_ate(fits$second, .exposure = second_data$exposure)
+
+    expect_error(
+      vctrs::vec_cast(second, to = first),
+      "different calibration parameters",
+      class = "vctrs_error_incompatible_type"
+    )
+    assigned <- first
+    expect_error(
+      assigned[1:3] <- second[1:3],
+      "different calibration parameters",
+      class = "vctrs_error_incompatible_type"
+    )
+    expect_identical(assigned, first)
+
+    assigned[1:3] <- first[4:6]
+    expect_identical(
+      attr(assigned, "ps_calib_meta"),
+      attr(first, "ps_calib_meta")
+    )
+  }
 })
 
 # Base `rbind()` of data frames assigns the rows of each later frame into the
