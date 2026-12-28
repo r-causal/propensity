@@ -122,10 +122,6 @@ rows. Over the rows the treatment model was fit to, the sampling weights
 must be finite and not negative, and they must not all be zero over the
 rows of any one model. A unit with sampling weight 0 is allowed. The
 sampling weights of the other rows of \code{.data} are not read.
-\item Without \code{.sampling_weights}, every model was fit without case weights, or
-with case weights that are the same for every row. A model fit with case
-weights that vary is refused: supply those weights as
-\code{.sampling_weights}.
 }
 
 Each refusal is an error of class \code{propensity_wt_models_error}, along with
@@ -154,6 +150,12 @@ returns with \code{.sampling_weights}, so they include the sampling weights, and
 stabilized or continuous treatment weight uses the sampling-weighted
 stabilizer and density. The censoring factor is a ratio of probabilities and
 does not include the sampling weights.
+
+Without \code{.sampling_weights}, a model fit with case weights is accepted, and
+the weights are built from its fitted values with no sampling weights
+multiplied in. \code{\link[=ipw]{ipw()}} refuses to stack a record in which a model's case
+weights vary, so to estimate effects with \code{ipw()} from such models, supply
+their case weights as \code{.sampling_weights} as well.
 
 The estimand of the weights is the treatment estimand followed by
 \code{"uncensored"}, such as \code{"ate, uncensored"}, when there is at least one

@@ -935,9 +935,17 @@ check_ipw_censoring_exposure <- function(
 #' yet supported, and is refused with an error of class
 #' `propensity_ipw_censoring_exposure_error`. A censoring model fit with an
 #' offset is refused with an error of class `propensity_ipw_offset_error`,
-#' since the stacked system does not carry the offset into its score. Every
-#' column the outcome model reads must be in the record's data, or the call is
-#' refused with an error of class `propensity_columns_exist_error`.
+#' since the stacked system does not carry the offset into the censoring
+#' model's score. Every column the outcome model reads must be in the record's
+#' data, or the call is refused with an error of class
+#' `propensity_columns_exist_error`.
+#'
+#' A record built without `.sampling_weights` is stacked with no sampling
+#' weights. A model in it fit with case weights that vary is refused with an
+#' error of class `propensity_sampling_weights_model_error`: build the record
+#' with those weights as `.sampling_weights`, and fit every model with them.
+#' Case weights that are the same for every row change no coefficient, and are
+#' accepted on a record that holds censoring models.
 #'
 #' The outcome model must be fit to the uncensored units, in one of three
 #' ways: to the record's data with the outcome missing for the censored units,
@@ -947,9 +955,9 @@ check_ipw_censoring_exposure <- function(
 #' record for the estimand, such as `wt_ate(mods)`. `ipw()` rebuilds the
 #' weights from the models and compares them, so weights from another record
 #' are refused with an error of class `propensity_ipw_weights_mismatch_error`.
-#' The estimand is read from weights that record one. Plain numeric weights
-#' record none, so `estimand` must be supplied with them, or the call is
-#' refused with an error of class `propensity_ipw_estimand_error`.
+#' The estimand is read from the weights when one is recorded on them. Plain
+#' numeric weights record none, so `estimand` must be supplied with them, or
+#' the call is refused with an error of class `propensity_ipw_estimand_error`.
 #'
 #' The stacked system is built over every unit the treatment model was fit
 #' to, censored units included. The treatment model's equations and the
@@ -996,6 +1004,7 @@ ipw.wt_models <- function(
   check_ipw_wt_models_method(se_method)
   check_ipw_wt_models_mixed(wt_mod)
   check_ipw_wt_models_offset(wt_mod)
+  check_ipw_wt_models_unweighted(wt_mod)
   check_ipw_wt_models_treatment(wt_mod)
   check_ipw_wt_models_columns(wt_mod, outcome_mod)
 
@@ -1158,14 +1167,64 @@ check_ipw_wt_models_offset <- function(x, call = rlang::caller_env()) {
   abort(
     c(
       "{.fun ipw} cannot stack a censoring model fit with an offset.",
-      x = "In the record, the censoring model for interval{?s} \
+      x = "In the record, the censoring model{?s} for interval{?s} \\
       {.val {intervals}} {?was/were} fit with an offset.",
-      i = "The stacked estimating equations rebuild each censoring model's \
+      i = "The stacked estimating equations rebuild each censoring model's \\
       probabilities from its coefficients and covariates, without the offset.",
-      i = "Refit the censoring model without the offset, such as with the \
+      i = "Refit each such model without the offset, such as with the \\
       offset's variable as a covariate."
     ),
     error_class = "propensity_ipw_offset_error",
+    call = call
+  )
+}
+
+# A record built without `.sampling_weights` is stacked with no sampling
+# weights, so no model's equations are read with case weights, and a model fit
+# with case weights that vary between rows has coefficients those equations do
+# not have as their root. Case weights that are the same for every row weight
+# no row more than another and leave the coefficients as they are, so they are
+# accepted. On a record with censoring models, `ipw_wt_models_spec()` sets them
+# aside; a record with none goes to `ipw()` on its treatment model, which reads
+# that model's case weights as sampling weights.
+check_ipw_wt_models_unweighted <- function(x, call = rlang::caller_env()) {
+  if (!is.null(x$sampling_weights)) {
+    return(invisible(TRUE))
+  }
+
+  models <- c(list(x$treatment), x$censoring)
+  labels <- c(
+    "the treatment model",
+    paste0("the censoring model for interval \"", x$censoring_names, "\"")
+  )
+  varying <- vapply(
+    models,
+    function(model) {
+      prior <- wt_models_prior_weights(model)
+      length(prior) > 0 &&
+        !sampling_weights_proportional(prior, rep(1, length(prior)))
+    },
+    logical(1)
+  )
+  if (!any(varying)) {
+    return(invisible(TRUE))
+  }
+
+  which_models <- labels[varying]
+  abort(
+    c(
+      "{.fun ipw} cannot stack a model fit with case weights that vary unless \\
+      the {.cls wt_models} record holds them as {.arg .sampling_weights}.",
+      x = "In the record, {which_models} {?was/were} fit with case weights \\
+      that vary, and the record has no {.arg .sampling_weights}.",
+      i = "Build the record with {.fun wt_models} with the case weights as \\
+      {.arg .sampling_weights}, and fit every model with them."
+    ),
+    error_class = c(
+      "propensity_sampling_weights_model_error",
+      "propensity_sampling_weights_error",
+      "propensity_wt_models_error"
+    ),
     call = call
   )
 }
@@ -1207,12 +1266,13 @@ check_ipw_wt_models_columns <- function(
 
   abort(
     c(
-      "The data in the {.cls wt_models} record must hold every column \
+      "The data in the {.cls wt_models} record must hold every column \\
       {.arg outcome_mod} reads.",
       x = "The record's data is missing the {.val {missing}} column{?s}.",
-      i = "{.fun ipw} reads the data from the record. Fit {.arg outcome_mod} \
-      to the data the record holds, or build the record with \
-      {.fun wt_models} from a data frame that holds these columns."
+      i = "{.fun ipw} reads the data from the record. Fit {.arg outcome_mod} \\
+      to the data the record holds, or build the record with \\
+      {.fun wt_models} from a data frame that holds every column \\
+      {.arg outcome_mod} reads."
     ),
     error_class = "propensity_columns_exist_error",
     call = call
@@ -1257,10 +1317,16 @@ ipw_wt_models_spec <- function(spec, x, call = rlang::caller_env()) {
     )
   }
 
+  # The sampling weights are the record's own. `ipw_spec_binary()` reads a
+  # treatment model's case weights as sampling weights, so on a record without
+  # them, where the treatment model's case weights can only be the same for
+  # every row, those are set aside.
   s <- x$sampling_weights
   if (!is.null(s)) {
     s <- s[rows]
     spec$sampling_weights <- if (!all(s == 1)) s
+  } else {
+    spec$sampling_weights <- NULL
   }
   s <- spec$sampling_weights
 

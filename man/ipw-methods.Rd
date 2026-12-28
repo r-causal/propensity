@@ -541,9 +541,17 @@ cluster bootstrap. A record of a categorical or continuous treatment is not
 yet supported, and is refused with an error of class
 \code{propensity_ipw_censoring_exposure_error}. A censoring model fit with an
 offset is refused with an error of class \code{propensity_ipw_offset_error},
-since the stacked system does not carry the offset into its score. Every
-column the outcome model reads must be in the record's data, or the call is
-refused with an error of class \code{propensity_columns_exist_error}.
+since the stacked system does not carry the offset into the censoring
+model's score. Every column the outcome model reads must be in the record's
+data, or the call is refused with an error of class
+\code{propensity_columns_exist_error}.
+
+A record built without \code{.sampling_weights} is stacked with no sampling
+weights. A model in it fit with case weights that vary is refused with an
+error of class \code{propensity_sampling_weights_model_error}: build the record
+with those weights as \code{.sampling_weights}, and fit every model with them.
+Case weights that are the same for every row change no coefficient, and are
+accepted on a record that holds censoring models.
 
 The outcome model must be fit to the uncensored units, in one of three
 ways: to the record's data with the outcome missing for the censored units,
@@ -553,9 +561,9 @@ were censored. The outcome model's weights must be the ones built from the
 record for the estimand, such as \code{wt_ate(mods)}. \code{ipw()} rebuilds the
 weights from the models and compares them, so weights from another record
 are refused with an error of class \code{propensity_ipw_weights_mismatch_error}.
-The estimand is read from weights that record one. Plain numeric weights
-record none, so \code{estimand} must be supplied with them, or the call is
-refused with an error of class \code{propensity_ipw_estimand_error}.
+The estimand is read from the weights when one is recorded on them. Plain
+numeric weights record none, so \code{estimand} must be supplied with them, or
+the call is refused with an error of class \code{propensity_ipw_estimand_error}.
 
 The stacked system is built over every unit the treatment model was fit
 to, censored units included. The treatment model's equations and the

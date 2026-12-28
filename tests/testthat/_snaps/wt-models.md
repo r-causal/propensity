@@ -257,26 +257,6 @@
       x The censoring model for interval "3" was fit with case weights that are not proportional to `.sampling_weights` over its rows.
       i Refit it with `weights` set to the sampling weights.
 
-# a model fit with case weights is refused without sampling weights
-
-    Code
-      expr
-    Condition <propensity_sampling_weights_model_error>
-      Error in `wt_models()`:
-      ! A model in `wt_models()` fit with case weights needs those weights as `.sampling_weights`.
-      x The censoring model for interval "2" was fit with case weights, and no `.sampling_weights` were supplied.
-      i Supply the case weights as `.sampling_weights`, and fit every model with them.
-
----
-
-    Code
-      expr
-    Condition <propensity_sampling_weights_model_error>
-      Error in `wt_models()`:
-      ! A model in `wt_models()` fit with case weights needs those weights as `.sampling_weights`.
-      x The treatment model was fit with case weights, and no `.sampling_weights` were supplied.
-      i Supply the case weights as `.sampling_weights`, and fit every model with them.
-
 # a robust treatment model must read the sampling weights as case weights
 
     Code

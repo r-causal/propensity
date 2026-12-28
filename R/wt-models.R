@@ -546,10 +546,6 @@ format_psw_censoring_line <- function(x) {
 #'   must be finite and not negative, and they must not all be zero over the
 #'   rows of any one model. A unit with sampling weight 0 is allowed. The
 #'   sampling weights of the other rows of `.data` are not read.
-#' * Without `.sampling_weights`, every model was fit without case weights, or
-#'   with case weights that are the same for every row. A model fit with case
-#'   weights that vary is refused: supply those weights as
-#'   `.sampling_weights`.
 #'
 #' Each refusal is an error of class `propensity_wt_models_error`, along with
 #' a class naming the problem: `propensity_wt_models_data_error`,
@@ -577,6 +573,12 @@ format_psw_censoring_line <- function(x) {
 #' stabilized or continuous treatment weight uses the sampling-weighted
 #' stabilizer and density. The censoring factor is a ratio of probabilities and
 #' does not include the sampling weights.
+#'
+#' Without `.sampling_weights`, a model fit with case weights is accepted, and
+#' the weights are built from its fitted values with no sampling weights
+#' multiplied in. [ipw()] refuses to stack a record in which a model's case
+#' weights vary, so to estimate effects with `ipw()` from such models, supply
+#' their case weights as `.sampling_weights` as well.
 #'
 #' The estimand of the weights is the treatment estimand followed by
 #' `"uncensored"`, such as `"ate, uncensored"`, when there is at least one
@@ -739,15 +741,6 @@ wt_models <- function(
         censoring[[k]],
         paste0("censoring model for interval \"", censoring_names[[k]], "\""),
         sampling_weights[risk$at_risk[, k]],
-        call = call
-      )
-    }
-  } else {
-    check_wt_models_unweighted(treatment, "treatment model", call = call)
-    for (k in seq_along(censoring)) {
-      check_wt_models_unweighted(
-        censoring[[k]],
-        paste0("censoring model for interval \"", censoring_names[[k]], "\""),
         call = call
       )
     }
@@ -1880,41 +1873,6 @@ check_wt_models_case_weights <- function(
         {.arg .sampling_weights} over its rows."
       },
       i = "Refit it with {.code weights} set to the sampling weights."
-    ),
-    error_class = c(
-      "propensity_sampling_weights_model_error",
-      "propensity_sampling_weights_error",
-      "propensity_wt_models_error"
-    ),
-    call = call
-  )
-}
-
-# Without `.sampling_weights`, no model's equations are read with case weights
-# when the stack is solved, so a model fit with case weights that differ
-# between rows has coefficients those equations do not have as their root.
-# Case weights that are the same for every row weight no row more than another,
-# and are accepted.
-check_wt_models_unweighted <- function(
-  model,
-  what,
-  call = rlang::caller_env()
-) {
-  prior <- wt_models_prior_weights(model)
-  constant <- length(prior) == 0 ||
-    sampling_weights_proportional(prior, rep(1, length(prior)))
-  if (constant) {
-    return(invisible(TRUE))
-  }
-
-  abort(
-    c(
-      "A model in {.fun wt_models} fit with case weights needs those weights \
-      as {.arg .sampling_weights}.",
-      x = "The {what} was fit with case weights, and no \
-      {.arg .sampling_weights} were supplied.",
-      i = "Supply the case weights as {.arg .sampling_weights}, and fit every \
-      model with them."
     ),
     error_class = c(
       "propensity_sampling_weights_model_error",

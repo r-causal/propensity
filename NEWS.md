@@ -246,7 +246,9 @@
   treatment, for now (`propensity_ipw_censoring_exposure_error`); outcome
   weights other than the ones built from the record
   (`propensity_ipw_weights_mismatch_error`); a censoring model fit with an
-  offset (`propensity_ipw_offset_error`); and a censoring probability of
+  offset (`propensity_ipw_offset_error`); a model fit with case weights that
+  vary, on a record built without `.sampling_weights`
+  (`propensity_sampling_weights_model_error`); and a censoring probability of
   exactly 1 for a unit that remained uncensored
   (`propensity_ipw_censoring_separation_error`). Plain numeric outcome
   weights are read with the treatment estimand named in `estimand`.

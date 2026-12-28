@@ -120,7 +120,18 @@
       ! `ipw()` cannot stack a censoring model fit with an offset.
       x In the record, the censoring model for interval "1" was fit with an offset.
       i The stacked estimating equations rebuild each censoring model's probabilities from its coefficients and covariates, without the offset.
-      i Refit the censoring model without the offset, such as with the offset's variable as a covariate.
+      i Refit each such model without the offset, such as with the offset's variable as a covariate.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_offset_error>
+      Error in `ipw()`:
+      ! `ipw()` cannot stack a censoring model fit with an offset.
+      x In the record, the censoring models for intervals "first" and "second" were fit with an offset.
+      i The stacked estimating equations rebuild each censoring model's probabilities from its coefficients and covariates, without the offset.
+      i Refit each such model without the offset, such as with the offset's variable as a covariate.
 
 # an outcome model reading a column the record's data lacks is refused
 
@@ -130,7 +141,7 @@
       Error in `ipw()`:
       ! The data in the <wt_models> record must hold every column `outcome_mod` reads.
       x The record's data is missing the "q" column.
-      i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds these columns.
+      i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds every column `outcome_mod` reads.
 
 ---
 
@@ -140,5 +151,25 @@
       Error in `ipw()`:
       ! The data in the <wt_models> record must hold every column `outcome_mod` reads.
       x The record's data is missing the "q" column.
-      i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds these columns.
+      i `ipw()` reads the data from the record. Fit `outcome_mod` to the data the record holds, or build the record with `wt_models()` from a data frame that holds every column `outcome_mod` reads.
+
+# a model fit with case weights that vary is refused without sampling weights
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_model_error>
+      Error in `ipw()`:
+      ! `ipw()` cannot stack a model fit with case weights that vary unless the <wt_models> record holds them as `.sampling_weights`.
+      x In the record, the censoring model for interval "2" was fit with case weights that vary, and the record has no `.sampling_weights`.
+      i Build the record with `wt_models()` with the case weights as `.sampling_weights`, and fit every model with them.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_model_error>
+      Error in `ipw()`:
+      ! `ipw()` cannot stack a model fit with case weights that vary unless the <wt_models> record holds them as `.sampling_weights`.
+      x In the record, the treatment model and the censoring model for interval "2" were fit with case weights that vary, and the record has no `.sampling_weights`.
+      i Build the record with `wt_models()` with the case weights as `.sampling_weights`, and fit every model with them.
 

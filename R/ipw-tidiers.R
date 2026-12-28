@@ -819,7 +819,12 @@ augment.ipw <- function(x, data = NULL, ...) {
       wt_models_unpadded(x$wt_mod, p)[x$censoring$rows]
     })
   }
-  fitted <- unname(stats::predict(x$outcome_mod, type = "response"))
+  # The fitted values are reported against the rows of the outcome model's
+  # frame, so a prediction padded under `na.exclude` is unpadded to them.
+  fitted <- unname(wt_models_unpadded(
+    x$outcome_mod,
+    stats::predict(x$outcome_mod, type = "response")
+  ))
   check_augment_alignment(x$wt_mod, propensity, fitted, outcome_frame)
 
   if (supplied) {
