@@ -2783,7 +2783,10 @@ check_refit_not_truncated <- function(x, call = rlang::caller_env()) {
 #'   `method = "density"` or `method = "resid"` is refit only by a model of
 #'   the dose's conditional mean, such as a gaussian [stats::glm()],
 #'   [stats::lm()], [mgcv::gam()], or [MASS::rlm()] fit, and any other model,
-#'   such as one of a probability, raises the same error.
+#'   such as one of a probability, raises the same error. A random-effects
+#'   model fit with [lme4::glmer()] or [lme4::lmer()] is not refit, and raises
+#'   an error of class `propensity_method_error`, even though the weight
+#'   functions read a binomial [lme4::glmer()] fit.
 #' @param .data A data frame with one row per observation in `trimmed_ps`, in
 #'   the same order. If `NULL` (the default), the data are recovered from
 #'   `model`: its [model.frame()][stats::model.frame] when that already holds
@@ -3132,6 +3135,24 @@ check_refit_model <- function(
   matrix_record,
   call = rlang::caller_env()
 ) {
+  # The weight functions read a binomial `lme4::glmer()` fit, but nothing else
+  # in the package does, and a refit of one would re-predict the random effects
+  # of every cluster from the rows that remain. It is refused here, before the
+  # family check, which an lme4 fit answers as readily as a `glm` does.
+  if (inherits(model, "merMod")) {
+    abort(
+      c(
+        "{.fun ps_refit} does not refit a random-effects propensity score
+         model.",
+        x = "{.arg model} is {.cls {class(model)[[1]]}}, a fit from lme4.",
+        i = "Refit with a {.fun stats::glm} propensity score model, which can
+             carry a fixed effect for each cluster."
+      ),
+      error_class = "propensity_method_error",
+      call = call
+    )
+  }
+
   density_record <- is_density_trim_record(meta)
 
   if (!density_record) {

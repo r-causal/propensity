@@ -1404,12 +1404,15 @@
 #' variance is estimated and nothing else: the weights, the propensity score
 #' model, and the outcome model are the ones supplied.
 #'
-#' A random-effects propensity score model, such as one fit with
-#' [lme4::glmer()], is refused with an error of class
-#' `propensity_ipw_se_method_unavailable_error`. The weight functions read a
-#' binomial [lme4::glmer()] fit, but the random effects it predicts are not the
-#' root of an estimating equation the stacked system can write, so no standard
-#' error here would account for them. Two routes keep the variance: a
+#' A random-effects propensity score model, a `glmerMod` from [lme4::glmer()]
+#' or an `lmerMod` from [lme4::lmer()], is refused with an
+#' error of class `propensity_ipw_se_method_unavailable_error`. The weight
+#' functions read a binomial [lme4::glmer()] fit, but the random effects it
+#' predicts are not the root of an estimating equation the stacked system can
+#' write, so no standard error here would account for them. A random-effects
+#' fit from another package has no method of its own and reaches the default
+#' method's error, of class `propensity_method_error`. Two routes keep the
+#' variance: a
 #' [stats::glm()] propensity score model with a fixed effect for each cluster,
 #' or one with the cluster means of the covariates added to the formula (a
 #' Mundlak model), either passed with `.cluster`; or a bootstrap of the whole

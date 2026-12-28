@@ -29,3 +29,13 @@
       i Fit the propensity score model with `stats::glm()`, with a fixed effect for each cluster or with the cluster means of the covariates (a Mundlak model), and pass the clusters to `.cluster`.
       i Or keep this model and bootstrap the whole fit by cluster: resample the clusters, refit the propensity score model, rebuild the weights, and refit the outcome model on each resample.
 
+# ps_refit() refuses a random-effects model
+
+    Code
+      expr
+    Condition <propensity_method_error>
+      Error in `ps_refit()`:
+      ! `ps_refit()` does not refit a random-effects propensity score model.
+      x `model` is <glmerMod>, a fit from lme4.
+      i Refit with a `stats::glm()` propensity score model, which can carry a fixed effect for each cluster.
+

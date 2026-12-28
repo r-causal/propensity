@@ -28,7 +28,10 @@ class \code{propensity_model_family_error}. A dose model trimmed with
 \code{method = "density"} or \code{method = "resid"} is refit only by a model of
 the dose's conditional mean, such as a gaussian \code{\link[stats:glm]{stats::glm()}},
 \code{\link[stats:lm]{stats::lm()}}, \code{\link[mgcv:gam]{mgcv::gam()}}, or \code{\link[MASS:rlm]{MASS::rlm()}} fit, and any other model,
-such as one of a probability, raises the same error.}
+such as one of a probability, raises the same error. A random-effects
+model fit with \code{\link[lme4:glmer]{lme4::glmer()}} or \code{\link[lme4:lmer]{lme4::lmer()}} is not refit, and raises
+an error of class \code{propensity_method_error}, even though the weight
+functions read a binomial \code{\link[lme4:glmer]{lme4::glmer()}} fit.}
 
 \item{.data}{A data frame with one row per observation in \code{trimmed_ps}, in
 the same order. If \code{NULL} (the default), the data are recovered from

@@ -20,7 +20,10 @@
 # The weights are all that is offered. `ipw()` stacks the estimating equations
 # the propensity score model solves, and the predicted random effects of a
 # mixed model are the root of none it can write, so `ipw.merMod()` refuses the
-# fit and names the routes that do have a variance.
+# fit and names the routes that do have a variance. The two readers above are
+# reached from elsewhere only by `ps_refit()`, whose model check refuses an lme4
+# fit before it asks for the family; the score modifiers have no method for
+# one, and a numerator model is refused by its class before its family is read.
 
 # The family of an lme4 fit is read with `family()`, which every fit answers,
 # the binomial and quasi-binomial fits being the ones that report the
@@ -64,15 +67,17 @@ extract_model_exposure.merMod <- function(model) {
   stats::naresid(stats::na.action(model), stats::model.frame(model)[[1]])
 }
 
-# The route every weight function takes for a `glmerMod`. The family is read
-# before the exposure, so that a fit of a count or a mean is refused as such
-# rather than as an exposure type, and before anything is announced about an
-# exposure nothing goes on to use. The exposure must be binary: a fit of one
+# The preparation every weight function makes of a `glmerMod`. The family is
+# read before the exposure, so that a fit of a count or a mean is refused as
+# such rather than as an exposure type, and before anything is announced about
+# an exposure nothing goes on to use. The exposure must be binary: a fit of one
 # probability per unit has no column for each level of a categorical exposure,
 # and no density for a continuous one.
-glmer_weights <- function(
-  weight_fn_numeric,
-  fn_name,
+#
+# It takes none of the caller's dots. Those go from the method to the numeric
+# method, as they do on the `glm` route, so an argument the caller misnamed is
+# refused there rather than matched to one of these.
+glmer_weight_args <- function(
   model,
   .exposure,
   exposure_type,
@@ -80,8 +85,9 @@ glmer_weights <- function(
   .reference_level,
   .treated,
   .untreated,
-  ...,
-  call
+  fn_name,
+  call,
+  user_env = rlang::caller_env(2)
 ) {
   check_binary_model_family(
     model,
@@ -93,7 +99,7 @@ glmer_weights <- function(
     call = call
   )
 
-  args <- prepare_model_weight_args(
+  prepare_model_weight_args(
     model,
     .exposure,
     exposure_type = exposure_type,
@@ -104,17 +110,7 @@ glmer_weights <- function(
     .untreated = .untreated,
     fn_name = fn_name,
     call = call,
-    user_env = rlang::caller_env(2)
-  )
-
-  weight_fn_numeric(
-    .propensity = args$propensity,
-    .exposure = args$exposure,
-    exposure_type = args$exposure_type,
-    .focal_level = args$focal_level,
-    .reference_level = args$reference_level,
-    call = call,
-    ...
+    user_env = user_env
   )
 }
 
@@ -137,9 +133,7 @@ wt_ate.glmerMod <- function(
 ) {
   check_call_arg(call)
 
-  glmer_weights(
-    wt_ate.numeric,
-    "wt_ate",
+  args <- glmer_weight_args(
     .propensity,
     .exposure,
     exposure_type = exposure_type,
@@ -147,13 +141,23 @@ wt_ate.glmerMod <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    fn_name = "wt_ate",
+    call = call
+  )
+
+  wt_ate.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
     .sigma = .sigma,
+    exposure_type = args$exposure_type,
+    .focal_level = args$focal_level,
+    .reference_level = args$reference_level,
     stabilize = stabilize,
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
-    ...,
-    call = call
+    call = call,
+    ...
   )
 }
 
@@ -171,9 +175,7 @@ wt_att.glmerMod <- function(
 ) {
   check_call_arg(call)
 
-  glmer_weights(
-    wt_att.numeric,
-    "wt_att",
+  args <- glmer_weight_args(
     .propensity,
     .exposure,
     exposure_type = exposure_type,
@@ -181,8 +183,18 @@ wt_att.glmerMod <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
-    ...,
+    fn_name = "wt_att",
     call = call
+  )
+
+  wt_att.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
+    exposure_type = args$exposure_type,
+    .focal_level = args$focal_level,
+    .reference_level = args$reference_level,
+    call = call,
+    ...
   )
 }
 
@@ -200,9 +212,7 @@ wt_atu.glmerMod <- function(
 ) {
   check_call_arg(call)
 
-  glmer_weights(
-    wt_atu.numeric,
-    "wt_atu",
+  args <- glmer_weight_args(
     .propensity,
     .exposure,
     exposure_type = exposure_type,
@@ -210,8 +220,18 @@ wt_atu.glmerMod <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
-    ...,
+    fn_name = "wt_atu",
     call = call
+  )
+
+  wt_atu.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
+    exposure_type = args$exposure_type,
+    .focal_level = args$focal_level,
+    .reference_level = args$reference_level,
+    call = call,
+    ...
   )
 }
 
@@ -229,9 +249,7 @@ wt_atm.glmerMod <- function(
 ) {
   check_call_arg(call)
 
-  glmer_weights(
-    wt_atm.numeric,
-    "wt_atm",
+  args <- glmer_weight_args(
     .propensity,
     .exposure,
     exposure_type = exposure_type,
@@ -239,8 +257,18 @@ wt_atm.glmerMod <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
-    ...,
+    fn_name = "wt_atm",
     call = call
+  )
+
+  wt_atm.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
+    exposure_type = args$exposure_type,
+    .focal_level = args$focal_level,
+    .reference_level = args$reference_level,
+    call = call,
+    ...
   )
 }
 
@@ -258,9 +286,7 @@ wt_ato.glmerMod <- function(
 ) {
   check_call_arg(call)
 
-  glmer_weights(
-    wt_ato.numeric,
-    "wt_ato",
+  args <- glmer_weight_args(
     .propensity,
     .exposure,
     exposure_type = exposure_type,
@@ -268,8 +294,18 @@ wt_ato.glmerMod <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
-    ...,
+    fn_name = "wt_ato",
     call = call
+  )
+
+  wt_ato.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
+    exposure_type = args$exposure_type,
+    .focal_level = args$focal_level,
+    .reference_level = args$reference_level,
+    call = call,
+    ...
   )
 }
 
@@ -287,9 +323,7 @@ wt_entropy.glmerMod <- function(
 ) {
   check_call_arg(call)
 
-  glmer_weights(
-    wt_entropy.numeric,
-    "wt_entropy",
+  args <- glmer_weight_args(
     .propensity,
     .exposure,
     exposure_type = exposure_type,
@@ -297,8 +331,18 @@ wt_entropy.glmerMod <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
-    ...,
+    fn_name = "wt_entropy",
     call = call
+  )
+
+  wt_entropy.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
+    exposure_type = args$exposure_type,
+    .focal_level = args$focal_level,
+    .reference_level = args$reference_level,
+    call = call,
+    ...
   )
 }
 
@@ -321,9 +365,7 @@ wt_cens.glmerMod <- function(
 ) {
   check_call_arg(call)
 
-  glmer_weights(
-    wt_cens.numeric,
-    "wt_cens",
+  args <- glmer_weight_args(
     .propensity,
     .exposure,
     exposure_type = exposure_type,
@@ -331,13 +373,23 @@ wt_cens.glmerMod <- function(
     .reference_level = .reference_level,
     .treated = .treated,
     .untreated = .untreated,
+    fn_name = "wt_cens",
+    call = call
+  )
+
+  wt_cens.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
     .sigma = .sigma,
+    exposure_type = args$exposure_type,
+    .focal_level = args$focal_level,
+    .reference_level = args$reference_level,
     stabilize = stabilize,
     stabilization_score = stabilization_score,
     .density = .density,
     numerator = numerator,
-    ...,
-    call = call
+    call = call,
+    ...
   )
 }
 
