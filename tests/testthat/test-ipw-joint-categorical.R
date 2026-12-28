@@ -3418,3 +3418,46 @@ test_that("a categorical component's numerator model whose data is gone asks for
   expect_identical(nrow(res$estimates), 24L)
   expect_true(all(is.finite(res$estimates$std.err)))
 })
+
+# ---- summarized multinomial components --------------------------------------
+
+# With a nonzero `summ`, `nnet::multinom()` sorts the rows and merges duplicate
+# ones before fitting, so the fit no longer describes the units one row at a
+# time. The route refuses such a component by name, before the case weights the
+# merge leaves behind are read. The fit prints the dimensions of its merged
+# design, which is kept out of the test output.
+test_that("ipw() refuses a joint categorical treatment model fit with a nonzero summ", {
+  skip_if_not_installed("nnet")
+  dat <- sim_joint_categorical_saturated()
+  ps_a <- glm(a ~ x2, data = dat, family = binomial())
+  ps_z <- nnet::multinom(z ~ a * x2, data = dat, trace = FALSE)
+  utils::capture.output(
+    ps_z_summarized <- nnet::multinom(
+      z ~ a * x2,
+      data = dat,
+      summ = 2,
+      trace = FALSE
+    )
+  )
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_joint(
+      wt_ate(ps_a),
+      categorical_component_weights(ps_z, dat$z),
+      exposure_type = c("binary", "categorical")
+    )
+  )
+  outcome_mod <- glm(
+    y ~ a * z + x2,
+    data = dat,
+    family = quasibinomial(),
+    weights = wts
+  )
+  models <- joint_wt_models(a = ps_a, z = ps_z_summarized)
+
+  cnd <- tryCatch(ipw(models, outcome_mod), error = identity)
+  expect_s3_class(cnd, "propensity_multinom_summ_error")
+  message <- gsub("[[:space:]]+", " ", conditionMessage(cnd))
+  expect_match(message, "`z`", fixed = TRUE)
+  expect_no_match(message, "wt_mod", fixed = TRUE)
+})

@@ -1872,43 +1872,164 @@ test_that("recalibrating a multinomial fit's own probabilities is announced", {
   )
 })
 
-# A weighted or penalized fit does not satisfy the unweighted score equations
-# the calibration solves, so recalibrating it moves its probabilities. The
-# notice still appears, because it describes when these methods change little
-# rather than asserting that this result is unchanged.
-calib_multinom_fit_departures <- function(dat) {
-  dat$w <- exp(dat$x1)
-  list(
-    weighted = nnet::multinom(
-      trt ~ x1 + x2,
-      data = dat,
-      weights = w,
-      trace = FALSE
-    ),
-    penalized = nnet::multinom(
-      trt ~ x1 + x2,
-      data = dat,
-      decay = 5,
-      trace = FALSE
-    )
-  )
-}
-
-test_that("recalibrating a weighted or penalized multinomial fit moves it and is still announced", {
+# A penalized fit does not satisfy the unpenalized score equations the
+# calibration solves, so recalibrating it moves its probabilities. The notice
+# still appears, because it describes when these methods change little rather
+# than asserting that this result is unchanged.
+test_that("recalibrating a penalized multinomial fit moves it and is still announced", {
   skip_if_not_installed("nnet")
   withr::local_options(propensity.quiet = FALSE)
   dat <- calib_multinom_data()
-  fits <- calib_multinom_fit_departures(dat)
+  fit <- nnet::multinom(trt ~ x1 + x2, data = dat, decay = 5, trace = FALSE)
 
-  for (fit in fits) {
-    scores <- stats::fitted(fit)
-    for (method in c("temperature", "multinomial")) {
-      messages <- testthat::capture_messages(ps_calibrate(fit, method = method))
-      calibrated <- suppressMessages(ps_calibrate(fit, method = method))
-      expect_length(grep("unweighted, unpenalized", messages), 1)
-      expect_gt(max(abs(calib_values(calibrated) - scores)), 0.01)
+  scores <- stats::fitted(fit)
+  for (method in c("temperature", "multinomial")) {
+    messages <- testthat::capture_messages(ps_calibrate(fit, method = method))
+    calibrated <- suppressMessages(ps_calibrate(fit, method = method))
+    expect_length(grep("unweighted, unpenalized", messages), 1)
+    expect_gt(max(abs(calib_values(calibrated) - scores)), 0.01)
+  }
+})
+
+# Calibration counts every unit once, so the scores of a fit made under case
+# weights are refused, by every method, rather than calibrated as though the
+# weights were not there. The refusal comes before anything is announced.
+# Weights of 1 are no weights at all and pass.
+test_that("a multinomial fit made with case weights is refused", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = FALSE)
+  dat <- calib_multinom_data()
+  dat$w <- exp(dat$x1)
+  weighted <- nnet::multinom(
+    trt ~ x1 + x2,
+    data = dat,
+    weights = w,
+    trace = FALSE
+  )
+
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    expect_error(
+      expect_no_message(ps_calibrate(weighted, method = method)),
+      class = "propensity_model_weights_error"
+    )
+    expect_error(
+      ps_calibrate(weighted, .exposure = dat$trt, method = method),
+      class = "propensity_model_weights_error"
+    )
+  }
+  expect_propensity_error(ps_calibrate(weighted))
+
+  # Calibrating the fitted values instead is the unweighted calibration the
+  # refusal points to.
+  expect_s3_class(
+    suppressMessages(ps_calibrate(stats::fitted(weighted), dat$trt)),
+    "ps_calib_matrix"
+  )
+})
+
+test_that("a multinomial fit made with unit case weights is calibrated", {
+  skip_if_not_installed("nnet")
+  dat <- calib_multinom_data()
+  dat$one <- rep(1, nrow(dat))
+  unit <- nnet::multinom(
+    trt ~ x1 + x2,
+    data = dat,
+    weights = one,
+    trace = FALSE
+  )
+
+  for (method in c("temperature", "multinomial", "isoreg")) {
+    expect_identical(
+      suppressMessages(ps_calibrate(unit, method = method)),
+      ps_calibrate(stats::fitted(unit), dat$trt, method = method)
+    )
+  }
+})
+
+# With a nonzero `summ`, `nnet::multinom()` sorts the rows and merges duplicate
+# ones before fitting, so its fitted values are no longer one per unit, in the
+# order of the data. The fit records `summ` only in its call, so the value is
+# read where the formula was written: 0, 0L, FALSE, or no `summ` at all pass,
+# and anything else is refused, including a value that can no longer be found.
+# A summarized fit prints the dimensions of its merged design, which is kept out
+# of the test output.
+calib_multinom_summ_data <- function() {
+  dat <- calib_multinom_data()
+  dat$hi1 <- dat$x1 > 0
+  dat$hi2 <- dat$x2 > 0
+  dat
+}
+
+calib_quiet_multinom <- function(...) {
+  utils::capture.output(fit <- nnet::multinom(..., trace = FALSE))
+  fit
+}
+
+test_that("a multinomial fit made with a nonzero summ is refused", {
+  skip_if_not_installed("nnet")
+  dat <- calib_multinom_summ_data()
+
+  for (summ in list(1, 2L, 3, TRUE)) {
+    fit <- calib_quiet_multinom(trt ~ hi1 + hi2, data = dat, summ = summ)
+    for (method in c("temperature", "multinomial", "isoreg")) {
+      expect_error(
+        ps_calibrate(fit, method = method),
+        class = "propensity_multinom_summ_error"
+      )
     }
   }
+
+  summarized <- calib_quiet_multinom(trt ~ hi1 + hi2, data = dat, summ = 2)
+  expect_lt(nrow(stats::fitted(summarized)), nrow(dat))
+  expect_propensity_error(ps_calibrate(summarized))
+})
+
+test_that("a multinomial fit made with summ of zero is calibrated", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = TRUE)
+  dat <- calib_multinom_summ_data()
+  plain <- nnet::multinom(trt ~ hi1 + hi2, data = dat, trace = FALSE)
+  expected <- ps_calibrate(plain, method = "isoreg")
+
+  for (summ in list(0, 0L, FALSE)) {
+    fit <- calib_quiet_multinom(trt ~ hi1 + hi2, data = dat, summ = summ)
+    expect_identical(ps_calibrate(fit, method = "isoreg"), expected)
+  }
+})
+
+test_that("summ is read where the model formula was written", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = TRUE)
+  dat <- calib_multinom_summ_data()
+  fit_with <- function(value) {
+    level <- value
+    utils::capture.output(
+      fit <- nnet::multinom(
+        trt ~ hi1 + hi2,
+        data = dat,
+        summ = level,
+        trace = FALSE
+      )
+    )
+    fit
+  }
+
+  expect_s3_class(
+    ps_calibrate(fit_with(0), method = "isoreg"),
+    "ps_calib_matrix"
+  )
+  expect_error(
+    ps_calibrate(fit_with(2), method = "isoreg"),
+    class = "propensity_multinom_summ_error"
+  )
+
+  # A `summ` that can no longer be evaluated cannot be shown to be zero.
+  unfindable <- fit_with(0)
+  unfindable$call$summ <- quote(no_such_summ_value)
+  expect_error(
+    ps_calibrate(unfindable, method = "isoreg"),
+    class = "propensity_multinom_summ_error"
+  )
 })
 
 test_that("`propensity.quiet` silences the in-sample notice", {

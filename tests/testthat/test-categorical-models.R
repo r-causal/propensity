@@ -528,6 +528,116 @@ test_that("a multinomial fit of a response matrix is refused", {
   )
 })
 
+# With a nonzero `summ`, `nnet::multinom()` sorts the rows and merges duplicate
+# ones before fitting, so its fitted values are no longer one per unit, in the
+# order of the data. Every route that reads a multinomial fit's probabilities
+# refuses such a fit before reading anything, for a fit of two levels as for
+# one of three. A summarized fit prints the dimensions of its merged design,
+# which is kept out of the test output.
+summarized_multinom_data <- local({
+  dat <- categorical_model_data
+  dat$hi1 <- dat$x1 > 0
+  dat$hi2 <- dat$x2 > 0
+  dat
+})
+
+fit_summarized_multinom <- function(formula, summ = 2) {
+  utils::capture.output(
+    fit <- nnet::multinom(
+      formula,
+      data = summarized_multinom_data,
+      summ = summ,
+      trace = FALSE
+    )
+  )
+  fit
+}
+
+test_that("a multinomial fit made with a nonzero summ is refused by every reader", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = TRUE)
+  fit <- fit_summarized_multinom(trt ~ hi1 + hi2)
+  trt <- summarized_multinom_data$trt
+  expect_lt(nrow(stats::fitted(fit)), length(trt))
+
+  readers <- list(
+    wt_ate = function() wt_ate(fit),
+    wt_att = function() wt_att(fit, .focal_level = "a"),
+    wt_atu = function() wt_atu(fit, .focal_level = "a"),
+    wt_atm = function() wt_atm(fit),
+    wt_ato = function() wt_ato(fit),
+    wt_entropy = function() wt_entropy(fit),
+    ps_trim = function() ps_trim(fit, lower = 0.05),
+    ps_trunc = function() ps_trunc(fit, lower = 0.05),
+    ps_tilt = function() ps_tilt(fit, estimand = "ato"),
+    ps_calibrate = function() ps_calibrate(fit)
+  )
+  for (reader in names(readers)) {
+    expect_error(
+      readers[[reader]](),
+      class = "propensity_multinom_summ_error",
+      label = reader
+    )
+  }
+
+  two_level <- fit_summarized_multinom(a2 ~ hi1 + hi2, summ = 1)
+  expect_error(wt_ate(two_level), class = "propensity_multinom_summ_error")
+  expect_error(
+    ps_trunc(two_level, lower = 0.05),
+    class = "propensity_multinom_summ_error"
+  )
+
+  expect_propensity_error(wt_ate(fit))
+})
+
+test_that("a multinomial fit made with summ of zero gives its usual weights", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = TRUE)
+  plain <- nnet::multinom(
+    trt ~ hi1 + hi2,
+    data = summarized_multinom_data,
+    trace = FALSE
+  )
+
+  for (summ in list(0, 0L, FALSE)) {
+    expect_same_weights(
+      wt_ate(fit_summarized_multinom(trt ~ hi1 + hi2, summ = summ)),
+      wt_ate(plain)
+    )
+  }
+})
+
+test_that("a summarized multinomial numerator model is refused", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = TRUE)
+  fit <- nnet::multinom(
+    trt ~ hi1 + hi2,
+    data = summarized_multinom_data,
+    trace = FALSE
+  )
+  numerator <- fit_summarized_multinom(trt ~ hi1, summ = 1)
+
+  expect_error(
+    wt_ate(fit, stabilize = numerator),
+    class = "propensity_multinom_summ_error"
+  )
+})
+
+test_that("ipw() refuses a summarized multinomial propensity score model", {
+  skip_if_not_installed("nnet")
+  withr::local_options(propensity.quiet = TRUE)
+  dat <- summarized_multinom_data
+  fit <- nnet::multinom(trt ~ hi1 + hi2, data = dat, trace = FALSE)
+  dat$w <- wt_ate(fit)
+  dat$y <- as.integer(dat$trt) + dat$x1
+  outcome_mod <- lm(y ~ trt, data = dat, weights = w)
+
+  expect_error(
+    ipw(fit_summarized_multinom(trt ~ hi1 + hi2), outcome_mod),
+    class = "propensity_multinom_summ_error"
+  )
+})
+
 test_that("censoring weights take no multinomial fit", {
   skip_if_not_installed("nnet")
 

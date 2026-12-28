@@ -1959,6 +1959,107 @@ test_that("ps_calibrate() names the class of a fit it has no reading for", {
   )
 })
 
+# Calibration counts every unit once, so the scores of a fit made under case
+# weights are refused rather than calibrated as though the weights were not
+# there. Weights of 1 are no weights at all and pass, including on the rows a
+# fit keeps once its `na.action` has dropped the rest.
+test_that("ps_calibrate() refuses a binomial fit made with case weights", {
+  dat <- calib_model_data
+  dat$cw <- rep(c(1L, 2L), length.out = nrow(dat))
+  weighted <- glm(z ~ x1 + x2, data = dat, family = binomial(), weights = cw)
+
+  expect_error(
+    ps_calibrate(weighted, smooth = FALSE),
+    class = "propensity_model_weights_error"
+  )
+  expect_error(
+    ps_calibrate(weighted, dat$z, method = "isoreg"),
+    class = "propensity_model_weights_error"
+  )
+  expect_propensity_error(ps_calibrate(weighted, smooth = FALSE))
+
+  excluded <- glm(
+    z ~ x1 + x2,
+    data = dat,
+    family = binomial(),
+    weights = cw,
+    na.action = na.exclude
+  )
+  expect_error(
+    ps_calibrate(excluded, smooth = FALSE),
+    class = "propensity_model_weights_error"
+  )
+})
+
+test_that("ps_calibrate() reads a binomial fit made with unit case weights", {
+  dat <- calib_model_data
+  dat$one <- rep(1L, nrow(dat))
+  unit <- glm(z ~ x1 + x2, data = dat, family = binomial(), weights = one)
+
+  expect_same_calibration(
+    ps_calibrate(unit, smooth = FALSE),
+    ps_calibrate(calib_binary_fit(), smooth = FALSE)
+  )
+
+  # The fit drops the row whose weight is missing, and the rows it keeps carry
+  # weights of 1.
+  dat$one[[1]] <- NA
+  dropped <- glm(z ~ x1 + x2, data = dat, family = binomial(), weights = one)
+  expect_same_calibration(
+    ps_calibrate(dropped, smooth = FALSE),
+    ps_calibrate(unname(fitted(dropped)), dat$z[-1], smooth = FALSE)
+  )
+})
+
+test_that("ps_calibrate() refuses a two-level multinomial fit made with case weights", {
+  skip_if_not_installed("nnet")
+  dat <- calib_model_data
+  dat$cw <- exp(dat$x1)
+  weighted <- nnet::multinom(
+    a2 ~ x1 + x2,
+    data = dat,
+    weights = cw,
+    trace = FALSE
+  )
+  unit <- nnet::multinom(
+    a2 ~ x1 + x2,
+    data = dat,
+    weights = rep(1, nrow(dat)),
+    trace = FALSE
+  )
+
+  expect_error(
+    ps_calibrate(weighted, smooth = FALSE),
+    class = "propensity_model_weights_error"
+  )
+  expect_same_calibration(
+    ps_calibrate(unit, smooth = FALSE),
+    ps_calibrate(calib_two_level_fit(), smooth = FALSE)
+  )
+})
+
+# With a nonzero `summ`, `nnet::multinom()` sorts the rows and merges duplicate
+# ones before fitting, so its fitted values are no longer one per unit. The fit
+# prints the dimensions of the merged design, which is kept out of the test
+# output.
+test_that("ps_calibrate() refuses a two-level multinomial fit made with a nonzero summ", {
+  skip_if_not_installed("nnet")
+  dat <- calib_model_data
+  utils::capture.output(
+    summarized <- nnet::multinom(
+      a2 ~ I(x1 > 0) + I(x2 > 0),
+      data = dat,
+      summ = 1,
+      trace = FALSE
+    )
+  )
+
+  expect_error(
+    ps_calibrate(summarized, smooth = FALSE),
+    class = "propensity_multinom_summ_error"
+  )
+})
+
 # A missing exposure used to be reported by R against the argument it could not
 # force, which now names the method dispatch reached rather than the function
 # the caller wrote.
