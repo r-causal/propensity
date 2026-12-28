@@ -440,8 +440,9 @@ format_psw_censoring_line <- function(x) {
 #' for a unit that remained uncensored through it. A unit censored in an
 #' earlier interval is not at risk in interval k, and its indicator for
 #' interval k does not change the risk sets: it can be `NA`, or 1 when the
-#' indicators carry the censoring forward, and a 0 is refused. Covariates that change over time are stored as
-#' one column per interval, such as `l1`, `l2`, and `l3`.
+#' indicators carry the censoring forward, and a 0 is refused. Covariates that
+#' change over time are stored as one column per interval, such as `l1`, `l2`,
+#' and `l3`.
 #'
 #' # Risk sets
 #'
@@ -517,8 +518,8 @@ format_psw_censoring_line <- function(x) {
 #' censoring factor is recorded on the weights (see [censoring_meta()]), with
 #' `stabilized = FALSE` and `intervals` set to the number of censoring models,
 #' and the weights keep the stabilization, numerator model, exposure records,
-#' and sampling-weight mark of the treatment weights. The censoring factor is not
-#' stabilized. Every unit uncensored through follow-up was at risk in every
+#' and sampling-weight mark of the treatment weights. The censoring factor is
+#' not stabilized. Every unit uncensored through follow-up was at risk in every
 #' interval, so a stabilizer that does not depend on covariates would multiply
 #' all of their weights by the same constant and change no estimate.
 #'
@@ -552,6 +553,9 @@ format_psw_censoring_line <- function(x) {
 #'   See Details.
 #' @param .sampling_weights Optional sampling weights: `NULL`, an unquoted
 #'   column of `.data`, or a numeric vector with one value per row of `.data`.
+#'   An expression that evaluates to `NULL` is refused, so write `NULL` itself
+#'   for no sampling weights, or pass the argument on with `{{ }}` from a
+#'   function of your own.
 #' @param x An object to test.
 #'
 #' @return
@@ -1123,26 +1127,34 @@ wt_models_rows_differ <- function(model, row_data, observed, fitted) {
 
 # The predictions a model's coefficients give for `newdata`, on the scale
 # `wt_models_fitted_values()` reports, or `NULL` when they cannot be computed
-# from it. A fit with an aliased coefficient predicts without that coefficient,
-# which is how its fitted values were computed, and warns only for rows its
-# fit did not cover, which are refused here anyway. A mixed model keeps no contrasts
-# in a list element, and rebuilds its design, random effects included, by its
-# own method.
+# from it, which the callers read as rows that do not match. A fit with an
+# aliased coefficient predicts without that coefficient, which is how its fitted
+# values were computed. It warns when a row of `newdata` is outside the space
+# its design spans, as when the aliased column has changed since the fit, so
+# for such a fit the warning is read as rows that do not match as well. A mixed
+# model keeps no contrasts in a list element, and rebuilds its design, random
+# effects included, by its own method.
 wt_models_rebuilt <- function(model, newdata) {
   contrasts <- if (!isS4(model)) names(model$contrasts)
   newdata <- drop_contrasts_attrs(newdata, contrasts)
-  tryCatch(
-    if (inherits(model, "multinom")) {
-      as.matrix(stats::predict(model, newdata = newdata, type = "probs"))
-    } else if (inherits(model, c("merMod", "gam"))) {
-      as.vector(stats::predict(model, newdata = newdata, type = "link"))
-    } else if (inherits(model, "glm")) {
-      as.vector(stats::predict(model, newdata = newdata, type = "link"))
-    } else {
-      as.vector(stats::predict(model, newdata = newdata))
-    },
-    error = function(e) NULL
-  )
+  if (!isS4(model) && anyNA(stats::coef(model))) {
+    return(tryCatch(
+      wt_models_predict(model, newdata),
+      error = function(e) NULL,
+      warning = function(w) NULL
+    ))
+  }
+  tryCatch(wt_models_predict(model, newdata), error = function(e) NULL)
+}
+
+wt_models_predict <- function(model, newdata) {
+  if (inherits(model, "multinom")) {
+    return(as.matrix(stats::predict(model, newdata = newdata, type = "probs")))
+  }
+  if (inherits(model, c("glm", "merMod"))) {
+    return(as.vector(stats::predict(model, newdata = newdata, type = "link")))
+  }
+  as.vector(stats::predict(model, newdata = newdata))
 }
 
 # A model's fitted values, one for each row it was fit to, on the scale of its

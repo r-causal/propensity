@@ -27,7 +27,10 @@ intervals are labeled \code{"1"}, \code{"2"}, and so on.}
 See Details.}
 
 \item{.sampling_weights}{Optional sampling weights: \code{NULL}, an unquoted
-column of \code{.data}, or a numeric vector with one value per row of \code{.data}.}
+column of \code{.data}, or a numeric vector with one value per row of \code{.data}.
+An expression that evaluates to \code{NULL} is refused, so write \code{NULL} itself
+for no sampling weights, or pass the argument on with \code{{{ }}} from a
+function of your own.}
 
 \item{x}{An object to test.}
 }
@@ -74,8 +77,9 @@ two-level factor, as in \code{\link[=wt_cens]{wt_cens()}}) for a unit censored i
 for a unit that remained uncensored through it. A unit censored in an
 earlier interval is not at risk in interval k, and its indicator for
 interval k does not change the risk sets: it can be \code{NA}, or 1 when the
-indicators carry the censoring forward, and a 0 is refused. Covariates that change over time are stored as
-one column per interval, such as \code{l1}, \code{l2}, and \code{l3}.
+indicators carry the censoring forward, and a 0 is refused. Covariates that
+change over time are stored as one column per interval, such as \code{l1}, \code{l2},
+and \code{l3}.
 }
 
 \section{Risk sets}{
@@ -153,8 +157,8 @@ censoring model, and the treatment estimand alone when there is none. The
 censoring factor is recorded on the weights (see \code{\link[=censoring_meta]{censoring_meta()}}), with
 \code{stabilized = FALSE} and \code{intervals} set to the number of censoring models,
 and the weights keep the stabilization, numerator model, exposure records,
-and sampling-weight mark of the treatment weights. The censoring factor is not
-stabilized. Every unit uncensored through follow-up was at risk in every
+and sampling-weight mark of the treatment weights. The censoring factor is
+not stabilized. Every unit uncensored through follow-up was at risk in every
 interval, so a stabilizer that does not depend on covariates would multiply
 all of their weights by the same constant and change no estimate.
 
