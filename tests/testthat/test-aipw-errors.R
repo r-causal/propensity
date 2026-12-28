@@ -388,6 +388,48 @@ test_that("aipw() refuses rows that differ, whatever the covariate's scale", {
   }
 })
 
+test_that("aipw() reads a covariate centered in one fit as the same covariate", {
+  fx <- aipw_error_fixture()
+  centered <- fx$dat
+  centered$x1 <- centered$x1 - mean(centered$x1)
+
+  expect_equal(
+    aipw(fx$ps_mod, lm(y ~ z + x1 + x2, data = centered))$estimates,
+    aipw(fx$ps_mod, fx$out_mod)$estimates,
+    tolerance = 1e-6
+  )
+})
+
+test_that("the .data exposure check refuses in aipw()'s name", {
+  dat <- aipw_sim_data(n = 200)
+  dat$x3 <- NULL
+  ps_dat <- dat
+  ps_dat$z <- dat$z == 1
+  out_dat <- dat
+  out_dat$z <- 1 - dat$z
+  ps_mod <- glm(z ~ x1 + x2, family = binomial(), data = ps_dat)
+  out_mod <- lm(y ~ z + x1 + x2, data = out_dat)
+
+  # The two fits code the exposure in opposite directions, which the
+  # comparison of the fits refuses first. With it out of the way, `.data`,
+  # which codes the exposure as the propensity score model does, is refused
+  # against the outcome model on the same terms.
+  expect_error(
+    aipw(ps_mod, out_mod, .data = ps_dat),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
+  local_mocked_bindings(check_aipw_rows = function(...) invisible(TRUE))
+  cnd <- expect_error(
+    aipw(ps_mod, out_mod, .data = ps_dat),
+    class = "propensity_aipw_rows_mismatch_error"
+  )
+  expect_match(conditionMessage(cnd), "as `wt_mod` and `.data` code it")
+  expect_identical(
+    condition_call_name(aipw(ps_mod, out_mod, .data = ps_dat)),
+    "aipw"
+  )
+})
+
 test_that("aipw() refuses models that read a shared variable as two types", {
   fx <- aipw_error_fixture()
   recoded <- fx$dat

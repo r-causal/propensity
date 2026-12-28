@@ -254,13 +254,16 @@ rows_is_focal_indicator <- function(codes, indicator) {
 # that report the counts, and a fit whose frame cannot be rebuilt to the check
 # that reports that. `wt_frame` is the weight model's frame where the caller
 # already rebuilt it, for a fit that keeps none and would otherwise be
-# evaluated again.
+# evaluated again. `offer_data` says whether supplying `.data` is a remedy the
+# refusal can name, which it is for a caller that reads the rows from `.data`
+# in place of the fits and not for one that compares the fits either way.
 check_model_rows <- function(
   wt_mod,
   outcome_mod,
   error_class,
   exposure_type,
   wt_frame = NULL,
+  offer_data = TRUE,
   call = rlang::caller_env()
 ) {
   exposure_type <- rlang::arg_match0(
@@ -310,6 +313,7 @@ check_model_rows <- function(
         sum(differs),
         is_exposure = TRUE,
         error_class = error_class,
+        offer_data = offer_data,
         route = exposure_type,
         call = call
       )
@@ -325,6 +329,7 @@ check_model_rows <- function(
         pairing$n_differ,
         is_exposure = TRUE,
         error_class = error_class,
+        offer_data = offer_data,
         problem = pairing$problem,
         route = exposure_type,
         call = call
@@ -342,6 +347,7 @@ check_model_rows <- function(
       sum(differs),
       is_exposure = FALSE,
       error_class = error_class,
+      offer_data = offer_data,
       call = call
     )
   }
@@ -359,7 +365,9 @@ check_model_rows <- function(
 # which a count of the rows that differ does not, and is read with `column`
 # in scope. `route` names the recodings that route refuses: a dose on the
 # continuous route, and on the joint route fewer than on the binary one, since
-# it reads a treatment only through its designs.
+# it reads a treatment only through its designs. `offer_data` says whether a
+# refusal made without `.data` can name it as a remedy, as `check_model_rows()`
+# describes.
 abort_model_rows_differ <- function(
   column,
   n,
@@ -369,6 +377,7 @@ abort_model_rows_differ <- function(
   data_supplied = FALSE,
   problem = NULL,
   route = c("binary", "categorical", "continuous", "joint"),
+  offer_data = TRUE,
   call = rlang::caller_env()
 ) {
   route <- rlang::arg_match(route)
@@ -429,9 +438,11 @@ abort_model_rows_differ <- function(
       } else if (data_supplied) {
         "Refit {.arg outcome_mod} on the exposure as {.arg wt_mod} and \\
         {.arg .data} code it."
-      } else {
+      } else if (offer_data) {
         "Fit both models to the same data frame, or supply as {.arg .data} \\
         the data frame the outcome model was fit to."
+      } else {
+        "Fit both models to the same data frame."
       }
     ),
     error_class = error_class,

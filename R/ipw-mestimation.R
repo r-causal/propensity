@@ -952,6 +952,10 @@ check_ipw_categorical_numerator_levels <- function(
 # `integrated` says whether the weights record an integrated numerator, which
 # only changes what a frame-gone propensity model is told to do about it. Every
 # other design here takes `.data` as its remedy; that one does not.
+#
+# `fit_rows_checked` says the caller has already compared the rows the two fits
+# hold, with or without `.data`, so the comparison made here without `.data`
+# would repeat it.
 ipw_extract_ps_design <- function(
   ps_mod,
   outcome_mod,
@@ -967,6 +971,7 @@ ipw_extract_ps_design <- function(
   fn = "ipw",
   outcome_rows = c("refuse", "stack", "ignore"),
   linearization_hint = FALSE,
+  fit_rows_checked = FALSE,
   call = rlang::caller_env()
 ) {
   outcome_rows <- rlang::arg_match(outcome_rows)
@@ -1039,14 +1044,16 @@ ipw_extract_ps_design <- function(
     # row by row, so they have to hold the same units in the same order. A fit
     # that keeps no frame of its own has had it rebuilt just above, and that
     # one is read rather than rebuilt again.
-    check_model_rows(
-      ps_mod,
-      outcome_mod,
-      error_class = "propensity_ipw_rows_mismatch_error",
-      exposure_type = exposure_type,
-      wt_frame = ps_extract$frame,
-      call = call
-    )
+    if (!fit_rows_checked) {
+      check_model_rows(
+        ps_mod,
+        outcome_mod,
+        error_class = "propensity_ipw_rows_mismatch_error",
+        exposure_type = exposure_type,
+        wt_frame = ps_extract$frame,
+        call = call
+      )
+    }
 
     # Fits to different numbers of rows cannot be paired without a frame that
     # says which rows each kept. A route that would read the propensity score
@@ -1299,8 +1306,15 @@ ipw_spec_rows_check <- function(spec, extracted) {
 # terms: an outcome model fit to fewer rows than the propensity score model, on
 # a route that refuses one, a `.data` whose rows are not the outcome model's,
 # and an exposure `.data` holds in a coding the outcome model was not fit to.
-# `rows_check` is `NULL` when no `.data` was supplied.
-ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
+# `rows_check` is `NULL` when no `.data` was supplied. The two error classes
+# are the caller's: one for an exposure whose coding differs from the outcome
+# model's, and one for a `.data` whose rows are not the outcome model's.
+ipw_run_rows_check <- function(
+  rows_check,
+  rows_error_class = "propensity_ipw_rows_mismatch_error",
+  data_error_class = "propensity_ipw_data_mismatch_error",
+  call = rlang::caller_env()
+) {
   if (is.null(rows_check)) {
     return(invisible(TRUE))
   }
@@ -1333,7 +1347,7 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
     rows_check$exposure,
     rows_check$fitted_exposure,
     rows_check$exposure_name,
-    error_class = "propensity_ipw_rows_mismatch_error",
+    error_class = rows_error_class,
     exposure_type = rows_check$exposure_type,
     paired_only = TRUE,
     call = call
@@ -1343,7 +1357,7 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
     rows_check$outcome_mod,
     rows_check$data,
     rows_check$outcome,
-    error_class = "propensity_ipw_data_mismatch_error",
+    error_class = data_error_class,
     call = call
   )
 
@@ -1351,7 +1365,7 @@ ipw_run_rows_check <- function(rows_check, call = rlang::caller_env()) {
     rows_check$exposure,
     rows_check$fitted_exposure,
     rows_check$exposure_name,
-    error_class = "propensity_ipw_rows_mismatch_error",
+    error_class = rows_error_class,
     exposure_type = rows_check$exposure_type,
     call = call
   )

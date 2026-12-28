@@ -17,6 +17,10 @@
     outcome models `ipw()` accepts for a binary exposure.
   * Its standard errors come from the stacked estimating equations of both
     models, solved by M-estimation with deli.
+  * It refuses models fit to different rows, or to the same rows in another
+    order, and reads the rows of the two fits as `ipw()` does. A data frame
+    read back from a text file holds the same rows as the original, derived
+    columns such as `poly()`, `splines::ns()`, and `log()` terms included.
   * A log risk ratio or log odds ratio that an augmented risk outside (0, 1)
     leaves undefined is reported as missing, with a warning of class
     `propensity_aipw_contrast_warning`, and the other effects are reported as

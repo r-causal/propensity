@@ -263,7 +263,9 @@ as different samples or the same rows in a different order, error with class
 \code{propensity_aipw_rows_mismatch_error}. The usual cause is a missing outcome:
 the outcome model drops that row, and the propensity score model keeps it.
 Models that read a variable they share as two types, such as a number in one
-and a factor in the other, error with the same class. A propensity score
+and a factor in the other, error with the same class. A covariate recoded in
+one fit in a way that keeps its rows apart, such as one centered or
+relabeled, is read as the same covariate, as in \code{\link[=ipw]{ipw()}}. A propensity score
 model fit with an offset errors with class \code{propensity_ipw_offset_error}. An
 outcome model whose data can no longer be reached errors with class
 \code{propensity_ipw_data_error}. A \code{.data} whose rows are not the ones the models
