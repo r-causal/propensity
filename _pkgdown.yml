@@ -20,6 +20,11 @@ reference:
     and continuous exposures.
   contents:
   - wt_ate
+- title: Censoring
+  desc: Weights for a censored outcome, from a treatment model and one
+    censoring model for each follow-up interval.
+  contents:
+  - wt_models
 - title: Weight objects
   desc: Construct propensity score weights and read what they record.
   contents:

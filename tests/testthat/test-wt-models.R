@@ -748,7 +748,11 @@ test_that("mixed models are read through their fitted probabilities", {
 
 test_that("wt_models() prints its models, risk sets, and counts", {
   d <- wm_data
+  # A unit the treatment model drops is at risk in no interval, so its later
+  # indicators are missing too, which keeps the later models off it.
   d$x[2] <- NA
+  d$c2[2] <- NA
+  d$c3[2] <- NA
   ps <- glm(a ~ x + z, data = d, family = binomial(), weights = s)
   cms <- list(
     baseline = glm(c1 ~ x + a, data = d, family = binomial(), weights = s),
