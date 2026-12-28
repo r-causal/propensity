@@ -72,8 +72,7 @@ wm_cens <- function(weights = NULL) {
 # predictions for every row of the data: the running product of the reciprocal
 # of the probability of remaining uncensored, over the intervals the unit
 # entered, and 0 once the unit is censored.
-wm_reference_factor <- function(models, indicators) {
-  d <- wm_data
+wm_reference_factor <- function(models, indicators, d = wm_data) {
   p <- vapply(
     models,
     function(m) stats::predict(m, newdata = d, type = "response"),
@@ -84,6 +83,9 @@ wm_reference_factor <- function(models, indicators) {
     function(i) {
       w <- 1
       for (k in seq_along(models)) {
+        if (is.na(indicators[[k]][[i]])) {
+          return(NA_real_)
+        }
         w <- w / (1 - p[i, k])
         if (indicators[[k]][[i]] == 1) {
           return(0)
@@ -223,6 +225,38 @@ test_that("rows the treatment model dropped are outside every risk set", {
   expect_false(anyNA(vec_data(w)[-c(2, 7)]))
 })
 
+test_that("fits under na.exclude give the weights of fits under na.omit", {
+  d <- wm_data
+  d$x[c(2, 7)] <- NA
+  ps_omit <- glm(a ~ x + z, data = d, family = binomial())
+  cm_omit <- glm(c1 ~ x + a, data = d, family = binomial())
+  ps_exclude <- glm(
+    a ~ x + z,
+    data = d,
+    family = binomial(),
+    na.action = na.exclude
+  )
+  cm_exclude <- glm(
+    c1 ~ x + a,
+    data = d,
+    family = binomial(),
+    na.action = na.exclude
+  )
+
+  excluded <- wt_models(ps_exclude, cm_exclude, .data = d)
+  omitted <- wt_models(ps_omit, cm_omit, .data = d)
+  expect_identical(excluded$at_risk, omitted$at_risk)
+
+  w <- wt_ate(excluded)
+  expect_equal(w, wt_ate(omitted))
+  expect_equal(vec_data(w), vec_data(wt_ate(ps_exclude) * wt_cens(cm_exclude)))
+  expect_true(all(is.na(w[c(2, 7)])))
+  expect_equal(
+    vec_data(wt_ate(wt_models(ps_exclude, cm_omit, .data = d))),
+    vec_data(w)
+  )
+})
+
 test_that("sampling weights are read from a column or a vector", {
   d <- wm_data
   ps <- wm_ps("s")
@@ -336,6 +370,95 @@ test_that("wt_models() refuses a censoring model fit to every unit", {
   )
 })
 
+test_that("a refused row count names the rows a censoring model has too many or too few of", {
+  d <- wm_data
+  # A unit the treatment model dropped, still in a later model that does not
+  # read the covariate it is missing.
+  dropped <- d
+  dropped$x[2] <- NA
+  dropped$c3[2] <- NA
+  ps <- glm(a ~ x + z, data = dropped, family = binomial())
+  cms <- list(
+    glm(c1 ~ x + a, data = dropped, family = binomial()),
+    glm(c2 ~ l2 + a, data = dropped, family = binomial())
+  )
+  expect_propensity_error(wt_models(ps, cms, .data = dropped))
+
+  # A covariate missing for a unit at risk, which the censoring model drops.
+  missing_covariate <- d
+  at_risk <- which(d$c1 == 0)[1:2]
+  missing_covariate$l2[at_risk] <- NA
+  cms <- wm_cens()
+  cms[[2]] <- glm(c2 ~ l2 + a, data = missing_covariate, family = binomial())
+  expect_propensity_error(wt_models(wm_ps(), cms, .data = missing_covariate))
+  expect_error(
+    wt_models(wm_ps(), cms, .data = missing_covariate),
+    class = "propensity_wt_models_rows_error"
+  )
+})
+
+test_that("a censoring model with an aliased coefficient is accepted", {
+  d <- wm_data
+  d$x2 <- 2 * d$x
+  ps <- glm(a ~ x + z, data = d, family = binomial())
+  aliased <- glm(c2 ~ x + x2 + a, data = d, family = binomial())
+  expect_true(anyNA(coef(aliased)))
+
+  # A covariate constant over the risk set is aliased with the intercept.
+  d$entry <- ifelse(d$c1 == 0, 1, d$z)
+  constant <- glm(c2 ~ l2 + entry, data = d, family = binomial())
+  expect_true(anyNA(coef(constant)))
+
+  cm1 <- glm(c1 ~ x + a, data = d, family = binomial())
+  mods <- wt_models(ps, list(cm1, aliased), .data = d)
+  expect_no_error(wt_models(ps, list(cm1, constant), .data = d))
+
+  p2 <- rep(0, nrow(d))
+  p2[d$c1 == 0] <- fitted(aliased)
+  factor <- ifelse(
+    d$c1 == 1 | d$c2 %in% 1,
+    0,
+    1 / ((1 - fitted(cm1)) * (1 - p2))
+  )
+  expect_equal(vec_data(wt_ate(mods)), unname(vec_data(wt_ate(ps)) * factor))
+})
+
+test_that("wt_models() refuses a treatment model fit to its rows in another order", {
+  d <- wm_data
+  withr::local_seed(11)
+  shuffled <- d[sample(nrow(d)), ]
+
+  binary <- glm(a ~ x + z, data = shuffled, family = binomial())
+  expect_propensity_error(wt_models(binary, .data = d))
+  expect_error(
+    wt_models(binary, .data = d),
+    class = "propensity_wt_models_rows_error"
+  )
+
+  continuous <- lm(dose ~ x, data = shuffled)
+  expect_error(
+    wt_models(continuous, wm_cens(), .data = d),
+    class = "propensity_wt_models_rows_error"
+  )
+
+  skip_if_not_installed("nnet")
+  categorical <- nnet::multinom(a3 ~ x, data = shuffled, trace = FALSE)
+  expect_error(
+    wt_models(categorical, .data = d),
+    class = "propensity_wt_models_error"
+  )
+})
+
+test_that("wt_models() refuses a binomial treatment model of counts", {
+  d <- wm_data
+  counts <- glm(cbind(a, 1 - a) ~ x, data = d, family = binomial())
+  expect_propensity_error(wt_models(counts, .data = d))
+  expect_error(
+    wt_models(counts, .data = d),
+    class = "propensity_wt_models_model_error"
+  )
+})
+
 test_that("wt_models() refuses a censoring model fit to its risk set in another order", {
   d <- wm_data
   withr::local_seed(3)
@@ -353,7 +476,7 @@ test_that("wt_models() refuses a censoring model fit to its risk set in another 
 
 test_that("wt_models() refuses indicators that are not monotone", {
   d <- wm_data
-  # A unit censored in the first interval that has a value in the second.
+  # Two units censored in the first interval that are uncensored in the second.
   returned <- which(d$c1 == 1)[1:2]
   d$c2[returned] <- 0
   cm2 <- glm(c2 ~ l2 + a, data = d[d$c1 == 0, ], family = binomial())
@@ -369,6 +492,31 @@ test_that("wt_models() refuses indicators that are not monotone", {
     wt_models(wm_ps(), cms, .data = d),
     class = "propensity_wt_models_error"
   )
+})
+
+test_that("indicators that carry a censoring forward are accepted", {
+  d <- wm_data
+  carried <- d
+  carried$c2[carried$c1 == 1] <- 1
+  carried$c3[carried$c1 == 1 | carried$c2 == 1] <- 1
+  cms <- list(
+    glm(c1 ~ x + a, data = carried, family = binomial()),
+    glm(c2 ~ l2 + a, data = carried, family = binomial(), subset = c1 == 0),
+    glm(
+      c3 ~ l3 + z,
+      data = carried,
+      family = binomial(),
+      subset = c1 == 0 & c2 == 0
+    )
+  )
+  ps <- glm(a ~ x + z, data = carried, family = binomial())
+
+  mods <- wt_models(ps, cms, .data = carried)
+  reference <- wt_models(wm_ps(), wm_cens(), .data = d)
+
+  expect_identical(mods$censored_in, reference$censored_in)
+  expect_identical(mods$at_risk, reference$at_risk)
+  expect_equal(vec_data(wt_ate(mods)), vec_data(wt_ate(reference)))
 })
 
 test_that("wt_models() refuses an indicator missing for a unit at risk", {
@@ -449,6 +597,78 @@ test_that("wt_models() refuses models not fit with the sampling weights", {
   )
 })
 
+test_that("an unweighted fit is accepted when the sampling weights are constant", {
+  d <- wm_data
+  mods <- wt_models(
+    wm_ps(),
+    wm_cens(),
+    .data = d,
+    .sampling_weights = rep(2, nrow(d))
+  )
+  expect_identical(mods$sampling_weights, rep(2, nrow(d)))
+  expect_equal(
+    vec_data(wt_ate(mods)),
+    2 * vec_data(wt_ate(wt_models(wm_ps(), wm_cens(), .data = d)))
+  )
+})
+
+test_that("a robust treatment model must read the sampling weights as case weights", {
+  skip_if_not_installed("MASS")
+  d <- wm_data
+  inverse_variance <- MASS::rlm(dose ~ x, data = d, weights = s)
+  expect_propensity_error(
+    wt_models(inverse_variance, .data = d, .sampling_weights = s)
+  )
+  expect_error(
+    wt_models(inverse_variance, .data = d, .sampling_weights = s),
+    class = "propensity_wt_models_error"
+  )
+})
+
+test_that("sampling weights of zero over a later risk set are reported as such", {
+  d <- wm_data
+  reference <- wt_models(wm_ps(), wm_cens(), .data = d)
+  d$s_late <- d$s
+  d$s_late[reference$at_risk[, 3]] <- 0
+  ps <- glm(a ~ x + z, data = d, family = binomial(), weights = s_late)
+  cms <- list(
+    glm(c1 ~ x + a, data = d, family = binomial(), weights = s_late),
+    glm(c2 ~ l2 + a, data = d, family = binomial(), weights = s_late),
+    glm(c3 ~ l3 + z, data = d, family = binomial())
+  )
+  expect_propensity_error(
+    wt_models(ps, cms, .data = d, .sampling_weights = s_late)
+  )
+  expect_error(
+    wt_models(ps, cms, .data = d, .sampling_weights = s_late),
+    class = "propensity_sampling_weights_error"
+  )
+})
+
+test_that("sampling weights are checked over the treatment model's rows only", {
+  d <- wm_data
+  d$x[c(2, 7)] <- NA
+  d$c2[c(2, 7)] <- NA
+  d$c3[c(2, 7)] <- NA
+  d$s_gap <- d$s
+  d$s_gap[c(2, 7)] <- c(NA, -1)
+  ps <- glm(a ~ x + z, data = d, family = binomial(), weights = s_gap)
+  cms <- list(
+    glm(c1 ~ x + a, data = d, family = binomial(), weights = s_gap),
+    glm(c2 ~ l2 + a, data = d, family = binomial(), weights = s_gap),
+    glm(c3 ~ l3 + z, data = d, family = binomial(), weights = s_gap)
+  )
+  mods <- wt_models(ps, cms, .data = d, .sampling_weights = s_gap)
+  w <- wt_ate(mods)
+
+  rows <- -c(2, 7)
+  reference <- wm_reference_factor(cms, list(d$c1, d$c2, d$c3), d = d)
+  treatment <- wt_ate(ps, .sampling_weights = d$s[rows])
+  expect_equal(vec_data(w)[rows], (vec_data(treatment) * reference[rows]))
+  expect_true(all(is.na(w[c(2, 7)])))
+  expect_true(is_sampling_weighted(w))
+})
+
 test_that("wt_models() refuses invalid sampling weights", {
   d <- wm_data
   ps <- wm_ps()
@@ -479,6 +699,11 @@ test_that("wt_models() refuses invalid sampling weights", {
   expect_propensity_error(
     wt_models(ps, .data = d, .sampling_weights = as.character(d$s))
   )
+  expect_propensity_error(wt_models(ps, .data = d, .sampling_weights = nope))
+
+  several <- d$s
+  several[c(3, 9, 12, 20, 31, 44, 50)] <- -1
+  expect_propensity_error(wt_models(ps, .data = d, .sampling_weights = several))
 
   expect_error(
     wt_models(ps, .data = d, .sampling_weights = negative),
@@ -694,6 +919,28 @@ test_that("arguments are passed to the treatment weight function", {
   )
 })
 
+test_that("the deprecated level arguments are attributed to the caller", {
+  d <- wm_data
+  mods <- wt_models(wm_ps(), wm_cens(), .data = d)
+
+  messages <- deprecation_warnings_from_user(
+    quote(wt_att(mods, .treated = 1)),
+    data = list(mods = mods)
+  )
+  expect_length(messages, 1)
+  expect_false(deprecation_misattributed(messages))
+
+  expect_equal(
+    withCallingHandlers(
+      wt_atu(mods, .untreated = 0),
+      lifecycle_warning_deprecated = function(cnd) {
+        invokeRestart("muffleWarning")
+      }
+    ),
+    wt_atu(mods, .reference_level = 0)
+  )
+})
+
 test_that("the weight methods refuse .exposure and .sampling_weights", {
   d <- wm_data
   mods <- wt_models(wm_ps(), wm_cens(), .data = d)
@@ -741,6 +988,14 @@ test_that("mixed models are read through their fitted probabilities", {
   expect_equal(
     vec_data(att),
     unname(ifelse(a == 1, 1, e / (1 - e)) * factor)
+  )
+
+  # Naming the other level as focal reads the complement of the fitted
+  # probabilities.
+  att_untreated <- wt_att(mods, .focal_level = 0)
+  expect_equal(
+    vec_data(att_untreated),
+    unname(ifelse(a == 0, 1, (1 - e) / e) * factor)
   )
 })
 
