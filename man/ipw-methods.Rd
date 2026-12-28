@@ -223,22 +223,28 @@ gains a \code{group} column naming the subgroup each row belongs to. See
 
 \item{.cluster}{The cluster each observation belongs to, for cluster-robust
 standard errors, or \code{NULL} (the default) to treat the observations as
-independent. Supply either a column, unquoted or as a string, or a vector
-with one value per observation. A column is looked up where \code{.by} looks up
-its modifier: in \code{.data} when you supply one and in the outcome model's
-own model frame otherwise, so a cluster variable neither model reads needs
-\code{.data} or the vector form. A vector may have one value per observation the
-models were fit to, or one per row of the data the outcome model was given,
-in which case the rows the model dropped for missing values are dropped
-from it too. Under \code{se_method = "linearization"} with \code{.data} supplied,
-where the propensity score model kept rows the outcome model dropped, the
+independent. Supply either a column, unquoted, as a string, or as a
+string held in a variable, or a vector with one value per observation. A
+column is looked up where \code{.by} looks up its modifier: in \code{.data} when you
+supply one and in the outcome model's own model frame otherwise, so a
+cluster variable neither model reads needs \code{.data} or the vector form. A
+vector may have one value per observation the models were fit to, one per
+row of the data the outcome model was given, in which case the rows the
+model dropped for missing values are dropped from it too, or one per row
+of \code{.data}, in which case the rows the models did not read are dropped
+from it. Under \code{se_method = "linearization"} with \code{.data} supplied, where
+the propensity score model kept rows the outcome model dropped, the
 observations are every row the propensity score model was fit to, so a
-vector must match that model's rows rather than the outcome model's. The
+vector must match that model's rows, the rows it was given, or the rows of
+\code{.data}, rather than the outcome model's. The
 cluster must have no missing values on the observations the models were
 fit to and must name at least two clusters. Every standard error method
-supports it, and every one applies the CR1 small-sample correction and
-refers its intervals and p-values to the t distribution with one fewer
-degree of freedom than there are clusters; see \strong{Clustered data}.}
+supports it and applies the CR1 small-sample correction. The marginal
+reading refers its intervals and p-values to the t distribution with one
+fewer degree of freedom than there are clusters, while the conditional
+reading, which causalgenerics builds from the outcome model's
+coefficients, as with \code{effects = "conditional"} or a dose basis, refers
+them to the standard normal; see \strong{Clustered data}.}
 
 \item{estimand}{A character string specifying the causal estimand: one of
 \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. The available
@@ -361,6 +367,19 @@ three of them take propensity-specific values:
 estimating equations, including the propensity score, outcome, and
 estimand parameters. It is \code{NULL} under \code{"linearization"} and
 \code{"robust"}, neither of which solves a system.}
+}
+
+A result estimated with \code{.cluster} carries one further component and one
+further class:
+\describe{
+\item{\code{n_clusters}}{The number of clusters the standard errors were summed
+over, as an integer. Absent from a result estimated without \code{.cluster}.}
+\item{class \code{ipw_clustered}}{Placed ahead of \code{ipw}, so that
+\code{\link[stats:df.residual]{stats::df.residual()}} reports the number of clusters less one,
+\code{\link[stats:confint]{stats::confint()}}, \code{as.data.frame()}, and \code{\link[=tidy.ipw]{tidy()}} build
+an interval at another level on the same t distribution, and \code{print()}
+names the clusters; see
+\code{\link[=df.residual.ipw_clustered]{df.residual()}}.}
 }
 
 The result answers the standard model accessors, which causalgenerics

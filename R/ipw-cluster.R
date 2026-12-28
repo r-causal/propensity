@@ -34,13 +34,16 @@ ipw_cluster_absent <- function(.cluster) {
 # which of the two it is, which only changes what a missing column is reported
 # as missing from.
 #
-# A vector the caller computed is read either at that length or at the length
-# of the frame the outcome model was given, in which case the rows the model
-# dropped for missing values are dropped from the vector too. Those are the rows
-# the model frame records under its `na.action` attribute, for `na.omit` and
-# `na.exclude` alike, and they are the rows every other per-unit quantity here
-# is restricted by: `.data` is restricted to the rows complete over the columns
-# the models read, and only when that leaves exactly the outcome model's rows.
+# A vector the caller computed is read at that length, at the length of the
+# frame `model` was given, or at the length of the `.data` the caller supplied.
+# At the length of the frame `model` was given, the rows the model dropped for
+# missing values are dropped from the vector too. Those are the rows the model
+# frame records under its `na.action` attribute, for `na.omit` and `na.exclude`
+# alike. At the length of `.data`, the rows `.data` was restricted to are kept,
+# which `data` records; see `ipw_data_rows()`. Those are the rows every other
+# per-unit quantity here is restricted by. `model` is the outcome model, or the
+# propensity score model where the units are every row that model was fit to,
+# and `model_name` names it for the refusal.
 #
 # The result holds an integer code per unit, in the order the units are stacked
 # in, and the number of distinct clusters. A missing value is refused after the
@@ -49,8 +52,9 @@ ipw_cluster_absent <- function(.cluster) {
 ipw_resolve_cluster <- function(
   .cluster,
   data,
-  outcome_mod,
+  model,
   from_data = TRUE,
+  model_name = "the outcome model",
   call = rlang::caller_env()
 ) {
   if (ipw_cluster_absent(.cluster)) {
@@ -60,7 +64,14 @@ ipw_resolve_cluster <- function(
   n <- nrow(data)
   values <- ipw_cluster_values(.cluster, data, from_data, call = call)
   check_ipw_cluster_type(values, call = call)
-  values <- ipw_align_cluster(values, n, outcome_mod, call = call)
+  values <- ipw_align_cluster(
+    values,
+    n,
+    model,
+    data_rows = ipw_data_rows(data),
+    model_name = model_name,
+    call = call
+  )
   check_ipw_cluster_missing(values, call = call)
 
   id <- match(values, unique(values))
@@ -91,9 +102,12 @@ ipw_resolve_cluster <- function(
 # The values a `.cluster` request evaluates to. A bare name is a column of
 # `data` when `data` has one by that name, and is otherwise looked up where the
 # call was written, so a vector held in a variable reads the same as one written
-# out. A single string names a column. Anything else is evaluated with the
-# columns of `data` in scope, which reads both an expression of the columns,
-# such as `interaction(site, ward)`, and a vector written out in full.
+# out. Anything else is evaluated with the columns of `data` in scope, which
+# reads both an expression of the columns, such as `interaction(site, ward)`,
+# and a vector written out in full. Whichever way it was reached, a single
+# string names a column, so a column name written out, held in a variable, or
+# forwarded by a function that wraps `ipw()` all reach the same column, as they
+# do for `.by`.
 ipw_cluster_values <- function(
   .cluster,
   data,
@@ -111,10 +125,10 @@ ipw_cluster_values <- function(
       abort_ipw_cluster_column(name, from_data, call = call)
     }
 
-    return(rlang::eval_tidy(.cluster))
+    values <- rlang::eval_tidy(.cluster)
+  } else {
+    values <- rlang::eval_tidy(.cluster, data = data)
   }
-
-  values <- rlang::eval_tidy(.cluster, data = data)
 
   if (is.character(values) && length(values) == 1L && nrow(data) > 1L) {
     if (!values %in% names(data)) {
@@ -171,33 +185,89 @@ check_ipw_cluster_type <- function(values, call = rlang::caller_env()) {
 ipw_align_cluster <- function(
   values,
   n,
-  outcome_mod,
+  model,
+  data_rows = NULL,
+  model_name = "the outcome model",
   call = rlang::caller_env()
 ) {
-  if (identical(length(values), n)) {
+  len <- length(values)
+  if (identical(len, n)) {
     return(values)
   }
 
-  omitted <- as.integer(stats::na.action(stats::model.frame(outcome_mod)))
+  # The two longer readings, each the length it is read at and the rows it
+  # keeps. A reading that would keep every row is no reading at all, since the
+  # vector would then be one value per unit and was taken above.
+  omitted <- as.integer(stats::na.action(stats::model.frame(model)))
   n_given <- n + length(omitted)
+  by_model <- if (length(omitted) > 0L) {
+    seq_len(n_given)[-omitted]
+  }
+  n_data <- data_rows$n
+  by_data <- if (!is.null(data_rows) && !identical(n_data, n)) {
+    data_rows$kept
+  }
 
-  if (length(omitted) > 0L && identical(length(values), n_given)) {
-    return(values[-omitted])
+  fits_model <- !is.null(by_model) && identical(len, n_given)
+  fits_data <- !is.null(by_data) && identical(len, n_data)
+
+  # Both readings take a vector of this length, and they keep different rows
+  # of it, so there is no saying which rows the caller's values describe.
+  if (fits_model && fits_data && !identical(by_model, by_data)) {
+    abort(
+      c(
+        "{.arg .cluster} must have one value per unit the models were fit to.",
+        x = "{.arg .cluster} has length {len}, which is both the number of \\
+        rows {model_name} was given and the number of rows of {.arg .data}, \\
+        and the two keep different rows.",
+        i = "Supply one value per unit, {n} in all, or name a column of \\
+        {.arg .data}."
+      ),
+      error_class = "propensity_ipw_cluster_length_error",
+      call = call
+    )
+  }
+
+  if (fits_model) {
+    return(values[by_model])
+  }
+  if (fits_data) {
+    return(values[by_data])
   }
 
   abort(
     c(
       "{.arg .cluster} must have one value per unit the models were fit to.",
-      x = "{.arg .cluster} has length {length(values)}.",
+      x = "{.arg .cluster} has length {len}.",
       i = "The models were fit to {n} unit{?s}.",
-      i = if (length(omitted) > 0L) {
-        "A vector as long as the {n_given} rows the outcome model was given \\
-        is also accepted, the rows it dropped being dropped from it too."
+      i = if (!is.null(by_model)) {
+        "A vector as long as the {n_given} rows {model_name} was given is \\
+        also accepted, the rows it dropped being dropped from it too."
+      },
+      i = if (!is.null(by_data) && !identical(n_data, n_given)) {
+        "A vector as long as the {n_data} rows of {.arg .data} is also \\
+        accepted, the rows the models did not read being dropped from it too."
       }
     ),
     error_class = "propensity_ipw_cluster_length_error",
     call = call
   )
+}
+
+# The rows of the frame the caller supplied as `.data` that a frame restricted
+# from it holds, recorded on the restricted frame so that a cluster vector as
+# long as `.data` can be restricted to the same rows: `n` is the number of rows
+# `.data` had and `kept` the indices of the rows kept, in order. A frame that
+# carries no record is one no restriction was made to, whose rows are `.data`'s
+# own or are the outcome model's frame, and `ipw_data_rows()` returns `NULL`
+# for it.
+ipw_mark_data_rows <- function(data, n, kept) {
+  attr(data, "ipw_data_rows") <- list(n = as.integer(n), kept = kept)
+  data
+}
+
+ipw_data_rows <- function(data) {
+  attr(data, "ipw_data_rows", exact = TRUE)
 }
 
 check_ipw_cluster_missing <- function(values, call = rlang::caller_env()) {
@@ -415,6 +485,13 @@ ipw_cluster_restamp <- function(x, level) {
 #' reports the outcome model's coefficients, is built by causalgenerics and
 #' refers its intervals and p-values to the standard normal.
 #'
+#' `print()` writes what it writes for any [ipw()] result and then one line
+#' naming the number of clusters and the correction, and the reference the
+#' printed table is read against: t on \eqn{G - 1} degrees of freedom for the
+#' marginal reading, and the standard normal for the conditional one. A
+#' conditional reading that reports no standard errors, as under
+#' `se_method = "linearization"` or `"robust"`, gains no line.
+#'
 #' @param object,x An `ipw` result estimated with `.cluster`.
 #' @param parm,level Passed to the next method. `level` is the confidence level
 #'   of the interval.
@@ -424,7 +501,7 @@ ipw_cluster_restamp <- function(x, level) {
 #'
 #' @return `df.residual()` returns the number of clusters less one, as an
 #'   integer. `confint()` and `as.data.frame()` return what they return for any
-#'   [ipw()] result.
+#'   [ipw()] result. `print()` returns `x`, invisibly.
 #'
 #' @examples
 #' set.seed(4)
@@ -441,6 +518,7 @@ ipw_cluster_restamp <- function(x, level) {
 #' outcome_mod <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts)
 #' result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
 #'
+#' result
 #' df.residual(result)
 #' confint(result, level = 0.9)
 #'
@@ -476,4 +554,31 @@ as.data.frame.ipw_clustered <- function(
   }
   x <- ipw_cluster_restamp(x, level)
   NextMethod()
+}
+
+#' @rdname df.residual.ipw_clustered
+#' @export
+print.ipw_clustered <- function(x, ...) {
+  NextMethod()
+
+  reference <- if (identical(ipw_stored_effects(x), "marginal")) {
+    paste0("intervals and p-values use t(", x$n_clusters - 1L, ")")
+  } else if (inherits(x$outcome_mod, "ipw_model")) {
+    "conditional p-values use the standard normal"
+  }
+
+  # A conditional reading whose outcome model carries no covariance prints no
+  # standard errors, so there is nothing for the line to describe.
+  if (!is.null(reference)) {
+    cat("\n")
+    cat(paste0(
+      "Clustered standard errors: ",
+      x$n_clusters,
+      " clusters, CR1 correction; ",
+      reference,
+      "\n"
+    ))
+  }
+
+  invisible(x)
 }

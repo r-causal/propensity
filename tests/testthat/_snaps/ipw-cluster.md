@@ -49,3 +49,47 @@
       i A cluster-robust variance sums each cluster's contributions before squaring them, and the contributions of the whole sample sum to zero, so a single cluster leaves no variance to estimate.
       i Omit `.cluster` if the units are independent.
 
+# a cluster vector of the wrong length over the propensity model's rows errors
+
+    Code
+      expr
+    Condition <propensity_ipw_cluster_length_error>
+      Error in `ipw()`:
+      ! `.cluster` must have one value per unit the models were fit to.
+      x `.cluster` has length 319.
+      i The models were fit to 318 units.
+      i A vector as long as the 320 rows the propensity score model was given is also accepted, the rows it dropped being dropped from it too.
+
+# printing a clustered result names the clusters and the reference
+
+    Code
+      print(marginal)
+    Output
+      Inverse Probability Weight Estimator
+      Estimand: ATE 
+      Effects: marginal (population-averaged) 
+      
+      Weight Estimator:
+        Call: glm(formula = z ~ x1, family = binomial(), data = dat) 
+      
+      Outcome Model:
+        Call: glm(formula = y ~ z, family = quasibinomial(), data = dat, weights = wts) 
+      
+      Marginal estimates:
+                     estimate  std.err       z ci.lower ci.upper conf.level   p.value
+      mean 0         0.410418 0.043813  9.3675  0.32180  0.49904       0.95 1.574e-11
+      mean 1         0.680991 0.057177 11.9103  0.56534  0.79664       0.95 1.450e-14
+      rd 1 vs 0      0.270573 0.049358  5.4818  0.17074  0.37041       0.95 2.713e-06
+      log(rr) 1 vs 0 0.506373 0.092721  5.4613  0.31883  0.69392       0.95 2.897e-06
+      log(or) 1 vs 0 1.120568 0.222920  5.0268  0.66967  1.57146       0.95 1.151e-05
+                        
+      mean 0         ***
+      mean 1         ***
+      rd 1 vs 0      ***
+      log(rr) 1 vs 0 ***
+      log(or) 1 vs 0 ***
+      ---
+      Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+      
+      Clustered standard errors: 40 clusters, CR1 correction; intervals and p-values use t(39)
+

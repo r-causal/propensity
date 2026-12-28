@@ -1338,7 +1338,11 @@ ipw_ps_rows <- function(
     )
   }
 
-  ps_data <- data_full[ps_complete, , drop = FALSE]
+  ps_data <- ipw_mark_data_rows(
+    data_full[ps_complete, , drop = FALSE],
+    nrow(data_full),
+    which(ps_complete)
+  )
   X <- NULL
   if (ps_design) {
     X <- ipw_rebuild_design(
@@ -1552,6 +1556,10 @@ ipw_required_columns <- function(
 # incomplete over the columns that model reads, and those columns are among the
 # ones swept here, so the rows dropped by the fit are among the rows dropped
 # here; equal counts make the two sets the same.
+#
+# The restricted frame records which rows of `.data` it holds, so that a
+# cluster vector as long as `.data` can be restricted to the same rows; see
+# `ipw_mark_data_rows()`.
 restrict_ipw_data <- function(.data, columns, n_fitted) {
   if (identical(nrow(.data), n_fitted)) {
     return(.data)
@@ -1564,7 +1572,11 @@ restrict_ipw_data <- function(.data, columns, n_fitted) {
     return(.data)
   }
 
-  .data[complete, , drop = FALSE]
+  ipw_mark_data_rows(
+    .data[complete, , drop = FALSE],
+    nrow(.data),
+    which(complete)
+  )
 }
 
 # Reject a `.data` that is missing values in a column the rebuilds read. Every

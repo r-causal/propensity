@@ -153,22 +153,28 @@
 #'   **Effect modification** for what those rows estimate and what they require.
 #' @param .cluster The cluster each observation belongs to, for cluster-robust
 #'   standard errors, or `NULL` (the default) to treat the observations as
-#'   independent. Supply either a column, unquoted or as a string, or a vector
-#'   with one value per observation. A column is looked up where `.by` looks up
-#'   its modifier: in `.data` when you supply one and in the outcome model's
-#'   own model frame otherwise, so a cluster variable neither model reads needs
-#'   `.data` or the vector form. A vector may have one value per observation the
-#'   models were fit to, or one per row of the data the outcome model was given,
-#'   in which case the rows the model dropped for missing values are dropped
-#'   from it too. Under `se_method = "linearization"` with `.data` supplied,
-#'   where the propensity score model kept rows the outcome model dropped, the
+#'   independent. Supply either a column, unquoted, as a string, or as a
+#'   string held in a variable, or a vector with one value per observation. A
+#'   column is looked up where `.by` looks up its modifier: in `.data` when you
+#'   supply one and in the outcome model's own model frame otherwise, so a
+#'   cluster variable neither model reads needs `.data` or the vector form. A
+#'   vector may have one value per observation the models were fit to, one per
+#'   row of the data the outcome model was given, in which case the rows the
+#'   model dropped for missing values are dropped from it too, or one per row
+#'   of `.data`, in which case the rows the models did not read are dropped
+#'   from it. Under `se_method = "linearization"` with `.data` supplied, where
+#'   the propensity score model kept rows the outcome model dropped, the
 #'   observations are every row the propensity score model was fit to, so a
-#'   vector must match that model's rows rather than the outcome model's. The
+#'   vector must match that model's rows, the rows it was given, or the rows of
+#'   `.data`, rather than the outcome model's. The
 #'   cluster must have no missing values on the observations the models were
 #'   fit to and must name at least two clusters. Every standard error method
-#'   supports it, and every one applies the CR1 small-sample correction and
-#'   refers its intervals and p-values to the t distribution with one fewer
-#'   degree of freedom than there are clusters; see **Clustered data**.
+#'   supports it and applies the CR1 small-sample correction. The marginal
+#'   reading refers its intervals and p-values to the t distribution with one
+#'   fewer degree of freedom than there are clusters, while the conditional
+#'   reading, which causalgenerics builds from the outcome model's
+#'   coefficients, as with `effects = "conditional"` or a dose basis, refers
+#'   them to the standard normal; see **Clustered data**.
 #' @param estimand A character string specifying the causal estimand: one of
 #'   `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. The available
 #'   estimands depend on the exposure type: a binary or categorical exposure
@@ -1735,6 +1741,19 @@
 #'     `"robust"`, neither of which solves a system.}
 #' }
 #'
+#'   A result estimated with `.cluster` carries one further component and one
+#'   further class:
+#' \describe{
+#'   \item{`n_clusters`}{The number of clusters the standard errors were summed
+#'     over, as an integer. Absent from a result estimated without `.cluster`.}
+#'   \item{class `ipw_clustered`}{Placed ahead of `ipw`, so that
+#'     [stats::df.residual()] reports the number of clusters less one,
+#'     [stats::confint()], `as.data.frame()`, and [`tidy()`][tidy.ipw()] build
+#'     an interval at another level on the same t distribution, and `print()`
+#'     names the clusters; see
+#'     [`df.residual()`][df.residual.ipw_clustered()].}
+#' }
+#'
 #'   The result answers the standard model accessors, which causalgenerics
 #'   registers for the shared class: [stats::coef()] and [stats::confint()] for
 #'   the reported effects, [stats::vcov()] for their covariance,
@@ -2057,7 +2076,7 @@ ipw.glm <- function(
   # propensity score equations over rows the outcome model dropped, the
   # influence values describe every row the propensity score model was fit to,
   # and the clusters are read over those rows instead, with a vector aligned to
-  # the frame that model was given.
+  # the frame that model was given or to `.data`.
   cluster <- if (is.null(extracted$ps_rows)) {
     ipw_resolve_cluster(
       .cluster,
@@ -2070,7 +2089,8 @@ ipw.glm <- function(
       .cluster,
       extracted$ps_rows$data,
       wt_mod,
-      from_data = TRUE
+      from_data = TRUE,
+      model_name = "the propensity score model"
     )
   }
 

@@ -4,6 +4,7 @@
 \alias{df.residual.ipw_clustered}
 \alias{confint.ipw_clustered}
 \alias{as.data.frame.ipw_clustered}
+\alias{print.ipw_clustered}
 \title{Methods for a clustered inverse probability weighted result}
 \usage{
 \method{df.residual}{ipw_clustered}(object, ...)
@@ -11,6 +12,8 @@
 \method{confint}{ipw_clustered}(object, parm, level = 0.95, ...)
 
 \method{as.data.frame}{ipw_clustered}(x, row.names = NULL, optional = FALSE, ...)
+
+\method{print}{ipw_clustered}(x, ...)
 }
 \arguments{
 \item{object, x}{An \code{ipw} result estimated with \code{.cluster}.}
@@ -26,7 +29,7 @@ of the interval.}
 \value{
 \code{df.residual()} returns the number of clusters less one, as an
 integer. \code{confint()} and \code{as.data.frame()} return what they return for any
-\code{\link[=ipw]{ipw()}} result.
+\code{\link[=ipw]{ipw()}} result. \code{print()} returns \code{x}, invisibly.
 }
 \description{
 A result of \code{\link[=ipw]{ipw()}} estimated with \code{.cluster} takes the CR1 small-sample
@@ -51,6 +54,13 @@ build an interval at a level other than the one the result was fit at on
 the same t distribution as the stored one. The conditional reading, which
 reports the outcome model's coefficients, is built by causalgenerics and
 refers its intervals and p-values to the standard normal.
+
+\code{print()} writes what it writes for any \code{\link[=ipw]{ipw()}} result and then one line
+naming the number of clusters and the correction, and the reference the
+printed table is read against: t on \eqn{G - 1} degrees of freedom for the
+marginal reading, and the standard normal for the conditional one. A
+conditional reading that reports no standard errors, as under
+\code{se_method = "linearization"} or \code{"robust"}, gains no line.
 }
 \examples{
 set.seed(4)
@@ -67,6 +77,7 @@ wts <- wt_ate(ps_mod)
 outcome_mod <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts)
 result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
 
+result
 df.residual(result)
 confint(result, level = 0.9)
 
