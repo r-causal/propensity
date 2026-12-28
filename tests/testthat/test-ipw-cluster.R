@@ -144,7 +144,15 @@ test_that("clustering moves the standard errors and leaves the estimates", {
       se_method = method
     )
 
-    expect_identical(clustered$estimates$estimate, plain$estimates$estimate)
+    # The M-estimation route solves in balanced coordinates whose derivatives
+    # are sums over the columns it is handed, and summing within clusters first
+    # rounds those sums differently. The root then moves by a unit in the last
+    # place, which no statistical change could be mistaken for.
+    expect_equal(
+      clustered$estimates$estimate,
+      plain$estimates$estimate,
+      tolerance = 1e-12
+    )
     expect_true(all(is.finite(clustered$estimates$std.err)))
     expect_false(isTRUE(all.equal(
       clustered$estimates$std.err,
