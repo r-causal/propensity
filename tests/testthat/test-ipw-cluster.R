@@ -1743,8 +1743,9 @@ test_that("a fixed-effect fit reports G - 1 rather than a negative count", {
 
   result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
 
-  # deli counts its clusters less its 21 parameters, which is negative.
-  expect_lt(stats::df.residual(result$fit), 0)
+  # The stacked fit has more parameters than there are clusters, so the
+  # clusters less the parameters would be negative.
+  expect_gt(length(stats::coef(result$fit)), result$n_clusters)
   expect_identical(stats::df.residual(result), 14L)
 })
 
