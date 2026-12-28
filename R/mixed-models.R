@@ -18,9 +18,9 @@
 # and is refused there.
 #
 # The weights are all that is offered. `ipw()` stacks the estimating equations
-# the propensity score model solves, and the predicted random effects of a
-# mixed model are the root of none it can write, so `ipw.merMod()` refuses the
-# fit and names the routes that do have a variance. The two readers above are
+# the propensity score model solves, and those equations have no equation for
+# the predicted random effects of a mixed model, so `ipw.merMod()` refuses the
+# fit and names the alternatives that do have a variance. The two readers above are
 # reached from elsewhere only by `ps_refit()`, whose model check refuses an lme4
 # fit before it asks for the family; the score modifiers have no method for
 # one, and a numerator model is refused by its class before its family is read.
@@ -414,9 +414,9 @@ ipw.merMod <- function(wt_mod, outcome_mod, ...) {
     c(
       "{.fun ipw} has no standard error for a random-effects propensity \\
       score model.",
-      x = "{.arg wt_mod} is {.cls {class(wt_mod)[[1]]}}, whose predicted \\
-      random effects are not the root of an estimating equation the stacked \\
-      system can write.",
+      x = "{.arg wt_mod} is {.cls {class(wt_mod)[[1]]}}, and the stacked \\
+      estimating equations have no equation for its predicted random \\
+      effects.",
       i = "Fit the propensity score model with {.fun stats::glm}, with a \\
       fixed effect for each cluster or with the cluster means of the \\
       covariates (a Mundlak model), and pass the clusters to \\
