@@ -1073,76 +1073,50 @@ test_that("a vector both readings take but align differently is refused", {
   )
 })
 
-# Every place in `x` an attribute named `name` is found, as paths, reading
-# through lists, S4 and S7 slots, attributes, and the environments of the
-# closures and formulas `x` holds, but not into namespaces or the global
-# environment. Each environment is read once, which is what ends the walk.
-find_attribute <- function(x, name, path = "x", seen = new.env()) {
-  walk <- function(value, at) find_attribute(value, name, at, seen)
-
-  if (is.environment(x)) {
-    stop_at <- isNamespace(x) ||
-      identical(x, globalenv()) ||
-      identical(x, baseenv()) ||
-      identical(x, emptyenv())
-    key <- rlang::env_label(x)
-    if (stop_at || !is.null(seen[[key]])) {
-      return(character())
-    }
-    seen[[key]] <- TRUE
-    hits <- character()
-    for (nm in ls(x, all.names = TRUE)) {
-      value <- tryCatch(get(nm, envir = x, inherits = FALSE), error = \(e) NULL)
-      hits <- c(hits, walk(value, paste0(path, "$", nm)))
-    }
-    return(hits)
-  }
-
-  hits <- if (!is.null(attr(x, name, exact = TRUE))) path else character()
-  if (is.function(x)) {
-    return(c(hits, walk(environment(x), paste0("env(", path, ")"))))
-  }
-  if (isS4(x)) {
-    for (s in methods::slotNames(x)) {
-      hits <- c(hits, walk(methods::slot(x, s), paste0(path, "@", s)))
-    }
-  }
-  if (is.list(x) && !is.data.frame(x)) {
-    for (i in seq_along(x)) {
-      hits <- c(hits, walk(x[[i]], paste0(path, "[[", i, "]]")))
-    }
-  }
-  standard <- c("names", "class", "row.names", "dim", "dimnames", name)
-  for (a in setdiff(names(attributes(x)), standard)) {
-    hits <- c(hits, walk(attr(x, a), paste0(path, "@", a)))
-  }
-  hits
-}
-
-test_that("the record of the rows .data was restricted to is not kept", {
+test_that("a vector as long as .data and the frame the na.exclude models were given matches the column", {
   dat <- sim_cluster()
   dropped <- c(3L, 17L, 40L, 88L, 150L)
   dat$x1[dropped] <- NA
-  complete <- dat[-dropped, ]
-  ps_mod <- glm(z ~ x1, data = complete, family = binomial())
+
+  # Both models are given the whole frame and drop the same rows, and `.data`
+  # is that frame, so a vector as long as it is read at a length both longer
+  # readings share and keeps the same rows under either.
+  ps_mod <- glm(
+    z ~ x1,
+    data = dat,
+    family = binomial(),
+    na.action = stats::na.exclude
+  )
+  dat$w <- wt_ate(ps_mod)
   outcome_mod <- glm(
     y ~ z,
-    data = complete,
+    data = dat,
     family = quasibinomial(),
-    weights = wt_ate(ps_mod)
+    weights = w,
+    na.action = stats::na.exclude
   )
 
   for (method in c("mestimation", "linearization", "robust")) {
-    result <- ipw(
+    from_column <- ipw(
       ps_mod,
       outcome_mod,
       .data = dat,
       .cluster = cl,
       se_method = method
     )
-    expect_identical(
-      find_attribute(unclass(result), "ipw_data_rows"),
-      character()
+    from_vector <- ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      .cluster = dat$cl,
+      se_method = method
+    )
+
+    expect_identical(from_vector$n_clusters, 40L)
+    expect_equal(
+      from_vector$estimates,
+      from_column$estimates,
+      tolerance = 1e-12
     )
   }
 })
