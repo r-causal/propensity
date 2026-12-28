@@ -1288,11 +1288,8 @@ for (modify in c("trim", "trunc", "calib")) {
         kept <- x[!product$censored & present]
 
         suffix <- c(trim = "trimmed", trunc = "truncated", calib = "calibrated")
-        expected_estimand <- if (exposure_first) {
-          paste0("ate; ", suffix[[modify]], ", uncensored")
-        } else {
-          paste0("uncensored, ate; ", suffix[[modify]])
-        }
+        # The treatment part is written first whichever operand it is.
+        expected_estimand <- paste0("ate; ", suffix[[modify]], ", uncensored")
         expect_identical(estimand(w), expected_estimand)
         expect_true(all(x[censored] == 0))
         expect_true(all(kept > 1))
