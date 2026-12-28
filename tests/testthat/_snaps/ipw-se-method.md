@@ -142,8 +142,8 @@
     Condition <propensity_ipw_separation_error>
       Error in `ipw()`:
       ! `wt_mod` must not separate the exposure.
-      x The information of `wt_mod` at its fitted coefficients is singular in double precision, so the correction for having estimated the propensity scores cannot be computed.
-      i This is usually quasi-complete separation: some covariate pattern holds units of one exposure level only, and the fit drives their probabilities so close to 0 or 1 that they carry no information about its coefficients. The fit has no finite maximum likelihood estimate, however its iterations ended.
+      x The information matrix for `wt_mod` is singular in double precision at the fitted coefficients. The correction for estimating the propensity scores cannot be computed.
+      i This is usually quasi-complete separation, which a covariate pattern holding units of one exposure level only can produce: the fit drives their probabilities so close to 0 or 1 that they carry no information about its coefficients. An unpenalized fit then has no finite maximum likelihood estimate, however its iterations ended. A penalty may keep a penalized fit's coefficients finite while its probabilities still reach the boundary in double precision.
       i Check overlap in `wt_mod` rather than the weights. Dropping or combining the covariate that separates, or penalizing the fit, gives a model with finite coefficients.
 
 # linearization reports a singular information without separation as imprecision
@@ -153,9 +153,9 @@
     Condition <propensity_ipw_precision_error>
       Error in `ipw()`:
       ! Can't compute standard errors for this fit in double precision.
-      x The information of `wt_mod` at its fitted coefficients is singular in double precision, although none of its fitted probabilities is within about 1e-8 of 0 or 1, so the correction for having estimated the propensity scores cannot be computed.
-      i A covariate whose values sit far from zero beside their spread is the usual cause, such as a calendar year entered with its square or a covariate multiplied by a large constant. A smoothing parameter fixed far above what the data support does the same.
-      i Center or rescale such a covariate before fitting `wt_mod`, or let the fit choose its smoothing parameters. Centering or rescaling leaves the fitted probabilities and the weights unchanged, and gives an information double precision can invert. `se_method = "mestimation"`, which solves on a balanced scale, reads some such fits as they are.
+      x The information matrix for `wt_mod` is singular in double precision at the fitted coefficients. No fitted probability is within about 1e-8 of 0 or 1. The correction for estimating the propensity scores cannot be computed.
+      i A common cause is a covariate with a large mean relative to its spread, such as calendar year in a model that also includes its square. Other causes include multiplying a covariate by a large constant or fixing a smoothing parameter far above the value the data support.
+      i Centering or rescaling such a covariate before fitting `wt_mod` is a common remedy; for an unpenalized parametric term it leaves the fitted probabilities and the weights unchanged. For a fixed smoothing parameter, let the fit choose its smoothing parameters. `se_method = "mestimation"`, which solves on a balanced scale, reads some such fits as they are.
 
 # linearization refuses a propensity link it has no derivation for
 

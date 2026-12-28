@@ -1,67 +1,83 @@
 # propensity (development version)
 
-* `ipw()` now stacks a binomial `mgcv::gam()` propensity score model of a binary
-  exposure at its penalized logistic score, with the smoothing parameters held
-  at the values the fit chose, for every estimand and standard error method the
-  binary route supports. 0.2.0 refused such a fit
-  (`propensity_ipw_se_method_unavailable_error`). The standard errors do not
-  carry the uncertainty of choosing the smoothing parameters. That share was
-  about one percent of the standard error in the one simulated design where it
-  was measured (800 units, two smooth terms, the ATE); in the others it was not
-  separated from the rest of the refit variation and may be larger with smaller
-  samples or more smooth terms. A fit holding a `paraPen`
-  penalty, or one whose coefficients are not at the root of the penalized score
-  its record describes (from a `min.sp` floor, a fixed `H` penalty, an offset,
-  or a `t2()` smooth in a `gam()` fit), is refused under
-  `se_method = "mestimation"` and `"linearization"`, as it is for a gaussian
-  `mgcv::gam()`. A fit separated so that its fitted probabilities reach 0 or 1
-  is refused under every method as a separated `glm()` is
-  (`propensity_ipw_separation_error`), a quasi-separated fit is refused under
-  linearization as such a `glm()` is (see below), and the additive part of an
-  `mgcv::gamm()` fit is refused under every method
-  (`propensity_method_error`). A fit made with case weights is refused under
-  M-estimation and read at its weighted penalized score under linearization,
-  where the scale of the weights is kept, since the penalty does not scale with
-  them. The check that a fit's coefficients sit at the root of its penalized
-  score reads each element of the score per unit of case weight and against
-  the scale of its design column and of the residuals, so neither the scale of
-  the weights nor the scale of a covariate decides it, and under linearization
-  it allows a probit or cloglog `mgcv::bam()` the wider margin its convergence
-  criterion leaves.
-  `se_method = "robust"` reads the fits the other methods refuse for a
+* `ipw()` now supports a binomial `mgcv::gam()` propensity score model of a
+  binary exposure for every estimand and standard error method the binary route
+  supports, stacking it at its penalized binomial score. Version 0.2.0 rejected
+  these models (`propensity_ipw_se_method_unavailable_error`).
+
+  `ipw()` holds the smoothing parameters fixed at their fitted values, so the
+  standard errors exclude the uncertainty of selecting them. In the one
+  simulation that isolated this contribution (800 units, two smooth terms, the
+  ATE), it was about one percent of the standard error. The other simulations
+  did not separate it from other sources of variation in refitting, and it may
+  be larger with smaller samples or more smooth terms.
+
+  As for a gaussian `mgcv::gam()`, `se_method = "mestimation"` and
+  `"linearization"` reject a fit with a `paraPen` penalty and a fit whose
+  coefficients do not solve the penalized score rebuilt from its record
+  (`propensity_ipw_se_method_unavailable_error`). Possible causes of the second
+  include a `min.sp` floor, a fixed `H` penalty, an offset, or a `t2()` smooth
+  in a `gam()` fit.
+
+  The separation checks are those for a `glm()`. Every method rejects a
+  separated fit whose fitted probabilities reach 0 or 1
+  (`propensity_ipw_separation_error`), and linearization also rejects a
+  quasi-separated fit (see below). Every method rejects the additive part of
+  an `mgcv::gamm()` fit (`propensity_method_error`).
+
+  M-estimation rejects a fit made with case weights
+  (`propensity_ipw_ps_weights_error`). Linearization uses its weighted
+  penalized score and keeps the scale of the case weights, because the penalty
+  does not scale with them.
+
+  To check that the fitted coefficients solve the penalized score, `ipw()`
+  divides each element of the score by the total case weight and by the root
+  mean squares of its design column and of the residuals, so neither the scale
+  of the weights nor the scale of a covariate decides it. Linearization allows
+  a probit or cloglog `mgcv::bam()` the wider tolerance its convergence
+  criterion requires.
+
+  `se_method = "robust"` supports the fits the other methods reject for a
   `paraPen` penalty, a `min.sp` floor, an `H` penalty, a `t2()` smooth, an
-  offset, or an unsupported link, the fits M-estimation refuses for case
-  weights, and weights stabilized on a binomial `mgcv::gam()` numerator.
+  offset, or an unsupported link, and fits made with case weights. It also
+  supports weights stabilized with a binomial `mgcv::gam()` numerator model,
+  which M-estimation rejects (`propensity_ipw_se_method_unavailable_error`), as
+  linearization rejects weights stabilized on any fitted numerator model. Like
+  the other methods, it rejects a separated fit and the additive part of an
+  `mgcv::gamm()` fit.
 
-* `ipw()` with `se_method = "linearization"` now refuses a quasi-separated
-  binary propensity score model, one with a covariate pattern holding units of
-  one exposure level only, whose fitted probabilities come close enough to 0 or
-  1 that its information is singular in double precision
-  (`propensity_ipw_separation_error`). A model whose information is singular
-  with every fitted probability well inside 0 and 1, such as one with a
-  calendar year entered beside its square, is refused with the class
-  M-estimation raises for a fit it cannot resolve
-  (`propensity_ipw_precision_error`) and the remedy of centering or rescaling
-  the covariate. 0.2.0 stopped both with base R's error about a
-  computationally singular system.
+* With `se_method = "linearization"`, `ipw()` now rejects a quasi-separated
+  binary propensity score model whose fitted probabilities come close enough
+  to 0 or 1 that its information matrix is singular in double precision
+  (`propensity_ipw_separation_error`). A covariate pattern holding units of
+  one exposure level only can produce such a fit; a penalty may keep a
+  penalized fit's coefficients finite while its fitted probabilities still
+  reach the boundary in double precision. If the information matrix is
+  singular but all fitted probabilities are well away from 0 and 1, as can
+  happen when a model includes both calendar year and its square, `ipw()`
+  raises `propensity_ipw_precision_error`, the class M-estimation raises for a
+  fit it cannot resolve, and suggests centering or rescaling the covariate.
+  Version 0.2.0 raised base R's error about a computationally singular system
+  in both cases.
 
-* `ipw()` now reads a gaussian `mgcv::gam()` dose model with a covariate or a
-  dose in large units, such as dollars, whose penalized score its coefficients
-  solve to rounding. The check that the coefficients sit at the root of that
-  score reads each element against the scale of its design column and of the
-  residuals, so rescaling a covariate or the dose no longer decides it. 0.2.0
-  read the score per observation and could refuse such a fit for a gap of
-  rounding (`propensity_ipw_se_method_unavailable_error`).
-
-* `ipw()` now reads an `mgcv::gam()` propensity score model fit under
-  `na.action = na.exclude` over the rows it kept. 0.2.0 refused such a fit as
-  though it held a smoothing floor
+* `ipw()` now accepts a gaussian `mgcv::gam()` dose model whose coefficients
+  solve its penalized score up to rounding error, even when a covariate or the
+  dose is in large units, such as dollars. The check that the coefficients
+  solve that score reads each element against the root mean squares of its
+  design column and of the residuals, so rescaling a covariate or the dose no
+  longer affects it. Version 0.2.0 read the score per observation and could
+  reject such a fit for rounding error
   (`propensity_ipw_se_method_unavailable_error`).
 
-* `ipw()` with `se_method = "linearization"` now refuses a binary propensity
-  score model fit through a link other than logit, probit, or cloglog with the
-  class M-estimation raises for it (`propensity_ipw_link_error`). 0.2.0 raised
-  an unclassed error from argument matching.
+* For an `mgcv::gam()` propensity score model fit with
+  `na.action = na.exclude`, `ipw()` now uses only the rows retained in the
+  fit. Version 0.2.0 rejected such a fit as though it had a smoothing floor
+  (`propensity_ipw_se_method_unavailable_error`).
+
+* With `se_method = "linearization"`, `ipw()` now raises
+  `propensity_ipw_link_error` for a binary propensity score model with a link
+  other than logit, probit, or cloglog, the same error M-estimation raises.
+  Version 0.2.0 raised an unclassed error from argument matching.
 
 # propensity 0.2.0
 

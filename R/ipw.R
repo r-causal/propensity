@@ -16,9 +16,9 @@
 #' log, and `ipw()` reports the single exposure coefficient of that model. A
 #' [MASS::rlm()] fit with one of the psi functions MASS supplies and an
 #' [mgcv::gam()] fit of a gaussian family are read as the equations their own
-#' coefficients solve; every other subclass errors. A binary exposure's
-#' propensity score model may likewise be an [mgcv::gam()] fit of a binomial
-#' family, read at its own penalized score.
+#' coefficients solve. All other subclasses raise an error. For a binary
+#' exposure, `ipw()` also supports a binomial [mgcv::gam()] propensity score
+#' model and uses its penalized score.
 #'
 #' @param wt_mod The weighting object: a fitted propensity score model that
 #'   produced the weights, typically a logistic regression of class
@@ -197,14 +197,14 @@
 #'
 #'   Which exposure types support which: `"mestimation"` supports every one of
 #'   them; `"linearization"` and `"robust"` support a binary exposure alone. A
-#'   categorical exposure has a sandwich for every fit it accepts, and so does
-#'   a binary one, except for a binomial [mgcv::gam()] fit whose penalty the
-#'   stacked system cannot rebuild; see **Additive propensity score models for
-#'   a binary exposure** below. A few continuous fits have no sandwich, and the
-#'   package computes no standard error for them: weights built with a
-#'   `"kernel"` density are refused, and so are a [MASS::rlm()] and an
-#'   [mgcv::gam()] fit whose score the stacked system cannot write. See
-#'   **Continuous propensity score models** below.
+#'   categorical exposure supports sandwich standard errors for every fit it
+#'   accepts. The same holds for a binary exposure, except when `ipw()` cannot
+#'   reconstruct the penalized score of a binomial [mgcv::gam()] fit; see
+#'   **Additive propensity score models for a binary exposure** below. For a
+#'   continuous exposure, `ipw()` computes no sandwich standard error for
+#'   weights built with a `"kernel"` density, or for a [MASS::rlm()] or
+#'   [mgcv::gam()] fit whose score it cannot write into the stacked equations,
+#'   and rejects them. See **Continuous propensity score models** below.
 #'
 #'   `"linearization"` and `"robust"` support only an outcome model of the
 #'   exposure alone, fit with an intercept; a covariate-adjusted outcome model
@@ -992,125 +992,155 @@
 #'
 #' A binary exposure's propensity score model may be an [mgcv::gam()] fit of a
 #' binomial family, and [wt_ate()] and the other weight functions read it
-#' directly. Such a fit is a logistic regression on a smooth basis, fit by
+#' directly. Such a fit is a binomial regression on a smooth basis, fit by
 #' penalized likelihood, so `ipw()` stacks it as that: its design is the basis
 #' the fit was built on rather than the columns its formula names, and its
-#' coefficients are the root of the logistic score of that basis less the
-#' penalty the fit's smoothing parameters define. This is the additive route a
-#' gaussian [mgcv::gam()] takes for a continuous exposure, described under
-#' **Continuous propensity score models**, with the binomial score in place of
-#' least squares. An [mgcv::bam()] is read the same way. Every estimand, every
-#' outcome model, and every stabilizer the binary route accepts for a
-#' [stats::glm()] it accepts for an additive fit, and so do the links: a logit,
-#' a probit, or a complementary log-log fit is stacked at its own penalized
-#' score, and a fit through any other link errors with class
-#' `propensity_ipw_link_error` under `se_method = "mestimation"` and
-#' `se_method = "linearization"`, as a [stats::glm()] through it does.
+#' coefficients are the root of the binomial score of that basis less the
+#' gradient of the penalty, the penalty matrix the fit's smoothing parameters
+#' define times the coefficients. This is the additive route a gaussian
+#' [mgcv::gam()] takes for a continuous exposure, described under **Continuous
+#' propensity score models**, with the binomial score in place of least
+#' squares. `ipw()` handles [mgcv::bam()] fits the same way.
 #'
-#' The smoothing parameters are treated as fixed at the values the fit chose.
-#' The standard errors therefore carry the uncertainty of the coefficients given
-#' those smoothing parameters, and none of the uncertainty of having chosen
-#' them. That share was measured in one simulated design, with 800 units, two
-#' smooth terms, and the ATE: there a bootstrap that re-chose the smoothing
-#' parameters in each replicate gave standard errors about one percent larger
-#' than one that held them at the fit's values (a ratio of 1.009, with a
-#' simulation standard error of 0.004). In the other designs simulated, a
-#' bootstrap that refit the propensity score model ran 0.93 to 1.10 times the
-#' stacked standard error, a range that holds more than the smoothing choice,
-#' so its share is unmeasured there and may be larger with smaller samples or
-#' more smooth terms. The stacked standard error ran 2 to 10 percent below the
-#' Monte Carlo standard deviation of the estimates in four designs, with Wald
-#' coverage of 0.91 to 0.94. In a fifth, with extreme weights (a median largest
-#' weight of 44), it ran far below, with coverage of 0.81, and the refit
-#' bootstrap fell short as well. What the propensity score block reports is the
-#' frequentist covariance of the penalized fit, read like
-#' `vcov(fit, freq = TRUE)`, rather than the Bayesian covariance mgcv reports by
-#' default.
+#' For a binary exposure, additive models support the same estimands, outcome
+#' models, stabilizers, and links as [stats::glm()] models. For logit, probit,
+#' and complementary log-log links, `ipw()` uses the penalized score for that
+#' link. With any other link, `se_method = "mestimation"` and
+#' `se_method = "linearization"` raise `propensity_ipw_link_error`, as they do
+#' for a [stats::glm()].
 #'
-#' The fits the gaussian route refuses are refused here on the same terms. A
-#' penalty attached to a parametric term, such as one from `paraPen`, leaves the
-#' penalty the fit was made under unrecoverable from its record. So does any fit
-#' whose coefficients are not at the root of the penalized score rebuilt from
-#' that record: a smoothing floor from `min.sp`, which mgcv adds to the penalty
-#' and leaves out of the smoothing parameters it records, is one cause, and a
-#' fixed penalty from `H`, an offset, and a [mgcv::t2()] smooth in an
-#' [mgcv::gam()] fit are others. An [mgcv::bam()] fit holds a [mgcv::t2()]
-#' smooth at the root of its score and is read. Each refused fit errors with
-#' class `propensity_ipw_se_method_unavailable_error` under
-#' `se_method = "mestimation"` and `se_method = "linearization"`. The check
-#' divides each element of the score by the total of the case weights, by the
-#' root mean square of its column of the design, and by the root mean square of
-#' the residuals over every observation, each taken over those weights, and
-#' the largest element must be below `1e-6`. Rescaling the weights, a
-#' covariate, or the dose therefore does not decide it, and neither does a
-#' column held by few observations, such as a rare factor level. Shifting a
-#' covariate does: one whose values sit far from zero beside their spread is
-#' read against a scale set by its mean, as the intercept is.
+#' `ipw()` treats the smoothing parameters as fixed at their fitted values. The
+#' standard errors account for uncertainty in the coefficients conditional on
+#' those values. They exclude uncertainty from selecting the smoothing
+#' parameters.
 #'
-#' Under `se_method = "linearization"`, which reads the fit at the coefficients
-#' it reports rather than solving for them again, a binomial [mgcv::bam()]
-#' through a probit or complementary log-log link is allowed `sqrt(1e-7)`, about
-#' `3e-4`. It stops its iterations on the relative change in the deviance, and
-#' at its default `epsilon` of `1e-7` such a fit has been seen to stop as much
-#' as `5e-5` short of the root of its score, read that way, at sample sizes of
-#' 500 and more. A logit [mgcv::bam()] converges well inside `1e-6` and is held
-#' to it. M-estimation would solve a fit to the root and move its coefficients
-#' off the fit, so it keeps `1e-6` for every link. The wider margin can let
-#' through a probit or complementary log-log [mgcv::bam()] holding a small
-#' offset or a small `min.sp` floor, which [mgcv::bam()] honors under
-#' `method = "REML"`, `"GCV.Cp"`, and `"ML"` and ignores under its default
-#' `"fREML"`. The linearization reads the probabilities such a fit reports,
-#' offset included, so a small offset that passes changes nothing; a small
-#' floor that passed moved the standard error by up to about 0.4 percent in the
-#' fits checked. A [mgcv::bam()] refused for its convergence alone is read once
-#' refit with a smaller `epsilon` in `control`.
+#' One simulation isolated the effect of selecting the smoothing parameters. It
+#' used 800 units, two smooth terms, and the ATE. A bootstrap that selected the
+#' smoothing parameters in each replicate gave standard errors about one percent
+#' larger than a bootstrap that held them fixed at their fitted values. The
+#' ratio was 1.009, with a simulation standard error of 0.004.
 #'
-#' A fit separated so that its fitted probabilities reach 0 or 1 errors with
-#' class `propensity_ipw_separation_error` under every method, as a separated
-#' [stats::glm()] does, and a quasi-separated fit whose information is singular
-#' errors with the same class under `se_method = "linearization"`, as such a
-#' [stats::glm()] does. A fit whose information is singular with every
-#' probability well inside 0 and 1, such as one handed a smoothing parameter
-#' far larger than the data support, errors under that method with class
-#' `propensity_ipw_precision_error` instead (see **Model requirements**). The
-#' additive part of an [mgcv::gamm()] fit carries the `gam` class alone and
-#' errors with class `propensity_method_error` under every method; refit it
-#' with [mgcv::gam()] or [mgcv::bam()]. A binomial [mgcv::gam()] passed as the
-#' numerator model of stabilized weights is still refused with class
-#' `propensity_ipw_se_method_unavailable_error`, since the numerator block is
-#' stacked at the unpenalized logistic score; fit the numerator with
-#' [stats::glm()].
+#' In the other simulated designs, bootstrap standard errors from refitting the
+#' propensity score model were 0.93 to 1.10 times the stacked standard error.
+#' These comparisons include other sources of variation and do not isolate the
+#' effect of selecting the smoothing parameters. That effect may be larger with
+#' smaller samples or more smooth terms.
 #'
-#' A fit made with prior case weights is handled by each method as a weighted
-#' [stats::glm()] is. `se_method = "mestimation"` stacks the unweighted score,
-#' at whose root such a fit does not sit, so it errors with class
-#' `propensity_ipw_ps_weights_error`, constant weights other than 1 included.
-#' `se_method = "linearization"` reads the fit at its weighted penalized score:
-#' the sum of each unit's logistic score times its case weight, less the
-#' penalty, which belongs to the fit and is not weighted. Its information is
-#' therefore the case-weighted one plus the penalty. Since the penalty does not
-#' scale with the weights, the scale of the case weights is part of that score,
-#' and a constant weight other than 1 is read as the fit's own rather than
-#' dropped as it is for a [stats::glm()]. The case weights are read and
-#' checked as described under **Model requirements**, with the score that check
-#' reads at the fitted coefficients taken as the penalized one, and weights read
-#' from `.data` are put back on the scale of the fit's own before they are used.
+#' In four designs, the stacked standard error was 2 to 10 percent below the
+#' Monte Carlo standard deviation of the estimates, and Wald coverage ranged
+#' from 0.91 to 0.94. In a fifth design with extreme weights (a median maximum
+#' weight of 44), the stacked standard error was far below the Monte Carlo
+#' standard deviation, and Wald coverage was 0.81. The bootstrap that refit the
+#' model also underestimated the standard error.
 #'
-#' `se_method = "linearization"` reads an additive fit at its penalized
-#' information as well, so its propensity score correction is the influence
-#' function of the penalized fit. `se_method = "robust"` reads the weights as
-#' known constants and never differentiates through the propensity score
-#' model's score or its link, so it reads the fits the other two methods refuse
-#' for a `paraPen` penalty, a `min.sp` floor, a fixed `H` penalty, a
-#' [mgcv::t2()] smooth, or an offset, as well as a fit through a link they
-#' refuse, a fit made with case weights, and weights stabilized on a binomial
-#' [mgcv::gam()] numerator. It does not read a separated fit or the additive
-#' part of an [mgcv::gamm()] fit, which it refuses as the other methods do.
+#' The propensity score block reports an empirical sandwich covariance of the
+#' penalized fit at the fixed smoothing parameters. It is comparable to the
+#' frequentist covariance `vcov(fit, freq = TRUE)`, though not equal to it, and
+#' the two agree more closely as the sample grows. It is not the Bayesian
+#' covariance mgcv reports by default.
 #'
-#' A propensity score trimmed or truncated with [ps_trim()] or [ps_trunc()], or
-#' refit with [ps_refit()], is refused under every method whatever model it came
-#' from; for an additive fit a refit would also re-choose the smoothing
-#' parameters on the retained rows.
+#' The same restrictions apply as for the gaussian additive route.
+#' `se_method = "mestimation"` and `se_method = "linearization"` raise
+#' `propensity_ipw_se_method_unavailable_error` in either of two cases.
+#'
+#' * `ipw()` cannot reconstruct the penalty from the fitted model because a
+#'   parametric term has a penalty, such as one specified with `paraPen`.
+#' * The fitted coefficients do not solve the reconstructed penalized score.
+#'   Possible causes include a smoothing floor from `min.sp`, a fixed penalty
+#'   from `H`, an offset, or an [mgcv::t2()] smooth in an [mgcv::gam()] fit.
+#'   mgcv adds the floor to the penalty but omits it from the smoothing
+#'   parameters it records. An [mgcv::bam()] fit with an [mgcv::t2()] smooth
+#'   solves its penalized score and is supported.
+#'
+#' To check the penalized score, `ipw()` divides each element of the score by
+#' the total case weight, the weighted root mean square of the corresponding
+#' design column, and the weighted root mean square of the residuals across all
+#' observations. The largest absolute scaled element must be below `1e-6`.
+#'
+#' Rescaling the weights or a covariate does not affect the check. Nor does a
+#' design column with few nonzero entries, such as an indicator for a rare
+#' factor level. That does not let every such fit through: at its default
+#' `epsilon`, a binomial [mgcv::bam()] whose rare level is held by one or a few
+#' unexposed units can stop short of the root of its score by a gap that tends
+#' to grow with the sample size, and in the logit fits checked it was rejected
+#' from about 850 units on. Such a fit can need a smaller `epsilon` in
+#' `control`, such as `1e-9`. Shifting a covariate can affect the check. When
+#' its mean is large relative to its spread, the mean determines the scale, as
+#' it does for the intercept.
+#'
+#' For a binomial [mgcv::bam()] with a probit or complementary log-log link,
+#' `se_method = "linearization"` uses a tolerance of `sqrt(1e-7)`, about
+#' `3e-4`. Linearization evaluates the score at the fitted coefficients without
+#' estimating them again. [mgcv::bam()] stops iterating on the relative change
+#' in the deviance, and with its default `epsilon` of `1e-7` such fits have
+#' been seen to stop with a largest scaled element of the score as large as
+#' `5e-5` at sample sizes of 500 and more. Logit fits usually converge well
+#' within `1e-6` and keep that tolerance. M-estimation keeps `1e-6` for every
+#' link, because solving the score again would move the coefficients off the
+#' fit. The wider margin can let through a probit or complementary log-log
+#' [mgcv::bam()] holding a small offset or a small `min.sp` floor, which
+#' [mgcv::bam()] honors under `method = "REML"`, `"GCV.Cp"`, and `"ML"` and
+#' ignores under its default `"fREML"`. The linearization reads the
+#' probabilities such a fit reports, offset included, so a small offset that
+#' passes changes nothing; a small floor that passed moved the standard error
+#' by up to about 0.4 percent in the fits checked. An [mgcv::bam()] rejected
+#' for its convergence alone is supported once refit with a smaller `epsilon`
+#' in `control`.
+#'
+#' The separation checks are those for a [stats::glm()] fit. Every method
+#' raises `propensity_ipw_separation_error` for a separated fit whose fitted
+#' probabilities reach 0 or 1. `se_method = "linearization"` also raises it for
+#' a quasi-separated fit with a singular information matrix.
+#'
+#' If the information matrix is singular but all fitted probabilities are well
+#' away from 0 and 1, linearization raises `propensity_ipw_precision_error`
+#' instead. This can occur when a smoothing parameter is fixed far above the
+#' value the data support. See **Model requirements**.
+#'
+#' The additive part of an [mgcv::gamm()] fit has only the `gam` class. Every
+#' method raises `propensity_method_error` for it. Refit the model with
+#' [mgcv::gam()] or [mgcv::bam()].
+#'
+#' `se_method = "mestimation"` rejects a binomial [mgcv::gam()] passed as the
+#' numerator model of stabilized weights, with class
+#' `propensity_ipw_se_method_unavailable_error`, because the numerator block is
+#' stacked at the unpenalized score of a [stats::glm()]; fit the numerator with
+#' [stats::glm()]. `se_method = "linearization"` rejects weights stabilized on
+#' any fitted numerator model, and `se_method = "robust"` supports them.
+#'
+#' `se_method = "mestimation"` uses the unweighted score. As for a weighted
+#' [stats::glm()], it raises `propensity_ipw_ps_weights_error` for a model fit
+#' with prior case weights, including constant weights other than 1.
+#'
+#' `se_method = "linearization"` uses the weighted penalized score: the sum of
+#' each unit's binomial score multiplied by its case weight, less the gradient
+#' of the penalty, which belongs to the fit and is not weighted. The penalized
+#' information matrix is the case-weighted information matrix plus the penalty
+#' matrix.
+#'
+#' The penalty does not scale with the case weights, so linearization keeps
+#' their scale, including constant weights other than 1. For a [stats::glm()]
+#' fit, constant weights cancel. See **Model requirements** for the case weight
+#' checks. For an additive fit, these checks use the penalized score at the
+#' fitted coefficients and put weights read from `.data` back on the scale of
+#' the fit's own.
+#'
+#' Linearization uses the penalized information matrix, so its propensity score
+#' correction is the influence function of the penalized fit.
+#'
+#' `se_method = "robust"` treats the weights as known constants and requires no
+#' derivatives of the propensity score model's score or link. It therefore
+#' supports fits with a `paraPen` penalty, a `min.sp` floor, a fixed `H`
+#' penalty, an [mgcv::t2()] smooth, or an offset, a link the other methods
+#' reject, fits made with case weights, and weights stabilized with a binomial
+#' [mgcv::gam()] numerator model. It does not support a separated fit or the
+#' additive part of an [mgcv::gamm()] fit, which it rejects as the other
+#' methods do.
+#'
+#' Every method rejects a propensity score modified with [ps_trim()],
+#' [ps_trunc()], or [ps_refit()], whatever model it came from. For an additive
+#' model, refitting would also select the smoothing parameters again on the
+#' retained rows.
 #'
 #' ## Stabilizing numerators for a discrete exposure
 #'
@@ -1250,25 +1280,31 @@
 #' smoothing parameters held at the values the fit reports. Its design is the
 #' smooth basis it was built on rather than the columns its formula names, and
 #' its coefficients are the root of the least-squares score of that basis less
-#' the penalty those smoothing parameters define. An [mgcv::bam()] is the same
+#' the gradient of the penalty, the penalty matrix those smoothing parameters
+#' define times the coefficients. An [mgcv::bam()] is the same
 #' fit computed for larger data and is read the same way. The additive part of
 #' an [mgcv::gamm()] fit is not: it carries the `gam` class alone, without the
 #' `glm` and `lm` classes `ipw()` reads a model through, and errors with class
 #' `propensity_method_error`. Refit it with [mgcv::gam()] or [mgcv::bam()]. A
 #' penalty attached to a parametric term, such as one from `paraPen`, belongs to
 #' no smooth term and is not one this route can place, so such a fit errors with
-#' class `propensity_ipw_se_method_unavailable_error`. A fit whose coefficients
-#' are not at the root of the penalized score rebuilt from its record errors
-#' with the same class. A smoothing floor from `min.sp` is one cause, because
-#' mgcv adds that floor to the penalty and leaves it out of the smoothing
-#' parameters the fitted object reports, so nothing in the fit records the
-#' penalty it was made under; refit without `min.sp`. [mgcv::bam()] ignores
-#' `min.sp` under its default `method = "fREML"` and honors it under
-#' `"REML"`, `"GCV.Cp"`, and `"ML"`. A fixed penalty from `H` and an offset
-#' leave the same gap, and so does a [mgcv::t2()] smooth in an [mgcv::gam()]
-#' fit; an [mgcv::bam()] fit holds one at the root of its score. A binomial
-#' [mgcv::gam()] of a binary exposure is stacked the same way at its
-#' penalized logistic score; see **Additive propensity score models for a
+#' class `propensity_ipw_se_method_unavailable_error`. The same error occurs
+#' when the fitted coefficients do not solve the penalized score rebuilt from
+#' the fit's record.
+#'
+#' One possible cause is a smoothing floor from `min.sp`. mgcv adds the floor
+#' to the penalty but omits it from the smoothing parameters the fitted object
+#' reports, so nothing in the fit records the penalty it was made under. Refit
+#' the model without `min.sp`. [mgcv::bam()] ignores `min.sp` under its
+#' default `method = "fREML"` and honors it under `"REML"`, `"GCV.Cp"`, and
+#' `"ML"`.
+#'
+#' Other possible causes include a fixed penalty from `H`, an offset, or an
+#' [mgcv::t2()] smooth in an [mgcv::gam()] fit. An [mgcv::bam()] fit with an
+#' [mgcv::t2()] smooth solves its penalized score.
+#'
+#' A binomial [mgcv::gam()] of a binary exposure is stacked the same way at its
+#' penalized binomial score; see **Additive propensity score models for a
 #' binary exposure** above.
 #'
 #' Four limitations come with the additive route, and each is a property of the
@@ -1369,17 +1405,18 @@
 #' ## Standard errors by linearization
 #'
 #' Setting `se_method = "linearization"` instead uses the influence-function
-#' linearization of Kostouraki et al. (2024), read for a binomial
-#' [mgcv::gam()] at the penalized information of the fit. It is available only
-#' for a binary exposure and only for the `ate`, `att`, `ato`, and `atm`
-#' estimands; a categorical or continuous exposure, or the `atu` or `entropy`
-#' estimand, requires `se_method = "mestimation"`. Its influence functions are
-#' derived for a propensity score model fit through a logit, probit, or
-#' complementary log-log link, and a fit through any other link errors with
-#' class `propensity_ipw_link_error`, as it does under M-estimation. The
-#' linearization also supports only an outcome model whose formula contains the
-#' exposure alone. Its point estimates come from g-computation on the fitted
-#' outcome model, while its influence
+#' linearization of Kostouraki et al. (2024). For a binomial [mgcv::gam()]
+#' fit, linearization uses the penalized information matrix of the fit.
+#'
+#' Linearization supports binary exposures and the `ate`, `att`, `ato`, and
+#' `atm` estimands. Use `se_method = "mestimation"` for a categorical or
+#' continuous exposure or for the `atu` or `entropy` estimand.
+#'
+#' The influence functions assume a logit, probit, or complementary log-log
+#' link for the propensity score model. As with M-estimation, any other link
+#' raises `propensity_ipw_link_error`. The outcome model formula must contain
+#' only the exposure. Point estimates come from g-computation on the fitted
+#' outcome model, while the influence
 #' functions are those of the Hajek weighted-mean estimator; the two agree only
 #' for an exposure-only outcome model. A covariate-adjusted outcome model (any
 #' term beyond the exposure, including covariates, interactions, or transformed
@@ -1677,19 +1714,23 @@
 #' link `glm` uses is bounded away from zero and one, so a separated fit
 #' otherwise yields finite weights and a standard error that looks ordinary.
 #' Short of saturation, `se_method = "linearization"` also rejects a
-#' quasi-separated fit with `propensity_ipw_separation_error`: one with a
-#' covariate pattern holding units of one exposure level only, whose fitted
-#' probabilities come so close to 0 or 1 that the information of the
+#' quasi-separated fit with `propensity_ipw_separation_error`: one whose fitted
+#' probabilities come so close to 0 or 1 that the information matrix of the
 #' propensity score model, which its influence functions invert, is singular in
-#' double precision. It reads a singular information as separation only when
-#' some fitted probability lies within `sqrt(.Machine$double.eps)`, about
-#' `1.5e-8`, of 0 or 1. An information that is singular with every probability
-#' farther inside comes from columns on scales double precision cannot hold
-#' together, such as a calendar year entered with its square, and errors with
-#' class `propensity_ipw_precision_error`, the class M-estimation raises for a
-#' fit it cannot resolve; centering or rescaling such a covariate leaves the
-#' fitted probabilities unchanged and resolves it. M-estimation counts
-#' saturation alone. For a categorical exposure, which runs on the
+#' double precision. A covariate pattern holding units of one exposure level
+#' only can produce such a fit. For a penalized fit, the penalty may keep the
+#' coefficients finite while the fitted probabilities still reach the boundary
+#' in double precision. Linearization attributes a singular information matrix
+#' to separation only if at least one fitted probability lies within
+#' `sqrt(.Machine$double.eps)`, about `1.5e-8`, of 0 or 1. If the information
+#' matrix is singular and every fitted probability lies farther from 0 and 1,
+#' the fit errors with class `propensity_ipw_precision_error`, the class
+#' M-estimation raises for a fit it cannot resolve. A common cause is columns
+#' on scales double precision cannot hold together, such as a calendar year
+#' entered with its square. Centering or rescaling such a covariate is a common
+#' remedy, and for an unpenalized parametric term it leaves the fitted
+#' probabilities and the weights unchanged. M-estimation counts saturation
+#' alone. For a categorical exposure, which runs on the
 #' M-estimation path alone, the threshold is narrower: only a probability of
 #' exactly zero at the level a unit was actually assigned is rejected, since that
 #' alone leaves the unit's own weight undefined, and a softmax column for a level
@@ -1738,13 +1779,15 @@
 #' outcome model fit to other rows is refused before they are read, with an
 #' error of class `propensity_length_error` when the row counts differ and
 #' `propensity_ipw_weights_mismatch_error` when the same number of rows is in
-#' another order. For a [stats::glm()], a constant multiple of the case weights
-#' scales its score and its information alike and cancels from the correction,
-#' so constant case weights change nothing and are not read. An additive fit's
-#' penalty does not scale with its weights, so for an [mgcv::gam()] the scale is
-#' part of the score it solves: weights read from `.data` are put back on the
-#' scale of the fit's own, and a constant weight other than 1 is read as the
-#' fit's own value.
+#' another order. For a [stats::glm()] fit, multiplying all case weights by
+#' the same constant scales the score and the information matrix equally. The
+#' constant cancels from the correction, so `ipw()` ignores constant case
+#' weights.
+#'
+#' For an [mgcv::gam()] fit, the penalty does not scale with the case weights.
+#' `ipw()` puts weights read from `.data` back on the scale used to fit the
+#' model and keeps constant case weights other than 1.
+#'
 #' The robust diagnostic drops the correction, and with it any use of the case
 #' weights, which is what makes it a diagnostic.
 #'
@@ -4789,14 +4832,16 @@ abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
   abort(
     c(
       "{.arg wt_mod} must not separate the exposure.",
-      x = "The information of {.arg wt_mod} at its fitted coefficients is \
-      singular in double precision, so the correction for having estimated \
+      x = "The information matrix for {.arg wt_mod} is singular in double \
+      precision at the fitted coefficients. The correction for estimating \
       the propensity scores cannot be computed.",
-      i = "This is usually quasi-complete separation: some covariate pattern \
-      holds units of one exposure level only, and the fit drives their \
-      probabilities so close to 0 or 1 that they carry no information about \
-      its coefficients. The fit has no finite maximum likelihood estimate, \
-      however its iterations ended.",
+      i = "This is usually quasi-complete separation, which a covariate \
+      pattern holding units of one exposure level only can produce: the fit \
+      drives their probabilities so close to 0 or 1 that they carry no \
+      information about its coefficients. An unpenalized fit then has no \
+      finite maximum likelihood estimate, however its iterations ended. A \
+      penalty may keep a penalized fit's coefficients finite while its \
+      probabilities still reach the boundary in double precision.",
       i = "Check overlap in {.arg wt_mod} rather than the weights. Dropping \
       or combining the covariate that separates, or penalizing the fit, \
       gives a model with finite coefficients."
@@ -4817,20 +4862,21 @@ abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
   abort(
     c(
       "Can't compute standard errors for this fit in double precision.",
-      x = "The information of {.arg wt_mod} at its fitted coefficients is \\
-      singular in double precision, although none of its fitted \\
-      probabilities is within about 1e-8 of 0 or 1, so the correction for \\
-      having estimated the propensity scores cannot be computed.",
-      i = "A covariate whose values sit far from zero beside their spread is \\
-      the usual cause, such as a calendar year entered with its square or a \\
-      covariate multiplied by a large constant. A smoothing parameter fixed \\
-      far above what the data support does the same.",
-      i = "Center or rescale such a covariate before fitting {.arg wt_mod}, \\
-      or let the fit choose its smoothing parameters. Centering or \\
-      rescaling leaves the fitted probabilities and the weights unchanged, \\
-      and gives an information double precision can invert. \\
-      {.code se_method = \"mestimation\"}, which solves on a balanced scale, \\
-      reads some such fits as they are."
+      x = "The information matrix for {.arg wt_mod} is singular in double \\
+      precision at the fitted coefficients. No fitted probability is within \\
+      about 1e-8 of 0 or 1. The correction for estimating the propensity \\
+      scores cannot be computed.",
+      i = "A common cause is a covariate with a large mean relative to its \\
+      spread, such as calendar year in a model that also includes its \\
+      square. Other causes include multiplying a covariate by a large \\
+      constant or fixing a smoothing parameter far above the value the data \\
+      support.",
+      i = "Centering or rescaling such a covariate before fitting \\
+      {.arg wt_mod} is a common remedy; for an unpenalized parametric term \\
+      it leaves the fitted probabilities and the weights unchanged. For a \\
+      fixed smoothing parameter, let the fit choose its smoothing \\
+      parameters. {.code se_method = \"mestimation\"}, which solves on a \\
+      balanced scale, reads some such fits as they are."
     ),
     error_class = "propensity_ipw_precision_error",
     call = call

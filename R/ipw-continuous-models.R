@@ -227,13 +227,12 @@ ipw_gam_penalized_fit <- function(
   # solve would walk the coefficients off the fit the user has.
   if (is.null(smoothing)) {
     return(refusal(c(
-      "{.fun ipw} reads the penalty of a {.cls {entry$classes}} \\
-      {entry$role} off the smooth terms it was fit with.",
-      x = "{.arg {entry$label}} records more smoothing parameters than its \\
-      smooth terms account for, which is what a penalty on a parametric \\
-      term, such as one from {.arg paraPen}, adds.",
-      i = "Refit {.arg {entry$label}} so that every penalty in it belongs \\
-      to a smooth term.",
+      "{.fun ipw} reconstructs the penalty for a {.cls {entry$classes}} \\
+      {entry$role} from its smooth terms.",
+      x = "{.arg {entry$label}} has more smoothing parameters than its \\
+      smooth terms account for. A penalty on a parametric term, such as \\
+      one specified with {.arg paraPen}, adds smoothing parameters.",
+      i = "Refit {.arg {entry$label}} with penalties only on smooth terms.",
       i = hint
     )))
   }
@@ -288,24 +287,22 @@ ipw_gam_penalized_fit <- function(
   if (!isTRUE(gap < tolerance)) {
     convergence <- if (bam_iterated) {
       c(
-        i = "A {.fn mgcv::bam} fit whose iterations stopped well short of \\
-        convergence leaves the same gap; refitting it with a smaller \\
-        {.arg epsilon} in {.code control = mgcv::gam.control()} closes that \\
-        one."
+        i = "This can also occur when {.fn mgcv::bam} stops iterating \\
+        before convergence. In that case, refit the model with a smaller \\
+        {.arg epsilon} in {.code control = mgcv::gam.control()}."
       )
     }
     return(refusal(c(
       "{.fun ipw} stacks a {.cls {entry$classes}} {entry$role} at the \\
-      penalized score its coefficients solve, which it rebuilds from the \\
-      penalty the fit records.",
-      x = "At the coefficients of {.arg {entry$label}}, the penalized score \\
-      rebuilt from its record is not zero, so a system seeded there would \\
-      settle away from them.",
-      i = "Causes include a smoothing floor from {.arg min.sp}, which is \\
-      added to the penalty and left out of the smoothing parameters the fit \\
-      reports; a fixed penalty from {.arg H}; a {.fn t2} smooth; and an \\
-      offset. Refit {.arg {entry$label}} without the argument or term \\
-      responsible.",
+      penalized score it reconstructs from the penalty the fit records.",
+      x = "The reconstructed penalized score is not zero at the fitted \\
+      coefficients of {.arg {entry$label}}. Solving the stacked equations \\
+      would change those coefficients.",
+      i = "Possible causes include a smoothing floor from {.arg min.sp}, a \\
+      fixed penalty from {.arg H}, a {.fn t2} smooth, or an offset. The \\
+      floor is added to the penalty but omitted from the smoothing \\
+      parameters the fit reports. Refit {.arg {entry$label}} without the \\
+      argument or term responsible.",
       convergence,
       i = hint
     )))
@@ -398,9 +395,10 @@ ipw_gam_design <- function(fit) {
 # square set by its mean, and reads as the intercept's column does, so a gap
 # its spread alone would leave is read against a larger scale than that spread.
 #
-# A column of zeros, which `mgcv` keeps with a zero coefficient, has no scale to
-# be read against, and its element, which is zero, is read per unit of weight
-# alone.
+# A column of zeros, which `mgcv` keeps with a zero coefficient, has no scale of
+# its own, so its column scale is taken as 1 and its element is read per unit of
+# weight and against the residuals alone. That element is zero, so the division
+# changes nothing.
 #
 # The data half is the score the route asking stacks, passed in as `score` and
 # read at the fit's own design and response, and the penalty half is the one
@@ -489,12 +487,19 @@ ipw_gam_score_tolerance <- 1e-6
 # to 50, and a linear covariate standardized, in dollars, or as a calendar year.
 # A cloglog fit with unit weights at a sample size of 20000 already leaves one
 # of about 4e-6, and at a sample size of 200 under weights of 50, two cloglog
-# fits in forty left gaps of about 4e-4 and 5e-4. Refit with `epsilon = 1e-13`,
+# fits in forty left gaps of about 4e-4 and 5e-4; sixteen of those forty had no
+# gap to read, their fitted probabilities being within rounding of 1, and are
+# refused for separation under linearization. Refit with `epsilon = 1e-13`,
 # the fits checked leave gaps below 1e-10, so the gap comes from the stopping
 # rule rather than from the weights or the record. Logit fits, whose iterations
 # are Newton steps, sit below about 4e-8 at the default `epsilon` and gain
 # nothing from a wider tolerance but the passage of the small floors and offsets
-# it would let through, so they are held to the one a `gam()` is.
+# it would let through, so they are held to the one a `gam()` is. The exception
+# is a quasi-separated logit fit, such as one with a factor level held by a
+# single unexposed unit, whose probability for that unit approaches zero slowly:
+# from about 850 units on it has been seen to stop with gaps of about 1e-6 to
+# 1e-5, and it is refused, with a smaller `epsilon` as the remedy the refusal
+# names.
 #
 # The tolerance is the square root of the default `epsilon`, about 3e-4, six
 # times the largest gap those fits leave at a sample size of 500 or more. The
