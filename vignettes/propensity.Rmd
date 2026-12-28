@@ -297,8 +297,9 @@ ipw(ps_mod, outcome_cont)
 
 ## Next steps
 
-The preceding examples use binary exposures. propensity also supports
-continuous and categorical exposures.
+The preceding examples use binary exposures and independent units. propensity
+also supports continuous and categorical exposures, censoring weights, and
+units nested in clusters.
 
 ### Continuous exposures
 
@@ -490,6 +491,164 @@ each time, multiply the probabilities of remaining uncensored over the
 follow-up, and pass one minus that product as the probability of being
 censored.
 
+### Clustered data
+
+Patients treated in the same hospital share more than their own covariates:
+the hospital's staff, protocols, and resources shape both which patients are
+treated and how they fare. When such a hospital-level confounder goes
+unmeasured, a propensity score model of the patient covariates alone leaves it
+out, and ignoring the clustering in both the propensity score model and the
+outcome model can leave bias from it (Li, Zaslavsky, and Landrum, 2013). The
+clustering matters for the standard errors too. Patients in the same hospital
+are correlated, and a sandwich variance that treats every patient as
+independent is then too small.
+
+The data below hold 30 hospitals of 20 patients each. Every hospital has an
+unmeasured quality that raises both the chance of treatment and the outcome,
+and a patient's severity, `x`, partly reflects it. Treatment raises the
+outcome by 1:
+
+```{r cluster-data}
+set.seed(11)
+hosp <- data.frame(hospital = rep(1:30, each = 20))
+quality <- rnorm(30)[hosp$hospital]
+hosp$x <- 0.5 * quality + rnorm(600)
+hosp$trt <- rbinom(600, 1, plogis(-0.2 + 0.5 * hosp$x + 0.6 * quality))
+hosp$y <- 2 + hosp$trt + 0.5 * hosp$x + quality + rnorm(600)
+```
+
+A propensity score model with a fixed effect for each hospital absorbs
+everything the hospitals differ by, measured or not, so the weights balance
+hospital-level confounders in expectation, though the model suffers when the
+clusters are small (Arpino and Mealli, 2011; Li, Zaslavsky, and Landrum,
+2013). It is an ordinary `glm()`, so `ipw()` stacks it like any other
+propensity score model. Name the clusters in `.cluster`. The outcome model
+does not read `hospital`, so `.data` supplies the column:
+
+```{r cluster-fixed-effects}
+ps_fe <- glm(trt ~ x + factor(hospital), data = hosp, family = binomial())
+hosp$w_fe <- wt_ate(ps_fe)
+outcome_fe <- lm(y ~ trt, data = hosp, weights = w_fe)
+
+result_fe <- ipw(ps_fe, outcome_fe, .cluster = hospital, .data = hosp)
+result_fe
+```
+
+The last line of the output marks the standard errors as clustered. Each
+patient's contribution to the variance is summed within the hospital before it
+is squared, the variance takes the CR1 small-sample correction,
+`G / (G - 1) * (n - 1) / (n - p)` for `G` clusters, `n` observations, and `p`
+parameters, and the intervals and p-values are referred to the t distribution
+with `G - 1 = 29` degrees of freedom. The point estimates are those `ipw()`
+gives without `.cluster`; only the standard errors change. Treating the
+patients as independent understates them:
+
+```{r cluster-se}
+cbind(
+  independent = sqrt(diag(vcov(ipw(ps_fe, outcome_fe)))),
+  clustered = sqrt(diag(vcov(result_fe)))
+)
+```
+
+`glance()` reports the number of clusters as `n_clusters`, and
+`df.residual()` reports `G - 1`, which `pool_ipw()` reads when it pools
+clustered results across imputations.
+
+A fixed-effect model spends a parameter on every hospital. A cluster-mean, or
+Mundlak, model instead adds each hospital's mean of the patient covariates to
+the formula, which captures the hospital-level confounding to the extent that
+it travels with those means. It performs similarly to the fixed-effect model
+with far fewer parameters (Fuentes, Lüdtke, and Robitzsch, 2022). `ave()`
+computes the means:
+
+```{r cluster-mundlak}
+hosp$x_bar <- ave(hosp$x, hosp$hospital)
+ps_mundlak <- glm(trt ~ x + x_bar, data = hosp, family = binomial())
+hosp$w_mundlak <- wt_ate(ps_mundlak)
+outcome_mundlak <- lm(y ~ trt, data = hosp, weights = w_mundlak)
+
+result_mundlak <- ipw(
+  ps_mundlak,
+  outcome_mundlak,
+  .cluster = hospital,
+  .data = hosp
+)
+result_mundlak
+```
+
+In these data, where the true effect is 1, a propensity score model of `x`
+alone overstates the effect, and both models of the hospitals come closer:
+
+```{r cluster-compare}
+ps_naive <- glm(trt ~ x, data = hosp, family = binomial())
+hosp$w_naive <- wt_ate(ps_naive)
+outcome_naive <- lm(y ~ trt, data = hosp, weights = w_naive)
+result_naive <- ipw(ps_naive, outcome_naive, .cluster = hospital, .data = hosp)
+
+c(
+  ignoring_hospitals = coef(result_naive)[["diff 1 vs 0"]],
+  fixed_effects = coef(result_fe)[["diff 1 vs 0"]],
+  cluster_means = coef(result_mundlak)[["diff 1 vs 0"]]
+)
+```
+
+A few cautions apply:
+
+- A hospital in which every patient is treated, or none is, offers no
+  comparison within it. Its fixed effect has no finite estimate, so the fitted
+  propensity scores of its patients sit at or near 0 or 1, their ATE weights
+  are extreme, and `ipw()` warns that the estimating equations have no unique
+  root. Overlap weights, from `wt_ato()`, give those patients a weight near 0,
+  which in effect restricts the analysis to the hospitals where both
+  treatments occur. For a standard error from `ipw()`, fit the model to those
+  hospitals alone and report the estimate as describing them, or use the
+  cluster-mean model, which estimates no coefficient per hospital.
+- The cluster-robust variance is consistent only as the number of clusters
+  grows. With fewer than roughly 30 to 50 clusters, the standard errors are
+  still too small and the intervals too narrow, even with the CR1 correction
+  and the t reference, and more so when the clusters differ in size.
+- When the treatment is assigned to whole hospitals, so that every patient in
+  a hospital shares it, a fixed effect per hospital would predict the
+  treatment perfectly, and the propensity score model cannot include one.
+  Model the treatment with hospital-level covariates, such as the cluster
+  means, and patient covariates instead. The patients are still correlated
+  within hospitals, so pass `.cluster` all the same.
+
+A random-intercept model is another common choice (Arpino and Mealli, 2011).
+The weight functions read a binomial `lme4::glmer()` fit and build the weights
+from its cluster-specific fitted probabilities, which include each hospital's
+predicted random effect:
+
+```{r cluster-random-effects, eval = requireNamespace("lme4", quietly = TRUE)}
+ps_re <- lme4::glmer(
+  trt ~ x + (1 | hospital),
+  data = hosp,
+  family = binomial()
+)
+summary(wt_ate(ps_re))
+```
+
+`ipw()` refuses such a model, as does `ps_refit()`. The predicted random
+effects are not the root of an estimating equation that the stacked system can
+write, so no standard error from it would account for them. For a standard
+error, use the fixed-effect or cluster-mean model above, or bootstrap the whole
+analysis by resampling hospitals: in each resample, refit the propensity score
+model, rebuild the weights, and refit the outcome model.
+
+The studies cited in this section:
+
+- Arpino B, Mealli F. The specification of the propensity score in multilevel
+  observational studies. *Computational Statistics & Data Analysis*.
+  2011;55(4):1770--1780.
+  <https://doi.org/10.1016/j.csda.2010.11.008>
+- Fuentes A, Lüdtke O, Robitzsch A. Causal inference with multilevel data: a
+  comparison of different propensity score weighting approaches.
+  *Multivariate Behavioral Research*. 2022;57(6):916--939.
+  <https://doi.org/10.1080/00273171.2021.1925521>
+- Li F, Zaslavsky AM, Landrum MB. Propensity score weighting with multilevel
+  data. *Statistics in Medicine*. 2013;32(19):3373--3387.
+  <https://doi.org/10.1002/sim.5786>
+
 ### Learning more
 
 See the function reference for details:
@@ -499,4 +658,5 @@ See the function reference for details:
   calibrating propensity scores
 - `?wt_trunc`: Bounding extreme weights, including those of a continuous
   exposure
-- `?ipw`: Inverse probability weighted estimation
+- `?ipw`: Inverse probability weighted estimation, including its **Clustered
+  data** section

@@ -1730,9 +1730,15 @@ error of class \code{propensity_ipw_se_method_unavailable_error}. The weight
 functions read a binomial \code{\link[lme4:glmer]{lme4::glmer()}} fit, but the random effects it
 predicts are not the root of an estimating equation the stacked system can
 write, so no standard error here would account for them. A random-effects
-fit from another package has no method of its own and reaches the default
-method's error, of class \code{propensity_method_error}. Two routes keep the
-variance: a
+fit from another package whose class extends neither \code{glm} nor \code{lm} has no
+method of its own and reaches the default method's error, of class
+\code{propensity_method_error}. One whose class does extend them reaches that
+method instead: an \code{\link[mgcv:gam]{mgcv::gam()}} propensity score model of a binary exposure
+with a random-effect smooth, such as \code{s(cluster, bs = "re")}, reaches the
+\code{glm} method, which refuses every \code{\link[mgcv:gam]{mgcv::gam()}} model of a binary exposure
+with an error of class \code{propensity_ipw_se_method_unavailable_error}, since
+its coefficients are the root of a penalized score rather than of the
+unpenalized one the stacked system writes. Two routes keep the variance: a
 \code{\link[stats:glm]{stats::glm()}} propensity score model with a fixed effect for each cluster,
 or one with the cluster means of the covariates added to the formula (a
 Mundlak model), either passed with \code{.cluster}; or a bootstrap of the whole

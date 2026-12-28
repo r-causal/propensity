@@ -145,6 +145,11 @@
   records, and `psw()` and `new_psw()` gain `stabilization_score` and
   `wt_truncated`.
 
+* `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atm()`, `wt_ato()`, `wt_entropy()`,
+  and `wt_cens()` accept a binomial `lme4::glmer()` propensity score model of a
+  binary exposure and build the weights from its cluster-specific fitted
+  probabilities, which include the predicted random effects.
+
 ### Continuous exposures
 
 * `wt_ate()` and `wt_cens()` gain `.density`, which chooses the conditional
@@ -220,6 +225,22 @@
 
 * `ipw()` gains `.by`, which reports the effect within each level of a
   modifier and the differences between strata.
+
+* `ipw()` gains `.cluster`, which names the cluster each observation belongs
+  to and gives cluster-robust standard errors under every `se_method`, with an
+  independence working correlation and the CR1 small-sample correction,
+  `G / (G - 1) * (n - 1) / (n - p)`. Marginal intervals and p-values are
+  referred to the t distribution with `G - 1` degrees of freedom, a clustered
+  result reports `G - 1` from `df.residual()`, which `pool_ipw()` and
+  `mice::pool()` read, and `glance()` reports `n_clusters`. The correction
+  under M-estimation requires deli 0.1.0.9000 or later.
+
+* `ipw()` refuses a random-effects propensity score model from
+  `lme4::glmer()` or `lme4::lmer()`
+  (`propensity_ipw_se_method_unavailable_error`), since the predicted random
+  effects are the root of no estimating equation it can stack, and
+  `ps_refit()` refuses to refit one. The `ipw()` error names the fixed-effect
+  and cluster-mean models and a cluster bootstrap as alternatives.
 
 * `ipw()` gains `se_method = "robust"`, a diagnostic that treats the weights
   as known.
@@ -372,6 +393,11 @@
 
 * New `vignette("effect-modification")` separates effect modification from
   interaction.
+
+* `vignette("propensity")` gains a Clustered data section on propensity score
+  models with a fixed effect for each cluster or with the cluster means of the
+  covariates (a Mundlak model), the supported routes for multilevel data, and
+  on `.cluster`.
 
 * `wt_entropy()` is documented as computing entropy weights, not entropy
   balancing weights.
