@@ -3576,6 +3576,55 @@ test_that("linearization rejects a quasi-separated glm on either side", {
   )
 })
 
+test_that("linearization reports a singular information without separation as imprecision", {
+  skip_on_cran()
+
+  # A calendar year entered with its square: the two columns sit near 2000 and
+  # 4e6 and vary by a few units, so the information is singular in double
+  # precision although every fitted probability is well inside (0, 1). Nothing
+  # here separates the exposure, and centering the year gives a fit with the
+  # same probabilities that reads as any other.
+  withr::local_seed(21)
+  n <- 700
+  dat <- data.frame(year = sample(1995:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 0.4 * dat$x2))
+  dat$y <- 1 + dat$z + 0.05 * (dat$year - 2008) + rnorm(n)
+
+  ps_mod <- glm(z ~ year + I(year^2) + x2, data = dat, family = binomial())
+  expect_true(ps_mod$converged)
+  expect_gt(min(fitted(ps_mod)), 0.1)
+  expect_lt(max(fitted(ps_mod)), 0.9)
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+  expect_identical(
+    condition_call_name(ipw(ps_mod, outcome_mod, se_method = "linearization")),
+    "ipw"
+  )
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization")
+  )
+
+  # M-estimation reports the same fit with the same class.
+  expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "mestimation"),
+    class = "propensity_ipw_precision_error"
+  )
+
+  centered <- glm(
+    z ~ I(year - 2008) + I((year - 2008)^2) + x2,
+    data = dat,
+    family = binomial()
+  )
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
 test_that("linearization rejects a separated probit propensity model", {
   skip_on_cran()
   dat <- se_separation_data()

@@ -1762,29 +1762,36 @@ test_that("linearization reads a probit or cloglog bam at a heavy case weight", 
   n <- nrow(dat)
 
   # `bam()` stops its iterations on the relative change in the deviance, which
-  # leaves a fit through a link other than the canonical one short of the root
-  # of its score by more than a `gam()` is left, and further at a heavy case
-  # weight. Read per unit of case weight, the cloglog fit here is still beyond
-  # the tolerance a `gam()` is held to, and both fits are inside the one a
-  # `bam()` is held to. Both are read under linearization, at the coefficients
-  # the fit reports, as the hand-built sandwich is.
-  for (link in c("probit", "cloglog")) {
+  # leaves a fit short of the root of its score. A looser `epsilon` than the
+  # default leaves each fit here a gap per unit of case weight about an order
+  # of magnitude above the tolerance a `gam()` is held to and below the one a
+  # probit or cloglog `bam()` is held to, which the premise below pins. Under
+  # weights of 50 the gap in absolute terms is above both, so only a check
+  # read per unit of weight passes these fits. Both are read under
+  # linearization, at the coefficients the fit reports, as the hand-built
+  # sandwich is.
+  epsilon <- c(probit = 1e-4, cloglog = 1e-5)
+  for (link in names(epsilon)) {
     ps_mod <- mgcv::bam(
       z ~ s(x1) + s(x2) + x3,
       data = dat,
       family = binomial(link = link),
-      weights = wc
+      weights = wc,
+      control = mgcv::gam.control(epsilon = epsilon[[link]])
     )
     mods <- fit_gam_binary(dat, ps_mod = ps_mod)
     hand <- gam_binary_link_sandwich(mods$ps_mod, dat, case_weights = dat$wc)
-    expect_gt(hand$gap, ipw_gam_score_tolerance, label = paste(link, "gap"))
-    if (link == "cloglog") {
-      expect_gt(
-        hand$gap / 50,
-        ipw_gam_score_tolerance,
-        label = "cloglog gap per unit of weight"
-      )
-    }
+    expect_gt(hand$gap, ipw_bam_score_tolerance, label = paste(link, "gap"))
+    expect_gt(
+      hand$gap / 50,
+      10 * ipw_gam_score_tolerance,
+      label = paste(link, "gap per unit of weight")
+    )
+    expect_lt(
+      hand$gap / 50,
+      ipw_bam_score_tolerance / 5,
+      label = paste(link, "gap per unit of weight")
+    )
 
     for (data in list(NULL, dat)) {
       lin <- gam_binary_rd(ipw(
@@ -1807,24 +1814,29 @@ test_that("linearization reads a probit or cloglog bam at a heavy case weight", 
 test_that("M-estimation keeps a bam to the tolerance a gam is held to", {
   skip_if_not_installed("mgcv")
   skip_on_cran()
-  dat <- sim_gam_binary(seed = 6)
+  dat <- sim_gam_binary()
+  bam_fit <- function(link, epsilon) {
+    mgcv::bam(
+      z ~ s(x1) + s(x2) + x3,
+      data = dat,
+      family = binomial(link = link),
+      control = mgcv::gam.control(epsilon = epsilon)
+    )
+  }
+  gap <- function(mods) {
+    gam_binary_link_sandwich(mods$ps_mod, dat, rep(1, nrow(dat)))$gap
+  }
 
-  # Without case weights, this cloglog `bam()` stops a few multiples of 1e-6
-  # short of the root of its score. The linearization reads it at the
+  # Stopped at a looser `epsilon` than the default, this probit `bam()` sits an
+  # order of magnitude above the tolerance a `gam()` is held to and below the
+  # one a probit `bam()` is held to. The linearization reads it at the
   # coefficients it reports, so a gap of that size is no reason to refuse it.
   # The stacked system would solve for the coefficients again and settle away
   # from the fit, so M-estimation refuses it and names the remedy, a tighter
   # convergence criterion, which it then reads.
-  ps_mod <- mgcv::bam(
-    z ~ s(x1) + s(x2) + x3,
-    data = dat,
-    family = binomial(link = "cloglog")
-  )
-  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
-  expect_gt(
-    gam_binary_link_sandwich(mods$ps_mod, dat, rep(1, nrow(dat)))$gap,
-    ipw_gam_score_tolerance
-  )
+  mods <- fit_gam_binary(dat, ps_mod = bam_fit("probit", 1e-4))
+  expect_gt(gap(mods), 10 * ipw_gam_score_tolerance)
+  expect_lt(gap(mods), ipw_bam_score_tolerance / 10)
 
   err <- expect_error(
     ipw(mods$ps_mod, mods$outcome_mod),
@@ -1834,12 +1846,7 @@ test_that("M-estimation keeps a bam to the tolerance a gam is held to", {
   lin <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
   expect_true(all(is.finite(lin$estimates$std.err)))
 
-  tight <- mgcv::bam(
-    z ~ s(x1) + s(x2) + x3,
-    data = dat,
-    family = binomial(link = "cloglog"),
-    control = mgcv::gam.control(epsilon = 1e-12)
-  )
+  tight <- bam_fit("probit", 1e-12)
   tight_mods <- fit_gam_binary(dat, ps_mod = tight)
   res <- ipw(tight_mods$ps_mod, tight_mods$outcome_mod)
   expect_equal(
@@ -1847,6 +1854,48 @@ test_that("M-estimation keeps a bam to the tolerance a gam is held to", {
     unname(coef(tight)),
     tolerance = 1e-6
   )
+
+  # Stopped far enough short that the gap is an order of magnitude above the
+  # wider tolerance as well, a cloglog `bam()` is refused under linearization
+  # too, with the same remedy.
+  loose <- fit_gam_binary(dat, ps_mod = bam_fit("cloglog", 0.1))
+  expect_gt(gap(loose), 10 * ipw_bam_score_tolerance)
+  err <- expect_error(
+    ipw(loose$ps_mod, loose$outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_match(cli::ansi_strip(conditionMessage(err)), "epsilon", fixed = TRUE)
+})
+
+test_that("linearization holds a logit bam to the tolerance a gam is held to", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+  dat <- sim_gam_binary()
+  dat$wc <- 50
+
+  # The wider tolerance is for the slow convergence of a non-canonical link. A
+  # logit `bam()` iterates by Newton steps and sits far below 1e-6 at the
+  # default `epsilon`, so it is held to the tolerance a `gam()` is held to
+  # under every method. Stopped here at a looser `epsilon`, its gap per unit of
+  # case weight lies between the two tolerances, and the linearization refuses
+  # it as M-estimation would, naming the convergence criterion as a cause.
+  ps_mod <- mgcv::bam(
+    z ~ s(x1) + s(x2) + x3,
+    data = dat,
+    family = binomial(),
+    weights = wc,
+    control = mgcv::gam.control(epsilon = 1e-4)
+  )
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod)
+  gap <- gam_binary_link_sandwich(mods$ps_mod, dat, dat$wc)$gap / 50
+  expect_gt(gap, 10 * ipw_gam_score_tolerance)
+  expect_lt(gap, ipw_bam_score_tolerance / 10)
+
+  err <- expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_match(cli::ansi_strip(conditionMessage(err)), "epsilon", fixed = TRUE)
 })
 
 test_that("the score check refuses a smoothing floor at any case weight scale", {
