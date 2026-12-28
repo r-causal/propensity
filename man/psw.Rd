@@ -218,8 +218,8 @@ records is kept, and so is one that both record with the same value. An
 attribute the two record differently is dropped, since neither value
 describes the result, with a warning of class
 \code{propensity_metadata_conflict_warning} that names it, once for each attribute
-dropped that way and whatever order the inputs were given in. The rule is
-applied per operation, so an attribute one operation drops for a disagreement
+dropped that way and whatever order the inputs were given in. Agreement is
+checked per operation, so an attribute one operation drops for a disagreement
 can be carried again by a later operation whose operands agree.
 Two density records agree when they name the same family with the same
 parameters and the same numerator and residual scale, so weights built the
