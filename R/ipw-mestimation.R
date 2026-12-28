@@ -3625,7 +3625,8 @@ ipw_mestimation_solve <- function(
   # estimates the propensity score model, the outcome model, and the effects
   # together, so each model's covariance here accounts for the others having been
   # estimated from the same data and is not the one its own fitting routine
-  # reports.
+  # reports. `compared` says whether the standard errors were compared between
+  # step sizes, which those of a system solved directly are not.
   vc <- stats::vcov(solved$fit)
 
   list(
@@ -3633,7 +3634,8 @@ ipw_mestimation_solve <- function(
     fit = solved$fit,
     ps_vcov = ipw_component_vcov(vc, layout, "ps"),
     outcome_vcov = ipw_component_vcov(vc, layout, "out"),
-    unsettled = if (is.null(solved$unsettled)) integer() else solved$unsettled
+    unsettled = if (is.null(solved$unsettled)) integer() else solved$unsettled,
+    compared = isTRUE(solved$compared)
   )
 }
 
@@ -3792,6 +3794,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   solved$fit <- fit
   solved$unresolved <- resolved$unresolved
   solved$unsettled <- resolved$unsettled
+  solved$compared <- TRUE
   solved
 }
 
@@ -3821,15 +3824,16 @@ ipw_summed_derivative <- function(psi, theta, j, step) {
   (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step)
 }
 
-# The derivatives of the equations at a step away from the point they were
-# solved at, or `NULL` where the equations cannot be evaluated there. The
-# equations can be evaluated at the root, and a step long enough to move the
-# parameters to where they cannot, such as where a conditional density is zero
-# or a variance is negative, only fails to resolve them. An error raised there
-# belongs to that step, not to the fit, and so does a warning from base R about
-# a value it could not compute, such as the square root of a negative variance. The reports the
-# equations themselves raise, such as an undefined contrast, are left to reach
-# the caller, since the equations raise each of them only once.
+# The derivatives of the equations at a step away from the values they are
+# taken at, the root or the initial values, or `NULL` where the equations
+# cannot be evaluated there. The equations can be evaluated at those values,
+# and a step long enough to move the parameters to where they cannot, such as
+# where a conditional density is zero or a variance is negative, only fails to
+# resolve them. An error raised there belongs to that step, not to the fit, and
+# so does a warning from base R about a value it could not compute, such as the
+# square root of a negative variance. The reports the equations themselves
+# raise, such as an undefined contrast, are left to reach the caller, since
+# the equations raise each of them only once.
 ipw_at_step <- function(expr) {
   tryCatch(
     withCallingHandlers(
@@ -3914,8 +3918,9 @@ ipw_initial_jacobian <- function(psi, theta, tolerance = 1e-2) {
 # curvature of the equations weighs more, so two neighboring steps whose
 # standard errors agree to within half a percent are read as having resolved
 # the equations, and the longer of the two, which carries less rounding, is
-# used. The agreement is a check on the steps, not a bound on the error. In a healthy fit the pair is deli's own step and ten times it, and the
-# check costs one more set of derivatives. A ladder with no agreeing pair means
+# used. The agreement is a check on the steps, not a bound on the error. In a
+# healthy fit the pair is deli's own step and ten times it, and the check costs
+# one more set of derivatives. A ladder with no agreeing pair means
 # no step resolves the equations in double precision, and the fit is reported
 # as such rather than with standard errors that look like any others.
 #

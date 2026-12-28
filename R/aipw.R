@@ -163,9 +163,9 @@
 #' from zero compared with its spread, such as one near 1e5 that varies by 1,
 #' and when the outcome never varies within an exposure group, which drives the
 #' outcome model's coefficients for that group toward infinity. A coefficient
-#' whose standard error collapses to zero keeps the value that was computed.
-#' In both cases `aipw()` warns with class
-#' `propensity_aipw_component_se_warning` and names the coefficients. The
+#' whose standard error collapses to zero is reported as computed. In both
+#' cases `aipw()` warns with class `propensity_aipw_component_se_warning` and
+#' names the coefficients. The
 #' standard errors of the augmented effects are checked separately, as in
 #' [ipw()]: they are reported when two neighboring step sizes agree on them to
 #' within about half a percent, which is a check that the steps agree rather
@@ -1260,14 +1260,23 @@ aipw_settle_components <- function(fit, layout, call = rlang::caller_env()) {
     collapsed[[models[[block]]]] <- rownames(vc)[gone]
   }
 
-  warn_aipw_component_se(missing, collapsed, call = call)
+  warn_aipw_component_se(
+    missing,
+    collapsed,
+    compared = isTRUE(fit$compared),
+    call = call
+  )
   fit
 }
 
 # Report the coefficients `aipw_settle_components()` found, model by model.
+# Only a fit solved at several step sizes had the standard errors of its
+# estimates table compared between them. A fit solved directly was not, and the
+# warning raised beside this one already says what its table is worth.
 warn_aipw_component_se <- function(
   missing,
   collapsed,
+  compared = TRUE,
   call = rlang::caller_env()
 ) {
   lines <- character()
@@ -1310,14 +1319,20 @@ warn_aipw_component_se <- function(
   # The lines are formatted already, and are passed on as text.
   lines <- gsub("}", "}}", gsub("{", "{{", lines, fixed = TRUE), fixed = TRUE)
 
+  checked <- if (compared) {
+    c(
+      i = "The standard errors in the estimates table are checked \\
+      separately: two neighboring step sizes agree on each of them to within \\
+      about half a percent. That is a check that the steps agree, not a \\
+      bound on the error."
+    )
+  }
+
   warn(
     c(
       "Some coefficients of the fitted models have no reliable standard error.",
       lines,
-      i = "The standard errors in the estimates table are checked \\
-      separately: two neighboring step sizes agree on each of them to within \\
-      about half a percent. That is a check that the steps agree, not a \\
-      bound on the error.",
+      checked,
       i = "The usual causes are a coefficient driven toward infinity, as the \\
       outcome model's is for an exposure group whose outcome never varies, \\
       and a covariate or an outcome far from zero compared with its spread."

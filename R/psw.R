@@ -632,7 +632,7 @@ format.propensity_density_meta <- function(x, ...) {
 
   # A numerator of "model" says that a model the caller fit estimated the
   # numerator, but not which one. The formula is what the model reads, so the
-  # record names it under the three choices, labelled by the argument the model
+  # record names it under the three choices, labeled by the argument the model
   # arrived in.
   formula <- density_meta_model_formula(x$numerator_model)
   if (!is.null(formula)) {

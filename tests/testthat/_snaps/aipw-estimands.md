@@ -35,6 +35,5 @@
     Output
       Some coefficients of the fitted models have no reliable standard error.
       x `outcome_mod`: the standard error of "z" is zero, or so small beside the model's coefficients that the test statistic and the interval built from it carry no information.
-      i The standard errors in the estimates table are checked separately: two neighboring step sizes agree on each of them to within about half a percent. That is a check that the steps agree, not a bound on the error.
       i The usual causes are a coefficient driven toward infinity, as the outcome model's is for an exposure group whose outcome never varies, and a covariate or an outcome far from zero compared with its spread.
 

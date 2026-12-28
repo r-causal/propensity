@@ -27,8 +27,8 @@
     coefficient's row and column of `vcov()` and its standard error in the
     conditional reading are reported as missing. A coefficient whose standard
     error collapses to zero, as the outcome model's exposure coefficient can
-    when the outcome never varies within an exposure group, keeps the value
-    that was computed. A warning of class `propensity_aipw_component_se_warning`
+    when the outcome never varies within an exposure group, is reported as
+    computed. A warning of class `propensity_aipw_component_se_warning`
     names both kinds.
   * A log risk ratio or log odds ratio that an augmented risk outside (0, 1)
     leaves undefined is reported as missing, with a warning of class
@@ -55,7 +55,7 @@
   errors are built from numerical derivatives, and `ipw()` now computes those
   derivatives at several step sizes, starting from the first one at which
   rounding in the parameters changes no standard error by more than a
-  percent. It reports the standard errors only when two neighboring step sizes
+  percent. It reports the standard errors when two neighboring step sizes
   agree on each of them to within about half a percent, which is a check that
   the steps agree rather than a bound on the error. When no two step sizes
   agree, `ipw()` stops with an error of class `propensity_ipw_precision_error`.

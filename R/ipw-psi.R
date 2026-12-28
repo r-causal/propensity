@@ -373,7 +373,7 @@ ipw_contrast_value <- function(form, mu_hi, mu_lo, reporter = NULL) {
   suppressWarnings(ipw_contrast_transform(form, mu_hi, mu_lo))
 }
 
-# A reporter for one block, labelled by the contrast, the stratum, or both, or
+# A reporter for one block, labeled by the contrast, the stratum, or both, or
 # for the single binary contrast when `label` is NULL. The solver revisits the
 # same out-of-domain marginal means on every step and again on every column of
 # the bread, so each effect reports once for the fit the reporter was built for.

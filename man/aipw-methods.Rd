@@ -235,9 +235,9 @@ interval in the conditional reading. This happens when a covariate is far
 from zero compared with its spread, such as one near 1e5 that varies by 1,
 and when the outcome never varies within an exposure group, which drives the
 outcome model's coefficients for that group toward infinity. A coefficient
-whose standard error collapses to zero keeps the value that was computed.
-In both cases \code{aipw()} warns with class
-\code{propensity_aipw_component_se_warning} and names the coefficients. The
+whose standard error collapses to zero is reported as computed. In both
+cases \code{aipw()} warns with class \code{propensity_aipw_component_se_warning} and
+names the coefficients. The
 standard errors of the augmented effects are checked separately, as in
 \code{\link[=ipw]{ipw()}}: they are reported when two neighboring step sizes agree on them to
 within about half a percent, which is a check that the steps agree rather
