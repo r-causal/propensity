@@ -25,6 +25,24 @@
   weights agree with those of WeightIt. A `.sigma` you supply and the spread a
   density trim records are used as given.
 
+* `ps_trim()` and `ps_refit()` gain `.sampling_weights`. Every cutoff a
+  trimming rule estimates is then estimated in the population the sampling
+  weights describe: the means in the adaptive (Crump) and categorical optimal
+  (Yang) rules, the quantiles of `"pctl"` (a sampling-weighted form of the
+  type 7 quantile), the proportion exposed of `"pref"`, the common range of
+  `"cr"` over the units with a positive sampling weight, and the residual
+  scale and density quantile of a dose trim. `ps_refit()` re-estimates a dose
+  trim's scale with the sampling weights. Without `.sampling_weights`, every
+  trim is unchanged.
+
+* The trim records that it used sampling weights, and the weight functions
+  and `ps_refit()` refuse scores trimmed with sampling weights and given none,
+  scores trimmed without them and given some, and sampling weights that are
+  not a constant multiple of the ones the trim used
+  (`propensity_sampling_weights_trim_error`). A `"ps"` trim, and a `"resid"`
+  trim at a supplied `.sigma`, estimate nothing and accept either.
+  `ps_trunc()` and `ps_calibrate()` still take no sampling weights.
+
 * A unit of sampling weight zero gets a weight of exactly zero, unless its
   exposure, fitted mean, or per-observation `.sigma` is missing, which gives a
   missing weight whatever the sampling weight. For a continuous exposure no
@@ -84,12 +102,16 @@
 * `ipw(se_method = "mestimation")` refuses outcome weights that leave the
   case weights of the propensity score model out, or that carry sampling
   weights while the propensity score model has no case weights, with a hint
-  saying so (`propensity_ipw_weights_mismatch_error`).
+  saying so (`propensity_ipw_weights_mismatch_error`). For a binary exposure,
+  the hint for outcome weights that leave the case weights out also names
+  `se_method = "linearization"`, which describes the unweighted sample.
 
 * `ipw()` with `se_method = "linearization"` or `se_method = "robust"`
   refuses outcome weights equal to the balancing weights times the case
   weights of the propensity score model, and any weights built with
-  `.sampling_weights`, and points to `se_method = "mestimation"`
+  `.sampling_weights`, and points to `se_method = "mestimation"`, or, when
+  the propensity score model has no case weights, to refitting it with the
+  sampling weights as case weights first
   (`propensity_ipw_ps_weights_error`,
   `propensity_ipw_se_method_unavailable_error`). Neither route has
   sampling-weighted influence functions.

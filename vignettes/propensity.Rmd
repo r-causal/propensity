@@ -544,12 +544,13 @@ kernel density (`dens_kernel()`) refuses them, and so does `ipw()` for a
 joint treatment whose components are modeled separately
 (`joint_wt_models()`). A joint treatment
 modeled by one `nnet::multinom()` over its cells is a categorical exposure to
-`ipw()` and is supported. `ps_trim()`, `ps_trunc()`, `ps_calibrate()`, and
-`ps_refit()` take no `.sampling_weights`: their bounds and calibrations are
-computed in the sample, and `ps_refit()` keeps whatever case weights the model
-was fit with. The weight functions accept `.sampling_weights` for the scores
-these return. For the details, see the **Sampling weights** sections of
-`?wt_ate` and `help("ipw-methods")`.
+`ipw()` and is supported. `ps_trim()` and `ps_refit()` take
+`.sampling_weights` and set their cutoffs in the population; pass them the
+same vector as the weight function. `ps_trunc()` and `ps_calibrate()` take no
+`.sampling_weights`: their bounds and calibrations are computed in the sample.
+The weight functions accept `.sampling_weights` for the scores they return.
+For the details, see the **Sampling weights** sections of `?wt_ate`,
+`?ps_trim`, and `help("ipw-methods")`.
 
 ### Learning more
 

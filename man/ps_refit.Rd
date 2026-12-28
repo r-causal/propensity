@@ -4,7 +4,7 @@
 \alias{ps_refit}
 \title{Refit a Propensity Score Model on Retained Observations}
 \usage{
-ps_refit(trimmed_ps, model, .data = NULL, ...)
+ps_refit(trimmed_ps, model, .data = NULL, ..., .sampling_weights = NULL)
 }
 \arguments{
 \item{trimmed_ps}{A \code{ps_trim} object returned by \code{\link[=ps_trim]{ps_trim()}}. Refitting reads
@@ -52,6 +52,11 @@ the full data. The \code{.data} and \code{.env} pronouns are available to tell a
 column from a variable of the same name. Without \code{.data}, the retained
 rows hold only the variables \code{model} reads, so an argument naming any
 other column needs the data frame passed to \code{.data}.}
+
+\item{.sampling_weights}{Optional numeric vector of sampling (survey)
+weights, supplied by name because it follows \code{...}: the vector the scores
+were trimmed with, one value per observation in \code{trimmed_ps}. See
+\strong{Sampling weights} in Details.}
 }
 \value{
 A \code{ps_trim} object with re-estimated propensity scores for retained
@@ -83,6 +88,27 @@ fit and downstream weight estimation. Weight functions warn if a trimmed
 propensity score has not been refit.
 }
 \details{
+\subsection{Sampling weights}{
+
+A trim set with \code{.sampling_weights} is refit with the same vector. The refit
+keeps whatever case weights \code{model} was fit with, so fit it with the
+sampling weights as case weights; with \code{.sampling_weights}, a model with
+prior weights that are not proportional to them raises an error of class
+\code{propensity_sampling_weights_model_error}. For a binary or categorical
+exposure, that refit is all the sampling weights change. For a dose, the
+scale in the record is re-estimated from the retained residuals with the
+sampling weights, as \code{\link[=ps_trim]{ps_trim()}} estimated it.
+
+The record of the trim is checked against what \code{ps_refit()} is given, as the
+weight functions check it: scores trimmed with sampling weights and refit
+without them, scores trimmed without them and refit with them, and sampling
+weights that are not a constant multiple of the ones the trim used each
+raise an error of class \code{propensity_sampling_weights_trim_error}. A \code{"ps"}
+trim and a \code{"resid"} trim at a supplied \code{.sigma} accept either. The refit
+keeps the record's sampling weights, so pass the same vector to the weight
+function.
+}
+
 \subsection{Composing with a \code{subset}}{
 
 A \code{subset} in the original call has already chosen the sample the propensity

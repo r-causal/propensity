@@ -13,6 +13,7 @@ ps_trim(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -139,6 +140,24 @@ takes is an error. Automatically detected if not supplied.}
 
 \item{...}{Additional arguments passed to methods.}
 
+\item{.sampling_weights}{Optional numeric vector of sampling (survey)
+weights, supplied by name because it follows \code{...}. Each value is the
+number of units in the target population that a sampled unit represents.
+Supply one value per unit, in the order of the propensity scores. For a
+fitted model, supply one value for each unit the model reports a score
+for, which under \code{na.action = na.exclude} includes the rows it dropped.
+The default, \code{NULL}, sets the cutoffs in the sample itself. See
+\strong{Sampling weights} in Details.
+
+All values must be finite, non-negative, and non-missing, and at least one
+unit with an observed propensity score must have a positive sampling
+weight. Invalid inputs raise an error of class
+\code{propensity_sampling_weights_error}. A fitted model with prior weights
+must have been fit with weights proportional to the sampling weights, or
+the trim raises an error of class
+\code{propensity_sampling_weights_model_error}. Sampling weights are never read
+from the model.}
+
 \item{.sigma}{For \code{"density"} and \code{"resid"}, a single residual scale to
 read the conditional density at, recorded as \code{"supplied"}. With none
 supplied, the scale is the one the density family estimates from the
@@ -189,6 +208,11 @@ A trim of a dose model records \code{method}, \code{lower} (\code{"density"}, el
 on the conditional density), \code{sigma} (the scale it was read at),
 \code{sigma_kind} (\code{"pooled"}, \code{"mle"}, or \code{"supplied"}), \code{density} (the
 density specification), \code{keep_idx}, \code{trimmed_idx}, and \code{n_obs}.
+
+A trim given \code{.sampling_weights} also records \code{sampling_weighted = TRUE}
+and \code{sampling_weights}, the vector it used, one value per observation.
+The vector is re-indexed and dropped along with \code{keep_idx} and
+\code{trimmed_idx}; \code{sampling_weighted} is kept with the method and cutoffs.
 }
 \description{
 Trim observations with extreme propensity scores by replacing them with \code{NA},
@@ -326,6 +350,71 @@ with standard errors close to right, and it kept every unit. The trim's
 coverage was higher, but its interval was conservative. Check the family
 first; trim when the units at the low-density end are ones the analysis
 should not describe, and say so when reporting the estimand.
+}
+
+\subsection{Sampling weights}{
+
+When units have unequal probabilities of selection, a cutoff read from the
+sample describes the sample rather than the population it represents. With
+\code{.sampling_weights}, every quantity a method estimates from the data is
+estimated in that population instead, as the weight functions estimate
+theirs (see \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}):
+\itemize{
+\item \code{"adaptive"}: the means of \eqn{1 / (e(1 - e))} in the rule of Crump et
+al. (2009) are sampling-weighted means.
+\item \code{"pctl"}: the bounds are sampling-weighted quantiles of the scores.
+\item \code{"pref"}: the proportion exposed that centers the preference score is the
+sampling-weighted proportion.
+\item \code{"cr"}: the common range is read over the units with a positive sampling
+weight. A positive weight moves neither end of a range, so only the zeros
+matter. An exposure group whose units with a propensity score all have a
+sampling weight of zero leaves the range undefined and raises an error of
+class \code{propensity_sampling_weights_error}.
+\item \code{"optimal"}: the means in the rule of Yang et al. (2016) are
+sampling-weighted means.
+\item \code{"density"} and \code{"resid"}: the residual scale is the sampling-weighted
+estimate the weight functions use, and the \code{"density"} floor is a
+sampling-weighted quantile of the conditional densities. A kernel density
+does not support sampling weights and raises an error of class
+\code{propensity_sampling_weights_density_error}.
+}
+
+\code{"ps"} uses fixed bounds and estimates nothing, so the sampling weights do
+not change it, and they do not change a \code{"resid"} trim at a supplied
+\code{.sigma} either.
+
+The sampling-weighted quantile generalizes the type 7 quantile that
+\code{\link[stats:quantile]{stats::quantile()}} uses by default. With the scores sorted, the score in
+position \eqn{k} is placed at the cumulative weight up to the middle of its
+own weight, \eqn{c_k = \sum_{j \le k} s_j - s_k / 2}, rescaled to run from
+0 at the smallest score to 1 at the largest, \eqn{(c_k - c_1) / (c_n -
+c_1)}, and the quantile interpolates linearly between those positions. With equal weights
+the positions are \eqn{(k - 1) / (n - 1)}, and the quantile is exactly the
+type 7 quantile.
+
+A unit with a sampling weight of zero stands for no one in the population,
+so it takes no part in any cutoff, but the cutoff applies to it like any
+other unit. Equal sampling weights keep and trim the units the trim without
+them does, at the same cutoffs, and multiplying the sampling weights by a
+constant changes nothing.
+
+Pass the same sampling weights to \code{ps_trim()}, to \code{\link[=ps_refit]{ps_refit()}}, and to the
+weight function, and fit the propensity score model with them as case
+weights. The trim records that it used sampling weights, and the weight
+functions and \code{\link[=ps_refit]{ps_refit()}} check the record against what they are given.
+Scores trimmed with sampling weights and then given none, scores trimmed
+without them and then given some, and sampling weights that are not a
+constant multiple of the ones the trim used each raise an error of class
+\code{propensity_sampling_weights_trim_error}, which also has class
+\code{propensity_sampling_weights_error}. Weights built without the sampling
+weights from a trim set with them would mix the population's cutoffs with
+the sample's weights. A \code{"ps"} trim and a \code{"resid"} trim at a supplied
+\code{.sigma} accept either, since their cutoffs do not depend on the sampling
+weights.
+
+Combining a trim set with sampling weights and one set without them is a
+combination of different trimming parameters, which warns and returns a
+numeric vector as described below.
 }
 
 \subsection{Object behavior}{

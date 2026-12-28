@@ -320,11 +320,10 @@
 #'   model's fitted means and the sampling-weighted spread of its residuals.
 #'
 #' The weight function uses a spread supplied to `.sigma`, or one recorded by a
-#' density trim, unchanged. [ps_trim()] estimates that spread from the
-#' residuals without sampling weights, and [ps_refit()] repeats that
-#' calculation on the residuals of the refit model. After trimming, the
-#' marginal and integrated numerators still use the sampling weights of the
-#' units kept.
+#' density trim, unchanged. A density trim given `.sampling_weights` estimates
+#' that spread with them, as above, and [ps_refit()] re-estimates it the same
+#' way from the residuals of the refit model. After trimming, the marginal and
+#' integrated numerators use the sampling weights of the units kept.
 #'
 #' If the exposure, the fitted mean, or a per-observation `.sigma` of a unit is
 #' missing, its weight is missing regardless of its sampling weight. Otherwise
@@ -380,13 +379,22 @@
 #' trials in a binomial model. If you omit `.sampling_weights`, the weights
 #' target the sample, as before.
 #'
-#' The propensity score modifiers do not accept `.sampling_weights`.
-#' [ps_trim()] and [ps_trunc()] compute quantile-based or adaptive bounds in the
-#' sample, [ps_calibrate()] fits the calibration in the sample, and
-#' [ps_refit()] refits the model from its own call, keeping whatever case
-#' weights it was fit with. Weights built from any of these with
-#' `.sampling_weights` treat the units the modification set aside as they would
-#' without sampling weights, times the sampling weights. [wt_trunc()],
+#' [ps_trim()] and [ps_refit()] accept `.sampling_weights`, and a trim given
+#' them sets every cutoff it estimates in the population they describe; see
+#' **Sampling weights** in [ps_trim()]. Pass the same vector to [ps_trim()],
+#' [ps_refit()], and the weight function. Scores trimmed with sampling weights
+#' and weighted without them, scores trimmed without them and weighted with
+#' them, and sampling weights that are not a constant multiple of the ones the
+#' trim used each raise an error of class
+#' `propensity_sampling_weights_trim_error`, unless the trim estimated nothing
+#' (`method = "ps"`, or `method = "resid"` at a supplied `.sigma`).
+#'
+#' [ps_trunc()] and [ps_calibrate()] do not accept `.sampling_weights`:
+#' [ps_trunc()] computes quantile-based or adaptive bounds in the sample, and
+#' [ps_calibrate()] fits the calibration in the sample. Weights built from
+#' either with `.sampling_weights` treat the units the modification bounded or
+#' calibrated as they would without sampling weights, times the sampling
+#' weights. [wt_trunc()],
 #' [wt_trunc_sensitivity()], and [wt_joint()] refuse weights built with sampling
 #' weights, with an error of class
 #' `propensity_sampling_weights_unsupported_error`: truncating the product

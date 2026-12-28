@@ -411,27 +411,31 @@ test_that("a residual trim of a dose reads the weighted spread of its family", {
   expect_identical(meta$keep_idx, unname(which(abs(r / sigma) <= 2.5)))
 
   # A family fit by maximum likelihood reads its own scale with the sampling
-  # weights, the scale the weights read it at.
-  for (density in list(dens_t(4, sigma_method = "mle"), dens_laplace())) {
-    meta <- ps_trim_meta(ps_trim(
-      fit,
-      method = "resid",
-      upper = 3,
-      .density = density,
-      .sampling_weights = s
-    ))
-    expect_equal(
-      as.numeric(wt_ate(
-        as.numeric(fitted(fit)),
-        a,
-        .sigma = meta$sigma,
-        .density = density,
-        .sampling_weights = s
-      )),
-      as.numeric(wt_ate(fit, .density = density, .sampling_weights = s)),
-      tolerance = 1e-10
-    )
-  }
+  # weights: the root of the weighted score for the t, and the weighted mean
+  # absolute residual for the Laplace. Both are the scales the weight functions
+  # read the untrimmed model at.
+  t_meta <- ps_trim_meta(ps_trim(
+    fit,
+    method = "resid",
+    upper = 3,
+    .density = dens_t(4, sigma_method = "mle"),
+    .sampling_weights = s
+  ))
+  t_root <- stats::uniroot(
+    function(sd) sum(s * 5 * r^2 / (4 * sd^2 + r^2)) / sum(s) - 1,
+    interval = c(0.01, 20),
+    tol = 1e-14
+  )$root
+  expect_equal(t_meta$sigma, t_root, tolerance = 1e-8)
+  expect_equal(
+    t_meta$sigma,
+    density_scale_estimate(
+      r,
+      as_density_spec(dens_t(4, sigma_method = "mle")),
+      weights = s
+    ),
+    tolerance = 1e-12
+  )
   expect_equal(
     ps_trim_meta(ps_trim(
       fit,
@@ -444,16 +448,20 @@ test_that("a residual trim of a dose reads the weighted spread of its family", {
     tolerance = 1e-12
   )
 
-  # Integer weights count each unit that many times in the spread.
+  # Integer weights count each unit that many times in the spread. The model
+  # here is fit without case weights, which the trim accepts with any sampling
+  # weights.
   m <- rep(1:3, length.out = length(a))
+  plain <- trim_sw_lm(weights = rep(1, length(a)))
+  r_plain <- a - fitted(plain)
   expect_equal(
     ps_trim_meta(ps_trim(
-      fit,
+      plain,
       method = "resid",
       upper = 3,
       .sampling_weights = m
     ))$sigma,
-    sqrt(mean(rep(r, m)^2)),
+    sqrt(mean(rep(r_plain, m)^2)),
     tolerance = 1e-12
   )
 })
@@ -736,7 +744,7 @@ test_that("weights with sampling weights need a trim read with them", {
   )
 })
 
-test_that("weights from a sampling-weighted dose trim are refused without them", {
+test_that("a dose trim holds the weights to the sampling weights it was read with", {
   fit <- trim_sw_lm()
   s <- trim_sw_data$s
   trimmed <- ps_trim(fit, method = "density", .sampling_weights = s)

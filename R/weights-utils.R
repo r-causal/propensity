@@ -895,6 +895,39 @@ check_cr_groups_observed <- function(
   )
 }
 
+# The same requirement in the population the sampling weights describe, where a
+# unit of sampling weight zero stands for no one: each group needs a scored unit
+# of positive sampling weight to read its bound off.
+check_cr_groups_sampled <- function(
+  focal_scores,
+  reference_scores,
+  call = rlang::caller_env()
+) {
+  empty <- c(
+    "focal" = length(focal_scores) == 0,
+    "reference" = length(reference_scores) == 0
+  )
+
+  if (!any(empty)) {
+    return(invisible(TRUE))
+  }
+
+  groups <- names(empty)[empty]
+  abort(
+    c(
+      "For {.code method = 'cr'}, every exposure group must hold a unit with a
+       positive sampling weight.",
+      x = "Every {groups} unit with an observed score has a sampling weight of
+           zero.",
+      i = "A unit of sampling weight zero stands for no one, so the {groups}
+           group holds no unit to read its bound off. Check the sampling
+           weights, or bound the scores with {.code method = 'ps'}."
+    ),
+    call = call,
+    error_class = "propensity_sampling_weights_error"
+  )
+}
+
 # The shape a continuous exposure's `.propensity` has to have. The weights are
 # a ratio of densities evaluated at one conditional mean for each unit, and the
 # arithmetic that evaluates them vectorizes over whatever it is handed, so a
@@ -1366,8 +1399,33 @@ calculate_weight_from_modified_ps <- function(
     call = call
   )
 
-  # Only check refit for trim
+  # Only check refit for trim. A trim read in one population and weights read
+  # in another are refused first, since the reminder to refit would describe
+  # weights that are never built. A kernel density takes no sampling weights
+  # at any step, so that refusal comes before either.
   if (modification_type == "trim") {
+    trim_meta <- attr(.propensity, "ps_trim_meta")
+    sampling_weights <- list(...)[[".sampling_weights"]]
+    if (!is.null(sampling_weights)) {
+      sampling_weights <- check_sampling_weights(
+        sampling_weights,
+        .exposure = .exposure,
+        call = call
+      )
+      if (!is.null(trim_meta$density)) {
+        check_sampling_weights_density(
+          sampling_weights,
+          trim_meta$density,
+          call = call
+        )
+      }
+    }
+    check_trim_sampling_weights(
+      trim_meta,
+      sampling_weights,
+      product = "weights",
+      call = call
+    )
     check_refit(.propensity, call = call)
   }
 
@@ -1671,15 +1729,21 @@ record_exposure_attrs <- function(psw_obj, wts, exposure_type) {
 # and takes no part in any share the weights are built from. They cannot all be
 # zero over the units whose exposure is observed, since those are the units the
 # shares are read over, and a population of none of them is no population.
+#
+# `units` names what `.exposure` holds, for the refusals to name. The trimming
+# routes hold the sampling weights against the propensity scores they trim,
+# which read no exposure, and a unit counts there when its score is observed.
 check_sampling_weights <- function(
   .sampling_weights,
   .exposure,
+  units = c("exposure", "propensity"),
   call = rlang::caller_env()
 ) {
   if (is.null(.sampling_weights)) {
     return(NULL)
   }
 
+  units <- rlang::arg_match(units)
   n <- length(.exposure)
 
   if (!is.numeric(.sampling_weights)) {
@@ -1708,11 +1772,17 @@ check_sampling_weights <- function(
   }
 
   if (length(.sampling_weights) != n) {
+    found <- if (identical(units, "exposure")) {
+      "It has {length(.sampling_weights)} value{?s}, and the exposure has {n}
+       unit{?s}."
+    } else {
+      "It has {length(.sampling_weights)} value{?s}, and the propensity scores
+       have {n} unit{?s}."
+    }
     abort(
       c(
         "{.arg .sampling_weights} must hold one value per unit.",
-        x = "It has {length(.sampling_weights)} value{?s}, and the exposure
-             has {n} unit{?s}."
+        x = found
       ),
       error_class = "propensity_sampling_weights_error",
       call = call
@@ -1770,11 +1840,17 @@ check_sampling_weights <- function(
   # functions report that case as they do without sampling weights.
   observed <- !is.na(.exposure)
   if (any(observed) && all(s[observed] == 0)) {
+    found <- if (identical(units, "exposure")) {
+      "Every unit with an observed exposure has a sampling weight of zero, so
+       the weights would describe no population."
+    } else {
+      "Every unit with an observed propensity score has a sampling weight of
+       zero, so the trim would describe no population."
+    }
     abort(
       c(
         "{.arg .sampling_weights} must not all be zero.",
-        x = "Every unit with an observed exposure has a sampling weight of
-             zero, so the weights would describe no population."
+        x = found
       ),
       error_class = "propensity_sampling_weights_error",
       call = call
@@ -1978,6 +2054,42 @@ apply_sampling_weights <- function(wts, sampling_weights) {
   wts * sampling_weights
 }
 
+# The type 7 quantile of `x`, the default of `stats::quantile()`, with each
+# value counting for its sampling weight. Type 7 places the k-th of n sorted
+# values at (k - 1) / (n - 1) and reads the quantile off the line through those
+# points. The weighted form places each sorted value at the middle of its own
+# share of the weight, `c_k = S_k - w_k / 2` with `S_k` the cumulative weight
+# of the first k values, and rescales those middles so the first value sits at
+# 0 and the last at 1: `(c_k - c_1) / (c_n - c_1)`. Equal weights give
+# (k - 1) / (n - 1) again. A value whose weight is large sits at the middle of
+# its share rather than at its start, so a quantile read against one dominant
+# unit is that unit.
+#
+# A missing value and a value of sampling weight zero are set aside, the second
+# because it stands for no one. Weights that are then all equal give the type 7
+# quantile itself, which is computed by `stats::quantile()` rather than through
+# the cumulative sums, so that sampling weights of one, or of any one constant,
+# reproduce the unweighted quantile exactly rather than to rounding.
+sampling_weighted_quantile <- function(x, probs, weights = NULL) {
+  if (!is.null(weights)) {
+    counted <- !is.na(x) & weights > 0
+    x <- x[counted]
+    weights <- weights[counted]
+  }
+
+  if (is.null(weights) || length(x) < 2 || all(weights == weights[[1]])) {
+    return(unname(stats::quantile(x, probs = probs, na.rm = TRUE, type = 7)))
+  }
+
+  ord <- order(x)
+  x <- x[ord]
+  weights <- weights[ord]
+  middles <- cumsum(weights) - weights / 2
+  positions <- (middles - middles[[1]]) / (middles[[length(x)]] - middles[[1]])
+
+  stats::approx(positions, x, xout = probs)$y
+}
+
 # Whether a fitted model was fit with the sampling weights as its case weights.
 # A model fit without case weights is accepted, since it estimates the same
 # scores the weights are built from whatever sampling weights they are then
@@ -2011,14 +2123,21 @@ model_prior_weights_match <- function(model, sampling_weights) {
   }
 
   kept <- !is.na(prior)
-  prior <- prior[kept]
-  s <- sampling_weights[kept]
+  sampling_weights_proportional(prior[kept], sampling_weights[kept])
+}
+
+# Whether `x` is a constant multiple of the sampling weights `s`, which is what
+# makes two sets of weights describe one population: every share, mean, spread,
+# and quantile read with them is a ratio of weighted sums, unchanged by the
+# constant. The tolerance is absolute, at the root of machine precision times
+# the largest value of `x`.
+sampling_weights_proportional <- function(x, s) {
   if (sum(s) <= 0) {
     return(FALSE)
   }
 
-  ratio <- sum(prior) / sum(s)
-  all(abs(prior - ratio * s) <= sqrt(.Machine$double.eps) * max(abs(prior)))
+  ratio <- sum(x) / sum(s)
+  all(abs(x - ratio * s) <= sqrt(.Machine$double.eps) * max(abs(x)))
 }
 
 check_model_sampling_weights <- function(

@@ -136,6 +136,23 @@
 #' @param ps `r lifecycle::badge("deprecated")` Use `.propensity` instead. A
 #'   call that names `ps` must name the arguments after it as well, since a
 #'   positional argument binds to `.propensity`.
+#' @param .sampling_weights Optional numeric vector of sampling (survey)
+#'   weights, supplied by name because it follows `...`. Each value is the
+#'   number of units in the target population that a sampled unit represents.
+#'   Supply one value per unit, in the order of the propensity scores. For a
+#'   fitted model, supply one value for each unit the model reports a score
+#'   for, which under `na.action = na.exclude` includes the rows it dropped.
+#'   The default, `NULL`, sets the cutoffs in the sample itself. See
+#'   **Sampling weights** in Details.
+#'
+#'   All values must be finite, non-negative, and non-missing, and at least one
+#'   unit with an observed propensity score must have a positive sampling
+#'   weight. Invalid inputs raise an error of class
+#'   `propensity_sampling_weights_error`. A fitted model with prior weights
+#'   must have been fit with weights proportional to the sampling weights, or
+#'   the trim raises an error of class
+#'   `propensity_sampling_weights_model_error`. Sampling weights are never read
+#'   from the model.
 #'
 #' @details
 #' ## How trimming works
@@ -261,6 +278,69 @@
 #' coverage was higher, but its interval was conservative. Check the family
 #' first; trim when the units at the low-density end are ones the analysis
 #' should not describe, and say so when reporting the estimand.
+#'
+#' ## Sampling weights
+#'
+#' When units have unequal probabilities of selection, a cutoff read from the
+#' sample describes the sample rather than the population it represents. With
+#' `.sampling_weights`, every quantity a method estimates from the data is
+#' estimated in that population instead, as the weight functions estimate
+#' theirs (see **Sampling weights** in [wt_ate()]):
+#'
+#' * `"adaptive"`: the means of \eqn{1 / (e(1 - e))} in the rule of Crump et
+#'   al. (2009) are sampling-weighted means.
+#' * `"pctl"`: the bounds are sampling-weighted quantiles of the scores.
+#' * `"pref"`: the proportion exposed that centers the preference score is the
+#'   sampling-weighted proportion.
+#' * `"cr"`: the common range is read over the units with a positive sampling
+#'   weight. A positive weight moves neither end of a range, so only the zeros
+#'   matter. An exposure group whose units with a propensity score all have a
+#'   sampling weight of zero leaves the range undefined and raises an error of
+#'   class `propensity_sampling_weights_error`.
+#' * `"optimal"`: the means in the rule of Yang et al. (2016) are
+#'   sampling-weighted means.
+#' * `"density"` and `"resid"`: the residual scale is the sampling-weighted
+#'   estimate the weight functions use, and the `"density"` floor is a
+#'   sampling-weighted quantile of the conditional densities. A kernel density
+#'   does not support sampling weights and raises an error of class
+#'   `propensity_sampling_weights_density_error`.
+#'
+#' `"ps"` uses fixed bounds and estimates nothing, so the sampling weights do
+#' not change it, and they do not change a `"resid"` trim at a supplied
+#' `.sigma` either.
+#'
+#' The sampling-weighted quantile generalizes the type 7 quantile that
+#' [stats::quantile()] uses by default. With the scores sorted, the score in
+#' position \eqn{k} is placed at the cumulative weight up to the middle of its
+#' own weight, \eqn{c_k = \sum_{j \le k} s_j - s_k / 2}, rescaled to run from
+#' 0 at the smallest score to 1 at the largest, \eqn{(c_k - c_1) / (c_n -
+#' c_1)}, and the quantile interpolates linearly between those positions. With equal weights
+#' the positions are \eqn{(k - 1) / (n - 1)}, and the quantile is exactly the
+#' type 7 quantile.
+#'
+#' A unit with a sampling weight of zero stands for no one in the population,
+#' so it takes no part in any cutoff, but the cutoff applies to it like any
+#' other unit. Equal sampling weights keep and trim the units the trim without
+#' them does, at the same cutoffs, and multiplying the sampling weights by a
+#' constant changes nothing.
+#'
+#' Pass the same sampling weights to `ps_trim()`, to [ps_refit()], and to the
+#' weight function, and fit the propensity score model with them as case
+#' weights. The trim records that it used sampling weights, and the weight
+#' functions and [ps_refit()] check the record against what they are given.
+#' Scores trimmed with sampling weights and then given none, scores trimmed
+#' without them and then given some, and sampling weights that are not a
+#' constant multiple of the ones the trim used each raise an error of class
+#' `propensity_sampling_weights_trim_error`, which also has class
+#' `propensity_sampling_weights_error`. Weights built without the sampling
+#' weights from a trim set with them would mix the population's cutoffs with
+#' the sample's weights. A `"ps"` trim and a `"resid"` trim at a supplied
+#' `.sigma` accept either, since their cutoffs do not depend on the sampling
+#' weights.
+#'
+#' Combining a trim set with sampling weights and one set without them is a
+#' combination of different trimming parameters, which warns and returns a
+#' numeric vector as described below.
 #'
 #' ## Object behavior
 #'
@@ -403,6 +483,11 @@
 #'   `sigma_kind` (`"pooled"`, `"mle"`, or `"supplied"`), `density` (the
 #'   density specification), `keep_idx`, `trimmed_idx`, and `n_obs`.
 #'
+#'   A trim given `.sampling_weights` also records `sampling_weighted = TRUE`
+#'   and `sampling_weights`, the vector it used, one value per observation.
+#'   The vector is re-indexed and dropped along with `keep_idx` and
+#'   `trimmed_idx`; `sampling_weighted` is kept with the method and cutoffs.
+#'
 #' @references
 #' Branson, Z., Kennedy, E. H., Balakrishnan, S., & Wasserman, L. (2024).
 #' Causal effect estimation after propensity score trimming with continuous
@@ -490,6 +575,7 @@ ps_trim <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -524,6 +610,7 @@ ps_trim.default <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -620,6 +707,13 @@ ps_trim.default <- function(
   .reference_level <- focal_params$.reference_level
   check_focal_levels(.focal_level, .reference_level, call = call)
 
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    .exposure = .propensity,
+    units = "propensity",
+    call = call
+  )
+
   if (method == "ps") {
     if (is.null(lower)) {
       lower <- 0.1
@@ -681,6 +775,10 @@ ps_trim.default <- function(
   # whether the retained scores are that probability or its complement.
   meta_list$focal_inverted <- focal_inverted
 
+  if (!is.null(.sampling_weights)) {
+    meta_list$sampling_weighted <- TRUE
+  }
+
   # A score that arrived missing is not one this function can place against a
   # cutoff, so it takes no part in working the cutoff out and no part in the
   # record. Every rule below compares scores, and `which()` leaves a missing
@@ -688,19 +786,32 @@ ps_trim.default <- function(
   # are then everything else that was observed.
   observed <- !is.na(.propensity)
 
+  # The units a cutoff is read over and the weight each counts for. A unit of
+  # sampling weight zero stands for no one in the population, so it takes no
+  # part in working a cutoff out, though the cutoff is then applied to it like
+  # any other unit.
+  population <- trim_population(observed, .sampling_weights)
+
   # Decide which indices are kept
   if (method == "ps") {
     keep <- .propensity >= lower & .propensity <= upper
   } else if (method == "adaptive") {
-    sum_wt <- 1 / (.propensity[observed] * (1 - .propensity[observed]))
-    k <- 2 * mean(sum_wt) - max(sum_wt)
+    # Crump's rule reads the mean of 1 / (e (1 - e)) in the population, so
+    # with sampling weights each unit's term counts for its weight. The largest
+    # term is read over the same units, since a unit of weight zero is not one
+    # the population holds.
+    sum_wt <- 1 /
+      (.propensity[population$units] *
+        (1 - .propensity[population$units]))
+    w <- population$weights
+    k <- 2 * trim_mean(sum_wt, w) - max(sum_wt)
 
     if (k >= 0) {
       cutoff <- 0
     } else {
       trim_fun <- function(x) {
-        sum_wt_trim <- sum_wt[sum_wt <= x]
-        x - 2 * mean(sum_wt_trim)
+        below <- sum_wt <= x
+        x - 2 * trim_mean(sum_wt[below], w[below])
       }
       rng <- range(sum_wt)
       lambda <- uniroot(trim_fun, lower = rng[1], upper = rng[2])$root
@@ -709,11 +820,19 @@ ps_trim.default <- function(
     meta_list$cutoff <- cutoff
     keep <- pmin(.propensity, 1 - .propensity) > cutoff
   } else if (method == "pctl") {
-    # `quantile()` names its result for the probability it was asked for, which
-    # says nothing about the cutoff and reappears wherever the cutoff is printed
-    # or compared.
-    q_lower <- unname(quantile(.propensity, probs = lower, na.rm = TRUE))
-    q_upper <- unname(quantile(.propensity, probs = upper, na.rm = TRUE))
+    # The quantiles of the scores in the population. The weighted quantile is
+    # the type 7 quantile `stats::quantile()` reads by default, generalized to
+    # unequal weights, and it is the type 7 quantile itself without them.
+    q_lower <- sampling_weighted_quantile(
+      .propensity,
+      lower,
+      .sampling_weights
+    )
+    q_upper <- sampling_weighted_quantile(
+      .propensity,
+      upper,
+      .sampling_weights
+    )
     meta_list$q_lower <- q_lower
     meta_list$q_upper <- q_upper
     keep <- .propensity >= q_lower & .propensity <= q_upper
@@ -732,7 +851,16 @@ ps_trim.default <- function(
       .reference_level = .reference_level,
       call = call
     )
-    prop_exposure <- mean(.exposure, na.rm = TRUE)
+    # The proportion exposed in the population, read over every unit with an
+    # exposure, as it is without sampling weights.
+    exposure_population <- trim_population(
+      !is.na(.exposure),
+      .sampling_weights
+    )
+    prop_exposure <- trim_mean(
+      .exposure[exposure_population$units],
+      exposure_population$weights
+    )
     pref_score <- plogis(qlogis(.propensity) - qlogis(prop_exposure))
     meta_list$P <- prop_exposure
     keep <- pref_score >= lower & pref_score <= upper
@@ -754,6 +882,14 @@ ps_trim.default <- function(
     ps_treat <- .propensity[observed & .exposure == 1]
     ps_untrt <- .propensity[observed & .exposure == 0]
     check_cr_groups_observed(ps_treat, ps_untrt, call = call)
+    # The common range is the overlap of the two groups' scores in the
+    # population. A positive sampling weight moves neither bound, and a unit of
+    # sampling weight zero is not in the population, so it is left out.
+    if (!is.null(.sampling_weights)) {
+      ps_treat <- .propensity[population$units & .exposure == 1]
+      ps_untrt <- .propensity[population$units & .exposure == 0]
+      check_cr_groups_sampled(ps_treat, ps_untrt, call = call)
+    }
     cr_lower <- min(ps_treat)
     cr_upper <- max(ps_untrt)
     meta_list$cr_lower <- cr_lower
@@ -779,9 +915,55 @@ ps_trim.default <- function(
         keep_idx = keep_idx,
         trimmed_idx = trimmed_idx,
         n_obs = n
-      )
+      ),
+      trim_sampling_record(.sampling_weights)
     )
   )
+}
+
+# The units a trimming rule reads its cutoff over and the weight each of them
+# counts for. Without sampling weights those are the units in `units` and no
+# weights. With them a unit of sampling weight zero stands for no one and is
+# left out, and weights that are then all equal are no weights at all: every
+# weighted mean and quantile under equal weights is the unweighted one, and
+# reading it as such reproduces the trim made without sampling weights exactly
+# rather than to rounding.
+trim_population <- function(units, sampling_weights = NULL) {
+  if (is.null(sampling_weights)) {
+    return(list(units = units, weights = NULL))
+  }
+
+  units <- units & sampling_weights > 0
+  weights <- sampling_weights[units]
+  if (length(weights) == 0 || all(weights == weights[[1]])) {
+    weights <- NULL
+  }
+
+  list(units = units, weights = weights)
+}
+
+# The mean of `x`, each value counting for its weight when there are weights.
+# Without them it is `mean()`, the mean every rule read before sampling weights
+# existed.
+trim_mean <- function(x, weights = NULL) {
+  if (is.null(weights)) {
+    return(mean(x))
+  }
+
+  sum(weights * x) / sum(weights)
+}
+
+# The part of a trimming record that holds the sampling weights the trim was
+# read with, one per unit, beside the positions. It is per-unit, so it is
+# re-indexed with the positions and dropped with them. The flag that the trim
+# was read with sampling weights is part of the description and stays when the
+# vector goes.
+trim_sampling_record <- function(sampling_weights) {
+  if (is.null(sampling_weights)) {
+    return(list())
+  }
+
+  list(sampling_weights = sampling_weights)
 }
 
 #' @export
@@ -803,6 +985,7 @@ ps_trim.matrix <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -873,6 +1056,13 @@ ps_trim.matrix <- function(
   n <- nrow(.propensity)
   k <- ncol(.propensity)
 
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    .exposure = trim_score_units(.propensity),
+    units = "propensity",
+    call = call
+  )
+
   # A row with a missing score has no complete probability vector to place
   # against a threshold, so it takes no part in working the threshold out and no
   # part in the record. Both rules below compare rows, and `which()` leaves a
@@ -882,6 +1072,9 @@ ps_trim.matrix <- function(
 
   # Initialize metadata
   meta_list <- list(method = method, is_matrix = TRUE)
+  if (!is.null(.sampling_weights)) {
+    meta_list$sampling_weighted <- TRUE
+  }
 
   if (method == "ps") {
     # Symmetric trimming
@@ -929,15 +1122,23 @@ ps_trim.matrix <- function(
     # Multi-category optimal trimming (Yang et al., 2016)
     # Calculate sum of inverse propensity scores
     sum_inv_ps <- rowSums(1 / .propensity)
-    sum_inv_complete <- sum_inv_ps[complete]
+
+    # The rule reads the mean of the sums below a threshold and the share of
+    # rows there in the population, so with sampling weights each row counts
+    # for its weight, and a row of weight zero, which stands for no one, takes
+    # no part in either or in the range the threshold is searched over.
+    population <- trim_population(complete, .sampling_weights)
+    sum_inv_complete <- sum_inv_ps[population$units]
+    w <- population$weights
 
     # Define trimming function
     trim_fun <- function(x) {
-      sum_trim <- sum_inv_complete[sum_inv_complete <= x]
+      below <- sum_inv_complete <= x
+      sum_trim <- sum_inv_complete[below]
       if (length(sum_trim) == 0) {
         return(x)
       }
-      x - 2 * mean(sum_trim) / mean(sum_inv_complete <= x)
+      x - 2 * trim_mean(sum_trim, w[below]) / trim_mean(below, w)
     }
 
     # Check if trimming is needed
@@ -1008,7 +1209,8 @@ ps_trim.matrix <- function(
         keep_idx = keep_idx,
         trimmed_idx = trimmed_idx,
         n_obs = n
-      )
+      ),
+      trim_sampling_record(.sampling_weights)
     )
   )
 }
@@ -1032,6 +1234,7 @@ ps_trim.data.frame <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -1068,6 +1271,7 @@ ps_trim.data.frame <- function(
         .focal_level = .focal_level,
         .reference_level = .reference_level,
         ...,
+        .sampling_weights = .sampling_weights,
         .sigma = .sigma,
         .density = .density,
         .treated = .treated,
@@ -1091,6 +1295,7 @@ ps_trim.data.frame <- function(
     .focal_level = .focal_level,
     .reference_level = .reference_level,
     ...,
+    .sampling_weights = .sampling_weights,
     .sigma = .sigma,
     .density = .density,
     .treated = .treated,
@@ -1124,6 +1329,7 @@ ps_trim.glm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -1149,6 +1355,7 @@ ps_trim.glm <- function(
     .focal_level = .focal_level,
     .reference_level = .reference_level,
     ...,
+    .sampling_weights = .sampling_weights,
     .sigma = .sigma,
     .density = .density,
     .treated = .treated,
@@ -1179,6 +1386,7 @@ ps_trim.lm <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -1198,6 +1406,7 @@ ps_trim.lm <- function(
     .focal_level = .focal_level,
     .reference_level = .reference_level,
     ...,
+    .sampling_weights = .sampling_weights,
     .sigma = .sigma,
     .density = .density,
     .treated = .treated,
@@ -1230,6 +1439,7 @@ ps_trim.multinom <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -1250,6 +1460,7 @@ ps_trim.multinom <- function(
     .focal_level = .focal_level,
     .reference_level = .reference_level,
     ...,
+    .sampling_weights = .sampling_weights,
     .sigma = .sigma,
     .density = .density,
     .treated = .treated,
@@ -1278,6 +1489,7 @@ ps_trim_from_model <- function(
   .focal_level,
   .reference_level,
   ...,
+  .sampling_weights,
   .sigma,
   .density,
   .treated,
@@ -1327,6 +1539,18 @@ ps_trim_from_model <- function(
     user_env = user_env
   )
 
+  # The sampling weights are held against the units the fit reports scores
+  # for, which under `na.exclude` include the rows it dropped, and the fit is
+  # held to them as the weight functions hold it: fit without case weights, or
+  # with case weights proportional to them.
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    .exposure = trim_score_units(args$propensity),
+    units = "propensity",
+    call = call
+  )
+  check_model_sampling_weights(model, .sampling_weights, call = call)
+
   if (identical(args$exposure_type, "categorical")) {
     return(ps_trim.matrix(
       .propensity = args$propensity,
@@ -1337,6 +1561,7 @@ ps_trim_from_model <- function(
       .focal_level = args$focal_level,
       .reference_level = args$reference_level,
       ...,
+      .sampling_weights = .sampling_weights,
       call = call
     ))
   }
@@ -1350,10 +1575,23 @@ ps_trim_from_model <- function(
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
     ...,
+    .sampling_weights = .sampling_weights,
     focal_inverted = args$focal_inverted,
     user_env = user_env,
     call = call
   )
+}
+
+# One value per unit of a vector or matrix of scores, missing where the unit's
+# score is, which is what `check_sampling_weights()` reads a unit's presence
+# from. A row of a matrix counts only when every cell is observed, since only
+# such a row has a probability vector to trim.
+trim_score_units <- function(scores) {
+  if (is.matrix(scores)) {
+    ifelse(apply(scores, 1, anyNA), NA_real_, 1)
+  } else {
+    as.numeric(scores)
+  }
 }
 
 ps_trim_score_methods <- c("ps", "adaptive", "pctl", "pref", "cr", "optimal")
@@ -1420,6 +1658,7 @@ ps_trim_dose <- function(
   .focal_level,
   .reference_level,
   ...,
+  .sampling_weights,
   .sigma,
   .density,
   .treated,
@@ -1535,8 +1774,41 @@ ps_trim_dose <- function(
   exposure <- extract_exposure_from_model(model, .exposure)
   check_dose_trim_exposure(exposure, length(mu), call = call)
 
+  # The sampling weights are read as the weight functions read them for a dose:
+  # one per unit the model reports a mean for, a model fit without case weights
+  # or with case weights proportional to them, and no kernel density, which
+  # is fit to the residuals as a sample.
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    .exposure = exposure,
+    call = call
+  )
+  check_model_sampling_weights(model, .sampling_weights, call = call)
+  check_sampling_weights_density(.sampling_weights, density, call = call)
+
   n <- length(mu)
-  sigma <- continuous_sigma(exposure, mu, .sigma, density, call = call)
+  # The spread is the one the weight functions read the untrimmed model at:
+  # with sampling weights, the spread the residuals have in the population,
+  # read over the units with both a dose and a mean.
+  kept <- !is.na(exposure) & !is.na(mu)
+  check_continuous_sampling_weights(.sampling_weights, kept, call = call)
+  sigma <- continuous_sigma(
+    exposure,
+    mu,
+    .sigma,
+    density,
+    weights = .sampling_weights,
+    call = call
+  )
+  if (is.null(.sigma)) {
+    check_sampling_weighted_spread(
+      sigma,
+      exposure[kept] - mu[kept],
+      .sampling_weights[kept],
+      kind = "conditional",
+      call = call
+    )
+  }
   z <- (exposure - mu) / sigma
   f <- density_eval_present(density, z, call = call) / sigma
 
@@ -1546,9 +1818,10 @@ ps_trim_dose <- function(
   observed <- !is.na(f)
 
   if (method == "density") {
-    # `quantile()` names its result for the probability it was asked for, which
-    # says nothing about the floor.
-    threshold <- unname(stats::quantile(f, probs = lower, na.rm = TRUE))
+    # The floor is a quantile of the conditional density in the population,
+    # the type 7 quantile without sampling weights and its weighted form with
+    # them, in which a unit of sampling weight zero takes no part.
+    threshold <- sampling_weighted_quantile(f, lower, .sampling_weights)
     keep <- f >= threshold
   } else {
     # For a symmetric unimodal density the bound on `|z|` is a floor on the
@@ -1570,17 +1843,23 @@ ps_trim_dose <- function(
   # method does not read is `NULL`, so that two records compare field by field.
   new_trimmed_ps(
     x = values,
-    ps_trim_meta = list(
-      method = method,
-      lower = if (method == "density") lower,
-      upper = if (method == "resid") upper,
-      threshold = threshold,
-      sigma = sigma,
-      sigma_kind = density_sigma_source(.sigma, density),
-      density = density,
-      keep_idx = keep_idx,
-      trimmed_idx = trimmed_idx,
-      n_obs = n
+    ps_trim_meta = c(
+      list(
+        method = method,
+        lower = if (method == "density") lower,
+        upper = if (method == "resid") upper,
+        threshold = threshold,
+        sigma = sigma,
+        sigma_kind = density_sigma_source(.sigma, density),
+        density = density
+      ),
+      if (!is.null(.sampling_weights)) list(sampling_weighted = TRUE),
+      list(
+        keep_idx = keep_idx,
+        trimmed_idx = trimmed_idx,
+        n_obs = n
+      ),
+      trim_sampling_record(.sampling_weights)
     )
   )
 }
@@ -1763,6 +2042,7 @@ ps_trim.ps_trim <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -1799,11 +2079,15 @@ new_trimmed_ps <- function(x, ps_trim_meta = list()) {
 
 # The positional half of a trimming record. The rest of it, the method and its
 # cutoffs, describes the trimming rather than the units and means the same thing
-# at any length.
+# at any length. The sampling weights a trim was read with are one per unit, so
+# they follow the units the way the positions do.
 reindex_trim_record <- function(meta, i) {
   meta$keep_idx <- reindex_positions(meta$keep_idx, i)
   meta$trimmed_idx <- reindex_positions(meta$trimmed_idx, i)
   meta$n_obs <- length(i)
+  if (!is.null(meta$sampling_weights)) {
+    meta$sampling_weights <- meta$sampling_weights[i]
+  }
 
   meta
 }
@@ -1824,6 +2108,7 @@ drop_trim_record <- function(meta) {
   meta[["keep_idx"]] <- NULL
   meta[["trimmed_idx"]] <- NULL
   meta[["n_obs"]] <- NULL
+  meta[["sampling_weights"]] <- NULL
 
   meta
 }
@@ -1864,6 +2149,123 @@ check_trim_record <- function(meta, n, fn, call = rlang::caller_env()) {
     error_class = "propensity_missing_meta_error",
     call = call
   )
+}
+
+# Whether a trimming rule read anything sampling weights change. A fixed bound
+# reads only the scores, so the trim it makes is the same in any population, and
+# so is a bound on the standardized residual read at a spread the caller
+# supplied, which a refit keeps. Every other rule estimates what it trims by:
+# Crump's and Yang's rules a mean, `"pctl"` and `"density"` a quantile,
+# `"pref"` a prevalence, `"cr"` the range of each group's scores, and
+# `"resid"` and `"density"` the spread of a dose, which a refit estimates
+# again.
+trim_reads_sampling_weights <- function(meta) {
+  method <- meta$method
+  if (identical(method, "resid")) {
+    return(!identical(meta$sigma_kind, "supplied"))
+  }
+
+  isTRUE(method %in% c("adaptive", "pctl", "pref", "cr", "optimal", "density"))
+}
+
+# A trim read with sampling weights describes the population they stand for,
+# and one read without them describes the sample, so a refit or a set of
+# weights read in the other population would mix the two. Both directions are
+# refused, and so are sampling weights that are not a constant multiple of the
+# ones the trim read: a constant multiple moves nothing the trim estimated. The
+# weights are compared only while the record holds them for the units in front
+# of it; a route that dropped the positions dropped them too, and the flag that
+# remains still says which population the trim describes.
+#
+# `product` names what the caller is building, for the refusal to name.
+check_trim_sampling_weights <- function(
+  meta,
+  sampling_weights,
+  product = c("weights", "refit"),
+  call = rlang::caller_env()
+) {
+  if (is.null(meta) || !trim_reads_sampling_weights(meta)) {
+    return(invisible(NULL))
+  }
+
+  product <- rlang::arg_match(product)
+  recorded <- isTRUE(meta$sampling_weighted)
+  supplied <- !is.null(sampling_weights)
+  method <- meta$method
+  built <- switch(
+    product,
+    weights = "weights built",
+    refit = "a refit made"
+  )
+
+  if (recorded && supplied) {
+    record <- meta$sampling_weights
+    if (
+      is.null(record) ||
+        length(record) != length(sampling_weights) ||
+        sampling_weights_proportional(sampling_weights, record)
+    ) {
+      return(invisible(NULL))
+    }
+
+    abort(
+      c(
+        "{.arg .sampling_weights} must be the sampling weights these
+         propensity scores were trimmed with.",
+        x = "They are not a constant multiple of the sampling weights the trim
+             with method {.val {method}} used, so they describe another
+             population.",
+        i = "Pass the same sampling weights to {.fun ps_trim},
+             {.fun ps_refit}, and the weight function."
+      ),
+      error_class = c(
+        "propensity_sampling_weights_trim_error",
+        "propensity_sampling_weights_error"
+      ),
+      call = call
+    )
+  }
+
+  if (recorded) {
+    abort(
+      c(
+        "These propensity scores were trimmed with sampling weights, so
+         {.arg .sampling_weights} must be supplied.",
+        x = "The trim with method {.val {method}} set its cutoffs with
+             {.arg .sampling_weights}, and none are supplied here.",
+        i = "The trim describes the population the sampling weights stand
+             for, and {built} without them would describe the sample. Pass the
+             same sampling weights to {.arg .sampling_weights}."
+      ),
+      error_class = c(
+        "propensity_sampling_weights_trim_error",
+        "propensity_sampling_weights_error"
+      ),
+      call = call
+    )
+  }
+
+  if (supplied) {
+    abort(
+      c(
+        "These propensity scores were trimmed without sampling weights, so
+         {.arg .sampling_weights} cannot be used with them.",
+        x = "The trim with method {.val {method}} set its cutoffs in the
+             unweighted sample, and {built} with {.arg .sampling_weights} would
+             describe the population the sampling weights stand for.",
+        i = "Trim with the sampling weights as well, passing them to
+             {.fun ps_trim} and {.fun ps_refit}, or leave
+             {.arg .sampling_weights} unset to describe the sample."
+      ),
+      error_class = c(
+        "propensity_sampling_weights_trim_error",
+        "propensity_sampling_weights_error"
+      ),
+      call = call
+    )
+  }
+
+  invisible(NULL)
 }
 
 #' Test whether propensity scores have been trimmed
@@ -2219,7 +2621,9 @@ vec_arith.ps_trim.list <- function(op, x, y, ...) {
 # vector of scores by whether they are the complement of what the model reports,
 # since scores for different levels are not scores of one trimming. A trim of a
 # categorical score matrix is described by its threshold (`delta`) or by the
-# optimal cutoff it found (`lambda`).
+# optimal cutoff it found (`lambda`). Whether the trim was read with sampling
+# weights says which population its cutoffs describe; the weights themselves
+# are one per unit and belong to the positional half.
 trim_parameters <- function(meta) {
   fields <- c(
     "method",
@@ -2237,7 +2641,8 @@ trim_parameters <- function(meta) {
     "sigma",
     "sigma_kind",
     "density",
-    "focal_inverted"
+    "focal_inverted",
+    "sampling_weighted"
   )
 
   params <- rlang::set_names(
@@ -2248,6 +2653,9 @@ trim_parameters <- function(meta) {
   # A record written without the field describes scores as the model reports
   # them, which is what `FALSE` says.
   params$focal_inverted <- isTRUE(meta$focal_inverted)
+  # Likewise a record written without the field describes a trim read without
+  # sampling weights.
+  params$sampling_weighted <- isTRUE(meta$sampling_weighted)
 
   params
 }
@@ -2805,8 +3213,32 @@ check_refit_not_truncated <- function(x, call = rlang::caller_env()) {
 #'   column from a variable of the same name. Without `.data`, the retained
 #'   rows hold only the variables `model` reads, so an argument naming any
 #'   other column needs the data frame passed to `.data`.
+#' @param .sampling_weights Optional numeric vector of sampling (survey)
+#'   weights, supplied by name because it follows `...`: the vector the scores
+#'   were trimmed with, one value per observation in `trimmed_ps`. See
+#'   **Sampling weights** in Details.
 #'
 #' @details
+#' ## Sampling weights
+#'
+#' A trim set with `.sampling_weights` is refit with the same vector. The refit
+#' keeps whatever case weights `model` was fit with, so fit it with the
+#' sampling weights as case weights; with `.sampling_weights`, a model with
+#' prior weights that are not proportional to them raises an error of class
+#' `propensity_sampling_weights_model_error`. For a binary or categorical
+#' exposure, that refit is all the sampling weights change. For a dose, the
+#' scale in the record is re-estimated from the retained residuals with the
+#' sampling weights, as [ps_trim()] estimated it.
+#'
+#' The record of the trim is checked against what `ps_refit()` is given, as the
+#' weight functions check it: scores trimmed with sampling weights and refit
+#' without them, scores trimmed without them and refit with them, and sampling
+#' weights that are not a constant multiple of the ones the trim used each
+#' raise an error of class `propensity_sampling_weights_trim_error`. A `"ps"`
+#' trim and a `"resid"` trim at a supplied `.sigma` accept either. The refit
+#' keeps the record's sampling weights, so pass the same vector to the weight
+#' function.
+#'
 #' ## Composing with a `subset`
 #'
 #' A `subset` in the original call has already chosen the sample the propensity
@@ -2875,7 +3307,13 @@ check_refit_not_truncated <- function(x, call = rlang::caller_env()) {
 #' is_refit(refit)
 #'
 #' @export
-ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
+ps_refit <- function(
+  trimmed_ps,
+  model,
+  .data = NULL,
+  ...,
+  .sampling_weights = NULL
+) {
   check_refit_not_truncated(trimmed_ps)
   assert_class(trimmed_ps, "ps_trim")
   meta <- ps_trim_meta(trimmed_ps)
@@ -2888,6 +3326,16 @@ ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
   # not cover these scores would name rows of a sample it was never about.
   check_trim_record(meta, n_obs, "ps_refit()")
 
+  # The sampling weights are one per unit of the trimmed scores, and a unit
+  # counts toward them when it was retained, since those are the rows the
+  # refit reads. They have to describe the population the trim was read in.
+  .sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    .exposure = trim_score_units(unclass(trimmed_ps)),
+    units = "propensity"
+  )
+  check_trim_sampling_weights(meta, .sampling_weights, product = "refit")
+
   if (length(meta$keep_idx) == 0) {
     abort(
       "No retained rows to refit on (all were trimmed).",
@@ -2899,6 +3347,11 @@ ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
   # model that could never have produced the trimmed values is refused for that
   # rather than for whatever refitting it would run into.
   check_refit_model(meta, model, is.matrix(trimmed_ps))
+  # The model is held to the sampling weights as the trim and the weight
+  # functions hold it: fit without case weights, or with case weights
+  # proportional to them. `update()` refits it with its own case weights on the
+  # retained rows.
+  check_model_sampling_weights(model, .sampling_weights)
   density_record <- is_density_trim_record(meta)
 
   from_model <- is.null(.data)
@@ -2945,7 +3398,13 @@ ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
   refit_model <- eval(refit_call_function(refit_call, model))
 
   if (density_record) {
-    return(refit_dose_trim(meta, refit_model, data_sub, n_obs))
+    return(refit_dose_trim(
+      meta,
+      refit_model,
+      data_sub,
+      n_obs,
+      sampling_weights = .sampling_weights
+    ))
   }
 
   # predict new PS for all rows
@@ -3244,7 +3703,18 @@ refit_call_function <- function(refit_call, model) {
 # theirs whatever the residuals would estimate, and is kept. The threshold
 # describes the cut that was made, so it is left as recorded even where the
 # refit model puts a retained unit's density below it.
-refit_dose_trim <- function(meta, refit_model, data_sub, n_obs) {
+#
+# With sampling weights the spread is the one the retained residuals have in
+# the population, read with the sampling weights of the rows the refit
+# analyzed, as the trim read the spread of the original model.
+refit_dose_trim <- function(
+  meta,
+  refit_model,
+  data_sub,
+  n_obs,
+  sampling_weights = NULL,
+  call = rlang::caller_env()
+) {
   keep_idx <- meta$keep_idx
   new_mu <- rep(NA_real_, n_obs)
   new_mu[keep_idx] <- stats::predict(
@@ -3258,15 +3728,76 @@ refit_dose_trim <- function(meta, refit_model, data_sub, n_obs) {
   # row leaves fewer of those than there are kept rows.
   if (!identical(meta$sigma_kind, "supplied")) {
     residuals <- unname(stats::residuals(refit_model, type = "response"))
+    residuals <- residuals[!is.na(residuals)]
+    weights <- refit_analyzed_weights(
+      refit_model,
+      sampling_weights[keep_idx],
+      data_sub,
+      length(residuals),
+      call = call
+    )
+    check_continuous_sampling_weights(
+      weights,
+      rep(TRUE, length(residuals)),
+      call = call
+    )
     meta$sigma <- density_scale_estimate(
-      residuals[!is.na(residuals)],
-      meta$density
+      residuals,
+      meta$density,
+      weights = weights,
+      call = call
+    )
+    check_sampling_weighted_spread(
+      meta$sigma,
+      residuals,
+      weights,
+      kind = "conditional",
+      call = call
     )
   }
 
   meta$refit <- TRUE
 
   new_trimmed_ps(x = new_mu, ps_trim_meta = meta)
+}
+
+# The sampling weights of the rows a refit dose model analyzed, in the order of
+# its residuals, or `NULL` without sampling weights. `retained` holds them for
+# the rows of `data_sub`, and the refit's model frame names the rows it kept
+# among those, which a `subset` or a covariate missing on a retained row can
+# make fewer. The frame is the one every class this route refits stores, and
+# its rows are the ones the residuals that are present describe, in order.
+refit_analyzed_weights <- function(
+  refit_model,
+  retained,
+  data_sub,
+  n_residuals,
+  call = rlang::caller_env()
+) {
+  if (is.null(retained)) {
+    return(NULL)
+  }
+
+  analyzed <- tryCatch(
+    rownames(stats::model.frame(refit_model)),
+    error = function(e) NULL
+  )
+  rows <- match(analyzed, rownames(data_sub))
+  if (length(rows) != n_residuals || anyNA(rows)) {
+    abort(
+      c(
+        "Can't place {.arg .sampling_weights} on the rows the refit analyzed.",
+        x = "The refit dose model has {n_residuals} residual{?s}, and its model
+             frame does not name the retained rows they belong to.",
+        i = "Fit the dose model with its model frame kept, which is the
+             default for every model this route refits."
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  retained[rows]
 }
 
 # The variables the refit call reads: the ones the formula names, plus any named

@@ -748,7 +748,8 @@ sampling_routes <- function() {
   # A dose model, read by every route a continuous exposure takes. The density
   # trims record the spread the trim was read at, which the weights use as
   # given, so each route carries the fitted means and the spread its weights
-  # are read at.
+  # are read at. A density trim set with the sampling weights must be weighted
+  # with them, so its unweighted reading uses the same trim set without them.
   fit_dose <- stats::lm(
     a ~ x1 + x2 + x3,
     data = sampling_route_data,
@@ -762,8 +763,15 @@ sampling_routes <- function() {
   )
   mu <- unname(fitted(fit_dose))
   a <- d$a
-  trimmed <- ps_trim(fit_dose, method = "density", lower = 0.05)
-  refit <- ps_refit(trimmed, fit_dose)
+  trimmed <- ps_trim(
+    fit_dose,
+    method = "density",
+    lower = 0.05,
+    .sampling_weights = s
+  )
+  refit <- ps_refit(trimmed, fit_dose, .sampling_weights = s)
+  trimmed_sample <- ps_trim(fit_dose, method = "density", lower = 0.05)
+  refit_sample <- ps_refit(trimmed_sample, fit_dose)
   continuous <- list(
     numeric = list(args = list(mu, a), mu = mu),
     lm = list(args = list(fit_dose), mu = mu),
@@ -771,11 +779,13 @@ sampling_routes <- function() {
     data_frame = list(args = list(data.frame(mu = mu), a), mu = mu),
     ps_trim = list(
       args = list(trimmed, a),
+      args_sample = list(trimmed_sample, a),
       mu = as.numeric(trimmed),
       sigma = attr(trimmed, "ps_trim_meta")$sigma
     ),
     ps_trim_refit = list(
       args = list(refit, a),
+      args_sample = list(refit_sample, a),
       mu = as.numeric(refit),
       sigma = attr(refit, "ps_trim_meta")$sigma
     )
@@ -859,7 +869,11 @@ test_that("every route of every weight function multiplies by s", {
     expected <- sw_marginal_normal(routes$a, entry$mu, s, sigma = entry$sigma)
     for (fn in c("wt_ate", "wt_cens")) {
       label <- paste(fn, "on the continuous", route, "route")
-      without <- muffle_no_refit(rlang::exec(fn, !!!entry$args))
+      args_sample <- entry$args_sample
+      if (is.null(args_sample)) {
+        args_sample <- entry$args
+      }
+      without <- muffle_no_refit(rlang::exec(fn, !!!args_sample))
       with_s <- muffle_no_refit(
         rlang::exec(fn, !!!entry$args, .sampling_weights = s)
       )
@@ -2184,7 +2198,12 @@ test_that("the integrated numerator reads the rows a model under na.exclude kept
 test_that("the integrated numerator of a trimmed dose reads the units kept", {
   s <- sampling_data$s
   a <- sampling_data$a
-  trimmed <- ps_trim(sampling_lm(), method = "density", lower = 0.05)
+  trimmed <- ps_trim(
+    sampling_lm(),
+    method = "density",
+    lower = 0.05,
+    .sampling_weights = s
+  )
   mu <- as.numeric(trimmed)
   kept <- !is.na(mu)
   sigma <- attr(trimmed, "ps_trim_meta")$sigma
@@ -2205,7 +2224,12 @@ test_that("the integrated numerator of a trimmed dose reads the units kept", {
 test_that("a residual trim reads the recorded spread and the kept units' moments", {
   s <- sampling_data$s
   a <- sampling_data$a
-  trimmed <- ps_trim(sampling_lm(), method = "resid", upper = 2)
+  trimmed <- ps_trim(
+    sampling_lm(),
+    method = "resid",
+    upper = 2,
+    .sampling_weights = s
+  )
   mu <- as.numeric(trimmed)
   expect_true(anyNA(mu))
 

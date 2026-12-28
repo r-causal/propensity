@@ -890,11 +890,10 @@ model's fitted means and the sampling-weighted spread of its residuals.
 }
 
 The weight function uses a spread supplied to \code{.sigma}, or one recorded by a
-density trim, unchanged. \code{\link[=ps_trim]{ps_trim()}} estimates that spread from the
-residuals without sampling weights, and \code{\link[=ps_refit]{ps_refit()}} repeats that
-calculation on the residuals of the refit model. After trimming, the
-marginal and integrated numerators still use the sampling weights of the
-units kept.
+density trim, unchanged. A density trim given \code{.sampling_weights} estimates
+that spread with them, as above, and \code{\link[=ps_refit]{ps_refit()}} re-estimates it the same
+way from the residuals of the refit model. After trimming, the marginal and
+integrated numerators use the sampling weights of the units kept.
 
 If the exposure, the fitted mean, or a per-observation \code{.sigma} of a unit is
 missing, its weight is missing regardless of its sampling weight. Otherwise
@@ -951,13 +950,22 @@ do not infer sampling weights from a model's prior weights, which can count
 trials in a binomial model. If you omit \code{.sampling_weights}, the weights
 target the sample, as before.
 
-The propensity score modifiers do not accept \code{.sampling_weights}.
-\code{\link[=ps_trim]{ps_trim()}} and \code{\link[=ps_trunc]{ps_trunc()}} compute quantile-based or adaptive bounds in the
-sample, \code{\link[=ps_calibrate]{ps_calibrate()}} fits the calibration in the sample, and
-\code{\link[=ps_refit]{ps_refit()}} refits the model from its own call, keeping whatever case
-weights it was fit with. Weights built from any of these with
-\code{.sampling_weights} treat the units the modification set aside as they would
-without sampling weights, times the sampling weights. \code{\link[=wt_trunc]{wt_trunc()}},
+\code{\link[=ps_trim]{ps_trim()}} and \code{\link[=ps_refit]{ps_refit()}} accept \code{.sampling_weights}, and a trim given
+them sets every cutoff it estimates in the population they describe; see
+\strong{Sampling weights} in \code{\link[=ps_trim]{ps_trim()}}. Pass the same vector to \code{\link[=ps_trim]{ps_trim()}},
+\code{\link[=ps_refit]{ps_refit()}}, and the weight function. Scores trimmed with sampling weights
+and weighted without them, scores trimmed without them and weighted with
+them, and sampling weights that are not a constant multiple of the ones the
+trim used each raise an error of class
+\code{propensity_sampling_weights_trim_error}, unless the trim estimated nothing
+(\code{method = "ps"}, or \code{method = "resid"} at a supplied \code{.sigma}).
+
+\code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_calibrate]{ps_calibrate()}} do not accept \code{.sampling_weights}:
+\code{\link[=ps_trunc]{ps_trunc()}} computes quantile-based or adaptive bounds in the sample, and
+\code{\link[=ps_calibrate]{ps_calibrate()}} fits the calibration in the sample. Weights built from
+either with \code{.sampling_weights} treat the units the modification bounded or
+calibrated as they would without sampling weights, times the sampling
+weights. \code{\link[=wt_trunc]{wt_trunc()}},
 \code{\link[=wt_trunc_sensitivity]{wt_trunc_sensitivity()}}, and \code{\link[=wt_joint]{wt_joint()}} refuse weights built with sampling
 weights, with an error of class
 \code{propensity_sampling_weights_unsupported_error}: truncating the product
