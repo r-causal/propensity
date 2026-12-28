@@ -970,6 +970,17 @@ check_augment_alignment <- function(
     )
   }
 
+  # An outcome model fit with `model = FALSE` has no frame of its own, so a
+  # frame read again from data that changed since the fit can differ in length
+  # from the fitted values the model holds.
+  if (n_fitted != n_outcome) {
+    problem <- c(
+      problem,
+      x = "The outcome model gave {n_fitted} fitted value{?s} for the \\
+      {n_outcome} row{?s} of its model frame."
+    )
+  }
+
   abort(
     c(
       "{.arg x} must hold two models fit to the same rows.",

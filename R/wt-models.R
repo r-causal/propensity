@@ -1602,12 +1602,18 @@ wt_models_fitted_response <- function(model) {
   wt_models_unpadded(model, as.vector(stats::fitted(model)))
 }
 
+# Values the fit padded back to the length of its data, with the rows it
+# omitted taken out. Values of any other length are returned as they are, so
+# that a later check, and not an empty vector, reports the mismatch.
 wt_models_unpadded <- function(model, x) {
   n_fit <- wt_models_n_rows(model)
   if (length(x) == n_fit) {
     return(x)
   }
   omitted <- attr(stats::model.frame(model), "na.action")
+  if (is.null(omitted)) {
+    return(x)
+  }
   x[-as.integer(omitted)]
 }
 

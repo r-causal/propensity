@@ -944,11 +944,12 @@ check_ipw_censoring_exposure <- function(
 #' weights. A model in it fit with case weights that vary is refused with an
 #' error of class `propensity_sampling_weights_model_error`: build the record
 #' with those weights as `.sampling_weights`, and fit every model with them.
-#' Case weights that are the same for every row change no coefficient, and are
-#' set aside. Setting constant case weights aside, and reading the sampling
-#' weights from the record, apply to a record with censoring models. A record
-#' with no censoring models goes to [ipw()] on its treatment model, which reads
-#' that model's case weights as the sampling weights.
+#' Case weights that are the same for every row change no coefficient. On a
+#' record with censoring models, `ipw()` sets them aside. On a record with no
+#' censoring models, `ipw()` is called on the treatment model, which reads its
+#' case weights as sampling weights. Outcome weights built from the record,
+#' such as `wt_ate(mods)`, then differ from the ones `ipw()` rebuilds, and are
+#' refused with an error of class `propensity_ipw_weights_mismatch_error`.
 #'
 #' The outcome model must be fit to the uncensored units, in one of three
 #' ways: to the record's data with the outcome missing for the censored units,
