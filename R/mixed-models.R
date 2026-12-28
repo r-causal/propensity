@@ -17,10 +17,10 @@
 # between the units of a cluster, so an `lmerMod` reaches the default method
 # and is refused there.
 #
-# The weights are all that is offered. `ipw()` stacks the estimating equations
-# the propensity score model solves, and those equations have no equation for
-# the predicted random effects of a mixed model, so `ipw.merMod()` refuses the
-# fit and names the alternatives that do have a variance. The two readers above are
+# The weights are all that is offered. `ipw()` stacks the propensity score
+# model's estimating equations, and the stacked system has no equation for the
+# predicted random effects of a mixed model, so `ipw.merMod()` refuses the fit
+# and names the alternatives that do have a variance. The two readers above are
 # reached from elsewhere only by `ps_refit()`, whose model check refuses an lme4
 # fit before it asks for the family; the score modifiers have no method for
 # one, and a numerator model is refused by its class before its family is read.
