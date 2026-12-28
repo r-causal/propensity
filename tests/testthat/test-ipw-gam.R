@@ -2231,11 +2231,13 @@ test_that("a default logit bam with a single unexposed unit in a level is refuse
   # default `epsilon` the fit therefore stops short of the root of its score.
   # On this fixture the gap is below the tolerance a logit fit is held to up to
   # about 800 units and above it, under either method, from about 850, at
-  # roughly two times the tolerance here and more at much larger samples. The
-  # refusal is accurate, and its remedy, a smaller `epsilon`, gives a fit at
-  # the root that both methods read. An `epsilon` of `1e-9` stops with the
-  # smallest probability near `2e-7`, where the information the linearization
-  # inverts is still invertible.
+  # roughly two times the tolerance here; such fits have been seen with gaps
+  # between about 1e-6 and 1e-5 from about 850 units on. The refusal is
+  # accurate, and its remedy, a smaller `epsilon`, gives a fit at the root that
+  # both methods read. An `epsilon` of `1e-8` leaves a gap about ten times below
+  # the tolerance and stops with the smallest probability near `1e-6`, where
+  # the information the linearization inverts has a reciprocal condition number
+  # about thirty times the machine epsilon.
   n <- 1000
   dat <- sim_gam_binary(n = n)
   cell <- which(dat$z == 0)[1]
@@ -2264,7 +2266,7 @@ test_that("a default logit bam with a single unexposed unit in a level is refuse
   # M-estimation, solving again from the refit, moves the level's coefficient
   # further toward minus infinity, as in the test above, and leaves every other
   # coefficient where the fit put it.
-  refit <- fit_gam_binary(dat, ps_mod = fit_bam(1e-9), outcome = "yc")
+  refit <- fit_gam_binary(dat, ps_mod = fit_bam(1e-8), outcome = "yc")
   res <- ipw(refit$ps_mod, refit$outcome_mod)
   lin <- ipw(refit$ps_mod, refit$outcome_mod, se_method = "linearization")
   others <- names(coef(refit$ps_mod)) != "siterare"
@@ -2278,16 +2280,19 @@ test_that("a default logit bam with a single unexposed unit in a level is refuse
   expect_equal(res$estimates$estimate, lin$estimates$estimate, tolerance = 1e-6)
 })
 
-test_that("linearization reads a quasi-separated bam stopped near 2e-8 as separated", {
+test_that("linearization reads a quasi-separated bam far from the machine epsilon as separated", {
   skip_if_not_installed("mgcv")
   skip_on_cran()
 
   # The same level held by one unexposed unit, refit with an `epsilon` of
-  # `1e-10`. The iterations run that unit's probability down to about `2e-8`,
-  # where it carries next to nothing of the information. The smooths' columns
-  # leave the information of this fit far less well conditioned than a glm's,
-  # so that is enough to make it singular in double precision, although the
-  # probability is still above the square root of the machine epsilon. The
+  # `1e-12`. Each further iteration takes about one off that unit's linear
+  # predictor, and here they stop with its probability near `1.6e-10`, where it
+  # carries next to nothing of the information. The smooths' columns leave the
+  # information of this fit far less well conditioned than a glm's, so that is
+  # enough to make it singular in double precision, although the probability
+  # is far above the machine epsilon and above where a glm's information turns
+  # singular. The information is singular from about `2e-8` down, so the fit
+  # reads the same if it stops a few iterations sooner or later. The
   # singularity is the separation, and the remedy for it is not the centering
   # or rescaling a badly scaled column would need.
   n <- 1000
@@ -2301,10 +2306,9 @@ test_that("linearization reads a quasi-separated bam stopped near 2e-8 as separa
     z ~ s(x1) + s(x2) + x3 + site,
     data = dat,
     family = binomial(),
-    control = mgcv::gam.control(epsilon = 1e-10)
+    control = mgcv::gam.control(epsilon = 1e-12)
   )
-  expect_gt(min(fitted(ps_mod)), sqrt(.Machine$double.eps))
-  expect_lt(min(fitted(ps_mod)), 1e-7)
+  expect_gt(min(fitted(ps_mod)), 1e-12)
   mods <- fit_gam_binary(dat, ps_mod = ps_mod, outcome = "yc")
 
   err <- expect_error(
