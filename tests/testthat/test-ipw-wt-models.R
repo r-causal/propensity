@@ -988,8 +988,9 @@ test_that("a mixed treatment or censoring model is refused", {
   x <- stats::rnorm(n)
   a <- stats::rbinom(n, 1, stats::plogis(0.2 + 0.6 * x + u))
   c1 <- stats::rbinom(n, 1, stats::plogis(-1.5 + 0.4 * x + u))
-  y <- ifelse(c1 == 1, NA, 1 + a + x + stats::rnorm(n))
-  d <- data.frame(g, x, a, c1, y)
+  y_full <- 1 + a + x + stats::rnorm(n)
+  y <- ifelse(c1 == 1, NA, y_full)
+  d <- data.frame(g, x, a, c1, y, y_full)
 
   mixed_ps <- lme4::glmer(a ~ x + (1 | g), data = d, family = binomial())
   mixed_cm <- lme4::glmer(c1 ~ x + (1 | g), data = d, family = binomial())
@@ -1010,7 +1011,7 @@ test_that("a mixed treatment or censoring model is refused", {
 
   # With no censoring models, only the treatment model is named.
   mods <- wt_models(mixed_ps, .data = d)
-  om <- glm(a ~ x, data = d, weights = wt_ate(mods))
+  om <- glm(y_full ~ a, data = d, weights = wt_ate(mods))
   expect_error(
     ipw(mods, om),
     class = "propensity_ipw_se_method_unavailable_error"

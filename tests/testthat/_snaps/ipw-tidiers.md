@@ -51,6 +51,19 @@
       i Two models of the same data most often part this way over missing values, each dropping the rows a variable of its own is missing on.
       i Refit both models on the rows that are complete on every variable either model uses.
 
+# augment() reports an outcome model whose fitted values and frame disagree
+
+    Code
+      expr
+    Condition <propensity_augment_alignment_error>
+      Error in `augment()`:
+      ! `x` must hold two models fit to the same rows.
+      x The propensity score model produced 597 propensity scores.
+      x The outcome model was fit to 597 observations.
+      x The outcome model gave 599 fitted values for the 597 rows of its model frame.
+      i Two models of the same data most often part this way over missing values, each dropping the rows a variable of its own is missing on.
+      i Refit both models on the rows that are complete on every variable either model uses.
+
 # augment() rejects a result whose outcome model has no weights
 
     Code

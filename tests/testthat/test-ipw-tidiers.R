@@ -1975,6 +1975,35 @@ test_that("augment() reads an outcome model fit under na.exclude", {
   expect_equal(augmented, augment(omitted))
 })
 
+test_that("augment() reports an outcome model whose fitted values and frame disagree", {
+  dat <- sim_tidy_binary()
+  dat$x1[c(4, 31, 250)] <- NA
+  ps_mod <- glm(z ~ x1 + x2, data = dat, family = binomial())
+  dat$w <- NA_real_
+  dat$w[-as.integer(ps_mod$na.action)] <- as.numeric(wt_ate(ps_mod))
+
+  # The outcome model keeps no frame, so `model.frame()` reads the data again
+  # when `augment()` asks for it. Once two rows are gone from the data, the
+  # frame holds 597 rows and the fitted values, with the one omitted row of the
+  # fit taken out, 599.
+  outcome_mod <- glm(
+    yc ~ z + x1,
+    data = dat,
+    weights = w,
+    na.action = na.exclude,
+    model = FALSE
+  )
+  res <- ipw(ps_mod, outcome_mod, estimand = "ate")
+  expect_identical(nrow(augment(res)), 597L)
+
+  dat <- dat[-c(4, 31), ]
+  expect_identical(nrow(stats::model.frame(outcome_mod)), 597L)
+  expect_length(stats::predict(outcome_mod, type = "response"), 600L)
+
+  expect_error(augment(res), class = "propensity_augment_alignment_error")
+  expect_propensity_error(augment(res))
+})
+
 test_that("augment() rejects a result whose outcome model has no weights", {
   skip_on_cran()
   dat <- sim_tidy_binary()

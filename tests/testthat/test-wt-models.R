@@ -257,6 +257,27 @@ test_that("fits under na.exclude give the weights of fits under na.omit", {
   )
 })
 
+test_that("values of another length are returned unchanged when no row was omitted", {
+  d <- wm_data
+  mod <- glm(a ~ x + z, data = d, family = binomial())
+  expect_null(attr(stats::model.frame(mod), "na.action"))
+
+  # A vector that does not match the rows of the fit is not this function's to
+  # reshape: a later check reports the mismatch.
+  x <- seq_len(nrow(d) + 5L)
+  expect_identical(wt_models_unpadded(mod, x), x)
+  expect_identical(wt_models_unpadded(mod, x[1:3]), x[1:3])
+
+  # The same values padded for the rows a fit omitted are unpadded.
+  d$x[c(2, 7)] <- NA
+  omitting <- glm(a ~ x + z, data = d, family = binomial())
+  padded <- seq_len(nrow(d))
+  expect_identical(
+    wt_models_unpadded(omitting, padded),
+    padded[-c(2, 7)]
+  )
+})
+
 test_that("a treatment model under na.exclude ignores sampling weights on its dropped rows", {
   d <- wm_data
   d$x[c(2, 7)] <- NA
