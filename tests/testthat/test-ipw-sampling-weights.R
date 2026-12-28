@@ -1200,9 +1200,21 @@ test_that("outcome weights built without the sampling weights are diagnosed", {
   outcome_mod <- lm(y ~ z, data = dat, weights = wts)
 
   expect_propensity_error(ipw(ps_mod, outcome_mod))
-  expect_error(
+  err <- expect_error(
     ipw(ps_mod, outcome_mod),
     class = "propensity_ipw_weights_mismatch_error"
+  )
+
+  # Such weights describe the unweighted sample, which the linearization reads
+  # for a binary exposure, so the hint names that reading as well.
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "se_method = \"linearization\"",
+    fixed = TRUE
+  )
+  expect_s3_class(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    "ipw"
   )
 })
 
@@ -1244,6 +1256,13 @@ test_that("stabilized categorical outcome weights built without the sampling wei
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
     "through `.sampling_weights`",
+    fixed = TRUE
+  )
+  # The linearization reads a binary exposure only, so the hint does not name
+  # it for a categorical one.
+  expect_no_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "linearization",
     fixed = TRUE
   )
 })
