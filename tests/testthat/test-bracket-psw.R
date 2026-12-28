@@ -26,11 +26,11 @@ test_that("[.psw preserves class and metadata for vector subscripts", {
 test_that("[.psw with matrix subscript falls back to base linear indexing", {
   w <- psw(c(1, 2, 3, 4, 5), estimand = "ate")
 
-  # A 2x2 logical matrix is unrolled column-major to c(T, F, T, F) and then
-  # recycled to length(w) = 5, giving c(T, F, T, F, T). Base R selects
-  # positions 1, 3, 5. The psw class is intentionally dropped since matrix
-  # subscripts have no meaningful vctrs semantics.
-  m <- matrix(c(TRUE, FALSE, TRUE, FALSE), nrow = 2)
+  # A 1x5 logical matrix is unrolled column-major to c(T, F, T, F, T), one
+  # entry for each of the five weights. Base R selects positions 1, 3, 5. The
+  # psw class is intentionally dropped since matrix subscripts have no
+  # meaningful vctrs semantics.
+  m <- matrix(c(TRUE, FALSE, TRUE, FALSE, TRUE), nrow = 1)
   out <- w[m]
 
   expect_false(inherits(out, "psw"))
