@@ -506,6 +506,7 @@ check_numerator_model <- function(
   exposure_type,
   n,
   stabilization_score,
+  sampling_weights = NULL,
   call = rlang::caller_env()
 ) {
   if (is.null(numerator_model)) {
@@ -537,8 +538,14 @@ check_numerator_model <- function(
   # weighted fit is not at the root of. `ipw()` refuses such a fit again where
   # it stacks it, for weights built by hand or by an older version, but a caller
   # who builds the weights here is told in the call that supplied the model.
+  # With sampling weights the rule is a different one, read at the end once the
+  # model is known to describe these observations.
   numerator_weights <- ipw_model_prior_weights(numerator_model)
-  if (!is.null(numerator_weights) && !all(numerator_weights == 1)) {
+  if (
+    is.null(sampling_weights) &&
+      !is.null(numerator_weights) &&
+      !all(numerator_weights == 1)
+  ) {
     abort(
       c(
         "A model supplied to {.arg stabilize} cannot be fit with case weights.",
@@ -618,6 +625,41 @@ check_numerator_model <- function(
     )
   }
 
+  # Sampling weights change which sample the numerator is a quantity in. With
+  # them, the weights describe the population the sample stands for, and a
+  # numerator fit with the sampling weights as its case weights, or with
+  # weights proportional to them, estimates the numerator there. An unweighted
+  # fit is accepted as well, the same way an unweighted propensity score model
+  # is. Any other case weights describe some third population and are refused.
+  # They are read only after the length check above, so a fit to other rows is
+  # reported as that rather than as case weights that disagree. A robust fit
+  # whose weights are the sampling weights must also have read them as case
+  # weights, as a robust propensity score model must.
+  if (!is.null(sampling_weights)) {
+    if (!model_prior_weights_match(numerator_model, sampling_weights)) {
+      abort(
+        c(
+          "A model supplied to {.arg stabilize} must be fit with
+           {.arg .sampling_weights} as its case weights, or without case
+           weights.",
+          x = "It was fit with {.arg weights} that are not proportional to
+               {.arg .sampling_weights}, so what it estimates is the numerator
+               in another population.",
+          i = "Refit the model with {.code weights} set to the sampling
+               weights, and stabilize on that fit."
+        ),
+        error_class = c(
+          "propensity_sampling_weights_model_error",
+          "propensity_sampling_weights_error",
+          "propensity_numerator_error"
+        ),
+        call = call
+      )
+    }
+
+    check_model_rlm_case_weights(numerator_model, numerator = TRUE, call = call)
+  }
+
   invisible(NULL)
 }
 
@@ -666,9 +708,17 @@ check_numerator_model_not_multinom <- function(
 # for, which is the estimator the conditional density was spread by, so both
 # densities of the ratio are spread by one estimator applied to each model's
 # own residuals and are densities of the same width.
+#
+# `weights` are sampling weights, one per unit, or `NULL` for none. The spread
+# is then the one the residuals have in the population the sample stands for,
+# whether the model was fit with the sampling weights or without them: the fit
+# decides the conditional mean, and the population decides the spread around
+# it. Under `na.action = na.exclude` the residuals are padded to every unit, so
+# they line up with the sampling weights.
 numerator_model_moments <- function(
   numerator_model,
   density,
+  weights = NULL,
   call = rlang::caller_env()
 ) {
   mu <- as.numeric(stats::fitted(numerator_model))
@@ -676,7 +726,12 @@ numerator_model_moments <- function(
 
   list(
     mu = mu,
-    sigma = density_scale_estimate(residuals, density, call = call)
+    sigma = density_scale_estimate(
+      residuals,
+      density,
+      weights = weights,
+      call = call
+    )
   )
 }
 
@@ -747,18 +802,22 @@ check_continuous_finite <- function(x, arg, call = rlang::caller_env()) {
 # the estimator are the whole of the resolution, so nothing here can answer a
 # different question from the estimator every other reader of the spread comes
 # through.
+#
+# `weights` are sampling weights, one per unit, and are read only by the
+# estimator: a spread the caller supplied is used as given.
 continuous_sigma <- function(
   exposure,
   mu,
   .sigma = NULL,
   density = NULL,
+  weights = NULL,
   call = rlang::caller_env()
 ) {
   if (!is.null(.sigma)) {
     return(.sigma)
   }
 
-  density_scale_estimate(exposure - mu, density, call = call)
+  density_scale_estimate(exposure - mu, density, weights = weights, call = call)
 }
 
 # The spread a density is read at, estimated from the residuals it is read
@@ -774,20 +833,99 @@ continuous_sigma <- function(
 # rather than what family it names: a family with an estimator of its own that
 # was asked for the root mean square is spread by the root mean square on both
 # halves.
+#
+# `weights` are sampling weights, one per residual, or `NULL` for none. With
+# them each residual counts for the units of the population it stands for, so
+# every estimator is the root of its estimating equation in
+# `density_scale_row()` once each unit's row is multiplied by its sampling
+# weight: the root mean square is `sqrt(sum(s r^2) / sum(s))`, the Laplace scale
+# `sum(s |r|) / sum(s)`, and the t scale the root of the weighted score. A
+# residual that is missing takes no part, and neither does its weight.
 density_scale_estimate <- function(
   residuals,
   density,
+  weights = NULL,
   call = rlang::caller_env()
 ) {
   if (!density_sigma_is_mle(density)) {
-    return(sqrt(mean(residuals^2, na.rm = TRUE)))
+    return(sqrt(sampling_weighted_mean(residuals^2, weights)))
   }
 
   switch(
     density$family,
-    t = t_sigma_mle(residuals, density$params$df, call = call),
-    laplace = laplace_sigma_mle(residuals),
+    t = t_sigma_mle(
+      residuals,
+      density$params$df,
+      weights = weights,
+      call = call
+    ),
+    laplace = laplace_sigma_mle(residuals, weights = weights),
     abort_no_scale_estimator(density, call = call)
+  )
+}
+
+# The mean of the values that are there, each counting for its sampling weight
+# when there are sampling weights. Without them it is the plain mean, computed
+# exactly as it always was, so a caller that passes none reads the number it
+# read before sampling weights existed.
+#
+# A unit of sampling weight zero stands for no one, so it is set aside before
+# the mean rather than multiplied by its weight: a value of it can be infinite,
+# such as the square of a residual far out in the tail, and zero times an
+# infinite value is undefined. This is the rule the t scale's estimator follows.
+# The units that remain are then read as unweighted units when their weights
+# are all equal, so that sampling weights of one, or of any one constant,
+# reproduce the unweighted mean exactly rather than to rounding.
+sampling_weighted_mean <- function(x, weights = NULL) {
+  if (is.null(weights)) {
+    return(mean(x, na.rm = TRUE))
+  }
+
+  sampled <- weights != 0
+  weights <- equal_weights_as_none(weights[sampled])
+  if (is.null(weights)) {
+    return(mean(x[sampled], na.rm = TRUE))
+  }
+
+  stats::weighted.mean(x[sampled], weights, na.rm = TRUE)
+}
+
+# Weights that are all equal weight every unit alike, which is no weighting at
+# all, so they are returned as none. Every estimator that takes sampling weights
+# reads `NULL` as the unweighted estimator it was before sampling weights
+# existed.
+equal_weights_as_none <- function(weights) {
+  if (length(weights) == 0 || all(weights == weights[[1]])) {
+    return(NULL)
+  }
+
+  weights
+}
+
+# The moments the marginal density of a continuous exposure is read at: the
+# exposure's mean and the spread around it, read by the estimator the family
+# asks for, which is the estimator the conditional density is spread by. With
+# sampling weights both are the population's, and both are the roots of the
+# marginal rows of the stacked system once each row is multiplied by the unit's
+# sampling weight: `sum(s (a - mu_a)) = 0` and the scale row of `a - mu_a`.
+# `exposure` holds the units the marginal density is read over, with `weights`
+# lined up with them.
+continuous_marginal_moments <- function(
+  exposure,
+  density,
+  weights = NULL,
+  call = rlang::caller_env()
+) {
+  mu <- sampling_weighted_mean(exposure, weights)
+
+  list(
+    mu = mu,
+    sigma = density_scale_estimate(
+      exposure - mu,
+      density,
+      weights = weights,
+      call = call
+    )
   )
 }
 
@@ -795,9 +933,11 @@ density_scale_estimate <- function(
 # are there, which is their mean absolute value in closed form, so it needs
 # neither a search nor a refusal. It is zero only where every residual is zero,
 # which is where the root mean square is zero too, so the two estimators agree
-# on the degenerate case.
-laplace_sigma_mle <- function(residuals) {
-  mean(abs(residuals), na.rm = TRUE)
+# on the degenerate case. With sampling weights it is the weighted mean
+# absolute value, the maximum of the likelihood in which each residual counts
+# for its sampling weight.
+laplace_sigma_mle <- function(residuals, weights = NULL) {
+  sampling_weighted_mean(abs(residuals), weights)
 }
 
 # A specification that asks to be fit under itself while naming a family with no
@@ -861,9 +1001,29 @@ density_sigma_source <- function(.sigma, density) {
 # precision. The upper end is the root mean square scaled by enough to put the
 # score below zero for any degrees of freedom: the mean is at most
 # `(df + 1) / df` times the squared root mean square over the squared scale.
-t_sigma_mle <- function(residuals, df, call = rlang::caller_env()) {
-  residuals <- residuals[!is.na(residuals)]
-  rms <- sqrt(mean(residuals^2))
+#
+# `weights` are sampling weights, one per residual, or `NULL` for none. With
+# them the score is the weighted mean of the same terms, so the scale is the
+# root of `density_scale_row()` once each unit's row is multiplied by its
+# sampling weight, and every bound below holds with the weighted root mean
+# square and the weighted share of residuals that are not zero in place of the
+# unweighted ones. A unit of sampling weight zero counts for no one and is
+# dropped with the missing residuals, so it cannot move the bracket either, and
+# weights that are then all equal are read as none, which gives the unweighted
+# scale of the units that remain exactly.
+t_sigma_mle <- function(
+  residuals,
+  df,
+  weights = NULL,
+  call = rlang::caller_env()
+) {
+  present <- !is.na(residuals)
+  if (!is.null(weights)) {
+    present <- present & weights > 0
+    weights <- equal_weights_as_none(weights[present])
+  }
+  residuals <- residuals[present]
+  rms <- sqrt(sampling_weighted_mean(residuals^2, weights))
 
   # Nothing to fit on, or residuals a model reproduced exactly. Neither leaves a
   # likelihood with a maximum to find, and both are the number the root mean
@@ -875,29 +1035,54 @@ t_sigma_mle <- function(residuals, df, call = rlang::caller_env()) {
 
   # A residual of exactly zero contributes nothing to the score at any positive
   # scale, so the sum runs over the rest and stays a number however small the
-  # scale gets.
-  nonzero <- residuals[residuals != 0]
+  # scale gets. `total` is what the score's sum is divided by and `held` the
+  # part of it the residuals that are not zero hold: the counts without sampling
+  # weights, and the sampling weight with them.
+  nonzero_at <- residuals != 0
+  nonzero <- residuals[nonzero_at]
   n <- length(residuals)
+  if (is.null(weights)) {
+    total <- n
+    held <- length(nonzero)
+    nonzero_weights <- NULL
+  } else {
+    total <- sum(weights)
+    held <- sum(weights[nonzero_at])
+    nonzero_weights <- weights[nonzero_at]
+  }
 
   score <- function(sigma) {
-    sum((df + 1) * nonzero^2 / (df * sigma^2 + nonzero^2)) / n - 1
+    terms <- (df + 1) * nonzero^2 / (df * sigma^2 + nonzero^2)
+    if (!is.null(nonzero_weights)) {
+      terms <- nonzero_weights * terms
+    }
+    sum(terms) / total - 1
   }
 
   # Where the score starts. The likelihood has no maximum at a positive scale
   # when it starts at or below zero, because the score only falls from there:
   # the fit is degenerate rather than merely tight, and how many exact zeros it
   # takes to get there is a question the degrees of freedom answer.
-  score_at_zero <- (df + 1) * length(nonzero) / n - 1
+  score_at_zero <- (df + 1) * held / total - 1
 
   if (score_at_zero <= 0) {
     n_zero <- n - length(nonzero)
+    found <- if (is.null(weights)) {
+      "{n_zero} of the {n} residuals of the model of the exposure {?is/are}
+       exactly zero, and with {df} degrees of freedom that leaves the
+       likelihood no maximum at a positive scale."
+    } else {
+      share <- round(100 * (1 - held / total))
+      "{n_zero} of the {n} residuals of the model of the exposure {?is/are}
+       exactly zero and hold {share}% of the sampling weight, and with {df}
+       degrees of freedom that leaves the likelihood no maximum at a positive
+       scale."
+    }
     abort(
       c(
         "The scale of a {.val t} density cannot be estimated by maximum
          likelihood from these residuals.",
-        x = "{n_zero} of the {n} residuals of the model of the exposure
-             {?is/are} exactly zero, and with {df} degrees of freedom that
-             leaves the likelihood no maximum at a positive scale.",
+        x = found,
         i = "Use {.code sigma_method = \"rms\"}, or supply a spread with
              {.arg .sigma}."
       ),
@@ -969,7 +1154,21 @@ check_sigma_method <- function(.sigma, density, call = rlang::caller_env()) {
 # conditional means it averages the density of, and are the weighted units' own
 # when they are not supplied. `mu_n` and `sigma_n` are the conditional mean and
 # the residual spread of the numerator model, which stand where `mu_a` and
-# `sigma_a` stand for the marginal density.
+# `sigma_a` stand for the marginal density. `avg_weights` are the sampling
+# weights the integrated numerator averages with, lined up with `mu_avg` when
+# it is supplied and with the weighted units otherwise, and `NULL` for a plain
+# average.
+#
+# `idle` marks the units of sampling weight zero, one flag per unit, and is
+# `NULL` without sampling weights. Such a unit stands for no one: its weight is
+# the balancing weight times a sampling weight of zero, which is zero whatever
+# the densities are at its exposure. So neither density is read there, nothing
+# found there can refuse the call, and a ratio of zero is returned for it,
+# since a density of exactly zero far out in a tail would otherwise make the
+# product zero over zero. A unit with no residual is missing, as it is under
+# any other reading. The grid an integrated numerator is interpolated from is
+# still built from every exposure with a residual, the idle units' included, so
+# it is the grid it would be if they were read, and the one WeightIt builds.
 continuous_density_ratio <- function(
   exposure,
   mu,
@@ -983,9 +1182,50 @@ continuous_density_ratio <- function(
   score = NULL,
   grid = NULL,
   mu_avg = NULL,
+  avg_weights = NULL,
+  idle = NULL,
   call = rlang::caller_env()
 ) {
   numerator <- rlang::arg_match(numerator, error_call = call)
+
+  if (!is.null(idle)) {
+    has_residual <- !is.na((exposure - mu) / sigma)
+    idle <- idle & has_residual
+  }
+
+  if (any(idle)) {
+    if (identical(numerator, "integrated") && is.null(grid)) {
+      grid <- continuous_grid(exposure[has_residual])
+    }
+
+    # The idle units are read the way a unit with no residual is read, with
+    # their fitted means set aside, and are then given the ratio of zero they
+    # stand for.
+    mu[idle] <- NA_real_
+    if (!is.null(mu_n)) {
+      mu_n[idle] <- NA_real_
+    }
+
+    wt <- continuous_density_ratio(
+      exposure = exposure,
+      mu = mu,
+      sigma = sigma,
+      density = density,
+      numerator = numerator,
+      mu_a = mu_a,
+      sigma_a = sigma_a,
+      mu_n = mu_n,
+      sigma_n = sigma_n,
+      score = score,
+      grid = grid,
+      mu_avg = mu_avg,
+      avg_weights = avg_weights,
+      call = call
+    )
+    wt[idle] <- 0
+
+    return(wt)
+  }
 
   if (identical(numerator, "integrated")) {
     return(continuous_integrated_ratio(
@@ -995,6 +1235,7 @@ continuous_density_ratio <- function(
       density = density,
       grid = grid,
       mu_avg = mu_avg,
+      avg_weights = avg_weights,
       call = call
     ))
   }
@@ -1041,6 +1282,12 @@ continuous_density_ratio <- function(
 # heavy-tailed cell, and changed nothing else it measured.
 continuous_grid_n <- 50L
 
+# The grid an integrated numerator averages the conditional density over: that
+# many points spanning the exposures it is built from.
+continuous_grid <- function(exposure) {
+  seq(min(exposure), max(exposure), length.out = continuous_grid_n)
+}
+
 # Whether a vector holds one number, to within the arithmetic that produced it.
 # Fitted values that ought to be identical seldom are: an intercept-only model
 # reaches each of them through a decomposition, and the last few bits differ, so
@@ -1079,6 +1326,16 @@ is_constant <- function(x, scale) {
 # `mu_avg` are the conditional means averaged at each grid point, and `grid` the
 # points themselves. Left alone, both are the weighted units' own, which is the
 # reading `wt_ate()` takes.
+#
+# `avg_weights` are sampling weights for the units the average runs over, lined
+# up with `mu_avg` when it is supplied and with the weighted units when it is
+# not, and are dropped with the same units the means are. With them the
+# numerator is the conditional density averaged over the population the sample
+# stands for. A unit of sampling weight zero never reaches here: the caller
+# sets it aside and gives it a ratio of zero, and supplies the grid it would
+# have reached, since the grid is where the average is interpolated from
+# rather than a quantity of the population, and spans every exposure with a
+# fitted mean.
 continuous_integrated_ratio <- function(
   exposure,
   mu,
@@ -1086,6 +1343,7 @@ continuous_integrated_ratio <- function(
   density,
   grid = NULL,
   mu_avg = NULL,
+  avg_weights = NULL,
   call = rlang::caller_env()
 ) {
   z <- (exposure - mu) / sigma
@@ -1095,7 +1353,11 @@ continuous_integrated_ratio <- function(
   mu <- mu[present]
   z <- z[present]
 
-  mu_avg <- if (is.null(mu_avg)) mu else mu_avg[!is.na(mu_avg)]
+  averaged <- if (is.null(mu_avg)) present else !is.na(mu_avg)
+  mu_avg <- if (is.null(mu_avg)) mu else mu_avg[averaged]
+  if (!is.null(avg_weights)) {
+    avg_weights <- avg_weights[averaged]
+  }
 
   wt <- rep(NA_real_, length(present))
 
@@ -1123,7 +1385,7 @@ continuous_integrated_ratio <- function(
   }
 
   if (is.null(grid)) {
-    grid <- seq(min(exposure), max(exposure), length.out = continuous_grid_n)
+    grid <- continuous_grid(exposure)
   }
 
   # An exposure that takes one value leaves the grid no width, and the
@@ -1185,6 +1447,7 @@ continuous_integrated_ratio <- function(
     sigma = sigma,
     density = density,
     span = span,
+    avg_weights = avg_weights,
     call = call
   )
 
@@ -1195,6 +1458,9 @@ continuous_integrated_ratio <- function(
 # The integrated numerator: the conditional density averaged over the units at
 # each grid point, \eqn{f_A(t_j) = n^{-1} \sum_i g((t_j - \mu_i) / \sigma) /
 # \sigma}, interpolated back to each observed exposure with a cubic spline.
+# With sampling weights the average is the weighted one, \eqn{\sum_i s_i
+# g((t_j - \mu_i) / \sigma) / (\sigma \sum_i s_i)}, which is the numerator
+# WeightIt marginalizes over with its `s.weights`.
 #
 # The interpolation is the reason the result is checked rather than trusted. A
 # spline through points that come close to zero can undershoot below it, which
@@ -1208,9 +1474,10 @@ continuous_numerator_integrated <- function(
   sigma,
   density,
   span,
+  avg_weights = NULL,
   call = rlang::caller_env()
 ) {
-  on_grid <- rowMeans(matrix(
+  conditional <- matrix(
     density_eval(
       density,
       as.vector(standardized),
@@ -1219,8 +1486,17 @@ continuous_numerator_integrated <- function(
       call = call
     ),
     nrow = length(grid)
-  )) /
-    sigma
+  )
+
+  # Equal weights average the units alike, so they are read as none and give
+  # the unweighted average exactly rather than to rounding.
+  avg_weights <- equal_weights_as_none(avg_weights)
+  on_grid <- if (is.null(avg_weights)) {
+    rowMeans(conditional)
+  } else {
+    drop(conditional %*% avg_weights) / sum(avg_weights)
+  }
+  on_grid <- on_grid / sigma
 
   values <- stats::spline(grid, on_grid, xout = exposure, method = "fmm")$y
 

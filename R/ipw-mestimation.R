@@ -288,6 +288,151 @@ first_identical_design_pair <- function(designs) {
   NULL
 }
 
+# ---- sampling weights -------------------------------------------------------
+
+# The sampling weights a binary, categorical, or continuous propensity score
+# model was fit with, one per unit of the rows every other vector in the spec
+# covers, or `NULL` for a model fit without case weights. They are the model's
+# own prior weights: the documented way to bring sampling weights to `ipw()` is
+# to fit the propensity score model with them as case weights and hand the same
+# vector to the weight function, so the model is the one place they are
+# recorded. A fit whose prior weights are all one is a fit without them, which
+# keeps every route that never had sampling weights on the code it ran before.
+#
+# The prior weights cover the rows the model analyzed. Without `.data` those
+# are the rows the exposure and the design are read over. With `.data`,
+# `data_rows` holds the rows of it the extraction kept, and a fit made under
+# `na.exclude` is padded to the frame it was given before those rows are taken,
+# the way its scores are. Whatever is left has to have one value per unit, or
+# the weights belong to other rows than the ones `.data` describes.
+#
+# A propensity score model fit to other rows than the outcome model is refused
+# by the row check the stacked system makes once the weights are compared, and
+# its case weights are read here only where they can be placed on the rows of
+# `.data`. Where they cannot, as for a fit made under `na.omit` beside an
+# outcome model that dropped rows it kept, that refusal is made here instead,
+# since no other report applies to such a pair. `linearization` says whether
+# the refusal may point to `se_method = "linearization"`, as
+# `ipw_linearization_offered()` reads it.
+ipw_ps_sampling_weights <- function(
+  ps_mod,
+  n,
+  data_rows = NULL,
+  linearization = FALSE,
+  call = rlang::caller_env()
+) {
+  s <- ipw_model_prior_weights(ps_mod)
+  if (is.null(s)) {
+    return(NULL)
+  }
+
+  s <- as.double(s)
+  if (all(s == 1)) {
+    return(NULL)
+  }
+  n_fit <- length(s)
+
+  if (!is.null(data_rows)) {
+    padded <- pad_dropped_rows(ps_mod, s)
+    if (length(padded) == length(data_rows)) {
+      s <- padded[data_rows]
+    }
+  }
+
+  if (length(s) != n || anyNA(s)) {
+    n_ps <- NROW(ps_mod$fitted.values)
+    if (!identical(as.integer(n_ps), as.integer(n))) {
+      abort_ipw_fewer_outcome_rows(
+        n_ps,
+        n,
+        linearization = linearization,
+        call = call
+      )
+    }
+
+    # The size of `.data` itself, which the restriction to the rows every model
+    # read may have cut down to `n`. Both are reported when they differ, since
+    # the caller knows the first and the case weights were matched to the
+    # second.
+    data_n <- if (is.null(data_rows)) n else length(data_rows)
+    found <- if (identical(as.integer(data_n), as.integer(n))) {
+      "{.arg wt_mod} was fit with {n_fit} case weight{?s}, read as sampling \\
+      weights, and {.arg .data} has {data_n} row{?s}."
+    } else {
+      "{.arg wt_mod} was fit with {n_fit} case weight{?s}, read as sampling \\
+      weights, and {.arg .data} has {data_n} row{?s}, {n} of them complete in \\
+      every column the models read."
+    }
+
+    abort(
+      c(
+        "The case weights of {.arg wt_mod} must cover the rows of \\
+        {.arg .data}.",
+        x = found,
+        i = "Supply the data the models were fit to, or omit {.arg .data}."
+      ),
+      error_class = "propensity_ipw_data_error",
+      call = call
+    )
+  }
+
+  s
+}
+
+# Weights described by sampling weights: the balancing weights times them. A
+# unit of sampling weight zero takes no part in the population the weights
+# describe, so its weight is exactly zero, whatever its balancing weight comes
+# to at the value of theta being evaluated. A balancing weight can be infinite
+# or undefined there, at a propensity score of exactly 0 or 1 that the solver
+# passes through, and multiplying it by zero would carry that into the rows.
+ipw_sampling_product <- function(w, s) {
+  if (is.null(s)) {
+    return(w)
+  }
+
+  ws <- w * s
+  ws[s == 0] <- 0
+  ws
+}
+
+# A block of estimating functions, one column per unit, with the columns of the
+# units of sampling weight zero set to exactly zero. Every block that is a sum
+# over units is multiplied by the sampling weights, either through the `weights`
+# argument of the deli equation that builds it or by `ipw_sampling_rows()`
+# below, and this is what makes a unit of weight zero contribute nothing to
+# either side of the sandwich even where a factor of its row is not finite.
+ipw_sampled_rows <- function(rows, s) {
+  if (is.null(s) || is.null(rows)) {
+    return(rows)
+  }
+
+  rows[, s == 0] <- 0
+  rows
+}
+
+# A block of estimating functions written without the sampling weights, with
+# each unit's column multiplied by its sampling weight.
+ipw_sampling_rows <- function(rows, s) {
+  if (is.null(s) || is.null(rows)) {
+    return(rows)
+  }
+
+  ipw_sampled_rows(sweep(rows, 2L, s, `*`), s)
+}
+
+# The weights the marginal means standardize the counterfactual predictions
+# over: the estimand's tilt times the sampling weights. Either can be absent,
+# the tilt for ate, whose tilt is the constant one, and the sampling weights
+# for a fit made without them; with neither the means are plain means, which is
+# the seed and the row an unweighted ate has always had.
+ipw_population_weight <- function(tilt, s) {
+  if (is.null(s)) {
+    return(tilt)
+  }
+
+  if (is.null(tilt)) s else tilt * s
+}
+
 ipw_spec_binary <- function(
   ps_mod,
   outcome_mod,
@@ -304,25 +449,6 @@ ipw_spec_binary <- function(
   check_ipw_outcome_response(outcome_mod, call = call)
   check_ipw_outcome_family(outcome_mod, call = call)
 
-  # A binary propensity model fit with case weights would need a weighted score
-  # in the stacked system; the ee_glm ps block is unweighted, so the fitted
-  # coefficients would not sit at the score root and the estimates would drift.
-  # Which field holds the prior weights is the class's own business, which the
-  # shared reader settles.
-  ps_weights <- ipw_model_prior_weights(ps_mod)
-  if (!is.null(ps_weights) && !all(ps_weights == 1)) {
-    abort(
-      c(
-        "{.fun ipw} does not support a propensity score model fit with case \\
-        weights.",
-        x = "The propensity score model was fit with non-unit {.arg weights}.",
-        i = "Refit the propensity score model without {.arg weights}."
-      ),
-      error_class = "propensity_ipw_ps_weights_error",
-      call = call
-    )
-  }
-
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
   check_ipw_outcome_exposure(outcome_mod, exposure_name, call = call)
@@ -334,6 +460,13 @@ ipw_spec_binary <- function(
   wts <- extract_weights(outcome_mod)
   numerator_mod <- numerator_model(wts)
 
+  linearization_hint <- ipw_linearization_offered(
+    outcome_mod,
+    exposure_name,
+    wts,
+    estimand = estimand,
+    .by = .by
+  )
   extracted <- ipw_extract_ps_design(
     ps_mod,
     outcome_mod,
@@ -342,13 +475,7 @@ ipw_spec_binary <- function(
     exposure_type = "binary",
     check_exposure_levels = TRUE,
     numerator_mod = numerator_mod,
-    linearization_hint = ipw_linearization_offered(
-      outcome_mod,
-      exposure_name,
-      wts,
-      estimand = estimand,
-      .by = .by
-    ),
+    linearization_hint = linearization_hint,
     call = call
   )
   exposure <- extracted$exposure
@@ -367,6 +494,18 @@ ipw_spec_binary <- function(
       call = call
     )
   }
+
+  # A propensity score model fit with case weights is read as one fit with
+  # sampling weights, and every estimating function below is multiplied by
+  # them. Which field holds the prior weights is the class's own business,
+  # which the shared reader settles.
+  sampling_weights <- ipw_ps_sampling_weights(
+    ps_mod,
+    length(exposure),
+    data_rows = extracted$data_rows,
+    linearization = linearization_hint,
+    call = call
+  )
 
   if (is.null(ps_link)) {
     ps_link <- ps_mod$family$link
@@ -403,6 +542,7 @@ ipw_spec_binary <- function(
   numerator_block <- ipw_binary_numerator_block(
     numerator_mod,
     .data = if (!is.null(.data)) mm_data,
+    ps_weights = ipw_padded_prior_weights(ps_mod),
     call = call
   )
   if (!is.null(numerator_block)) {
@@ -504,12 +644,23 @@ ipw_spec_binary <- function(
     wts = wts,
     call = call
   )
+  check_ipw_by_sampled_levels(
+    by,
+    exposure,
+    exposure_values,
+    exposure_name,
+    sampling_weights,
+    call = call
+  )
 
   ipw_spec_rows_check(
     list(
       exposure_type = "binary",
       estimand = estimand,
       n = length(z),
+      # The sampling weights every unit's estimating functions are multiplied
+      # by, or `NULL` for a propensity score model fit without case weights.
+      sampling_weights = sampling_weights,
       exposure = z,
       # The levels the exposure was coded on, reference first. The reported rows
       # name them: one counterfactual mean per level, and the pair the contrast
@@ -540,7 +691,8 @@ ipw_spec_binary <- function(
           list(X1 = x1, X0 = x0),
           placeholder = isTRUE(attr(counterfactual_values, "placeholder"))
         ),
-        weights = as.double(wts)
+        weights = as.double(wts),
+        sampling_weighted = is_sampling_weighted(wts)
       ),
       contrasts = contrasts,
       by = by,
@@ -558,9 +710,10 @@ ipw_spec_binary <- function(
 #
 # Every guard here is the guard the binary propensity score model meets, read
 # for the argument the numerator model arrived in: the same family, the same
-# three links, the same refusal of a penalized fit, the same refusal of case
-# weights, the same rank requirement, and the same recovery of a design from a
-# fit that keeps no model frame.
+# three links, the same refusal of a penalized fit, the same rank requirement,
+# and the same recovery of a design from a fit that keeps no model frame. Its
+# case weights have to be the propensity score model's: none where that model
+# has none, and the same sampling weights where it was fit with them.
 #
 # `.data` is the frame every other design in the stack is rebuilt from, over the
 # rows every model read, and this design is rebuilt from it alongside them.
@@ -569,10 +722,15 @@ ipw_spec_binary <- function(
 # `component` names the component whose weights the numerator was built for on
 # the joint route, where naming the argument alone would leave a caller with two
 # stabilized components unable to tell which fit is refused.
+#
+# `ps_weights` are the propensity score model's prior weights, padded to the
+# frame it was given, which the numerator model's are held to. The joint route
+# passes none, since it refuses case weights on every model it stacks.
 ipw_binary_numerator_block <- function(
   numerator_model,
   .data = NULL,
   component = NULL,
+  ps_weights = NULL,
   call = rlang::caller_env()
 ) {
   if (is.null(numerator_model)) {
@@ -591,6 +749,7 @@ ipw_binary_numerator_block <- function(
   check_ipw_numerator_model_weights(
     numerator_model,
     component = component,
+    ps_weights = ps_weights,
     call = call
   )
 
@@ -675,10 +834,11 @@ ipw_binary_numerator_block <- function(
 # else.
 #
 # Every guard here is the guard the multinomial propensity score model meets,
-# read for the argument the numerator model arrived in: the same refusal of case
-# weights, the same rank requirement, and the same recovery of a design from a
-# fit that keeps no model frame. The level guard has no counterpart there,
-# because the propensity score model's levels have nothing to agree with.
+# read for the argument the numerator model arrived in: the same reading of case
+# weights, held to the propensity score model's as the binary block holds its
+# own, the same rank requirement, and the same recovery of a design from a fit
+# that keeps no model frame. The level guard has no counterpart there, because
+# the propensity score model's levels have nothing to agree with.
 #
 # `component` names the component whose weights the numerator was built for on
 # the joint route, where naming the argument alone would leave a caller with two
@@ -688,6 +848,7 @@ ipw_categorical_numerator_block <- function(
   ps_mod,
   .data = NULL,
   component = NULL,
+  ps_weights = NULL,
   call = rlang::caller_env()
 ) {
   if (is.null(numerator_model)) {
@@ -697,6 +858,7 @@ ipw_categorical_numerator_block <- function(
   check_ipw_numerator_model_weights(
     numerator_model,
     component = component,
+    ps_weights = ps_weights,
     call = call
   )
   check_ipw_categorical_numerator_levels(
@@ -926,6 +1088,11 @@ ipw_extract_ps_design <- function(
   }
   recover_design <- ps_design && is.null(ps_X)
 
+  # The rows of a supplied `.data` the restriction below keeps, which the
+  # result reports so that what a caller reads per unit off a fit can be
+  # restricted to the same rows. `NULL` keeps every row, as it does without
+  # `.data`, where every vector here is the fit's own.
+  data_rows <- NULL
   ps_rows <- NULL
   rows_check <- NULL
 
@@ -1070,7 +1237,10 @@ ipw_extract_ps_design <- function(
     # exposure, the outcome, and the weights are all sized to the rows the fits
     # used. A `.data` that is longer for any other reason has no such
     # restriction to make and keeps the report below.
-    .data <- restrict_ipw_data(.data, required, n_fitted)
+    data_rows <- ipw_restricted_rows(.data, required, n_fitted)
+    if (!is.null(data_rows)) {
+      .data <- .data[data_rows, , drop = FALSE]
+    }
 
     if (!identical(nrow(.data), n_fitted)) {
       abort(
@@ -1205,6 +1375,7 @@ ipw_extract_ps_design <- function(
     outcome = outcome,
     ps_X = ps_X,
     mm_data = mm_data,
+    data_rows = data_rows,
     ps_rows = ps_rows,
     rows_check = rows_check
   )
@@ -1415,7 +1586,8 @@ abort_ipw_fewer_outcome_rows <- function(
 # exposure whose outcome model dropped rows: only where that call would run.
 # It needs an outcome model it supports, no `.by`, an estimand it has influence
 # functions for, and weights that are not stabilized, which it cannot rebuild
-# over rows with no outcome. The estimand is read the way the call would read
+# over rows with no outcome, and that carry no sampling weights, which it has
+# no influence functions for. The estimand is read the way the call would read
 # it, and one that cannot be read, which the call would refuse, offers nothing.
 ipw_linearization_offered <- function(
   outcome_mod,
@@ -1427,6 +1599,7 @@ ipw_linearization_offered <- function(
   if (
     !ipw_by_absent(.by) ||
       is_stabilized(wts) ||
+      is_sampling_weighted(wts) ||
       !is.null(numerator_model(wts)) ||
       !ipw_linearization_takes_outcome(outcome_mod, exposure_name)
   ) {
@@ -1440,8 +1613,8 @@ ipw_linearization_offered <- function(
 }
 
 # Whether `se_method = "linearization"` supports this outcome model: one of the
-# exposure alone, with an intercept, as `check_ipw_linearization_outcome()`
-# requires.
+# exposure alone, with an intercept. `check_ipw_linearization_outcome()` refuses
+# exactly the models this rejects.
 ipw_linearization_takes_outcome <- function(outcome_mod, exposure_name) {
   outcome_terms <- stats::terms(outcome_mod)
   identical(attr(outcome_terms, "term.labels"), exposure_name) &&
@@ -1545,18 +1718,32 @@ ipw_required_columns <- function(
 # ones swept here, so the rows dropped by the fit are among the rows dropped
 # here; equal counts make the two sets the same.
 restrict_ipw_data <- function(.data, columns, n_fitted) {
-  if (identical(nrow(.data), n_fitted)) {
+  kept <- ipw_restricted_rows(.data, columns, n_fitted)
+  if (is.null(kept)) {
     return(.data)
+  }
+
+  .data[kept, , drop = FALSE]
+}
+
+# Which rows of `.data` the restriction above keeps, as a logical vector over
+# the rows `.data` arrived with, or `NULL` where it keeps them all. Anything
+# else read per unit off a fit rather than off `.data`, such as the case weights
+# of a propensity score model fit under `na.exclude`, is padded to the frame the
+# fit was given and then restricted by the same rows.
+ipw_restricted_rows <- function(.data, columns, n_fitted) {
+  if (identical(nrow(.data), n_fitted)) {
+    return(NULL)
   }
 
   present <- intersect(columns, names(.data))
   complete <- stats::complete.cases(.data[present])
 
   if (!identical(sum(complete), n_fitted)) {
-    return(.data)
+    return(NULL)
   }
 
-  .data[complete, , drop = FALSE]
+  complete
 }
 
 # Reject a `.data` that is missing values in a column the rebuilds read. Every
@@ -2439,26 +2626,6 @@ ipw_spec_categorical <- function(
     )
   }
 
-  # A multinom fit with case weights would need a weighted score in the stacked
-  # system; the ee_mlogit block is unweighted, so the fitted coefficients would
-  # not sit at the score root and the estimates would drift. Which field holds
-  # the prior weights is the class's own business, which the shared reader
-  # settles; a multinom always carries a length-n vector of them, unit for an
-  # unweighted fit.
-  ps_weights <- ipw_model_prior_weights(ps_mod)
-  if (!is.null(ps_weights) && !all(ps_weights == 1)) {
-    abort(
-      c(
-        "{.fun ipw} does not support a propensity score model fit with case \\
-        weights.",
-        x = "The propensity score model was fit with non-unit {.arg weights}.",
-        i = "Refit the propensity score model without {.arg weights}."
-      ),
-      error_class = "propensity_ipw_ps_weights_error",
-      call = call
-    )
-  }
-
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
   check_ipw_outcome_exposure(outcome_mod, exposure_name, call = call)
@@ -2503,6 +2670,17 @@ ipw_spec_categorical <- function(
     )
   }
 
+  # A multinom fit with case weights is read as one fit with sampling weights,
+  # on the terms the binary route reads its model. A multinom always carries a
+  # length-n vector of prior weights, unit for an unweighted fit, which the
+  # reader takes as no sampling weights at all.
+  sampling_weights <- ipw_ps_sampling_weights(
+    ps_mod,
+    length(exposure),
+    data_rows = extracted$data_rows,
+    call = call
+  )
+
   # Read the declaration before the exposure is resolved to a plain factor of
   # the fitted levels, which is what the rest of the path works on and what the
   # resolution returns. A joint exposure is a factor subclass, so everything
@@ -2533,6 +2711,7 @@ ipw_spec_categorical <- function(
     numerator_mod,
     ps_mod,
     .data = if (!is.null(.data)) mm_data,
+    ps_weights = ipw_padded_prior_weights(ps_mod),
     call = call
   )
   if (!is.null(numerator_block)) {
@@ -2659,12 +2838,21 @@ ipw_spec_categorical <- function(
     wts = wts,
     call = call
   )
+  check_ipw_by_sampled_levels(
+    by,
+    exposure,
+    levs,
+    exposure_name,
+    sampling_weights,
+    call = call
+  )
 
   ipw_spec_rows_check(
     list(
       exposure_type = "categorical",
       estimand = estimand,
       n = length(exposure),
+      sampling_weights = sampling_weights,
       exposure = z_ind,
       exposure_levels = levs,
       ps = list(
@@ -2689,7 +2877,8 @@ ipw_spec_categorical <- function(
         link = out_link,
         coefs = stats::coef(outcome_mod),
         X_counterfactual = x_cf,
-        weights = as.double(wts)
+        weights = as.double(wts),
+        sampling_weighted = is_sampling_weighted(wts)
       ),
       contrasts = contrasts,
       by = by,
@@ -2741,25 +2930,7 @@ ipw_spec_continuous <- function(
   }
   if (stacked) {
     check_ipw_continuous_model(ps_model, call = call)
-  }
-
-  # A propensity model fit with prior case weights would need a weighted score in
-  # the stacked system; the ee_regression ps block is unweighted, so the fitted
-  # coefficients would not sit at the score root and the estimates would drift.
-  # Which field holds them is the class's own business, which the shared reader
-  # settles.
-  ps_weights <- ipw_model_prior_weights(ps_mod)
-  if (!is.null(ps_weights) && !all(ps_weights == 1)) {
-    abort(
-      c(
-        "{.fun ipw} does not support a propensity score model fit with case \\
-        weights.",
-        x = "The propensity score model was fit with non-unit {.arg weights}.",
-        i = "Refit the propensity score model without {.arg weights}."
-      ),
-      error_class = "propensity_ipw_ps_weights_error",
-      call = call
-    )
+    check_ipw_rlm_case_weights(ps_mod, call = call)
   }
 
   exposure_name <- fmla_extract_left_chr(ps_mod)
@@ -2785,6 +2956,20 @@ ipw_spec_continuous <- function(
   ps_fit_kept <- !is.na(ps_fit_residuals)
   ps_fit_residuals <- ps_fit_residuals[ps_fit_kept]
   ps_fit_exposure <- ps_fit_exposure[ps_fit_kept]
+
+  # The sampling weights over the same rows, which are the case weights the fit
+  # was made with: those cover the rows it analyzed, which are the rows left
+  # once the padding is dropped. The spread, the marginal moments, and the
+  # integrated numerator's average were read with them when the weights were
+  # built, so the seeds read them too. A fit whose case weights are all one
+  # carries none.
+  ps_fit_weights <- ipw_model_prior_weights(ps_mod)
+  if (!is.null(ps_fit_weights)) {
+    ps_fit_weights <- as.double(ps_fit_weights)
+    if (all(ps_fit_weights == 1)) {
+      ps_fit_weights <- NULL
+    }
+  }
 
   # Read before the designs are built rather than with the rest of what the
   # weights record: a numerator model's design is rebuilt from `.data` alongside
@@ -2833,6 +3018,16 @@ ipw_spec_continuous <- function(
     )
   }
 
+  # The same case weights over the rows the stack analyzes, which every unit's
+  # estimating functions are multiplied by. They are read on the terms the
+  # binary route reads its model's, so they follow `.data` the same way.
+  sampling_weights <- ipw_ps_sampling_weights(
+    ps_mod,
+    length(exposure),
+    data_rows = extracted$data_rows,
+    call = call
+  )
+
   # What ratio of densities the weights are, which is what the stacked system
   # has to rebuild. The record travels on the weights; weights that carry none
   # are read as the ratio every earlier version of the package built.
@@ -2864,6 +3059,7 @@ ipw_spec_continuous <- function(
       numerator_mod,
       ratio$density,
       .data = if (!is.null(.data)) mm_data,
+      ps_weights = ipw_padded_prior_weights(ps_mod),
       call = call
     )
   }
@@ -2946,6 +3142,9 @@ ipw_spec_continuous <- function(
       exposure_type = "continuous",
       estimand = estimand,
       n = length(exposure),
+      # The sampling weights every unit's estimating functions are multiplied
+      # by, or `NULL` for a propensity score model fit without case weights.
+      sampling_weights = sampling_weights,
       exposure = exposure,
       ps = list(
         X = ps_X,
@@ -2958,6 +3157,7 @@ ipw_spec_continuous <- function(
         fit_exposure = ps_fit_exposure,
         fit_residuals = ps_fit_residuals,
         fit_X = ps_fit_X,
+        fit_sampling_weights = ps_fit_weights,
         k = NULL
       ),
       stab = list(
@@ -2979,7 +3179,8 @@ ipw_spec_continuous <- function(
         link = out_link,
         coefs = stats::coef(outcome_mod),
         X_counterfactual = NULL,
-        weights = as.double(wts)
+        weights = as.double(wts),
+        sampling_weighted = is_sampling_weighted(wts)
       ),
       contrasts = NULL,
       coefficients = ipw_continuous_coefficient_rows(
@@ -3155,7 +3356,9 @@ abort_ipw_ps_separation <- function(
 }
 
 # Recompute the weights implied by the spec at its seeded init, mirroring the
-# weight computation each psi builder performs at theta = init.
+# weight computation each psi builder performs at theta = init. These are the
+# balancing weights alone; a spec with sampling weights is compared against
+# them times its sampling weights.
 ipw_weights_at_init <- function(spec, layout, call = rlang::caller_env()) {
   weight_fn <- ipw_weight_fn(spec$exposure_type, spec$estimand, spec$ps$types)
   init <- layout$init
@@ -3245,14 +3448,26 @@ ipw_weights_at_init <- function(spec, layout, call = rlang::caller_env()) {
 # `layout` defaults to the layout the spec implies, so a caller holding one
 # already passes it rather than paying for a second identical partition of the
 # same spec.
+#
+# `linearization_accepts` is handed on to the hint below: a function answering
+# whether `se_method = "linearization"` accepts the call, or `NULL`.
 ipw_check_weight_consistency <- function(
   spec,
   observed_wts,
   layout = ipw_theta_layout(spec, call = call),
+  linearization_accepts = NULL,
   call = rlang::caller_env()
 ) {
+  # The weights the system rebuilds are the balancing weights times the
+  # sampling weights, which is what the weight functions return when handed
+  # `.sampling_weights`. The weights the same function returns without them
+  # say which of the two factors a mismatch is missing, and are rebuilt only
+  # once there is a mismatch to explain.
+  balancing <- ipw_weights_at_init(spec, layout, call = call)
+  recomputed <- ipw_sampling_product(balancing, spec$sampling_weights)
+
   ipw_compare_weights(
-    ipw_weights_at_init(spec, layout, call = call),
+    recomputed,
     observed_wts,
     spec$exposure_type,
     spec$estimand,
@@ -3277,8 +3492,196 @@ ipw_check_weight_consistency <- function(
         logical(1)
       )]
     },
+    # Read only once the comparison has failed: the weights without the
+    # sampling weights take a second rebuild, which a fit whose weights agree
+    # has no use for.
+    sampling_hint = function() {
+      ipw_sampling_weights_hint(
+        ipw_weights_without_sampling(spec, layout, balancing, call = call),
+        recomputed,
+        observed_wts,
+        spec$sampling_weights,
+        sampled_outcome = isTRUE(spec$outcome$sampling_weighted),
+        exposure_type = spec$exposure_type,
+        linearization_accepts = linearization_accepts
+      )
+    },
     call = call
   )
+}
+
+# The weights a weight function returns from a model fit with case weights
+# when it is not handed `.sampling_weights`, or `NULL` for a spec without
+# sampling weights. These are the balancing weights the system rebuilds, except
+# that the default stabilizer of a binary or categorical exposure is the
+# unweighted share of each level rather than the sampling-weighted one the
+# system estimates: without sampling weights the weight function has only the
+# unweighted share to stabilize by; a dose differs further, as the branch for
+# it below says. A numerator model carries its own case weights, which the
+# system already holds to the propensity score model's, and a stabilization
+# score is used as given, so neither moves here, and the balancing weights
+# already rebuilt are the answer.
+ipw_weights_without_sampling <- function(
+  spec,
+  layout,
+  balancing,
+  call = rlang::caller_env()
+) {
+  if (is.null(spec$sampling_weights)) {
+    return(NULL)
+  }
+
+  # A dose's weights built without sampling weights read every spread, the
+  # marginal moments, and the integrated numerator's average without them, so
+  # the seeds are read again without them and the weights rebuilt there. Those
+  # weights read every unit's densities, a unit of sampling weight zero's
+  # included, and a density that cannot be read there leaves this reading with
+  # nothing to say rather than replacing the mismatch it was asked to explain.
+  if (identical(spec$exposure_type, "continuous")) {
+    unsampled <- spec
+    unsampled$sampling_weights <- NULL
+    unsampled$ps$fit_sampling_weights <- NULL
+
+    return(tryCatch(
+      ipw_weights_at_init(
+        unsampled,
+        ipw_theta_layout(unsampled, call = call),
+        call = call
+      ),
+      propensity_error = function(e) NULL
+    ))
+  }
+
+  stab <- spec$stab
+  default_stabilizer <- isTRUE(stab$stabilized) &&
+    is.null(stab$score) &&
+    is.null(stab$model) &&
+    length(layout$idx$stab) > 0
+  share <- if (default_stabilizer) {
+    switch(
+      spec$exposure_type,
+      binary = ipw_default_stab_seed(spec$exposure),
+      categorical = ipw_categorical_stab_seed(spec$exposure)[-1],
+      NULL
+    )
+  }
+  if (is.null(share)) {
+    return(balancing)
+  }
+
+  layout$init[layout$idx$stab] <- share
+  ipw_weights_at_init(spec, layout, call = call)
+}
+
+# What a mismatch between the rebuilt weights and the outcome model's says
+# about sampling weights, where it says anything. Three readings are specific
+# enough to name:
+#
+# * the outcome weights are the balancing weights alone, though `wt_mod` was
+#   fit with case weights: the weight function was not handed them, and it
+#   never reads them off a model on its own. With the default stabilizer the
+#   weights it builds then stabilize by the unweighted share of each level,
+#   which is what `unsampled` holds. Such weights can also be meant for the
+#   unweighted sample, which the linearization reads for a binary exposure
+#   where it accepts the call, as `linearization_accepts()` answers;
+# * the outcome weights are a constant multiple of the rebuilt ones: the weight
+#   function was handed sampling weights proportional to the case weights,
+#   which it accepts, while `ipw()` reads the case weights themselves;
+# * `wt_mod` was fit without case weights, but the outcome weights record that
+#   they carry sampling weights: the propensity score model has to be fit with
+#   them too. Only the routes that read sampling weights off the model offer
+#   this remedy, each with the fit it reads.
+#
+# Anything else is left to the causes the mismatch already lists. A fit with no
+# sampling weights anywhere reads none of this.
+ipw_sampling_weights_hint <- function(
+  unsampled,
+  recomputed,
+  observed,
+  sampling_weights,
+  sampled_outcome,
+  exposure_type,
+  # A function answering whether `se_method = "linearization"` accepts the
+  # call, or `NULL` on a route that has no such call to offer. It is asked only
+  # once the outcome weights read as the unweighted sample.
+  linearization_accepts = NULL
+) {
+  observed <- as.double(observed)
+  agrees <- function(rebuilt) {
+    rebuilt <- as.double(rebuilt)
+    length(rebuilt) == length(observed) &&
+      isTRUE(all.equal(rebuilt, observed, tolerance = 1e-6))
+  }
+
+  if (!is.null(sampling_weights)) {
+    if (agrees(unsampled)) {
+      # Weights without the case weights describe the unweighted sample, which
+      # is an analysis of its own rather than a mistake, and for a binary
+      # exposure the linearization reads it. The linearization refuses a good
+      # many calls, each with a pointer back to M-estimation, so it is named
+      # only where it would accept this one.
+      linearization_reads <- identical(exposure_type, "binary") &&
+        is.function(linearization_accepts) &&
+        isTRUE(linearization_accepts())
+      unweighted_sample <- if (linearization_reads) {
+        " To describe the unweighted sample instead, keep these weights and \\
+        use {.code se_method = \"linearization\"}, which carries the case \\
+        weights into its correction for the estimated propensity scores."
+      }
+      return(paste0(
+        "{.arg wt_mod} was fit with case weights, which {.fun ipw} reads as \\
+        sampling weights, but the weights supplied to {.arg outcome_mod} are \\
+        the balancing weights without them. Pass the same sampling weights \\
+        to the weight function through {.arg .sampling_weights}, which \\
+        multiplies them in.",
+        unweighted_sample
+      ))
+    }
+
+    ratio <- as.double(recomputed) / observed
+    ratio <- ratio[is.finite(ratio) & ratio > 0]
+    if (
+      length(ratio) &&
+        length(recomputed) == length(observed) &&
+        isTRUE(all.equal(ratio, rep(ratio[[1]], length(ratio)))) &&
+        !isTRUE(all.equal(ratio[[1]], 1))
+    ) {
+      return(
+        "The weights supplied to {.arg outcome_mod} are a constant multiple \\
+        of the ones rebuilt here. Sampling weights proportional to the case \\
+        weights of {.arg wt_mod} are one cause: {.fun ipw} reads the case \\
+        weights themselves as the sampling weights, so pass the same vector \\
+        to the model and to {.arg .sampling_weights}."
+      )
+    }
+
+    return(NULL)
+  }
+
+  if (
+    sampled_outcome &&
+      exposure_type %in% c("binary", "categorical", "continuous")
+  ) {
+    # The hint is interpolated where the message is assembled, so the example
+    # fit is written into it here rather than named as a variable.
+    example <- switch(
+      exposure_type,
+      binary = "glm(..., weights = s)",
+      categorical = "nnet::multinom(..., weights = s)",
+      continuous = "lm(..., weights = s)"
+    )
+
+    return(paste0(
+      "The weights supplied to {.arg outcome_mod} carry sampling weights, but \\
+      {.arg wt_mod} was fit without case weights, and {.fun ipw} reads the \\
+      sampling weights off the propensity score model. Fit the propensity \\
+      score model with the sampling weights as case weights, as in {.code ",
+      example,
+      "}, and build the weights from that fit."
+    ))
+  }
+
+  NULL
 }
 
 # Compare weights recomputed from the propensity score model against the ones
@@ -3294,6 +3697,9 @@ ipw_compare_weights <- function(
   components = NULL,
   ratio = NULL,
   stand_in = NULL,
+  # A string, or a function returning one or `NULL`, called only when the
+  # weights disagree.
+  sampling_hint = NULL,
   call = rlang::caller_env()
 ) {
   recomputed <- as.double(recomputed)
@@ -3383,6 +3789,15 @@ ipw_compare_weights <- function(
       tolerance 1e-6).",
       i = resolved_cause
     )
+    # A reading specific to sampling weights names the factor the two vectors
+    # differ by, which is the most specific diagnosis the comparison has, so it
+    # comes before the general causes.
+    if (is.function(sampling_hint)) {
+      sampling_hint <- sampling_hint()
+    }
+    if (!is.null(sampling_hint)) {
+      msg <- c(msg, i = sampling_hint)
+    }
     if (!is.null(ratio_hint)) {
       msg <- c(msg, i = ratio_hint)
     }
@@ -3428,9 +3843,14 @@ ipw_compare_weights <- function(
 
 # ---- engine -----------------------------------------------------------------
 
+# `linearization_accepts` is a function answering whether the same call with
+# `se_method = "linearization"` would run, which a refusal of the outcome
+# weights reads before pointing to it; see `ipw_linearization_accepts()`. Routes
+# with no such call leave it `NULL`.
 ipw_mestimation <- function(
   spec,
   conf_level = 0.95,
+  linearization_accepts = NULL,
   call = rlang::caller_env()
 ) {
   # The outcome model's turn at the rank guard the propensity model gets during
@@ -3449,10 +3869,24 @@ ipw_mestimation <- function(
       spec,
       spec$outcome$weights,
       layout = layout,
+      linearization_accepts = linearization_accepts,
       call = call
     )
   }
-  ipw_run_rows_check(attr(spec, "rows_check"), call = call)
+
+  # The row check reports an outcome model fit to fewer rows than the
+  # propensity score model, and can point to the linearization, which reads the
+  # propensity score model over its own rows. Outcome weights that passed the
+  # comparison above while the propensity score model carries case weights are
+  # the balancing weights times those case weights, which makes them sampling
+  # weights, and the linearization refuses those. Whether the outcome weights
+  # carry them is known only now, so the pointer prepared with the row check is
+  # withdrawn here.
+  rows_check <- attr(spec, "rows_check")
+  if (!is.null(rows_check) && !is.null(spec$sampling_weights)) {
+    rows_check$linearization <- FALSE
+  }
+  ipw_run_rows_check(rows_check, call = call)
   # Designs built from placeholder values, which the row checks refuse to let
   # reach this point, would solve to the wrong arms without a sign of it.
   if (isTRUE(attr(spec$outcome$X_counterfactual, "placeholder"))) {

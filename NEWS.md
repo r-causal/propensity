@@ -1,3 +1,192 @@
+# propensity (development version)
+
+## New features
+
+### Sampling weights
+
+* `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atc()`, `wt_atm()`, `wt_ato()`,
+  `wt_entropy()`, and `wt_cens()` gain `.sampling_weights`, for survey and
+  other sampling weights. Fit the propensity score model with the sampling
+  weights as case weights and pass the same vector here.
+
+* The weights returned are the balancing weights times the sampling weights.
+  The `$weights` of a WeightIt fit exclude its `s.weights`, so the comparable
+  quantity there is `W$weights * W$s.weights`.
+
+* The default stabilizer of an ATE weight is the sampling-weighted share of
+  each exposure level.
+
+* For a continuous exposure, the sampling weights enter every population
+  quantity the weights estimate: the spread of the conditional density (the
+  sampling-weighted root mean square of the residuals, or the weighted maximum
+  likelihood scale of `dens_t()` and `dens_laplace()`), the mean and spread of
+  the marginal numerator, the spread of a numerator model's residuals, and the
+  average over units that `numerator = "integrated"` takes, so integrated
+  weights agree with those of WeightIt. A `.sigma` you supply and the spread a
+  density trim records are used as given.
+
+* `ps_trim()` and `ps_refit()` gain `.sampling_weights`. Every cutoff a
+  trimming rule estimates is then estimated in the population the sampling
+  weights describe: the means in the adaptive (Crump) and categorical optimal
+  (Yang) rules, the quantiles of `"pctl"` (a sampling-weighted form of the
+  type 7 quantile), the proportion exposed of `"pref"`, the common range of
+  `"cr"` over the units with a positive sampling weight, and the residual
+  scale and density quantile of a dose trim. `ps_refit()` re-estimates a dose
+  trim's scale with the sampling weights. Without `.sampling_weights`, every
+  trim is unchanged.
+
+* The trim records that it used sampling weights, and the weight functions
+  and `ps_refit()` refuse scores trimmed with sampling weights and given none,
+  scores trimmed without them and given some, and sampling weights that are
+  not a constant multiple of the ones the trim used
+  (`propensity_sampling_weights_trim_error`). A `"ps"` trim, and a `"resid"`
+  trim at a supplied `.sigma`, estimate nothing, accept either, and record
+  nothing about sampling weights, so either is the trim made without them and
+  combines with it. After
+  `vctrs::vec_slice()`, a dplyr verb, or `c()`, the trim keeps only the flag
+  that it used sampling weights, so they are checked for presence but not
+  compared. `ps_trunc()` and `ps_calibrate()` still take no sampling weights,
+  but either one applied to scores trimmed with sampling weights keeps the
+  trim's record, and the weight functions check it the same way;
+  `ps_calibrate()` keeps only the flag. `ps_trim()` refuses scores trimmed
+  with sampling weights and then truncated or calibrated, since a second trim
+  would replace that record (`propensity_sampling_weights_trim_error`).
+
+* A unit of sampling weight zero gets a weight of exactly zero, unless its
+  exposure, fitted mean, or per-observation `.sigma` is missing, which gives a
+  missing weight whatever the sampling weight. For a continuous exposure no
+  density is evaluated at such a unit, so a unit far out in a tail does not
+  cause an error.
+
+* Invalid sampling weights are refused (`propensity_sampling_weights_error`).
+  So are, for a continuous exposure, a spread that is zero among the units
+  with a positive sampling weight while a unit of sampling weight zero would
+  have widened it, and a numerator model with no residual at any of them.
+
+* A propensity score model or numerator model fit with case weights that are
+  not proportional to the sampling weights is refused, and so is a
+  `MASS::rlm()` propensity score or numerator model fit with case weights
+  under its default `wt.method = "inv.var"`, which reads them as inverse
+  variances (`propensity_sampling_weights_model_error`). A model fit without
+  case weights is accepted.
+
+* `wt_trunc()`, `wt_trunc_sensitivity()`, and `wt_joint()` refuse
+  sampling-weighted weights for now
+  (`propensity_sampling_weights_unsupported_error`), and a kernel density
+  refuses sampling weights (`propensity_sampling_weights_density_error`).
+
+* `ps_calibrate()` refuses `.sampling_weights`, since the calibration is fit
+  in the sample (`propensity_sampling_weights_unsupported_error`), and
+  refuses any other argument it does not take. 0.2.0 ignored both.
+  `ps_trunc()`, whose bounds are fixed or read in the sample, refuses
+  `.sampling_weights` with the same class, and on scores it already
+  truncated now refuses an argument it does not take instead of ignoring it.
+  Both accept `.sampling_weights = NULL`, which a wrapper forwarding an
+  optional argument passes.
+
+* The classes `propensity_sampling_weights_model_error`,
+  `propensity_sampling_weights_density_error`,
+  `propensity_sampling_weights_trim_error`, and
+  `propensity_sampling_weights_unsupported_error` each also have class
+  `propensity_sampling_weights_error`.
+
+* `psw()` and `new_psw()` gain a `sampling_weighted` argument. Use the new
+  `is_sampling_weighted()` to check whether a `psw` vector includes sampling
+  weights. The printed type includes `sampling-weighted`. Combining vectors
+  with different `sampling_weighted` values returns a numeric vector with a
+  warning (`propensity_coercion_warning`). A sum or difference of two
+  sampling-weighted vectors is sampling-weighted, while a product, which
+  carries the sampling weights twice, and a ratio, which carries none, are
+  not. Arithmetic with a number keeps the flag only for a constant multiple
+  (`w * k`, `k * w`, `w / k`, with `k` one value or a vector of one repeated
+  value), and drops it for a vector of differing values, a power such as
+  `w^2`, a number divided by the weights, a shift such as `w + 1`, and a
+  remainder.
+
+* `ipw()` accepts sampling weights with `se_method = "mestimation"` for a
+  binary exposure fit with `glm()`, a categorical exposure fit with
+  `nnet::multinom()`, and a continuous exposure fit with `lm()`, a gaussian
+  `glm()`, `MASS::rlm(wt.method = "case")`, or `mgcv::gam()`. The outcome
+  weights say what the case weights of the propensity score model mean: when
+  they are the balancing weights times those case weights, `ipw()` reads the
+  case weights as sampling weights and multiplies every estimating function
+  by them. 0.2.0 refused a propensity score model fit with case weights on
+  this route. Outcome weights equal to the balancing weights alone describe
+  the unweighted sample, which `se_method = "linearization"` reads as in
+  0.2.0.
+
+* The `ipw()` sandwich treats the sampling weights as fixed and known, and
+  does not account for strata, clusters, or finite-population corrections.
+
+* For a binary or categorical exposure, `ipw()` estimates and standard errors
+  agree with `lm_weightit()` and `glm_weightit()` from WeightIt with
+  `vcov = "asympt"`. For a continuous exposure with
+  `numerator = "integrated"` and the normal density, the weights and estimates
+  agree and the standard errors differ slightly, because the equation of the
+  conditional variance is multiplied by the sampling weight whole,
+  `s (r^2 - sigma^2)`, where WeightIt multiplies the squared residual alone by
+  sampling weights it has divided by their mean. The two equations have the
+  same root because of that normalization.
+  The default marginal numerator gives other weights and adds rows to the
+  stack that WeightIt does not have.
+
+* `ipw(se_method = "mestimation")` refuses outcome weights that leave the
+  case weights of the propensity score model out, or that carry sampling
+  weights while the propensity score model has no case weights, with a hint
+  saying so (`propensity_ipw_weights_mismatch_error`). For a binary exposure,
+  the hint for outcome weights that leave the case weights out also names
+  `se_method = "linearization"`, which describes the unweighted sample, when
+  the linearization accepts the same call: among other conditions, the ATE,
+  ATT, ATO, or ATM, an outcome model of the exposure alone with an intercept,
+  no `.by`, and weights not stabilized on a numerator model.
+
+* `ipw()` with `se_method = "linearization"` or `se_method = "robust"`
+  refuses outcome weights equal to the balancing weights times the case
+  weights of the propensity score model, and any weights built with
+  `.sampling_weights`, and points to `se_method = "mestimation"`, or, when
+  the propensity score model has no case weights, to refitting it with the
+  sampling weights as case weights first
+  (`propensity_ipw_ps_weights_error`,
+  `propensity_ipw_se_method_unavailable_error`). Neither route has
+  sampling-weighted influence functions.
+
+* `ipw()` requires a numerator model fit with the same case weights as the
+  propensity score model, and refuses a `MASS::rlm()` propensity score or
+  numerator model fit with case weights under `wt.method = "inv.var"`
+  (`propensity_ipw_ps_weights_error`).
+
+## Minor improvements and fixes
+
+* Selecting columns of a trimmed or truncated categorical score matrix keeps
+  the `ps_trim` or `ps_trunc` class and its record only when every column is
+  kept exactly once, with or without a row subscript. 0.2.0 returned a plain
+  matrix for `x[, 1:3]`, from which weights were built as from untrimmed
+  scores, and kept the class for `x[1:5, 1:2]`, which is no score matrix for
+  the exposure.
+
+* `ps_trim()` of a data frame of trimmed score columns, or of a data frame
+  whose score column is trimmed, returns it unchanged with a warning
+  (`propensity_already_modified_warning`), as `ps_trim()` of the trimmed
+  scores themselves does. 0.2.0 trimmed the values again and dropped the first
+  trim's record.
+
+* `ipw()` refuses a binary propensity score model whose iterations diverged,
+  one whose deviance exceeds its null deviance, whether or not it reports
+  `converged = TRUE` (`propensity_ipw_convergence_error`). 0.2.0 reported
+  such a fit as separation when its rebuilt scores saturated, and analyzed it
+  otherwise. Survey weights with a large mean are the usual cause under
+  `glm(family = quasibinomial())`, and the message then suggests dividing the
+  sampling weights by their mean before fitting, which changes no estimate or
+  standard error. A separated fit is still reported as separation. A
+  `glm()` outcome model whose iterations diverged, such as a binomial
+  outcome model fit with weights built from survey weights of a large mean,
+  is refused the same way, with the same remedy when its weights carry
+  sampling weights.
+
+## Documentation
+
+* The getting started vignette gains a section on sampling weights.
+
 # propensity 0.2.0
 
 ## Breaking changes

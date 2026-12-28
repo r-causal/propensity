@@ -401,7 +401,7 @@ test_that("mismatched weights error on both standard error paths", {
   )
 })
 
-test_that("a case-weighted binary propensity model errors on the mestimation path", {
+test_that("a case-weighted binary propensity model is read as sampling-weighted", {
   skip_on_cran()
   dat <- se_method_data()
   # A column of the data, so that the linearization route below can read the
@@ -415,12 +415,12 @@ test_that("a case-weighted binary propensity model errors on the mestimation pat
   )
   outcome_mod <- se_method_outcome_ate(dat, ps_mod)
 
-  # The stacked propensity score block is unweighted, so a case-weighted binary
-  # ps model would not sit at the score root and the estimates would drift. The
-  # mestimation path rejects it, matching the categorical and continuous paths.
+  # The mestimation path reads the case weights as sampling weights, so the
+  # outcome model has to be fit with the balancing weights times them. These
+  # weights leave them out.
   expect_error(
     ipw(ps_mod, outcome_mod, .data = dat, se_method = "mestimation"),
-    class = "propensity_ipw_ps_weights_error"
+    class = "propensity_ipw_weights_mismatch_error"
   )
 
   # The linearization path carries the case weights into its propensity score

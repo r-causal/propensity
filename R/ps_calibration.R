@@ -137,7 +137,7 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'   exposure never takes is an error. Automatically detected if not supplied.
 #' @param .treated `r lifecycle::badge("deprecated")` Use `.focal_level` instead.
 #' @param .untreated `r lifecycle::badge("deprecated")` Use `.reference_level` instead.
-#' @param ... Additional arguments passed to methods.
+#' @param ... Not used; must be empty.
 #' @param ps `r lifecycle::badge("deprecated")` Use `.propensity` instead. A
 #'   call that names `ps` must name the arguments after it as well, since a
 #'   positional argument binds to `.propensity`.
@@ -182,6 +182,20 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' The calibrated scores are returned as a `ps_calib` object, which can be
 #' passed directly to weight functions such as [wt_ate()].
 #'
+#' **Sampling weights:**
+#' `ps_calibrate()` does not accept sampling weights, and the calibration is
+#' fit in the sample. Passing `.sampling_weights` raises an error of class
+#' `propensity_sampling_weights_unsupported_error`, which also has class
+#' `propensity_sampling_weights_error`. Scores that [ps_trim()] trimmed with
+#' `.sampling_weights` have cutoffs set in the population the sampling weights
+#' describe, and the calibration keeps the trim's record that it used them, so
+#' the weight functions require `.sampling_weights` for the calibrated scores,
+#' as they do for the trim itself, and raise an error of class
+#' `propensity_sampling_weights_trim_error` without them. A calibration keeps
+#' no record of units, so the sampling weights are then checked for presence
+#' but not compared with the ones the trim used. See **Sampling weights** in
+#' [ps_trim()].
+#'
 #' **Arithmetic behavior:**
 #' Arithmetic operations on `ps_calib` objects return plain numeric vectors,
 #' since transformed propensity scores (e.g., `1/ps`) are no longer propensity
@@ -193,8 +207,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #'
 #' @return A `ps_calib` vector the same length as `.propensity`. The attribute
 #'   `ps_calib_meta` stores calibration metadata (method and whether
-#'   smoothing was applied). Use [is_ps_calibrated()] to test whether an
-#'   object has been calibrated.
+#'   smoothing was applied, and for scores trimmed with sampling weights,
+#'   `trim_method` and `trim_sampling_weighted = TRUE`). Use
+#'   [is_ps_calibrated()] to test whether an object has been calibrated.
 #'
 #' @references
 #' Platt, J. (1999). Probabilistic outputs for support vector machines and
@@ -288,6 +303,7 @@ ps_calibrate.default <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_ps_method(.propensity, call = call)
   method <- rlang::arg_match(method, error_call = call)
@@ -359,6 +375,15 @@ ps_calibrate.default <- function(
   # and trimmed or truncated scores reach the numeric routes through their
   # common type with a number, which announces a conversion the caller never
   # asked for. Reading them once here keeps the rest of the function numeric.
+  #
+  # A trim read with sampling weights set its cutoffs in the population, which
+  # the calibration does not undo, so that much of its record is kept for the
+  # weight functions to check. A calibration holds no record of units, so the
+  # sampling weights themselves, one per unit, are not kept, and the weight
+  # functions then check that sampling weights are given but cannot compare
+  # them.
+  trim_sampling <- kept_trim_sampling_record(.propensity)
+  trim_sampling[["trim_sampling_weights"]] <- NULL
   ps_numeric <- as.numeric(.propensity)
 
   # The range accepted here is the closed interval, not the open one
@@ -497,9 +522,12 @@ ps_calibrate.default <- function(
   # Return calibrated scores as a ps_calib object
   new_ps_calib(
     x = calib_ps,
-    ps_calib_meta = list(
-      method = method,
-      smooth = smooth
+    ps_calib_meta = c(
+      list(
+        method = method,
+        smooth = smooth
+      ),
+      trim_sampling
     )
   )
 }
@@ -523,6 +551,7 @@ ps_calibrate.data.frame <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_predicted_class_column(.propensity, call = call)
 
@@ -538,7 +567,6 @@ ps_calibrate.data.frame <- function(
     smooth = smooth,
     .focal_level = .focal_level,
     .reference_level = .reference_level,
-    ...,
     .treated = .treated,
     .untreated = .untreated,
     user_env = rlang::caller_env(),
@@ -566,6 +594,7 @@ ps_calibrate.glm <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   calibrate_from_model(
@@ -601,6 +630,7 @@ ps_calibrate.multinom <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_calibrate_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_multinom_response(.propensity, call = call)
 
@@ -615,6 +645,19 @@ ps_calibrate.multinom <- function(
     .untreated = .untreated,
     call = call,
     user_env = rlang::caller_env()
+  )
+}
+
+# The calibration curve is fit in the sample whatever the sampling weights are.
+check_calibrate_dots <- function(..., call = rlang::caller_env()) {
+  check_modifier_dots(
+    ...,
+    fn = "ps_calibrate",
+    found = "The calibration is fit in the sample, so sampling weights would
+             not change it.",
+    remedy = "Calibrate without them, and pass the sampling weights to the
+              weight function the calibrated scores are given to.",
+    call = call
   )
 }
 
@@ -883,12 +926,13 @@ ps_calib_compare <- function(e1, e2, call = rlang::caller_env()) {
   args[[1]] != args[[2]]
 }
 
-# How a calibration is described: the curve it was fit with and whether that
-# curve was smoothed. A `ps_calib` carries no positional record, so this is the
-# whole of its metadata, and it is read through one helper so that the combine
-# and the cast compare the same thing.
+# How a calibration is described: the curve it was fit with, whether that
+# curve was smoothed, and, for a calibration of a trim read with sampling
+# weights, the record it kept of that trim. A `ps_calib` carries no positional
+# record, so this is the whole of its metadata, and it is read through one
+# helper so that the combine and the cast compare the same thing.
 calib_parameters <- function(meta) {
-  fields <- c("method", "smooth")
+  fields <- c("method", "smooth", "trim_method", "trim_sampling_weighted")
 
   rlang::set_names(lapply(fields, function(field) meta[[field]]), fields)
 }

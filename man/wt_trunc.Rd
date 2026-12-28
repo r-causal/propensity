@@ -19,7 +19,11 @@ as a \link{psw} vector with no estimand; nothing distinguishes a plain vector of
 propensity scores from one of weights, so make sure it holds weights. The
 modified scores returned by \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}}, and \code{\link[=ps_calibrate]{ps_calibrate()}}
 are propensity scores and are refused with an error of class
-\code{propensity_type_error}: build weights from them first.}
+\code{propensity_type_error}: build weights from them first. Weights built with
+\code{.sampling_weights} are the balancing weights times the sampling weights,
+and bounding that product differs from bounding the balancing weights, so
+they are refused with an error of class
+\code{propensity_sampling_weights_unsupported_error}.}
 
 \item{method}{The rule that sets the bound:
 \itemize{

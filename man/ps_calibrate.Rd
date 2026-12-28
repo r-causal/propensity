@@ -78,7 +78,7 @@ group (typically the control group). Naming it makes the exposure's other
 level focal, with the same consequence for \code{.propensity}, and a level the
 exposure never takes is an error. Automatically detected if not supplied.}
 
-\item{...}{Additional arguments passed to methods.}
+\item{...}{Not used; must be empty.}
 
 \item{.treated}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{.focal_level} instead.}
 
@@ -91,8 +91,9 @@ positional argument binds to \code{.propensity}.}
 \value{
 A \code{ps_calib} vector the same length as \code{.propensity}. The attribute
 \code{ps_calib_meta} stores calibration metadata (method and whether
-smoothing was applied). Use \code{\link[=is_ps_calibrated]{is_ps_calibrated()}} to test whether an
-object has been calibrated.
+smoothing was applied, and for scores trimmed with sampling weights,
+\code{trim_method} and \code{trim_sampling_weighted = TRUE}). Use
+\code{\link[=is_ps_calibrated]{is_ps_calibrated()}} to test whether an object has been calibrated.
 }
 \description{
 \code{ps_calibrate()} adjusts estimated propensity scores so they better reflect
@@ -140,6 +141,20 @@ missing propensity score yields a missing calibrated score.
 
 The calibrated scores are returned as a \code{ps_calib} object, which can be
 passed directly to weight functions such as \code{\link[=wt_ate]{wt_ate()}}.
+
+\strong{Sampling weights:}
+\code{ps_calibrate()} does not accept sampling weights, and the calibration is
+fit in the sample. Passing \code{.sampling_weights} raises an error of class
+\code{propensity_sampling_weights_unsupported_error}, which also has class
+\code{propensity_sampling_weights_error}. Scores that \code{\link[=ps_trim]{ps_trim()}} trimmed with
+\code{.sampling_weights} have cutoffs set in the population the sampling weights
+describe, and the calibration keeps the trim's record that it used them, so
+the weight functions require \code{.sampling_weights} for the calibrated scores,
+as they do for the trim itself, and raise an error of class
+\code{propensity_sampling_weights_trim_error} without them. A calibration keeps
+no record of units, so the sampling weights are then checked for presence
+but not compared with the ones the trim used. See \strong{Sampling weights} in
+\code{\link[=ps_trim]{ps_trim()}}.
 
 \strong{Arithmetic behavior:}
 Arithmetic operations on \code{ps_calib} objects return plain numeric vectors,

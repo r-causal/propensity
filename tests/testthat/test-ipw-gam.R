@@ -754,20 +754,33 @@ test_that("a bam handed a smoothing floor is stacked as the fit it made", {
   )
 })
 
-test_that("ipw() refuses a gam dose model fit with case weights", {
+test_that("ipw() reads a gam dose model's case weights as sampling weights", {
   skip_if_not_installed("mgcv")
   dat <- sim_gam_dose()
   dat$w <- rep(c(1, 2), length.out = nrow(dat))
 
-  # The stacked penalized score is unweighted, so a fit made under prior weights
-  # is not at its root and the system would walk away from the coefficients the
-  # user has. The refusal is the one the rest of the continuous path makes.
+  # The stacked penalized score is weighted by the fit's case weights, which
+  # `ipw()` reads as sampling weights, so weights built without them describe
+  # another population and are diagnosed as the mismatch they are. Built with
+  # them, the system stays at the coefficients the user has.
   ps_mod <- mgcv::gam(A ~ s(x1) + s(x2), data = dat, weights = w)
   mods <- fit_gam_models(dat, ps_mod)
 
   expect_error(
     ipw(mods$ps_mod, mods$outcome_mod),
-    class = "propensity_ipw_ps_weights_error"
+    class = "propensity_ipw_weights_mismatch_error"
+  )
+
+  dat$wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(ps_mod, stabilize = TRUE, .sampling_weights = dat$w)
+  )
+  outcome_mod <- lm(yc ~ A, data = dat, weights = wts)
+  res <- ipw(ps_mod, outcome_mod)
+  expect_equal(
+    unname(coef(res$fit)[seq_along(coef(ps_mod))]),
+    unname(coef(ps_mod)),
+    tolerance = 1e-6
   )
 })
 

@@ -895,6 +895,75 @@ check_cr_groups_observed <- function(
   )
 }
 
+# The same requirement in the population the sampling weights describe, where a
+# unit of sampling weight zero stands for no one: each group needs a scored unit
+# of positive sampling weight to read its bound off.
+check_cr_groups_sampled <- function(
+  focal_scores,
+  reference_scores,
+  call = rlang::caller_env()
+) {
+  empty <- c(
+    "focal" = length(focal_scores) == 0,
+    "reference" = length(reference_scores) == 0
+  )
+
+  if (!any(empty)) {
+    return(invisible(TRUE))
+  }
+
+  groups <- names(empty)[empty]
+  abort(
+    c(
+      "For {.code method = 'cr'}, every exposure group must hold a unit with a
+       positive sampling weight.",
+      x = "Every {groups} unit with an observed score has a sampling weight of
+           zero.",
+      i = "A unit of sampling weight zero stands for no one, so the {groups}
+           group holds no unit to read its bound off. Check the sampling
+           weights, or bound the scores with {.code method = 'ps'}."
+    ),
+    call = call,
+    error_class = "propensity_sampling_weights_error"
+  )
+}
+
+# The preference score centers each score on the proportion exposed, and in the
+# population the sampling weights describe that proportion is 0 or 1 when one
+# exposure group holds no unit of positive sampling weight. Every preference
+# score is then 1 or 0 whatever the propensity score, so the bounds either keep
+# or set aside every unit, and the default ones set aside every unit without
+# saying why. `exposure` holds the 0/1 exposure of the units the proportion is
+# read over, those of positive sampling weight.
+check_pref_groups_sampled <- function(exposure, call = rlang::caller_env()) {
+  empty <- c(
+    "focal" = !any(exposure == 1),
+    "reference" = !any(exposure == 0)
+  )
+
+  if (!any(empty)) {
+    return(invisible(TRUE))
+  }
+
+  groups <- names(empty)[empty]
+  prevalence <- if (empty[["focal"]]) 0 else 1
+  preference <- 1 - prevalence
+  abort(
+    c(
+      "For {.code method = 'pref'}, every exposure group must hold a unit with
+       a positive sampling weight.",
+      x = "Every {groups} unit has a sampling weight of zero.",
+      i = "A unit of sampling weight zero stands for no one, so the proportion
+           exposed in the population is {prevalence}, and every preference
+           score is {preference} whatever the propensity score, so the bounds
+           cannot tell the units apart. Check the sampling weights, or bound
+           the scores with {.code method = 'ps'}."
+    ),
+    call = call,
+    error_class = "propensity_sampling_weights_error"
+  )
+}
+
 # The shape a continuous exposure's `.propensity` has to have. The weights are
 # a ratio of densities evaluated at one conditional mean for each unit, and the
 # arithmetic that evaluates them vectorizes over whatever it is handed, so a
@@ -1366,7 +1435,41 @@ calculate_weight_from_modified_ps <- function(
     call = call
   )
 
-  # Only check refit for trim
+  # Only check refit for trim. A trim read in one population and weights read
+  # in another are refused first, since the reminder to refit would describe
+  # weights that are never built. A kernel density takes no sampling weights
+  # at any step, so that refusal comes before either. A truncation or a
+  # calibration of a trim read with sampling weights keeps that part of the
+  # trim's record, and is held to it the same way.
+  trim_meta <- switch(
+    modification_type,
+    trim = attr(.propensity, "ps_trim_meta"),
+    trunc = kept_trim_sampling_meta(ps_trunc_meta(.propensity)),
+    calib = kept_trim_sampling_meta(ps_calib_meta(.propensity))
+  )
+  if (modification_type == "trim" || !is.null(trim_meta)) {
+    sampling_weights <- list(...)[[".sampling_weights"]]
+    if (!is.null(sampling_weights)) {
+      sampling_weights <- check_sampling_weights(
+        sampling_weights,
+        .exposure = .exposure,
+        call = call
+      )
+      if (!is.null(trim_meta$density)) {
+        check_sampling_weights_density(
+          sampling_weights,
+          trim_meta$density,
+          call = call
+        )
+      }
+    }
+    check_trim_sampling_weights(
+      trim_meta,
+      sampling_weights,
+      product = "weights",
+      call = call
+    )
+  }
   if (modification_type == "trim") {
     check_refit(.propensity, call = call)
   }
@@ -1659,6 +1762,588 @@ record_exposure_attrs <- function(psw_obj, wts, exposure_type) {
   attr(psw_obj, "numerator_model") <- attr(wts, "numerator_model")
 
   psw_obj
+}
+
+# Sampling weights ----
+
+# The sampling weights a weight function was handed, checked and returned as a
+# bare double vector, or `NULL` when none were. A sampling weight says how many
+# units of the target population a sampled unit stands for, so it is a
+# non-negative, finite number for every unit, one for each unit of `.exposure`.
+# A zero is allowed: such a unit stands for no one, carries a weight of zero,
+# and takes no part in any share the weights are built from. They cannot all be
+# zero over the units whose exposure is observed, since those are the units the
+# shares are read over, and a population of none of them is no population.
+#
+# `units` names what `.exposure` holds, for the refusals to name. The trimming
+# routes hold the sampling weights against the propensity scores they trim,
+# which read no exposure, and a unit counts there when its score is observed.
+check_sampling_weights <- function(
+  .sampling_weights,
+  .exposure,
+  units = c("exposure", "propensity"),
+  call = rlang::caller_env()
+) {
+  if (is.null(.sampling_weights)) {
+    return(NULL)
+  }
+
+  units <- rlang::arg_match(units)
+  n <- length(.exposure)
+
+  if (!is.numeric(.sampling_weights)) {
+    abort(
+      c(
+        "{.arg .sampling_weights} must be a numeric vector.",
+        x = "It is {.cls {class(.sampling_weights)[[1]]}}."
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  dims <- dim(.sampling_weights)
+  one_column <- length(dims) == 2L && dims[[2]] == 1L
+  if (length(dims) > 1L && !one_column) {
+    abort(
+      c(
+        "{.arg .sampling_weights} must hold one value per unit.",
+        x = "It is an array of dimensions {paste(dims, collapse = ' x ')},
+             which holds more than one column."
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  if (length(.sampling_weights) != n) {
+    found <- if (identical(units, "exposure")) {
+      "It has {length(.sampling_weights)} value{?s}, and the exposure has {n}
+       unit{?s}."
+    } else {
+      "It has {length(.sampling_weights)} value{?s}, and the propensity scores
+       have {n} unit{?s}."
+    }
+    abort(
+      c(
+        "{.arg .sampling_weights} must hold one value per unit.",
+        x = found
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  s <- as.double(.sampling_weights)
+
+  abort_sampling_weights_values <- function(
+    problem,
+    bad,
+    found,
+    remedy = NULL
+  ) {
+    n_bad <- sum(bad)
+    positions <- utils::head(which(bad), 5)
+    abort(
+      c(
+        problem,
+        x = "{n_bad} value{?s} {?is/are} {found}, at position{?s}
+             {.val {positions}}{if (n_bad > 5) ' and more' else ''}.",
+        i = remedy
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  if (anyNA(s)) {
+    abort_sampling_weights_values(
+      "{.arg .sampling_weights} must not be missing.",
+      is.na(s),
+      found = "missing",
+      remedy = "Give a unit that should carry no weight a sampling weight of 0."
+    )
+  }
+
+  if (any(is.infinite(s))) {
+    abort_sampling_weights_values(
+      "{.arg .sampling_weights} must be finite.",
+      is.infinite(s),
+      found = "infinite"
+    )
+  }
+
+  if (any(s < 0)) {
+    abort_sampling_weights_values(
+      "{.arg .sampling_weights} must not be negative.",
+      s < 0,
+      found = "negative"
+    )
+  }
+
+  # With no exposure observed there is no unit to read, and the weight
+  # functions report that case as they do without sampling weights.
+  observed <- !is.na(.exposure)
+  if (any(observed) && all(s[observed] == 0)) {
+    found <- if (identical(units, "exposure")) {
+      "Every unit with an observed exposure has a sampling weight of zero, so
+       the weights would describe no population."
+    } else {
+      "Every unit with an observed propensity score has a sampling weight of
+       zero, so the trim would describe no population."
+    }
+    abort(
+      c(
+        "{.arg .sampling_weights} must not all be zero.",
+        x = found
+      ),
+      error_class = "propensity_sampling_weights_error",
+      call = call
+    )
+  }
+
+  s
+}
+
+# A continuous exposure's population quantities are read over the units with
+# both an exposure and a fitted mean, which can be fewer than those with an
+# exposure: a trim or a model that dropped rows leaves no mean at some of them.
+# Sampling weights that are zero at every unit left would make each spread and
+# each moment a ratio of nothing to nothing, so they are refused as sampling
+# weights that are zero at every observed exposure are. With no such unit at all
+# there is nothing to read, and the weights are built as they are without
+# sampling weights.
+check_continuous_sampling_weights <- function(
+  sampling_weights,
+  kept,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights) || !any(kept)) {
+    return(invisible(NULL))
+  }
+
+  if (any(sampling_weights[kept] > 0)) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.arg .sampling_weights} must not all be zero.",
+      x = "Every unit with an observed exposure and a fitted conditional mean
+           has a sampling weight of zero, so the weights would describe no
+           population."
+    ),
+    error_class = "propensity_sampling_weights_error",
+    call = call
+  )
+}
+
+# The same refusal for a numerator model supplied to `stabilize`, whose spread
+# is read over the units it has a residual for. Under `na.exclude` those can be
+# fewer than the units the propensity score model kept, and sampling weights
+# that are zero at every one of them leave the numerator's spread a ratio of
+# nothing to nothing, which would reach every weight as a missing value rather
+# than as a refusal. A model with no residual at all is left to the checks that
+# read it without sampling weights.
+check_numerator_sampling_weights <- function(
+  sampling_weights,
+  numerator_model,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights)) {
+    return(invisible(NULL))
+  }
+
+  residuals <- as.numeric(stats::residuals(numerator_model, type = "response"))
+  has_residual <- !is.na(residuals)
+  if (!any(has_residual) || any(sampling_weights[has_residual] > 0)) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.arg .sampling_weights} must not all be zero.",
+      x = "Every unit with a residual from the model supplied to
+           {.arg stabilize} has a sampling weight of zero, so the spread of
+           its residuals would describe no population.",
+      i = "A model fit under {.code na.action = na.exclude} has no residual at
+           the rows it dropped. Fit the numerator model on rows that hold
+           sampling weight."
+    ),
+    error_class = "propensity_sampling_weights_error",
+    call = call
+  )
+}
+
+# A spread read in the sampling-weighted population is zero when every unit with
+# a positive sampling weight sits exactly where the spread is measured from, and
+# a density of no width leaves every weight built from it undefined. Without
+# sampling weights that is a property of the data and is left as it always
+# was. With them it can also be a property of the sampling weights alone: a
+# unit of sampling weight zero takes no part in the spread, so one that does
+# not sit there cannot widen it. That case is refused here, in terms of the
+# sampling weights that caused it, rather than as a density that is zero
+# everywhere, which is how it would otherwise reach the caller.
+#
+# `deviations` are what the spread was read from, lined up with
+# `sampling_weights`: the residuals of the model of the exposure for the
+# conditional density, the deviations of the exposure from its mean for the
+# marginal density, and the residuals of the numerator model for a numerator
+# model.
+check_sampling_weighted_spread <- function(
+  sigma,
+  deviations,
+  sampling_weights,
+  kind = c("conditional", "marginal", "model"),
+  call = rlang::caller_env()
+) {
+  if (
+    is.null(sampling_weights) ||
+      length(sigma) != 1L ||
+      is.na(sigma) ||
+      sigma != 0
+  ) {
+    return(invisible(NULL))
+  }
+
+  away <- sampling_weights == 0 & !is.na(deviations) & deviations != 0
+  if (!any(away)) {
+    return(invisible(NULL))
+  }
+
+  n_away <- sum(away)
+  kind <- rlang::arg_match(kind)
+  message <- switch(
+    kind,
+    conditional = c(
+      "The spread of the conditional density must not be zero among the units
+       with a positive sampling weight.",
+      x = "Every unit with a positive sampling weight has a residual of exactly
+           zero, and only {n_away} unit{?s} of sampling weight zero
+           {?has/have} one.",
+      i = "A unit of sampling weight zero takes no part in the spread, and a
+           density of no width leaves every weight undefined. Check the
+           sampling weights, or supply a spread with {.arg .sigma}."
+    ),
+    marginal = c(
+      "The spread of the marginal density must not be zero among the units
+       with a positive sampling weight.",
+      x = "Every unit with a positive sampling weight has the same exposure,
+           and only {n_away} unit{?s} of sampling weight zero
+           {?differs/differ} from it.",
+      i = "A unit of sampling weight zero takes no part in the spread, and a
+           density of no width leaves every weight undefined. Check the
+           sampling weights, or use {.code stabilize = FALSE}."
+    ),
+    model = c(
+      "The spread of the numerator model's residuals must not be zero among
+       the units with a positive sampling weight.",
+      x = "Every unit with a positive sampling weight has a residual of exactly
+           zero from the model supplied to {.arg stabilize}, and only
+           {n_away} unit{?s} of sampling weight zero {?has/have} one.",
+      i = "A unit of sampling weight zero takes no part in the spread, and a
+           density of no width leaves every weight undefined. Check the
+           sampling weights, or stabilize on a model that does not reproduce
+           the exposure."
+    )
+  )
+
+  abort(
+    message,
+    error_class = c(
+      "propensity_sampling_weights_error",
+      "propensity_density_error"
+    ),
+    call = call
+  )
+}
+
+# A kernel density is fit to the residuals as a sample, and reading it in the
+# population the sampling weights describe would mean fitting it with them,
+# which this version does not do. It is refused rather than fit unweighted, so
+# the weights never mix a population spread with a sample-shaped density.
+check_sampling_weights_density <- function(
+  sampling_weights,
+  density,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights) || !identical(density$family, "kernel")) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.arg .sampling_weights} cannot be used with a kernel density.",
+      x = "A kernel density is fit to the residuals of the sample, and is not
+           yet estimated in the population the sampling weights describe.",
+      i = "Use a parametric family such as {.fun dens_normal},
+           {.fun dens_t}, or {.fun dens_laplace}, or leave
+           {.arg .sampling_weights} unset."
+    ),
+    error_class = c(
+      "propensity_sampling_weights_density_error",
+      "propensity_sampling_weights_error",
+      "propensity_density_error"
+    ),
+    call = call
+  )
+}
+
+# A modification of the propensity scores that takes no sampling weights takes
+# the arguments its generic names and nothing else, so an argument it does not
+# know is refused rather than dropped. Sampling weights are named on their own:
+# the weight functions and `ps_trim()` take them, and a caller who passes them
+# to a function that does not expects them read. `found` says why they would
+# change nothing, and `remedy` what to do with them instead.
+#
+# `.sampling_weights = NULL` asks for no sampling weights, which is what these
+# functions use, and it is what a wrapper forwarding an optional argument it
+# was not given passes, so it is accepted. Only the other arguments are then
+# held to being empty, and they are reported as the caller wrote them.
+check_modifier_dots <- function(
+  ...,
+  fn,
+  found,
+  remedy,
+  call = rlang::caller_env()
+) {
+  if (!".sampling_weights" %in% ...names()) {
+    rlang::check_dots_empty(call = call)
+    return(invisible(NULL))
+  }
+
+  dots <- rlang::enquos(...)
+  named_s <- names(dots) == ".sampling_weights"
+  supplied <- vapply(
+    dots[named_s],
+    function(quo) !is.null(rlang::eval_tidy(quo)),
+    logical(1)
+  )
+  if (any(supplied)) {
+    abort(
+      c(
+        "{.fun {fn}} does not take {.arg .sampling_weights}.",
+        x = found,
+        i = remedy
+      ),
+      error_class = c(
+        "propensity_sampling_weights_unsupported_error",
+        "propensity_sampling_weights_error"
+      ),
+      call = call
+    )
+  }
+
+  rest <- lapply(dots[!named_s], rlang::quo_get_expr)
+  check_rest <- function(...) rlang::check_dots_empty(call = call)
+  rlang::inject(check_rest(!!!rest))
+  invisible(NULL)
+}
+
+# Weights described by sampling weights are the balancing weights times the
+# sampling weights. The product keeps the attributes the formula wrote on the
+# balancing weights, since the sampling weights arrive as a bare vector.
+apply_sampling_weights <- function(wts, sampling_weights) {
+  if (is.null(sampling_weights)) {
+    return(wts)
+  }
+
+  wts * sampling_weights
+}
+
+# The type 7 quantile of `x`, the default of `stats::quantile()`, with each
+# value counting for its sampling weight. Type 7 places the k-th of n sorted
+# values at (k - 1) / (n - 1) and reads the quantile off the line through those
+# points. The weighted form places each sorted value at the middle of its own
+# share of the weight, `c_k = S_k - w_k / 2` with `S_k` the cumulative weight
+# of the first k values, and rescales those middles so the first value sits at
+# 0 and the last at 1: `(c_k - c_1) / (c_n - c_1)`. Equal weights give
+# (k - 1) / (n - 1) again. A value whose weight is large sits at the middle of
+# its share rather than at its start, so a quantile read against one dominant
+# unit is that unit.
+#
+# A missing value and a value of sampling weight zero are set aside, the second
+# because it stands for no one. Weights that are then all equal give the type 7
+# quantile itself, which is computed by `stats::quantile()` rather than through
+# the cumulative sums, so that sampling weights of one, or of any one constant,
+# reproduce the unweighted quantile exactly rather than to rounding.
+sampling_weighted_quantile <- function(x, probs, weights = NULL) {
+  if (!is.null(weights)) {
+    counted <- !is.na(x) & weights > 0
+    x <- x[counted]
+    weights <- weights[counted]
+  }
+
+  if (is.null(weights) || length(x) < 2 || all(weights == weights[[1]])) {
+    return(unname(stats::quantile(x, probs = probs, na.rm = TRUE, type = 7)))
+  }
+
+  ord <- order(x)
+  x <- x[ord]
+  weights <- weights[ord]
+  # Positions are ratios of weights, so the same weights read relative to the
+  # largest of them give the same quantile. Only weights whose total overflows
+  # are rescaled, which leaves every other set of weights read exactly as it
+  # is.
+  if (!is.finite(sum(weights))) {
+    weights <- weights / max(weights)
+  }
+  middles <- cumsum(weights) - weights / 2
+  positions <- (middles - middles[[1]]) / (middles[[length(x)]] - middles[[1]])
+
+  # Positions can tie in floating point: beside a weight many orders of
+  # magnitude larger, a small weight is below the spacing of the doubles, and
+  # the middles of the values that follow it coincide. Tied positions are a
+  # step in the quantile function, which `ties = "ordered"` reads as one,
+  # interpolating toward the first of the tied values from below and away from
+  # the last of them above, so the largest value is still read at 1. `cummax()`
+  # holds the positions to the order that reading assumes, which rounding can
+  # otherwise break by the last digit.
+  stats::approx(cummax(positions), x, xout = probs, ties = "ordered")$y
+}
+
+# Whether a fitted model was fit with the sampling weights as its case weights.
+# A model fit without case weights is accepted, since it estimates the same
+# scores the weights are built from whatever sampling weights they are then
+# multiplied by. A model fit with prior weights proportional to the sampling
+# weights estimates the same coefficients as one fit with the sampling weights
+# themselves, every likelihood these classes maximize being unchanged by a
+# constant multiple of the weights. Anything else is a fit in some other
+# population, or a binomial fit whose weights count trials, and is not what the
+# sampling weights describe.
+#
+# The prior weights cover the rows the model analyzed, and the sampling weights
+# the rows it reports scores for, so under `na.exclude` the prior weights are
+# padded the way the scores are and compared where the model kept a row.
+model_prior_weights_match <- function(model, sampling_weights) {
+  prior <- ipw_model_prior_weights(model)
+  if (is.null(prior)) {
+    return(TRUE)
+  }
+
+  prior <- as.double(prior)
+  if (all(prior == 1)) {
+    return(TRUE)
+  }
+
+  # Prior weights for some other number of units belong to a model of other
+  # rows, which is not a question about the sampling weights: the check that
+  # holds the scores against the exposure reports it, by its own class.
+  prior <- pad_dropped_rows(model, prior)
+  if (length(prior) != length(sampling_weights)) {
+    return(TRUE)
+  }
+
+  kept <- !is.na(prior)
+  sampling_weights_proportional(prior[kept], sampling_weights[kept])
+}
+
+# Whether `x` is a constant multiple of the sampling weights `s`, which is what
+# makes two sets of weights describe one population: every share, mean, spread,
+# and quantile read with them is a ratio of weighted sums, unchanged by the
+# constant. The tolerance is absolute, at the root of machine precision times
+# the largest value of `x`.
+sampling_weights_proportional <- function(x, s) {
+  if (sum(s) <= 0) {
+    return(FALSE)
+  }
+
+  ratio <- sum(x) / sum(s)
+  all(abs(x - ratio * s) <= sqrt(.Machine$double.eps) * max(abs(x)))
+}
+
+check_model_sampling_weights <- function(
+  model,
+  sampling_weights,
+  call = rlang::caller_env()
+) {
+  if (is.null(sampling_weights)) {
+    return(invisible(NULL))
+  }
+
+  if (model_prior_weights_match(model, sampling_weights)) {
+    check_model_rlm_case_weights(model, call = call)
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "The propensity score model must be fit with {.arg .sampling_weights}
+       as its case weights, or without case weights.",
+      x = "It was fit with {.arg weights} that are not proportional to
+           {.arg .sampling_weights}, so its scores describe another
+           population.",
+      i = "Refit the model with {.code weights} set to the sampling weights."
+    ),
+    error_class = c(
+      "propensity_sampling_weights_model_error",
+      "propensity_sampling_weights_error"
+    ),
+    call = call
+  )
+}
+
+# A robust fit reads its weights as case weights only under
+# `wt.method = "case"`. Under its default, `"inv.var"`, it reads them as inverse
+# variances, scaling each residual by the root of its weight before the psi
+# function clips it, which solves another equation than the case-weighted one
+# and gives a fit in no population the sampling weights describe, even when the
+# weights are theirs. `ipw()` refuses such a fit for the same reason, so it is
+# refused here too rather than accepted by the weight function and refused only
+# once the weights reach `ipw()`. Weights of one are no weights at all, and the
+# two readings of them agree.
+#
+# A numerator model supplied to `stabilize` is read with the sampling weights
+# the way the propensity score model is, so it is held to the same reading, and
+# its refusal also carries the class every other numerator refusal carries.
+check_model_rlm_case_weights <- function(
+  model,
+  numerator = FALSE,
+  call = rlang::caller_env()
+) {
+  if (!inherits(model, "rlm")) {
+    return(invisible(NULL))
+  }
+
+  prior <- ipw_model_prior_weights(model)
+  if (is.null(prior) || all(prior == 1)) {
+    return(invisible(NULL))
+  }
+
+  wt_method <- ipw_rlm_wt_method(model)
+  if (identical(wt_method, "case")) {
+    return(invisible(NULL))
+  }
+
+  found <- if (is.null(wt_method)) {
+    "It was fit with {.arg weights} under a {.arg wt.method} that cannot be
+     read off its call."
+  } else {
+    "It was fit with {.arg weights} under {.code wt.method = \"inv.var\"},
+     which reads them as inverse variances rather than as case weights."
+  }
+
+  headline <- if (numerator) {
+    "A {.cls rlm} model supplied to {.arg stabilize} and fit with
+     {.arg .sampling_weights} must read them as case weights."
+  } else {
+    "A {.cls rlm} propensity score model fit with {.arg .sampling_weights}
+     must read them as case weights."
+  }
+
+  abort(
+    c(
+      headline,
+      x = found,
+      i = "Refit the model with {.code wt.method = \"case\"}."
+    ),
+    error_class = c(
+      "propensity_sampling_weights_model_error",
+      "propensity_sampling_weights_error",
+      if (numerator) "propensity_numerator_error"
+    ),
+    call = call
+  )
 }
 
 # Helper to preserve categorical attributes on psw objects
@@ -2231,6 +2916,7 @@ prepare_model_weight_args <- function(
   .reference_level,
   .treated,
   .untreated,
+  .sampling_weights = NULL,
   fn_name,
   call = rlang::caller_env(),
   user_env = rlang::caller_env(2)
@@ -2241,6 +2927,14 @@ prepare_model_weight_args <- function(
     .exposure,
     valid_exposure_types,
     announce = !be_quiet(),
+    call = call
+  )
+
+  # Sampling weights are read against the units the model reports scores for,
+  # which under `na.exclude` include the rows it dropped.
+  sampling_weights <- check_sampling_weights(
+    .sampling_weights,
+    .exposure = .exposure,
     call = call
   )
 
@@ -2272,6 +2966,11 @@ prepare_model_weight_args <- function(
     call = call
   )
 
+  # Read once the model is known to fit the scores the weights need, so that a
+  # model of the wrong family is reported as that rather than as a model
+  # weighted by something else.
+  check_model_sampling_weights(model, sampling_weights, call = call)
+
   invert <- identical(exposure_type, "binary") &&
     !resolved_focal_is_default(
       .exposure,
@@ -2288,7 +2987,8 @@ prepare_model_weight_args <- function(
     exposure = .exposure,
     exposure_type = exposure_type,
     focal_level = focal_params$.focal_level,
-    reference_level = focal_params$.reference_level
+    reference_level = focal_params$.reference_level,
+    sampling_weights = sampling_weights
   )
 }
 

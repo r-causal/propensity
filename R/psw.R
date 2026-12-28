@@ -26,6 +26,18 @@
 #' * [is_wt_truncated()] returns `TRUE` if the weights themselves were
 #'   truncated, which is recorded apart from whether the propensity scores they
 #'   were built from were.
+#' * `is_sampling_weighted()` returns `TRUE` if the weights include sampling
+#'   weights, that is, if the balancing weights have already been multiplied by
+#'   the sampling weights. See **Sampling weights** in [wt_ate()]. A sum or
+#'   difference of two sets of sampling-weighted weights is sampling-weighted
+#'   too. A product carries the sampling weights twice and a ratio not at all,
+#'   so neither is marked. Nor is the result of arithmetic with weights that
+#'   carry no sampling weights. Arithmetic with a number keeps the mark only
+#'   for a constant multiple, `w * k`, `k * w`, or `w / k` with `k` a single
+#'   value or a vector of one repeated value; a vector of differing values, a
+#'   power such as
+#'   `w^2`, a number divided by the weights, a shift such as `w + 1`, and a
+#'   remainder are not marked.
 #' * `stabilization_score()` returns the user-supplied stabilization score, or
 #'   `NULL` when none was recorded or when a per-observation score was dropped
 #'   because an operation changed the length of the weights.
@@ -83,17 +95,18 @@
 #' An operation between two `psw` objects merges what each of them records. Two
 #' different estimands are pasted together, and an estimand only one operand
 #' names stands for the result; the result is stabilized only when both operands
-#' are, and it is marked as trimmed, truncated, calibrated, or weight-truncated
-#' when either operand is. The remaining attributes, the
-#' `stabilization_score`, the records left by a modified propensity score, the
-#' attributes describing a categorical exposure, and the exposure records, are
-#' carried by agreement: one only a single operand records carries, and one
-#' both record with the same value carries. One they record differently is
-#' dropped, since neither value describes the result, and a warning of class
-#' `propensity_metadata_conflict_warning` names it, once for each attribute
-#' dropped that way and whatever order the inputs were given in. The rule is
-#' applied per operation, so an attribute one operation drops for a
-#' disagreement can be carried again by a later operation whose operands agree.
+#' are, and sampling-weighted only when both operands are, and it is marked as
+#' trimmed, truncated, calibrated, or weight-truncated when either operand is.
+#' The remaining attributes, the `stabilization_score`, the records left by a
+#' modified propensity score, the attributes describing a categorical exposure,
+#' and the exposure records, are carried by agreement: one only a single
+#' operand records carries, and one both record with the same value carries. One
+#' they record differently is dropped, since neither value describes the
+#' result, and a warning of class `propensity_metadata_conflict_warning` names
+#' it, once for each attribute dropped that way and whatever order the inputs
+#' were given in. The rule is applied per operation, so an attribute one
+#' operation drops for a disagreement can be carried again by a later operation
+#' whose operands agree.
 #' Two density records agree when they name the same family with the same
 #' parameters and the same numerator and residual scale, so weights built the
 #' same way in two calls agree even though each call builds its own copy of the
@@ -112,8 +125,9 @@
 #' comment.
 #'
 #' Combining `psw` objects with [c()] preserves the class only when all
-#' metadata matches; mismatched metadata produces a warning and falls back to a
-#' plain numeric vector. The trimming, truncation, and weight truncation
+#' metadata matches, including whether the weights are sampling-weighted;
+#' mismatched metadata produces a warning and falls back to a plain numeric
+#' vector. The trimming, truncation, and weight truncation
 #' records are compared by what they say about the modification: weights built
 #' from scores trimmed or truncated differently, from a trim that was refit
 #' and one that was not, or truncated at different bounds describe different
@@ -191,12 +205,12 @@
 #' record is absent entirely.
 #'
 #' The result of any of these operations stays a `psw` and keeps every other
-#' attribute, including its stabilized, trimmed, truncated, and calibrated
-#' status, the calibration record, which names a calibration curve rather than
-#' any unit, the attributes describing a categorical exposure, which name the
-#' exposure levels rather than the units, and the exposure records, which
-#' describe the exposure rather than any unit, so all of them mean the same
-#' thing at any length.
+#' attribute, including its stabilized, sampling-weighted, trimmed, truncated,
+#' and calibrated status, the calibration record, which names a calibration
+#' curve rather than any unit, the attributes describing a categorical
+#' exposure, which name the exposure levels rather than the units, and the
+#' exposure records, which describe the exposure rather than any unit, so all of
+#' them mean the same thing at any length.
 #'
 #' Matrix or array subscripts intentionally drop the `psw` class and return
 #' a plain numeric vector via base R linear indexing; this is required so
@@ -221,6 +235,11 @@
 #' @param wt_truncated Logical. Were the weights themselves truncated? This is
 #'   separate from `truncated`, which describes the propensity scores the
 #'   weights were built from. Defaults to `FALSE`.
+#' @param sampling_weighted Logical. Set to `TRUE` if the supplied weights
+#'   already include the sampling weights, that is, if they are the balancing
+#'   weights times the sampling weights. Defaults to `FALSE`. This argument
+#'   records whether sampling weights were used. It does not store the sampling
+#'   weights themselves.
 #' @param stabilization_score Optional numeric stabilization score to record on
 #'   the object, either a single value or one value per observation. Every value
 #'   must be positive and finite. Defaults to `NULL`, meaning no fixed score was
@@ -230,7 +249,8 @@
 #'
 #' @return
 #' * `new_psw()`, `psw()`, `as_psw()`: A `psw` vector.
-#' * `is_psw()`, `is_stabilized()`: A single logical value.
+#' * `is_psw()`, `is_stabilized()`, `is_sampling_weighted()`: A single logical
+#'   value.
 #' * `stabilization_score()`: A numeric value or vector, or `NULL` if none was
 #'   recorded or a per-observation score was dropped.
 #'
@@ -250,6 +270,7 @@
 #' is_psw(w)
 #' estimand(w)
 #' is_stabilized(w)
+#' is_sampling_weighted(w)
 #'
 #' # Coerce a plain numeric vector
 #' as_psw(c(1.0, 2.0), estimand = "att")
@@ -294,10 +315,12 @@ new_psw <- function(
   calibrated = FALSE,
   stabilization_score = NULL,
   wt_truncated = FALSE,
+  sampling_weighted = FALSE,
   ...
 ) {
   vec_assert(x, ptype = double())
   vec_assert(stabilized, ptype = logical(), size = 1)
+  vec_assert(sampling_weighted, ptype = logical(), size = 1)
 
   new_vctr(
     x,
@@ -307,6 +330,7 @@ new_psw <- function(
     truncated = truncated,
     calibrated = calibrated,
     wt_truncated = wt_truncated,
+    sampling_weighted = sampling_weighted,
     stabilization_score = stabilization_score,
     ...,
     class = c("psw", "causal_wts"),
@@ -325,7 +349,8 @@ psw <- function(
   truncated = FALSE,
   calibrated = FALSE,
   stabilization_score = NULL,
-  wt_truncated = FALSE
+  wt_truncated = FALSE,
+  sampling_weighted = FALSE
 ) {
   x <- vec_cast(x, to = double())
   attributes(x) <- NULL
@@ -342,7 +367,8 @@ psw <- function(
     truncated = truncated,
     calibrated = calibrated,
     stabilization_score = stabilization_score,
-    wt_truncated = wt_truncated
+    wt_truncated = wt_truncated,
+    sampling_weighted = sampling_weighted
   )
 }
 
@@ -362,6 +388,12 @@ is_stabilized <- function(wt) {
 #' @export
 stabilization_score <- function(wt) {
   attr(wt, "stabilization_score")
+}
+
+#' @rdname psw
+#' @export
+is_sampling_weighted <- function(wt) {
+  isTRUE(attr(wt, "sampling_weighted"))
 }
 
 #' What a set of weights records about the exposure
@@ -1117,11 +1149,16 @@ vec_ptype_full.psw <- function(x, ...) {
   } else {
     stabilized <- NULL
   }
+  if (is_sampling_weighted(x)) {
+    sampling_weighted <- "; sampling-weighted"
+  } else {
+    sampling_weighted <- NULL
+  }
 
   if (is.null(estimand)) {
-    paste0("psw{estimand = unknown", stabilized, "}")
+    paste0("psw{estimand = unknown", stabilized, sampling_weighted, "}")
   } else {
-    paste0("psw{estimand = ", estimand, stabilized, "}")
+    paste0("psw{estimand = ", estimand, stabilized, sampling_weighted, "}")
   }
 }
 
@@ -1181,6 +1218,15 @@ vec_arith.psw.psw <- function(op, x, y, ...) {
   # Determine stabilized status: both must be stabilized for result to be stabilized
   stabilized <- is_stabilized(x) && is_stabilized(y)
 
+  # The same rule for sampling weights: a result only one of whose operands
+  # carried them is not a set of weights in the sampling-weighted population.
+  # Nor is a result of two operands that both carried them, other than a sum or
+  # a difference: each is its balancing weights times the sampling weights, so
+  # a product carries the sampling weights twice and a ratio not at all.
+  sampling_weighted <- is_sampling_weighted(x) &&
+    is_sampling_weighted(y) &&
+    op %in% c("+", "-")
+
   # For trimmed/truncated/calibrated: if either has the property, result has it
   trimmed <- is_ps_trimmed(x) || is_ps_trimmed(y)
   truncated <- is_ps_truncated(x) || is_ps_truncated(y)
@@ -1236,6 +1282,7 @@ vec_arith.psw.psw <- function(op, x, y, ...) {
     truncated = truncated,
     calibrated = calibrated,
     wt_truncated = wt_truncated,
+    sampling_weighted = sampling_weighted,
     attrs = attrs
   )
 }
@@ -1258,7 +1305,8 @@ vec_arith.psw.numeric <- function(op, x, y, ...) {
     return(arith_with_array(op, x, y))
   }
 
-  restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  out <- restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  keep_sampling_flag_if(out, op %in% c("*", "/") && is_one_value(y))
 }
 
 #' @export
@@ -1268,7 +1316,8 @@ vec_arith.numeric.psw <- function(op, x, y, ...) {
     return(arith_with_array(op, x, y))
   }
 
-  restore_psw(vec_arith_base(op, x, y), y, in_place = TRUE)
+  out <- restore_psw(vec_arith_base(op, x, y), y, in_place = TRUE)
+  keep_sampling_flag_if(out, identical(op, "*") && is_one_value(x))
 }
 
 #' @export
@@ -1278,7 +1327,29 @@ vec_arith.psw.integer <- function(op, x, y, ...) {
     return(arith_with_array(op, x, y))
   }
 
-  restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  out <- restore_psw(vec_arith_base(op, x, y), x, in_place = TRUE)
+  keep_sampling_flag_if(out, op %in% c("*", "/") && is_one_value(y))
+}
+
+# Sampling-weighted weights are the balancing weights times the sampling
+# weights, and arithmetic with a number leaves them that only when it multiplies
+# them by the number or divides them by it, and the number is one value, alone
+# or repeated: a constant multiple describes the same population, and a vector
+# of differing values reweights the units against each other. A power carries the sampling weights to that power, a number
+# divided by the weights carries their inverse, and a shift or a remainder
+# carries no multiple of them at all, so those results are not marked. Every
+# other record is kept as before. A negation is a multiple by -1 and goes
+# through the method for a missing operand, which keeps the flag.
+is_one_value <- function(x) {
+  length(x) <= 1L || isTRUE(all(x == x[[1]]))
+}
+
+keep_sampling_flag_if <- function(x, keep) {
+  if (!keep && is_sampling_weighted(x)) {
+    attr(x, "sampling_weighted") <- FALSE
+  }
+
+  x
 }
 
 #' @export
@@ -1701,9 +1772,9 @@ aligned_psw_attrs <- function(to, n, in_place = FALSE, i = NULL) {
 }
 
 # The psw type is every attribute the object carries, so anything that rebuilds
-# a psw around another vector's data owes all of them: the six fields describing
-# the weights as a whole, then the carried attributes, which the caller has
-# already reduced to what the result is entitled to.
+# a psw around another vector's data owes all of them: the seven fields
+# describing the weights as a whole, then the carried attributes, which the
+# caller has already reduced to what the result is entitled to.
 build_psw <- function(
   x,
   estimand,
@@ -1712,6 +1783,7 @@ build_psw <- function(
   truncated,
   calibrated,
   wt_truncated,
+  sampling_weighted,
   attrs
 ) {
   out <- new_psw(
@@ -1722,7 +1794,8 @@ build_psw <- function(
     truncated = truncated,
     calibrated = calibrated,
     stabilization_score = attrs$stabilization_score,
-    wt_truncated = wt_truncated
+    wt_truncated = wt_truncated,
+    sampling_weighted = sampling_weighted
   )
 
   for (attribute in setdiff(names(attrs), "stabilization_score")) {
@@ -1743,6 +1816,7 @@ carry_psw_metadata <- function(x, to, in_place = FALSE, i = NULL) {
     truncated = is_ps_truncated(to),
     calibrated = is_ps_calibrated(to),
     wt_truncated = is_wt_truncated(to),
+    sampling_weighted = is_sampling_weighted(to),
     attrs = aligned_psw_attrs(to, length(x), in_place = in_place, i = i)
   )
 }
@@ -2125,8 +2199,11 @@ without_observation_scores <- function(x) {
 
 # What a psw is, as opposed to which observations it holds: the estimand the
 # weights answer, whether they were stabilized and against what score, and which
-# modification of the propensity scores they were built from, and whether the
-# weights themselves were truncated. The bound a truncation applied is left out:
+# modification of the propensity scores they were built from, whether the
+# weights themselves were truncated, and whether they carry sampling weights.
+# Weights with sampling weights and weights without them describe different
+# populations, so the two have no common type. The bound a truncation applied
+# is left out:
 # a cast is also how a psw is checked against its own prototype, which carries
 # no record, so the bound is compared only where two inputs combine.
 # `vec_ptype2()` and `vec_cast()` read the same set, so weights that combine
@@ -2139,7 +2216,8 @@ psw_type_fields <- function(x) {
     trimmed = is_ps_trimmed(x),
     truncated = is_ps_truncated(x),
     calibrated = is_ps_calibrated(x),
-    wt_truncated = is_wt_truncated(x)
+    wt_truncated = is_wt_truncated(x),
+    sampling_weighted = is_sampling_weighted(x)
   )
 }
 
@@ -2151,7 +2229,8 @@ psw_type_field_problems <- c(
   trimmed = "different trimming status",
   truncated = "different truncation status",
   calibrated = "different calibration status",
-  wt_truncated = "different weight truncation status"
+  wt_truncated = "different weight truncation status",
+  sampling_weighted = "different sampling weight status"
 )
 
 # The first field the two objects describe differently, named the way the
@@ -2222,6 +2301,7 @@ vec_ptype2.psw.psw <- function(x, y, ...) {
     truncated = is_ps_truncated(x),
     calibrated = is_ps_calibrated(x),
     wt_truncated = is_wt_truncated(x),
+    sampling_weighted = is_sampling_weighted(x),
     attrs = c(
       list(stabilization_score = stabilization_score(x)),
       combined_psw_records(x, y),

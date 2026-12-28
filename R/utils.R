@@ -448,6 +448,23 @@ subscript_row_positions <- function(i, x) {
   i[is.na(i) | i != 0]
 }
 
+# Whether `x[, j]` holds every column of the score matrix `x` exactly once, in
+# any order, which is what keeps it a matrix of scores for the same exposure. A
+# missing `j` takes every column. The subscript is read the way base reads it,
+# by position, by name, or by a logical recycled over the columns, so a
+# repeated or omitted column is seen whatever form it was named in.
+subscript_keeps_every_column <- function(j, x) {
+  if (missing(j)) {
+    return(TRUE)
+  }
+
+  columns <- seq_len(ncol(x))
+  names(columns) <- colnames(x)
+  picked <- unname(columns[j])
+
+  !anyNA(picked) && length(picked) == ncol(x) && !anyDuplicated(picked)
+}
+
 # One run of spaces where a string carries several. Text assembled from
 # `deparse()` output carries the indentation of the continuation lines, which
 # reads as a gap rather than as a space once the lines are joined.

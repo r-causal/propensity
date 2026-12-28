@@ -192,7 +192,9 @@ ipw_categorical_weight_fn <- function(estimand) {
 # the marginal moments mu_a and sigma2_a, the numerator model's own mean mu_n
 # and spread sigma_n, the evaluation grid an integrated numerator marginalizes
 # over together with the conditional means it marginalizes, the fixed
-# stabilization score, and the stabilized flag.
+# stabilization score, and the stabilized flag. With sampling weights it also
+# carries the weights the integrated numerator averages with and the flags of
+# the units of sampling weight zero, whose weight is zero.
 #
 # The ratio itself is `continuous_density_ratio()`, the same function
 # `ate_continuous()` builds the weights with, so the weights rebuilt at a value
@@ -229,6 +231,8 @@ ipw_continuous_weight_fn <- function(estimand, call = rlang::caller_env()) {
       score = extras$score,
       grid = extras$grid,
       mu_avg = extras$mu_avg,
+      avg_weights = extras$avg_weights,
+      idle = extras$idle,
       # The frame the user entered `ipw()` on. A conditional density that comes
       # out at zero part way through the solve is refused by the ratio, and
       # without this the refusal would name the frame the registry rebuilds the
@@ -450,8 +454,18 @@ ipw_init_contrasts <- function(contrasts, mu_hi, mu_lo, suffix = NULL) {
 # `ate_binary()` scales the weights over the rows the propensity score model was
 # fit to, so a route that seeds this over the rows a `.data` leaves would seed a
 # probability the weights were never built at.
-ipw_default_stab_seed <- function(exposure) {
-  mean(exposure, na.rm = TRUE)
+#
+# `weights` are sampling weights, one per unit, and `NULL` for none. With them
+# the probability is the share of the sampling weight held by the focal level,
+# which is the marginal probability in the population the sample stands for. A
+# unit whose exposure is missing takes no part in either sum, as it takes no
+# part in the unweighted mean.
+ipw_default_stab_seed <- function(exposure, weights = NULL) {
+  if (is.null(weights)) {
+    return(mean(exposure, na.rm = TRUE))
+  }
+
+  stats::weighted.mean(exposure, weights, na.rm = TRUE)
 }
 
 # The probability the stabilization block reports at one value of theta: the
@@ -489,7 +503,9 @@ ipw_init_binary <- function(spec, call = rlang::caller_env()) {
     # stabilizer estimates the one marginal proportion instead.
     model <- spec$stab$model
     stab_block <- if (is.null(model)) {
-      c(stab_pi = ipw_default_stab_seed(spec$exposure))
+      c(
+        stab_pi = ipw_default_stab_seed(spec$exposure, spec$sampling_weights)
+      )
     } else {
       stats::setNames(model$coefs, paste0("stab_", colnames(model$X)))
     }
@@ -503,8 +519,13 @@ ipw_init_binary <- function(spec, call = rlang::caller_env()) {
   pred0 <- inv_out(as.vector(spec$outcome$X_counterfactual$X0 %*% beta))
   # Seed the marginal means at the tilt-standardized weighted mean so the init
   # is the exact root of the standardized mu rows. ate keeps the ordinary mean
-  # so its seed, and therefore its solve, is unchanged.
-  h <- ipw_binary_seed_tilt(spec, call = call)
+  # so its seed, and therefore its solve, is unchanged. Sampling weights
+  # multiply the tilt, which makes each mean the one in the population the
+  # sample stands for.
+  h <- ipw_population_weight(
+    ipw_binary_seed_tilt(spec, call = call),
+    spec$sampling_weights
+  )
   if (is.null(h)) {
     mu1 <- mean(pred1)
     mu0 <- mean(pred0)
@@ -578,6 +599,18 @@ ipw_name_categorical_ps <- function(spec) {
   stats::setNames(spec$ps$coefs, nm)
 }
 
+# The marginal level shares the default categorical stabilizer estimates, in
+# the column order of the reference-first indicator matrix. With sampling
+# weights each share is the sampling weight its level holds over the sampling
+# weight of every unit, which is the share `wt_ate()` builds the weights with.
+ipw_categorical_stab_seed <- function(exposure, weights = NULL) {
+  if (is.null(weights)) {
+    return(colMeans(exposure))
+  }
+
+  colSums(exposure * weights) / sum(weights)
+}
+
 ipw_init_categorical <- function(spec, call = rlang::caller_env()) {
   ps_block <- ipw_name_categorical_ps(spec)
 
@@ -591,7 +624,7 @@ ipw_init_categorical <- function(spec, call = rlang::caller_env()) {
     # proportions instead.
     model <- spec$stab$model
     stab_block <- if (is.null(model)) {
-      props <- colMeans(spec$exposure)
+      props <- ipw_categorical_stab_seed(spec$exposure, spec$sampling_weights)
       stats::setNames(props[-1], paste0("stab_", levs[-1]))
     } else {
       stats::setNames(
@@ -608,8 +641,12 @@ ipw_init_categorical <- function(spec, call = rlang::caller_env()) {
   k <- spec$ps$k
   # Seed each level's marginal mean at the tilt-standardized weighted mean, the
   # exact root of the standardized mu rows. ate keeps the ordinary mean so its
-  # seed, and therefore its solve, is unchanged.
-  h <- ipw_categorical_seed_tilt(spec, levs)
+  # seed, and therefore its solve, is unchanged. Sampling weights multiply the
+  # tilt, as they do on the binary route.
+  h <- ipw_population_weight(
+    ipw_categorical_seed_tilt(spec, levs),
+    spec$sampling_weights
+  )
   weight_mu <- if (is.null(h)) {
     function(pred) mean(pred)
   } else {
@@ -744,6 +781,11 @@ ipw_init_continuous <- function(spec, call = rlang::caller_env()) {
   # carried on the spec, rather than the ones the analyzed rows leave. The
   # weights were built at the fit's moment, and a seed at any other moment
   # rebuilds weights the caller was never given.
+  #
+  # With sampling weights every moment seeded here is the weighted one the
+  # weights were built at, read with the fit's case weights over the fit's
+  # rows, which is the root of the weighted row that estimates it.
+  fit_weights <- spec$ps$fit_sampling_weights
   ps_block <- if (identical(spec$sigma$kind, "fixed")) {
     alpha
   } else {
@@ -752,6 +794,7 @@ ipw_init_continuous <- function(spec, call = rlang::caller_env()) {
       sigma2_d = ipw_continuous_sigma2_seed(
         ipw_continuous_fit_residuals(spec),
         spec$density,
+        weights = fit_weights,
         call = call
       )
     )
@@ -787,10 +830,13 @@ ipw_init_continuous <- function(spec, call = rlang::caller_env()) {
       )
     )
   } else if (identical(spec$numerator, "marginal")) {
-    a_fit <- ipw_continuous_fit_exposure(spec)
-    mu_a <- mean(a_fit)
-    sigma2_a <- density_scale_estimate(a_fit - mu_a, spec$density)^2
-    stab_block <- c(mu_a = mu_a, sigma2_a = sigma2_a)
+    moments <- continuous_marginal_moments(
+      ipw_continuous_fit_exposure(spec),
+      spec$density,
+      weights = fit_weights,
+      call = call
+    )
+    stab_block <- c(mu_a = moments$mu, sigma2_a = moments$sigma^2)
   } else {
     stab_block <- numeric(0)
   }
@@ -906,6 +952,10 @@ ipw_psi_binary <- function(
   # effect-modification rows are differences of the stratum contrast parameters
   # and have no domain of their own, so they need none.
   by_reporters <- ipw_by_reporters(by, NULL)
+  # Every unit's estimating functions are multiplied by its sampling weight,
+  # which is `NULL` for a propensity score model fit without them and leaves
+  # every block below as it was written before sampling weights existed.
+  sw <- spec$sampling_weights
 
   function(theta) {
     th_ps <- theta[idx$ps]
@@ -914,12 +964,16 @@ ipw_psi_binary <- function(
     th_mu <- theta[idx$mu]
     th_con <- theta[idx$contrast]
 
-    ps_rows <- deli::ee_glm(
-      th_ps,
-      X = x_ps,
-      y = z,
-      distribution = "binomial",
-      link = ps_link
+    ps_rows <- ipw_sampled_rows(
+      deli::ee_glm(
+        th_ps,
+        X = x_ps,
+        y = z,
+        distribution = "binomial",
+        link = ps_link,
+        weights = sw
+      ),
+      sw
     )
     e <- inv_ps(as.vector(x_ps %*% th_ps))
 
@@ -930,7 +984,19 @@ ipw_psi_binary <- function(
     h <- if (tilted) ps_tilt_binary(e, estimand) else NULL
     w <- weight_fn(e, z, list(stab_prob = stab_prob, score = score, tilt = h))
 
-    out_rows <- ipw_outcome_rows(th_out, x_out, y, family, out_link, w)
+    # The outcome model was fit with the balancing weights times the sampling
+    # weights, so its coefficients are the root of the score weighted by both.
+    out_rows <- ipw_sampled_rows(
+      ipw_outcome_rows(
+        th_out,
+        x_out,
+        y,
+        family,
+        out_link,
+        ipw_sampling_product(w, sw)
+      ),
+      sw
+    )
 
     # The numerator's own equations: the binomial score its coefficients solve,
     # written over the exposure the weights divide. The default stabilizer
@@ -939,15 +1005,19 @@ ipw_psi_binary <- function(
     stab_rows <- if (!length(th_stab)) {
       NULL
     } else if (!is.null(spec$stab$model)) {
-      deli::ee_glm(
-        th_stab,
-        X = spec$stab$model$X,
-        y = z,
-        distribution = "binomial",
-        link = spec$stab$model$link
+      ipw_sampled_rows(
+        deli::ee_glm(
+          th_stab,
+          X = spec$stab$model$X,
+          y = z,
+          distribution = "binomial",
+          link = spec$stab$model$link,
+          weights = sw
+        ),
+        sw
       )
     } else {
-      matrix(z - th_stab[[1]], nrow = 1)
+      ipw_sampling_rows(matrix(z - th_stab[[1]], nrow = 1), sw)
     }
 
     mu1 <- th_mu[[1]]
@@ -961,10 +1031,13 @@ ipw_psi_binary <- function(
     pred0 <- inv_out(as.vector(x0 %*% th_out))
     resid1 <- pred1 - mu1
     resid0 <- pred0 - mu0
-    mu_rows <- if (tilted) {
-      rbind(h * resid1, h * resid0)
-    } else {
+    # Sampling weights multiply the tilt, so the root is the mean in the
+    # population the sample stands for.
+    pw <- ipw_population_weight(h, sw)
+    mu_rows <- if (is.null(pw)) {
       rbind(resid1, resid0)
+    } else {
+      ipw_sampled_rows(rbind(pw * resid1, pw * resid0), sw)
     }
 
     con_rows <- ipw_contrast_rows(
@@ -984,14 +1057,14 @@ ipw_psi_binary <- function(
         preds = list(pred1, pred0),
         reference = 2L,
         comparisons = 1L,
-        tilt = h,
+        tilt = pw,
         indicators = by$indicators,
         forms = by$contrasts,
         th_mu = theta[idx$by_mu],
         th_con = theta[idx$by_contrast],
         reporters = by_reporters
       )
-      by_mu_rows <- by_rows$mu
+      by_mu_rows <- ipw_sampled_rows(by_rows$mu, sw)
       by_con_rows <- by_rows$contrast
     }
 
@@ -1094,6 +1167,9 @@ ipw_psi_categorical <- function(
   by_reporters <- ipw_by_reporters(by, contrast_labels)
   joint <- spec$joint
   joint_reporters <- ipw_joint_reporters(joint)
+  # Every unit's estimating functions are multiplied by its sampling weight, on
+  # the terms the binary route multiplies them.
+  sw <- spec$sampling_weights
 
   function(theta) {
     th_ps <- theta[idx$ps]
@@ -1102,7 +1178,10 @@ ipw_psi_categorical <- function(
     th_mu <- theta[idx$mu]
     th_con <- theta[idx$contrast]
 
-    ps_rows <- deli::ee_mlogit(th_ps, X = x_ps, y = z_ind)
+    ps_rows <- ipw_sampled_rows(
+      deli::ee_mlogit(th_ps, X = x_ps, y = z_ind, weights = sw),
+      sw
+    )
     ps_mat <- ipw_categorical_ps(x_ps, th_ps, k)
 
     stab_probs <- ipw_categorical_stab_probs(stab, th_stab, k)
@@ -1123,7 +1202,17 @@ ipw_psi_categorical <- function(
       )
     )
 
-    out_rows <- ipw_outcome_rows(th_out, x_out, y, family, out_link, w)
+    out_rows <- ipw_sampled_rows(
+      ipw_outcome_rows(
+        th_out,
+        x_out,
+        y,
+        family,
+        out_link,
+        ipw_sampling_product(w, sw)
+      ),
+      sw
+    )
 
     stab_rows <- if (!length(th_stab)) {
       NULL
@@ -1131,13 +1220,19 @@ ipw_psi_categorical <- function(
       # The numerator model's own score, which is the multinomial score the
       # denominator's block solves, written over the numerator's design and the
       # same reference-first indicator matrix.
-      deli::ee_mlogit(th_stab, X = stab$model$X, y = z_ind)
+      ipw_sampled_rows(
+        deli::ee_mlogit(th_stab, X = stab$model$X, y = z_ind, weights = sw),
+        sw
+      )
     } else {
-      do.call(
-        rbind,
-        lapply(seq_len(k - 1), function(j) {
-          matrix(z_ind[, j + 1] - th_stab[[j]], nrow = 1)
-        })
+      ipw_sampling_rows(
+        do.call(
+          rbind,
+          lapply(seq_len(k - 1), function(j) {
+            matrix(z_ind[, j + 1] - th_stab[[j]], nrow = 1)
+          })
+        ),
+        sw
       )
     }
 
@@ -1150,14 +1245,18 @@ ipw_psi_categorical <- function(
       seq_len(k),
       function(j) inv_out(as.vector(x_cf[[j]] %*% th_out))
     )
-    mu_rows <- t(vapply(
-      seq_len(k),
-      function(j) {
-        resid <- preds[[j]] - th_mu[[j]]
-        if (tilted) h * resid else resid
-      },
-      numeric(n)
-    ))
+    pw <- ipw_population_weight(h, sw)
+    mu_rows <- ipw_sampled_rows(
+      t(vapply(
+        seq_len(k),
+        function(j) {
+          resid <- preds[[j]] - th_mu[[j]]
+          if (is.null(pw)) resid else pw * resid
+        },
+        numeric(n)
+      )),
+      sw
+    )
 
     con_rows <- if (!is.null(joint)) {
       ipw_joint_psi_rows(
@@ -1197,14 +1296,14 @@ ipw_psi_categorical <- function(
         preds = preds,
         reference = 1L,
         comparisons = seq_len(k)[-1],
-        tilt = h,
+        tilt = pw,
         indicators = by$indicators,
         forms = by$contrasts,
         th_mu = theta[idx$by_mu],
         th_con = theta[idx$by_contrast],
         reporters = by_reporters
       )
-      by_mu_rows <- by_rows$mu
+      by_mu_rows <- ipw_sampled_rows(by_rows$mu, sw)
       by_con_rows <- by_rows$contrast
     }
 
@@ -1234,6 +1333,11 @@ ipw_psi_continuous <- function(
   family <- spec$outcome$family
   out_link <- spec$outcome$link
   ps_fns <- ipw_continuous_spec_fns(spec)
+  # Every block below is a sum over units, and with sampling weights each unit's
+  # estimating functions are multiplied by its weight: through the `weights`
+  # argument of the score that builds a block, or by `ipw_sampling_rows()`. The
+  # columns of the units of weight zero are then set to exactly zero.
+  sw <- spec$sampling_weights
 
   # The grid an integrated numerator marginalizes over is fixed by the exposure
   # rather than by theta, so it is built once here and read at every evaluation.
@@ -1248,24 +1352,33 @@ ipw_psi_continuous <- function(
 
     inputs <- ipw_continuous_inputs(spec, th_ps, th_stab, grid = grid)
 
-    ps_score <- ps_fns$score(inputs$alpha, x_ps, a)
+    ps_score <- ps_fns$score(inputs$alpha, x_ps, a, weights = sw)
 
     # A spread the caller fixed is a constant, and a constant has no equation.
     # The conditional variance is estimated only where the weights estimated it,
     # by the equation the spread they were built with is the root of.
+    #
+    # With sampling weights the whole row is multiplied by them, `s (r^2 -
+    # sigma^2)` for the pooled spread. WeightIt multiplies the squared residual
+    # alone, `s r^2 - sigma^2`, which has the same root and so the same weights
+    # and estimates, and a slightly different meat.
     ps_rows <- if (identical(spec$sigma$kind, "fixed")) {
       ps_score
     } else {
       rbind(
         ps_score,
-        density_scale_row(
-          a - inputs$mu,
-          inputs$extras$sigma2_d,
-          spec$density,
-          call = call
+        ipw_sampling_rows(
+          density_scale_row(
+            a - inputs$mu,
+            inputs$extras$sigma2_d,
+            spec$density,
+            call = call
+          ),
+          sw
         )
       )
     }
+    ps_rows <- ipw_sampled_rows(ps_rows, sw)
 
     # The numerator's own equations: the score its coefficients solve, and the
     # second moment of its residuals, which is the spread its density is read
@@ -1277,31 +1390,51 @@ ipw_psi_continuous <- function(
       model <- spec$stab$model
       p_n <- ncol(model$X)
 
-      rbind(
-        ipw_numerator_model_fns(model)$score(
-          th_stab[seq_len(p_n)],
-          model$X,
-          a
+      ipw_sampled_rows(
+        rbind(
+          ipw_numerator_model_fns(model)$score(
+            th_stab[seq_len(p_n)],
+            model$X,
+            a,
+            weights = sw
+          ),
+          ipw_sampling_rows(
+            density_scale_row(
+              a - inputs$extras$mu_n,
+              th_stab[[p_n + 1L]],
+              spec$density,
+              call = call
+            ),
+            sw
+          )
         ),
-        density_scale_row(
-          a - inputs$extras$mu_n,
-          th_stab[[p_n + 1L]],
-          spec$density,
-          call = call
-        )
+        sw
       )
     } else {
       r_a <- a - th_stab[[1]]
 
-      rbind(
-        matrix(r_a, nrow = 1),
-        density_scale_row(r_a, th_stab[[2]], spec$density, call = call)
+      ipw_sampling_rows(
+        rbind(
+          matrix(r_a, nrow = 1),
+          density_scale_row(r_a, th_stab[[2]], spec$density, call = call)
+        ),
+        sw
       )
     }
 
     w <- weight_fn(inputs$mu, a, inputs$extras)
 
-    out_rows <- ipw_outcome_rows(th_out, x_out, y, family, out_link, w)
+    out_rows <- ipw_sampled_rows(
+      ipw_outcome_rows(
+        th_out,
+        x_out,
+        y,
+        family,
+        out_link,
+        ipw_sampling_product(w, sw)
+      ),
+      sw
+    )
 
     ipw_stack(list(ps_rows, stab_rows, out_rows))
   }
@@ -1345,9 +1478,22 @@ ipw_continuous_inputs <- function(
   # are the fit's reading of both, so the rows the average runs over are the
   # fit's wherever `.data` left the analyzed design over fewer of them. Every
   # other numerator averages nothing and computes none of this.
+  #
+  # With sampling weights the average is the weighted one, read with the fit's
+  # case weights over the fit's rows. A unit of weight zero counts for nothing
+  # in it and is set aside the way `wt_ate()` sets it aside, with its mean
+  # missing, which leaves it out of the question of whether the means it
+  # averages are constant as well.
   ps_fns <- ipw_continuous_spec_fns(spec)
-  mu_avg <- if (identical(spec$numerator, "integrated")) {
-    ps_fns$mean(ipw_continuous_fit_design(spec), alpha)
+  fit_weights <- spec$ps$fit_sampling_weights
+  mu_avg <- NULL
+  avg_weights <- NULL
+  if (identical(spec$numerator, "integrated")) {
+    mu_avg <- ps_fns$mean(ipw_continuous_fit_design(spec), alpha)
+    if (!is.null(fit_weights)) {
+      mu_avg[fit_weights == 0] <- NA_real_
+      avg_weights <- fit_weights
+    }
   }
 
   list(
@@ -1364,7 +1510,11 @@ ipw_continuous_inputs <- function(
       density = spec$density,
       numerator = spec$numerator,
       grid = grid,
-      mu_avg = mu_avg
+      mu_avg = mu_avg,
+      avg_weights = avg_weights,
+      # A unit of sampling weight zero stands for no one, so its weight is zero
+      # whatever the densities are at its dose.
+      idle = if (!is.null(spec$sampling_weights)) spec$sampling_weights == 0
     )
   )
 }
@@ -1437,10 +1587,14 @@ density_scale_row <- function(
 # estimated from, which are the fitted model's own over the rows it was fit
 # over; the rows the system goes on to solve over are a separate question the
 # row itself answers.
+#
+# `weights` are the sampling weights the residuals were read with, `NULL` for
+# none.
 ipw_continuous_sigma2_seed <- function(
   residuals,
   density,
+  weights = NULL,
   call = rlang::caller_env()
 ) {
-  density_scale_estimate(residuals, density, call = call)^2
+  density_scale_estimate(residuals, density, weights = weights, call = call)^2
 }

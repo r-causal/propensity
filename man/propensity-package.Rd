@@ -73,6 +73,8 @@ the estimand and modifications applied:
 \item \code{\link[=psw]{psw()}}, \code{\link[=as_psw]{as_psw()}}, \code{\link[=is_psw]{is_psw()}}: Create and test propensity score weights
 \item \code{\link[=estimand]{estimand()}}: Query the causal estimand
 \item \code{\link[=is_stabilized]{is_stabilized()}}: Check if weights are stabilized
+\item \code{\link[=is_sampling_weighted]{is_sampling_weighted()}}: Check if weights were built with sampling
+weights
 }
 }
 

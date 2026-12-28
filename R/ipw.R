@@ -1048,13 +1048,14 @@
 #' parameterization rather than a permutation of this one. Such a fit is refused
 #' with an error of class `propensity_ipw_numerator_error`, which is also what a
 #' model of a response other than the exposure, or one fit to a different number
-#' of observations, errors with. One fit with case weights errors with class
-#' `propensity_ipw_ps_weights_error`, for the reason a weighted propensity score
-#' model does. [nnet::multinom()] keeps no model frame, so the design its
-#' coefficients were fit over is recovered by re-evaluating the fitting call; a
-#' fit whose call can no longer be evaluated, such as one made inside a function
-#' whose frame is gone, errors with class `propensity_ipw_data_error`, and the
-#' remedy is to supply `.data`, which the numerator's design is rebuilt from.
+#' of observations, errors with. One fit with case weights other than the
+#' propensity score model's errors with class `propensity_ipw_ps_weights_error`,
+#' as **Sampling weights** below describes. [nnet::multinom()] keeps no model
+#' frame, so the design its coefficients were fit over is recovered by
+#' re-evaluating the fitting call; a fit whose call can no longer be evaluated,
+#' such as one made inside a function whose frame is gone, errors with class
+#' `propensity_ipw_data_error`, and the remedy is to supply `.data`, which the
+#' numerator's design is rebuilt from.
 #'
 #' A categorical exposure reports M-estimation standard errors alone, so a
 #' multinomial numerator model meets neither of the other two methods. The
@@ -1160,10 +1161,10 @@
 #'    penalized fit rather than the Bayesian covariance mgcv reports by default,
 #'    so `vcov()` on the stacked fit reads like `vcov(fit, freq = TRUE)` and
 #'    will not match `vcov(fit)`.
-#' 3. The envelope is the one every other continuous fit has: a gaussian family,
-#'    an identity or a log link, and no prior weights. A fit outside it is
-#'    refused where every other model of the wrong family, link, or weighting
-#'    is.
+#' 3. The envelope is the one every other continuous fit has: a gaussian family
+#'    and an identity or a log link. A fit outside it is refused where every
+#'    other model of the wrong family or link is. Prior weights are read as
+#'    sampling weights, as **Sampling weights** below describes.
 #' 4. Coverage degrades as the weights grow heavier tails, and the interval is
 #'    optimistic once the effective sample size falls much below 60 percent of
 #'    the observations. That holds whatever the dose model is: the same
@@ -1207,9 +1208,10 @@
 #' registry refuses a propensity score model in, naming `stabilize`. A model of
 #' a response other than the exposure, or one fit to a different set of
 #' observations, errors with class `propensity_ipw_numerator_error`. One fit
-#' with case weights errors with class `propensity_ipw_ps_weights_error`, for
-#' the reason a weighted propensity score model does: the block written for it
-#' is its unweighted score, and its coefficients are not at the root of that.
+#' with case weights other than the propensity score model's errors with class
+#' `propensity_ipw_ps_weights_error`: the block written for it is its score
+#' weighted by the propensity score model's case weights, read as sampling
+#' weights, and its coefficients are not at the root of that.
 #'
 #' A dose numerator model's design is one of the designs `ipw()` rebuilds when
 #' `.data` is supplied, on the terms a discrete exposure's is: it is rebuilt
@@ -1321,6 +1323,156 @@
 #' The printed mark does not survive [pool_ipw()]: a pooled object is a summary
 #' of results rather than a result, and what says its standard errors are the
 #' diagnostic ones is the method it records, `se_method = "robust"`.
+#'
+#' # Sampling weights
+#'
+#' A propensity score model fit with case weights can describe two analyses,
+#' and the weights you fit the outcome model with tell `ipw()` which one you
+#' mean:
+#'
+#' * Outcome weights equal to the balancing weights times the case weights
+#'   read the case weights as sampling (survey) weights. The estimates then
+#'   describe the population the sample stands for. M-estimation, the default
+#'   `se_method = "mestimation"`, supports this analysis, as the rest of this
+#'   section describes.
+#' * Outcome weights equal to the balancing weights alone read the case
+#'   weights as part of the propensity score model only. The estimates then
+#'   describe the unweighted sample. `se_method = "linearization"` supports
+#'   this analysis for a binary exposure, carrying each unit's case weight into
+#'   its correction for the estimated propensity scores, as **Model
+#'   requirements** below describes, and the robust diagnostic accepts these
+#'   weights too.
+#'
+#' Each route refuses the other analysis. M-estimation refuses outcome weights
+#' that leave out the case weights with an error of class
+#' `propensity_ipw_weights_mismatch_error`, whose message names the sampling
+#' weights. The linearization and the robust diagnostic have no
+#' sampling-weighted influence functions, so they refuse outcome weights that
+#' carry the case weights, and any weights built with `.sampling_weights`, with
+#' an error of classes `propensity_ipw_ps_weights_error` and
+#' `propensity_ipw_se_method_unavailable_error` that points to
+#' `se_method = "mestimation"`.
+#'
+#' To use sampling weights with `ipw()`, follow these steps.
+#'
+#' 1. Fit the propensity score model with the sampling weights as case
+#'    weights, as in `glm(z ~ x, family = quasibinomial(), weights = s)`,
+#'    `nnet::multinom(z ~ x, weights = s)`, or `lm(a ~ x, weights = s)`.
+#' 2. Pass the same vector to the weight function as `.sampling_weights`.
+#'    The function returns the balancing weights multiplied by the sampling
+#'    weights.
+#' 3. Fit the outcome model with the returned weights.
+#'
+#' With `se_method = "mestimation"`, `ipw()` supports sampling weights for the
+#' following exposure types and propensity score models:
+#'
+#' * Binary exposure: [stats::glm()].
+#' * Categorical exposure: [nnet::multinom()].
+#' * Continuous exposure: [stats::lm()], a gaussian [stats::glm()],
+#'   [MASS::rlm()] with `wt.method = "case"`, or [mgcv::gam()].
+#'
+#' If you supply a numerator model to `stabilize` in [wt_ate()], fit it with
+#' exactly the same case weights as the propensity score model. Omitting the
+#' case weights or using different values, even proportional ones, raises an
+#' error of class `propensity_ipw_ps_weights_error`. The two are compared at
+#' the rows both models kept, each padded under `na.action = na.exclude`, so a
+#' numerator model that drops rows for a covariate of its own is held to the
+#' sampling weights of the rows it kept; one fit to other data errors with
+#' class `propensity_ipw_numerator_error`.
+#'
+#' With `se_method = "mestimation"`, `ipw()` uses the propensity score model's
+#' prior weights as sampling weights. It reconstructs the balancing weights and
+#' checks that their product with the sampling weights matches the outcome
+#' model's weights. If all prior weights equal one, `ipw()` treats the
+#' propensity score model as unweighted.
+#'
+#' If the weights do not match, `ipw()` raises an error of class
+#' `propensity_ipw_weights_mismatch_error`. The message helps identify three
+#' common causes:
+#'
+#' * The propensity score model was fit with case weights, but the weights were
+#'   built without `.sampling_weights`, with or without stabilization by the
+#'   exposure proportions.
+#' * The weights were built with sampling weights proportional to the model's
+#'   case weights but different in value. The weight functions accept these
+#'   weights, but `ipw()` cannot recover them from the model.
+#' * The weights were built with `.sampling_weights` from a propensity score
+#'   model fit without case weights.
+#'
+#' `ipw()` multiplies each unit's contribution to every estimating function by
+#' its sampling weight. This applies to the propensity score model's score, the
+#' stabilizer, a numerator model's score, the outcome model's weighted score,
+#' and the marginal means, including those within each stratum of `.by`. For a
+#' continuous exposure that covers the equation of the conditional spread, the
+#' marginal numerator's mean and spread, and a numerator model's spread, and an
+#' integrated numerator averages the conditional density over the propensity
+#' score model's units with their sampling weights. Each quantity is then
+#' estimated in the population the sample stands for. The default stabilizer
+#' is the sampling-weighted share of each exposure level, as it is in
+#' [wt_ate()], and the marginal means standardize the counterfactual
+#' predictions over the sampling-weighted sample. A unit of sampling weight
+#' zero contributes nothing to either side of the sandwich. Multiplying the
+#' sampling weights by a constant leaves the estimates and the standard errors
+#' unchanged.
+#'
+#' The sandwich variance estimator treats the sampling weights as fixed and
+#' known, consistent with a pseudo-likelihood approach. It does not account for
+#' survey strata, clusters, or finite-population corrections. Use the survey
+#' package to estimate a design-based variance.
+#'
+#' For a binary or categorical exposure the estimates and standard errors agree
+#' with the ones WeightIt reports for weights fit with `s.weights`, through
+#' `lm_weightit()` or `glm_weightit()` with `vcov = "asympt"`.
+#'
+#' For a continuous exposure, the numerator WeightIt uses is the integrated
+#' one, so the comparison holds for weights built with
+#' `numerator = "integrated"` and the normal density. There the weights and
+#' estimates agree with those WeightIt reports for `method = "glm"`, and the
+#' standard errors differ slightly. `ipw()` multiplies the entire estimating
+#' function for the conditional variance by the sampling weight, giving
+#' \eqn{s_i (r_i^2 - \sigma^2)}. For a continuous exposure WeightIt first
+#' divides the sampling weights by their mean,
+#' \eqn{\tilde{s}_i = s_i / \bar{s}}, and multiplies only the squared
+#' residual by them, giving \eqn{\tilde{s}_i r_i^2 - \sigma^2}. Because of
+#' that normalization the two equations have the same root,
+#' \eqn{\sigma^2 = \sum_i s_i r_i^2 / \sum_i s_i}, and with the integrated
+#' numerator they differ in the meat of the sandwich alone. The default
+#' marginal numerator is another numerator: its weights differ from the ones
+#' WeightIt builds, and its mean and spread add rows to the stack that WeightIt
+#' does not have, so neither the weights nor the standard errors are
+#' comparable.
+#'
+#' A [MASS::rlm()] fit with case weights under its default
+#' `wt.method = "inv.var"` reads them as inverse variances, so its coefficients
+#' solve another equation, and it errors with class
+#' `propensity_ipw_ps_weights_error`.
+#'
+#' Survey weights with a large mean, for example 1,000 or 90,000, can make the
+#' iterations of `glm(family = quasibinomial())` diverge, even in a fit that
+#' reports `converged = TRUE`, and `ipw()` refuses the fit with an error of
+#' class `propensity_ipw_convergence_error` that says so. Dividing the sampling
+#' weights by their mean before fitting avoids it and changes no estimate or
+#' standard error; pass the same rescaled vector to the model's `weights` and
+#' to `.sampling_weights`.
+#'
+#' A stratum of `.by` whose units at some exposure level all have sampling
+#' weight zero holds no such unit in the population the fit describes, and
+#' errors with class `propensity_ipw_by_levels_error`. With `.data`, the
+#' sampling weights are read over the rows the propensity score model analyzed,
+#' padded under `na.action = na.exclude` the way its scores are, and restricted
+#' to the rows of `.data` the models were fit to. A propensity score model fit
+#' to rows the outcome model was not fit to, as a missing outcome leaves, is
+#' refused with an error of class `propensity_ipw_rows_mismatch_error`, as it
+#' is without sampling weights.
+#'
+#' The treatment models of a joint exposure fit with case weights are refused
+#' with an error of class `propensity_ipw_ps_weights_error` for now, and a
+#' kernel density, which
+#' [wt_ate()] refuses with sampling weights, has no sandwich here with or
+#' without them. A [causalgenerics::joint_exposure()] modeled by
+#' one [nnet::multinom()] over its cells is a categorical exposure here and is
+#' accepted with sampling weights; its cell means and their standard errors are
+#' the ones a plain factor over the same cells gives.
 #'
 #' # Multiple imputation
 #'
@@ -1553,6 +1705,17 @@
 #' the unit was not assigned may reach zero without the fit being refused. A
 #' continuous exposure has no saturating inverse link and is not checked.
 #'
+#' A binary propensity score model whose iterations diverged is refused before
+#' that check, on every standard error method, with an error of class
+#' `propensity_ipw_convergence_error`. Divergence is read as a deviance above
+#' the null deviance by more than rounding, so that the fit is worse than its
+#' intercept alone, which no fit at a maximum of the likelihood can be. Its
+#' `converged` record is not read, since a fit that diverged until every fitted
+#' value saturated can report `converged = TRUE`. A separated fit, which reports
+#' `converged = FALSE`, fits the exposure better than its intercept alone and is
+#' reported as separation; a fit stopped short by a small `maxit` is analyzed as
+#' before.
+#'
 #' The weight functions apply a stricter rule to the propensity scores they are
 #' handed: a categorical matrix holding an exact 0 or 1 anywhere is refused,
 #' whichever level the cell belongs to. A separated [nnet::multinom()] fit is
@@ -1566,10 +1729,23 @@
 #' weight functions rather than for this one. See **Propensity scores at 0 and
 #' 1** in [wt_ate()] for the remedy.
 #'
-#' For `se_method = "mestimation"` the propensity score model must also be fit
-#' without case weights, since the stacked propensity score equations are
-#' unweighted and a weighted fit would not sit at their root. The linearization
-#' route accepts a fit with case weights: it corrects for the uncertainty of
+#' A propensity score model fit with case weights is read through the weights
+#' the outcome model was fit with, as **Sampling weights** above describes.
+#' Outcome weights equal to the balancing weights times the case weights read
+#' them as sampling weights, which only the stacked system carries. The
+#' linearization and the robust diagnostic refuse such outcome weights, and any
+#' weights built with `.sampling_weights`, with an error of classes
+#' `propensity_ipw_ps_weights_error` and
+#' `propensity_ipw_se_method_unavailable_error` that points to
+#' `se_method = "mestimation"`. The treatment models of a joint exposure fit
+#' with case weights are refused with an error of class
+#' `propensity_ipw_ps_weights_error` for now.
+#'
+#' Outcome weights equal to the balancing weights alone describe the unweighted
+#' sample. M-estimation reads the case weights of the propensity score model as
+#' sampling weights, so it refuses these outcome weights for a case-weighted fit
+#' with an error of class `propensity_ipw_weights_mismatch_error`. The
+#' linearization route accepts them: it corrects for the uncertainty of
 #' estimating the propensity scores through the influence functions rather than
 #' a stacked score, and that correction carries each unit's case weight into the
 #' propensity score model's score and information. The correction reads the
@@ -1860,6 +2036,10 @@ ipw.glm <- function(
   # score; this one does not.
   check_ipw_binary_gam(wt_mod)
 
+  # Before anything rebuilds the scores, whose saturation the separation guards
+  # on every route would otherwise report as separation.
+  check_ipw_ps_convergence(wt_mod)
+
   # Both standard error methods accept only the link `wt_mod` was fit with, so
   # the one value `ps_link` can carry without changing the result is the value
   # the default already resolves to. That leaves the argument as pure
@@ -1881,12 +2061,14 @@ ipw.glm <- function(
   # obliquely. Both standard error methods share these guards.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
+  check_ipw_sampling_weights_method(wts, se_method, wt_mod)
   check_ipw_binary_focal(wts, wt_mod, .data = .data, estimand = estimand)
   check_ipw_linearization_numerator(wts, se_method)
 
   # After the refusal above, so that the one path a fitted numerator cannot be
   # estimated on is refused rather than warned about and then refused.
   check_ipw_stabilizer_coverage(wts, outcome_mod)
+  check_ipw_outcome_convergence(outcome_mod, wts)
 
   if (identical(se_method, "mestimation")) {
     spec <- ipw_spec_binary(
@@ -1897,7 +2079,21 @@ ipw.glm <- function(
       ps_link = ps_link,
       .by = .by
     )
-    fit <- ipw_mestimation(spec, conf_level = conf_level)
+    fit <- ipw_mestimation(
+      spec,
+      conf_level = conf_level,
+      linearization_accepts = function() {
+        ipw_linearization_accepts(
+          wt_mod,
+          outcome_mod,
+          .data = .data,
+          .by = .by,
+          estimand = estimand,
+          ps_link = ps_link,
+          conf_level = conf_level
+        )
+      }
+    )
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
     return(new_ipw(
       estimand = spec$estimand,
@@ -2108,6 +2304,13 @@ ipw.glm <- function(
       score = stab_score
     )
   )
+  check_ipw_sampled_outcome_weights(
+    wt_mod,
+    recomputed_wts,
+    wts,
+    model_data,
+    se_method
+  )
   ipw_compare_weights(recomputed_wts, wts, "binary", estimand)
   ipw_run_rows_check(extracted$rows_check)
 
@@ -2295,6 +2498,7 @@ ipw_continuous_estimate <- function(
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts, call = call)
   check_ipw_stabilizer_coverage(wts, outcome_mod, call = call)
+  check_ipw_outcome_convergence(outcome_mod, wts, call = call)
 
   spec <- ipw_spec_continuous(
     wt_mod,
@@ -2593,6 +2797,317 @@ ipw_model_prior_weights <- function(fit) {
   }
 
   fit$weights
+}
+
+# The same prior weights padded to the frame the fit was given, missing at the
+# rows it dropped under `na.exclude`, the way its predictions are. They line up
+# with another model's padded weights wherever the two were fit to one frame,
+# whichever rows each of them dropped. `NULL` for a fit that records none.
+ipw_padded_prior_weights <- function(fit) {
+  weights <- ipw_model_prior_weights(fit)
+  if (is.null(weights)) {
+    return(NULL)
+  }
+
+  pad_dropped_rows(fit, as.double(weights))
+}
+
+# Refuse weights built with sampling weights on a standard error method other
+# than M-estimation. A propensity score model fit with case weights describes
+# one of two analyses, and the outcome weights say which: the balancing weights
+# alone describe the unweighted sample, which the linearization reads by
+# carrying the case weights into its correction for the estimated scores, and
+# the balancing weights times the case weights describe the population the
+# sampling weights stand for, which only the stacked system reads. The
+# linearization's influence functions and the robust diagnostic's are those of
+# unweighted means, so weights that record sampling weights are refused there
+# before any data is rebuilt. Plain weights that carry the case weights without
+# a record of them are caught where the weights are compared, by
+# `check_ipw_sampled_outcome_weights()`.
+#
+# M-estimation reads the sampling weights off `wt_mod`, so the refusal points
+# there only when `wt_mod` carries case weights to read. A model fit without
+# them is refused by M-estimation too, and the refusal asks for the refit first.
+check_ipw_sampling_weights_method <- function(
+  wts,
+  se_method,
+  wt_mod,
+  call = rlang::caller_env()
+) {
+  if (identical(se_method, "mestimation") || !is_sampling_weighted(wts)) {
+    return(invisible(TRUE))
+  }
+
+  abort_ipw_sampled_outcome_weights(
+    se_method,
+    recorded = TRUE,
+    case_weighted = ipw_model_case_weighted(wt_mod),
+    call = call
+  )
+}
+
+# Whether a fitted model carries case weights that vary across its units. Prior
+# weights that are all the same number move no estimate, so a model fit with
+# them is read as one fit without case weights.
+ipw_model_case_weighted <- function(fit) {
+  fit_weights <- ipw_model_prior_weights(fit)
+  !is.null(fit_weights) && any(fit_weights != fit_weights[[1]])
+}
+
+# Refuse outcome weights that are the balancing weights times the case weights
+# of the propensity score model, on the routes that read the case weights as
+# part of that model only. Such weights carry no record of sampling weights when
+# they are plain numbers, so they are read against the weights rebuilt from the
+# model: where the two disagree and the outcome weights are a constant multiple
+# of the rebuilt weights times the case weights, as sampling weights
+# proportional to the case weights give, the refusal names the sampling weights
+# rather than leaving the mismatch to the general report. The case weights are
+# read the way the linearization reads them, from the rows of `.data` when it
+# was supplied and off the fit otherwise; where they cannot be read that way
+# the general report stands.
+check_ipw_sampled_outcome_weights <- function(
+  wt_mod,
+  recomputed,
+  wts,
+  data,
+  se_method,
+  call = rlang::caller_env()
+) {
+  if (!ipw_model_case_weighted(wt_mod)) {
+    return(invisible(TRUE))
+  }
+  fit_weights <- ipw_model_prior_weights(wt_mod)
+
+  recomputed <- as.double(recomputed)
+  observed <- as.double(wts)
+  if (ipw_weights_proportional(recomputed, observed)) {
+    return(invisible(TRUE))
+  }
+
+  case_weights <- if (is.null(data)) {
+    unname(as.double(fit_weights))
+  } else {
+    tryCatch(
+      ipw_read_prior_weights(wt_mod, data, call = call),
+      propensity_error = function(e) NULL
+    )
+  }
+  if (!identical(length(case_weights), length(observed))) {
+    return(invisible(TRUE))
+  }
+
+  if (ipw_weights_proportional(recomputed * case_weights, observed)) {
+    abort_ipw_sampled_outcome_weights(se_method, recorded = FALSE, call = call)
+  }
+
+  invisible(TRUE)
+}
+
+# Whether `observed` is a positive constant multiple of `rebuilt`, to the
+# relative tolerance the weight comparison reads, with both zero at the same
+# units.
+ipw_weights_proportional <- function(rebuilt, observed) {
+  if (
+    !identical(length(rebuilt), length(observed)) ||
+      !all(is.finite(rebuilt)) ||
+      !all(is.finite(observed))
+  ) {
+    return(FALSE)
+  }
+
+  zero <- rebuilt == 0
+  if (!identical(zero, observed == 0) || all(zero)) {
+    return(FALSE)
+  }
+
+  ratio <- observed[!zero] / rebuilt[!zero]
+  ratio[[1]] > 0 &&
+    isTRUE(all.equal(ratio, rep(ratio[[1]], length(ratio)), tolerance = 1e-6))
+}
+
+# The refusal both checks above make, naming what carried the sampling weights
+# into the outcome weights: the record `.sampling_weights` leaves on them when
+# `recorded` is `TRUE`, and their agreement with the rebuilt weights times the
+# case weights otherwise. `case_weighted` says whether `wt_mod` carries case
+# weights for M-estimation to read as sampling weights; the second reading
+# implies it does.
+abort_ipw_sampled_outcome_weights <- function(
+  se_method,
+  recorded,
+  case_weighted = TRUE,
+  call = rlang::caller_env()
+) {
+  mestimation <- if (case_weighted) {
+    "Use {.code se_method = \"mestimation\"}, which reads the case \\
+    weights {.arg wt_mod} was fit with as sampling weights and carries them \\
+    into every estimating function."
+  } else {
+    "{.arg wt_mod} was fit without case weights, and \\
+    {.code se_method = \"mestimation\"} reads the sampling weights off it. \\
+    Refit {.arg wt_mod} with the sampling weights as case weights, as in \\
+    {.code glm(..., weights = s)}, and use M-estimation."
+  }
+
+  abort(
+    c(
+      "{.fun ipw} does not support {.val {se_method}} standard errors for \\
+      outcome weights that carry sampling weights.",
+      x = if (recorded) {
+        "The weights {.arg outcome_mod} was fit with were built with \\
+        {.arg .sampling_weights}."
+      } else {
+        "The weights {.arg outcome_mod} was fit with are the balancing weights \\
+        times the case weights of {.arg wt_mod}, which makes those case \\
+        weights sampling weights."
+      },
+      i = "The linearization and the robust diagnostic have no influence \\
+      functions for sampling weights.",
+      i = mestimation,
+      i = "To describe the unweighted sample instead, fit {.arg outcome_mod} \\
+      with the weights built from {.arg wt_mod} without \\
+      {.arg .sampling_weights}."
+    ),
+    error_class = c(
+      "propensity_ipw_ps_weights_error",
+      "propensity_ipw_se_method_unavailable_error"
+    ),
+    call = call
+  )
+}
+
+# Refuse a binary propensity score model whose iterations diverged. `glm` hands
+# back whatever coefficients its last iteration reached, and a fit that diverged
+# can reach coefficients so large that every rebuilt score is exactly 0 or 1,
+# which the separation guard would then report as separation. The deviance tells
+# the cases apart. The null model is nested in the fit, so at a maximum of the
+# likelihood the deviance can be no larger than the null deviance, apart from
+# rounding and the slack of the convergence criterion. A separated fit, whose
+# coefficients have no finite value to converge to, still fits the exposure
+# better than its intercept alone does, and so does a fit cut short by a small
+# `maxit`, which is short of its estimate but not lost. A diverged fit is worse
+# than that, and the refusal asks for nothing else, which leaves separation to
+# the guard that names it and leaves a fit cut short to be analyzed as it always
+# has been.
+#
+# `converged` is not read. A fit that diverged until every fitted value
+# saturated has a deviance that no longer changes from one iteration to the
+# next, which is exactly what `glm` takes for convergence, so such a fit can
+# report `converged = TRUE`. The tolerance sits a hundred times above the fit's
+# own convergence criterion, and never below 1e-6, relative to the null deviance
+# on the scale that criterion uses, so a fit whose covariates explain nothing is
+# not caught by rounding.
+#
+# The usual cause is case weights of survey scale. A weighted binomial fit
+# starts each unit at its response pulled toward one half by an amount that
+# shrinks as its weight grows, so with weights in the hundreds or more it starts
+# almost at the responses themselves, on a linear predictor far out where the
+# iterations overshoot. Dividing the weights by their mean leaves every
+# estimate and standard error unchanged and the fit converges, so that is the
+# remedy offered when the weights are that large.
+check_ipw_ps_convergence <- function(wt_mod, call = rlang::caller_env()) {
+  if (!ipw_glm_diverged(wt_mod)) {
+    return(invisible(TRUE))
+  }
+
+  weights <- ipw_model_prior_weights(wt_mod)
+  mean_weight <- if (is.null(weights)) 1 else mean(weights)
+  remedy <- if (mean_weight > 10) {
+    c(
+      i = "{.arg wt_mod} was fit with case weights of mean \\
+      {.val {signif(mean_weight, 3)}}, and weights that large can make the \\
+      iterations of {.fun glm} diverge.",
+      i = "Divide the sampling weights by their mean, refit {.arg wt_mod} \\
+      with the rescaled weights, and pass the same rescaled vector to \\
+      {.arg .sampling_weights}. No estimate or standard error changes."
+    )
+  } else {
+    c(
+      i = "Refit {.arg wt_mod} until it converges, for example from starting \\
+      values supplied through {.arg start}."
+    )
+  }
+
+  abort(
+    c(
+      "{.arg wt_mod} must be a propensity score model that converged.",
+      x = "The deviance of {.arg wt_mod} exceeds its null deviance, so \\
+      {.fun glm} stopped at coefficients that fit the exposure worse than an \\
+      intercept alone. A fit at a maximum of the likelihood never does, even \\
+      one that reports {.code converged = TRUE}.",
+      remedy
+    ),
+    error_class = "propensity_ipw_convergence_error",
+    call = call
+  )
+}
+
+# Whether a `glm` fit diverged, read off its deviance as the comment above
+# `check_ipw_ps_convergence()` describes: at a maximum of the likelihood the
+# deviance is no larger than the null deviance, apart from rounding and the
+# slack of the convergence criterion.
+ipw_glm_diverged <- function(fit) {
+  epsilon <- fit$control$epsilon
+  if (!is.numeric(epsilon) || length(epsilon) != 1 || !is.finite(epsilon)) {
+    epsilon <- stats::glm.control()$epsilon
+  }
+  tolerance <- max(1e-6, 100 * epsilon)
+  null_deviance <- fit$null.deviance
+  isTRUE(fit$deviance - null_deviance > tolerance * (abs(null_deviance) + 0.1))
+}
+
+# Refuse an outcome model whose iterations diverged, read the way a propensity
+# score model's are. A binomial outcome model fit with weights that carry
+# sampling weights of survey scale starts its iterations as far out as such a
+# propensity score model does, and can diverge even when the propensity score
+# model converged, because the weights it is fit with are the balancing weights
+# times the sampling weights. Its coefficients can then be so large that the
+# stacked estimating equations cannot be evaluated at them, which would surface
+# as a failure of the solver rather than as the fit it comes from.
+#
+# Only a `glm` has a deviance to read, and an `lm` fit has no iterations to
+# diverge. The rescaling remedy is offered when the weights carry sampling
+# weights and are large, since rescaling the sampling weights is what rescales
+# them; weights of any other kind are left to be refit.
+check_ipw_outcome_convergence <- function(
+  outcome_mod,
+  wts,
+  call = rlang::caller_env()
+) {
+  if (!inherits(outcome_mod, "glm") || !ipw_glm_diverged(outcome_mod)) {
+    return(invisible(TRUE))
+  }
+
+  weights <- ipw_model_prior_weights(outcome_mod)
+  mean_weight <- if (is.null(weights)) 1 else mean(weights)
+  remedy <- if (is_sampling_weighted(wts) && mean_weight > 10) {
+    c(
+      i = "{.arg outcome_mod} was fit with weights of mean \\
+      {.val {signif(mean_weight, 3)}}, and weights that large can make the \\
+      iterations of {.fun glm} diverge.",
+      i = "Divide the sampling weights by their mean, refit {.arg wt_mod} \\
+      with the rescaled weights, pass the same rescaled vector to \\
+      {.arg .sampling_weights}, and refit {.arg outcome_mod} with the weights \\
+      that result. No estimate or standard error changes."
+    )
+  } else {
+    c(
+      i = "Refit {.arg outcome_mod} until it converges, for example from \\
+      starting values supplied through {.arg start}."
+    )
+  }
+
+  abort(
+    c(
+      "{.arg outcome_mod} must be an outcome model that converged.",
+      x = "The deviance of {.arg outcome_mod} exceeds its null deviance, so \\
+      {.fun glm} stopped at coefficients that fit the outcome worse than an \\
+      intercept alone. A fit at a maximum of the likelihood never does, even \\
+      one that reports {.code converged = TRUE}.",
+      remedy
+    ),
+    error_class = "propensity_ipw_convergence_error",
+    call = call
+  )
 }
 
 # Guard the weights that fit the outcome model. ipw() cannot yet account for
@@ -3699,6 +4214,10 @@ check_ipw_linearization_outcome <- function(
   se_method = "linearization",
   call = rlang::caller_env()
 ) {
+  if (ipw_linearization_takes_outcome(outcome_mod, exposure_name)) {
+    return(invisible(TRUE))
+  }
+
   outcome_terms <- stats::terms(outcome_mod)
   term_labels <- attr(outcome_terms, "term.labels")
 
@@ -3752,6 +4271,50 @@ check_ipw_linearization_outcome <- function(
   }
 
   invisible(TRUE)
+}
+
+# Whether `se_method = "linearization"` accepts the call M-estimation was
+# handed, for a refusal that would point to it. The linearization refuses a
+# good many calls, on the outcome model, the estimand, the stabilizer, `.by`,
+# the exposure coding, and the rows each model was fit to, and a list of those
+# conditions kept here would drift from the checks that make them. So the
+# call is made: the linearization is cheap beside the stacked solve, this runs
+# only on the way to a refusal, and the answer is whether it returned. Its
+# result is discarded, and so are its warnings and messages, which describe a
+# fit nobody asked for. `.by` is refused by the linearization before anything
+# else, so it is answered here without the call.
+ipw_linearization_accepts <- function(
+  wt_mod,
+  outcome_mod,
+  .data = NULL,
+  .by = NULL,
+  estimand = NULL,
+  ps_link = NULL,
+  conf_level = 0.95
+) {
+  if (!ipw_by_absent(.by)) {
+    return(FALSE)
+  }
+
+  tryCatch(
+    withCallingHandlers(
+      {
+        ipw.glm(
+          wt_mod,
+          outcome_mod,
+          .data = .data,
+          estimand = estimand,
+          ps_link = ps_link,
+          conf_level = conf_level,
+          se_method = "linearization"
+        )
+        TRUE
+      },
+      warning = function(w) invokeRestart("muffleWarning"),
+      message = function(m) invokeRestart("muffleMessage")
+    ),
+    error = function(e) FALSE
+  )
 }
 
 #' @description

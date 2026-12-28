@@ -191,14 +191,16 @@ ipw_continuous_gam_entry <- function(
   # from the record is not the one the fit was made under and nothing in the
   # fitted object says so. The score is the check that no field is.
   #
-  # The tolerance is on the score divided by the number of observations, so it
-  # reads the same at any sample size. The fits this route stacks sit five or
-  # more orders of magnitude below it, and a floor small enough to move the
-  # smoothing parameters in their fourth significant digit already sits above
-  # it at the sample size the fixtures use. That last margin is the one thing
-  # here that is not a property of the check: what passes is a floor whose
-  # effect on the stacked fit is proportionally below the tolerance, and at a
-  # larger sample size a floor of the same relative size can fall under it.
+  # The tolerance is on the score divided by the total prior weight, which is
+  # the number of observations for an unweighted fit, so it reads the same at
+  # any sample size and at any scale of the sampling weights. The fits this
+  # route stacks sit five or more orders of magnitude below it, and a floor
+  # small enough to move the smoothing parameters in their fourth significant
+  # digit already sits above it at the sample size the fixtures use. That last
+  # margin is the one thing here that is not a property of the check: what
+  # passes is a floor whose effect on the stacked fit is proportionally below
+  # the tolerance, and at a larger sample size a floor of the same relative
+  # size can fall under it.
   gap <- ipw_gam_score_gap(ps_mod, link, penalty, X = design)
 
   if (!isTRUE(gap < ipw_gam_score_tolerance)) {
@@ -250,9 +252,9 @@ ipw_gam_design <- function(fit) {
 }
 
 # How far a fitted additive model's coefficients sit from the root of the
-# penalized score rebuilt from its record, per observation:
+# penalized score rebuilt from its record, per unit of prior weight:
 #
-#   max |X'W(a - mu(X alpha)) - S_lambda alpha| / n.
+#   max |X'W(a - mu(X alpha)) - S_lambda alpha| / sum(W).
 #
 # The data half is the score this route stacks, read at the fit's own design and
 # response, and the penalty half is the one built from the fit's smoothing
@@ -260,10 +262,18 @@ ipw_gam_design <- function(fit) {
 # the two at the same place, and the difference is the arithmetic of the solve
 # rather than a quantity.
 #
-# The prior weights are the fit's own, so what is asked here is whether the
-# record reproduces the fit's score rather than whether the fit is one this
-# route can stack in every other respect: a fit made under case weights is
-# refused by name further along, where the remedy is its own.
+# The prior weights are the fit's own, which `ipw()` reads as sampling weights
+# and multiplies the score it stacks by, so the score asked about here is the
+# weighted one that score is.
+#
+# The gap is divided by the total of those weights rather than by the number of
+# observations. The weighted score is a sum over the weights, so the rounding a
+# fit leaves in it grows with their scale, and survey weights with a mean in
+# the tens of thousands would put a fit that solved its score to rounding above
+# a tolerance read per observation. Read per unit of weight, the gap is the same
+# at every scale of the weights. Without weights, or with weights of one, the
+# total is the number of observations exactly, so an unweighted fit is read as
+# it was before sampling weights reached this route.
 #
 # The design is the one the entry built, since the score is read at the same
 # basis the psi function multiplies later.
@@ -291,7 +301,7 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
 
       score <- ipw_continuous_link_fns(link)$score
       total <- as.vector(score(alpha, X = X, y = y) %*% weights)
-      max(abs(total - as.vector(penalty %*% alpha))) / length(y)
+      max(abs(total - as.vector(penalty %*% alpha))) / sum(weights)
     },
     error = function(e) NA_real_
   )
@@ -304,14 +314,14 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
 }
 
 # How close to the root of its own penalized score a fitted additive model's
-# coefficients have to sit, per observation, to be stacked. The fits this route
-# reads solve their score to rounding and the shapes it refuses miss it by
-# orders of magnitude, so the tolerance is placed between the two with room on
-# both sides rather than at either edge.
+# coefficients have to sit, per unit of prior weight, to be stacked. The fits
+# this route reads solve their score to rounding and the shapes it refuses miss
+# it by orders of magnitude, so the tolerance is placed between the two with
+# room on both sides rather than at either edge.
 #
 # Room on both sides is not the same as a bright line: what passes is a floor
 # whose effect on the stacked fit is proportionally below the tolerance, which
-# depends on the sample size the gap is read over as well as on the floor.
+# depends on the total weight the gap is read over as well as on the floor.
 ipw_gam_score_tolerance <- 1e-6
 
 # The smoothing parameters of a fitted additive model, one for each penalty
@@ -489,6 +499,82 @@ ipw_continuous_rlm_entry <- function(
   )
 }
 
+# Refuse a robust fit whose case weights are about to be read as sampling
+# weights when it read them as something else. The score stacked for a model
+# with sampling weights is its psi score with each unit's term multiplied by its
+# weight, which is the equation `rlm` solves under `wt.method = "case"`. Under
+# its default, `"inv.var"`, it reads the weights as inverse variances instead
+# and scales each residual by the root of its weight before the psi clips it,
+# which is another equation with another root. Only the routes that read
+# sampling weights ask this; every other route refuses a weighted fit outright.
+check_ipw_rlm_case_weights <- function(
+  fit,
+  label = "wt_mod",
+  role = "propensity score model",
+  call = rlang::caller_env()
+) {
+  if (!inherits(fit, "rlm")) {
+    return(invisible(TRUE))
+  }
+
+  weights <- ipw_model_prior_weights(fit)
+  wt_method <- ipw_rlm_wt_method(fit)
+  if (is.null(weights) || all(weights == 1) || identical(wt_method, "case")) {
+    return(invisible(TRUE))
+  }
+
+  found <- if (is.null(wt_method)) {
+    "{.arg {label}} was fit with case weights under a {.arg wt.method} that
+     cannot be read off its call."
+  } else {
+    "{.arg {label}} was fit with case weights under
+     {.code wt.method = \"inv.var\"}, which reads them as inverse variances,
+     so its coefficients are not the root of the weighted score stacked for
+     it."
+  }
+
+  abort(
+    c(
+      "{.fun ipw} reads the case weights of a {.cls {class(fit)}} {role} as
+       sampling weights only from a fit made with
+       {.code wt.method = \"case\"}.",
+      x = found,
+      i = "Refit {.arg {label}} with {.code wt.method = \"case\"} and rebuild
+           the weights from that fit."
+    ),
+    error_class = "propensity_ipw_ps_weights_error",
+    call = call
+  )
+}
+
+# How a robust fit read its case weights, which `rlm` records only in its call:
+# `"inv.var"`, its default, or `"case"`. A value named through a variable is
+# evaluated where `ipw_rlm_method()` evaluates one, and `rlm` matches the
+# argument partially, so it is matched the same way here. A value that cannot
+# be evaluated or matched reads as `NULL`.
+ipw_rlm_wt_method <- function(ps_mod) {
+  wt_method <- ps_mod$call$wt.method
+  if (is.null(wt_method)) {
+    return("inv.var")
+  }
+
+  value <- tryCatch(
+    eval(wt_method, environment(stats::formula(ps_mod))),
+    error = function(e) NULL
+  )
+  if (!is.character(value) || length(value) < 1L) {
+    return(NULL)
+  }
+
+  methods <- c("inv.var", "case")
+  matched <- methods[pmatch(value[[1]], methods)]
+  if (is.na(matched)) {
+    return(NULL)
+  }
+
+  matched
+}
+
 # Which deli robust regression loss each of MASS's psi functions is, keyed on
 # the name `ipw_rlm_psi_name()` reports. A psi with no entry here is one whose
 # score this path does not write.
@@ -642,6 +728,10 @@ ipw_continuous_entry <- function(
 # loss and its constants travel with the kind. A penalty is the one thing that
 # changes a least squares score without changing its link, so it is carried
 # beside them rather than keyed on.
+#
+# Every score takes the sampling weights each unit's contribution is multiplied
+# by, `NULL` for none, which is the equation a model fit with them as case
+# weights solves.
 ipw_continuous_score_fns <- function(
   kind,
   link,
@@ -652,14 +742,15 @@ ipw_continuous_score_fns <- function(
   if (identical(kind, "rlm")) {
     return(list(
       mean = function(X, alpha) as.vector(X %*% alpha),
-      score = function(alpha, X, y) {
+      score = function(alpha, X, y, weights = NULL) {
         deli::ee_robust_regression(
           alpha,
           X = X,
           y = y,
           model = "linear",
           k = psi_k,
-          loss = psi_loss
+          loss = psi_loss,
+          weights = weights
         )
       }
     ))
@@ -680,11 +771,25 @@ ipw_continuous_score_fns <- function(
 # spread evenly across the columns of the psi matrix: the column sums are then
 # the equation the fit solves, and the bread picks up the penalized
 # cross-product divided by the sample size, as every other block is.
+#
+# With sampling weights the penalty is spread over the units of positive
+# weight alone. A unit of weight zero contributes a column of exactly zero to
+# every block, which is what makes it count for nothing, and a share of the
+# penalty in that column would be lost from the sum.
 ipw_penalized_score_fns <- function(fns, penalty) {
   unpenalized <- fns$score
 
-  fns$score <- function(alpha, X, y) {
-    unpenalized(alpha, X, y) - as.vector(penalty %*% alpha) / length(y)
+  fns$score <- function(alpha, X, y, weights = NULL) {
+    rows <- unpenalized(alpha, X, y, weights = weights)
+    shrink <- as.vector(penalty %*% alpha)
+
+    if (is.null(weights)) {
+      return(rows - shrink / length(y))
+    }
+
+    sampled <- weights > 0
+    rows[, sampled] <- rows[, sampled, drop = FALSE] - shrink / sum(sampled)
+    rows
   }
 
   fns
@@ -716,12 +821,25 @@ ipw_continuous_link_fns <- function(link) {
   inv_link <- ipw_inv_link(link)
 
   score <- if (identical(link, "identity")) {
-    function(alpha, X, y) {
-      deli::ee_regression(alpha, X = X, y = y, model = "linear")
+    function(alpha, X, y, weights = NULL) {
+      deli::ee_regression(
+        alpha,
+        X = X,
+        y = y,
+        model = "linear",
+        weights = weights
+      )
     }
   } else {
-    function(alpha, X, y) {
-      deli::ee_glm(alpha, X = X, y = y, distribution = "normal", link = link)
+    function(alpha, X, y, weights = NULL) {
+      deli::ee_glm(
+        alpha,
+        X = X,
+        y = y,
+        distribution = "normal",
+        link = link,
+        weights = weights
+      )
     }
   }
 
@@ -973,11 +1091,18 @@ ipw_continuous_ratio_meta <- function(
 # `component` names the component whose weights the numerator was built for on
 # the joint route, where naming the argument alone would leave a caller with two
 # stabilized components unable to tell which fit is refused.
+#
+# `ps_weights` are the propensity score model's prior weights, padded to the
+# frame it was given, which the single dose route reads as sampling weights;
+# the numerator model has to be fit with the same ones, and the spread its
+# density is read at is then the weighted one, as in
+# `numerator_model_moments()`. The joint route reads none.
 ipw_numerator_model_block <- function(
   numerator_model,
   density,
   .data = NULL,
   component = NULL,
+  ps_weights = NULL,
   call = rlang::caller_env()
 ) {
   if (is.null(numerator_model)) {
@@ -994,6 +1119,13 @@ ipw_numerator_model_block <- function(
   check_ipw_numerator_model_weights(
     numerator_model,
     component = component,
+    ps_weights = ps_weights,
+    call = call
+  )
+  check_ipw_rlm_case_weights(
+    numerator_model,
+    label = "stabilize",
+    role = "numerator model",
     call = call
   )
 
@@ -1029,15 +1161,31 @@ ipw_numerator_model_block <- function(
     coefs = stats::coef(numerator_model),
     # The spread the numerator's density was read at, taken the way
     # `numerator_model_moments()` takes it: the estimator the family asks for,
-    # read on the fit's own response-scale residuals, over the fit's own rows.
-    # The design above is rebuilt over the rows `.data` leaves, and the same
-    # estimator read over those rows is a different spread from the one the
-    # weights carry.
+    # read on the fit's own response-scale residuals, over the fit's own rows,
+    # with the sampling weights where there are any. The design above is
+    # rebuilt over the rows `.data` leaves, and the same estimator read over
+    # those rows is a different spread from the one the weights carry.
     sigma2_fit = ipw_continuous_sigma2_seed(
       as.numeric(stats::residuals(numerator_model, type = "response")),
       density,
+      weights = ipw_numerator_sampling_weights(numerator_model, ps_weights),
       call = call
     )
+  )
+}
+
+# The sampling weights a numerator model's residuals are read with, lined up
+# with them: the model's own prior weights, which have already been held to the
+# propensity score model's, padded under `na.exclude` the way its residuals
+# are. `NULL` where the propensity score model carries no sampling weights.
+ipw_numerator_sampling_weights <- function(numerator_model, ps_weights) {
+  if (is.null(ps_weights) || all(ps_weights == 1, na.rm = TRUE)) {
+    return(NULL)
+  }
+
+  pad_dropped_rows(
+    numerator_model,
+    as.double(ipw_model_prior_weights(numerator_model))
   )
 }
 
@@ -1136,13 +1284,31 @@ ipw_integrated_fit_design <- function(
   recovered
 }
 
-# The numerator model's prior case weights, refused for the reason the
-# propensity score routes refuse their own: the block written here is the
-# model's unweighted score, so a fit made under weights is not at that block's
-# root and the solve would move it, reporting a numerator nobody fit. The
-# refusal names `stabilize`, since that is the argument the model arrived in
-# and a reader told to refit the propensity score model would be told to refit
-# the wrong thing.
+# The numerator model's prior case weights. Without sampling weights they are
+# refused for the reason the routes that stack no sampling weights refuse the
+# propensity score model's own: the block written here is the model's
+# unweighted score, so a fit made under weights is not at that block's root and
+# the solve would move it, reporting a numerator nobody fit. The refusal names
+# `stabilize`, since that is the argument the model arrived in and a reader told
+# to refit the propensity score model would be told to refit the wrong thing.
+#
+# `ps_weights` are the propensity score model's prior weights, which a binary,
+# categorical, or single dose route reads as sampling weights. Every row of the
+# stack is then multiplied by them, the numerator's score among them, so the
+# numerator model has to be fit with exactly those weights. A model fit with
+# weights proportional to them estimates the same coefficients, but the weights
+# it is held to are compared value for value, and asking for the one vector
+# keeps that comparison from depending on which multiple was used.
+#
+# The two sets of weights are compared over the frame both models were given,
+# each padded to it the way `na.exclude` pads the model's predictions, and at
+# the rows both kept. A numerator model that reads a covariate the propensity
+# score model does not can drop rows the other kept, and its weights are then
+# the sampling weights of the rows it kept, which is what it should be fit
+# with: those rows have no numerator, so no weight, and leave every model of the
+# stack once the outcome model drops them. Weights over frames of different
+# sizes belong to models of different data, and that is reported first, as
+# such, rather than as weights that disagree.
 #
 # `component` names the component the numerator was built for where there is
 # one to name, which is what the joint route has and the single-treatment routes
@@ -1150,11 +1316,81 @@ ipw_integrated_fit_design <- function(
 check_ipw_numerator_model_weights <- function(
   numerator_model,
   component = NULL,
+  ps_weights = NULL,
   call = rlang::caller_env()
 ) {
   weights <- ipw_model_prior_weights(numerator_model)
+  unweighted <- is.null(weights) || all(weights == 1)
+  sampled <- !is.null(ps_weights) && !all(ps_weights == 1, na.rm = TRUE)
 
-  if (is.null(weights) || all(weights == 1)) {
+  if (sampled) {
+    labels <- ipw_numerator_labels(component)
+
+    if (!unweighted) {
+      weights <- pad_dropped_rows(numerator_model, as.double(weights))
+      ps_weights <- as.double(ps_weights)
+
+      if (length(weights) != length(ps_weights)) {
+        n_numerator <- length(weights)
+        n_ps <- length(ps_weights)
+        abort(
+          c(
+            paste0(
+              "The model supplied to ",
+              labels$numerator,
+              " must be fit to the observations the other models were fit to."
+            ),
+            x = paste0(
+              "It was fit to data of {n_numerator} row{?s} and ",
+              labels$model,
+              " to data of {n_ps}."
+            ),
+            i = "Refit the numerator model on the data the other models were \
+            fit to, and rebuild the weights from it."
+          ),
+          error_class = "propensity_ipw_numerator_error",
+          call = call
+        )
+      }
+
+      shared <- !is.na(weights) & !is.na(ps_weights)
+      same <- isTRUE(all.equal(
+        weights[shared],
+        ps_weights[shared],
+        check.attributes = FALSE
+      ))
+      if (same) {
+        return(invisible(TRUE))
+      }
+    }
+
+    found <- if (unweighted) {
+      " was fit without case weights."
+    } else {
+      " was fit with case weights that differ from those of {.arg wt_mod}."
+    }
+
+    abort(
+      c(
+        "A numerator model must be fit with the case weights of the \\
+        propensity score model.",
+        x = paste0(labels$numerator, found),
+        i = "{.fun ipw} reads the case weights of {.arg wt_mod} as sampling \\
+        weights and multiplies every estimating function by them, the \\
+        numerator model's score among them.",
+        i = paste0(
+          "Refit ",
+          labels$numerator,
+          " with {.arg weights} set to the sampling weights {.arg wt_mod} was \\
+          fit with, and rebuild the weights from it."
+        )
+      ),
+      error_class = "propensity_ipw_ps_weights_error",
+      call = call
+    )
+  }
+
+  if (unweighted) {
     return(invisible(TRUE))
   }
 

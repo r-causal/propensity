@@ -13,6 +13,7 @@ ps_trim(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sampling_weights = NULL,
   .sigma = NULL,
   .density = "normal",
   .treated = NULL,
@@ -41,7 +42,11 @@ than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trunc]{ps_trunc()}} already
 truncated are trimmed as the values they hold, and the result carries only
 the trim record, which replaces the truncation record; a record that the
-scores were calibrated is kept.}
+scores were calibrated is kept. Scores that are already trimmed are
+returned unchanged with a warning of class
+\code{propensity_already_modified_warning}, and so is a data frame of trimmed
+score columns, such as \code{\link[=as.data.frame]{as.data.frame()}} makes of a trimmed matrix, or a
+data frame whose score column is trimmed.}
 
 \item{method}{Trimming method. One of:
 \itemize{
@@ -139,6 +144,24 @@ takes is an error. Automatically detected if not supplied.}
 
 \item{...}{Additional arguments passed to methods.}
 
+\item{.sampling_weights}{Optional numeric vector of sampling (survey)
+weights, supplied by name because it follows \code{...}. Each value is the
+number of units in the target population that a sampled unit represents.
+Supply one value per unit, in the order of the propensity scores. For a
+fitted model, supply one value for each unit the model reports a score
+for, which under \code{na.action = na.exclude} includes the rows it dropped.
+The default, \code{NULL}, sets the cutoffs in the sample itself. See
+\strong{Sampling weights} in Details.
+
+All values must be finite, non-negative, and non-missing, and at least one
+unit with an observed propensity score must have a positive sampling
+weight. Invalid inputs raise an error of class
+\code{propensity_sampling_weights_error}. A fitted model with prior weights
+must have been fit with weights proportional to the sampling weights, or
+the trim raises an error of class
+\code{propensity_sampling_weights_model_error}. Sampling weights are never read
+from the model.}
+
 \item{.sigma}{For \code{"density"} and \code{"resid"}, a single residual scale to
 read the conditional density at, recorded as \code{"supplied"}. With none
 supplied, the scale is the one the density family estimates from the
@@ -189,6 +212,14 @@ A trim of a dose model records \code{method}, \code{lower} (\code{"density"}, el
 on the conditional density), \code{sigma} (the scale it was read at),
 \code{sigma_kind} (\code{"pooled"}, \code{"mle"}, or \code{"supplied"}), \code{density} (the
 density specification), \code{keep_idx}, \code{trimmed_idx}, and \code{n_obs}.
+
+A trim given \code{.sampling_weights} by a rule that reads them also records
+\code{sampling_weighted = TRUE} and \code{sampling_weights}, the vector it used, one
+value per observation. The vector is re-indexed and dropped along with
+\code{keep_idx} and \code{trimmed_idx}; \code{sampling_weighted} is kept with the method
+and cutoffs. A \code{"ps"} trim, or a \code{"resid"} trim at a supplied \code{.sigma},
+records neither, since its record is the one the trim would have without
+them.
 }
 \description{
 Trim observations with extreme propensity scores by replacing them with \code{NA},
@@ -328,6 +359,94 @@ first; trim when the units at the low-density end are ones the analysis
 should not describe, and say so when reporting the estimand.
 }
 
+\subsection{Sampling weights}{
+
+When units have unequal probabilities of selection, a cutoff read from the
+sample describes the sample rather than the population it represents. With
+\code{.sampling_weights}, every quantity a method estimates from the data is
+estimated in that population instead, as the weight functions estimate
+theirs (see \strong{Sampling weights} in \code{\link[=wt_ate]{wt_ate()}}):
+\itemize{
+\item \code{"adaptive"}: the means of \eqn{1 / (e(1 - e))} in the rule of Crump et
+al. (2009) are sampling-weighted means.
+\item \code{"pctl"}: the bounds are sampling-weighted quantiles of the scores.
+\item \code{"pref"}: the proportion exposed that centers the preference score is the
+sampling-weighted proportion. An exposure group whose units all have a
+sampling weight of zero would leave a proportion of 0 or 1, at which
+every preference score is the same, and raises an error of class
+\code{propensity_sampling_weights_error}.
+\item \code{"cr"}: the common range is read over the units with a positive sampling
+weight. A positive weight moves neither end of a range, so only the zeros
+matter. An exposure group whose units with a propensity score all have a
+sampling weight of zero leaves the range undefined and raises an error of
+class \code{propensity_sampling_weights_error}.
+\item \code{"optimal"}: the means in the rule of Yang et al. (2016) are
+sampling-weighted means.
+\item \code{"density"} and \code{"resid"}: the residual scale is the sampling-weighted
+estimate the weight functions use, and the \code{"density"} floor is a
+sampling-weighted quantile of the conditional densities. A kernel density
+does not support sampling weights and raises an error of class
+\code{propensity_sampling_weights_density_error}.
+}
+
+\code{"ps"} uses fixed bounds and estimates nothing, so the sampling weights do
+not change it, and they do not change a \code{"resid"} trim at a supplied
+\code{.sigma} either. Neither records that it was given them, so either combines
+with the same trim made without them.
+
+The sampling-weighted quantile generalizes the type 7 quantile that
+\code{\link[stats:quantile]{stats::quantile()}} uses by default. With the scores sorted, the score in
+position \eqn{k} is placed at the cumulative weight up to the middle of its
+own weight, \eqn{c_k = \sum_{j \le k} s_j - s_k / 2}, rescaled to run from
+0 at the smallest score to 1 at the largest, \eqn{(c_k - c_1) / (c_n -
+c_1)}, and the quantile interpolates linearly between those positions. With
+equal weights the positions are \eqn{(k - 1) / (n - 1)}, and the quantile is
+exactly the type 7 quantile.
+
+A unit with a sampling weight of zero stands for no one in the population,
+so it takes no part in any cutoff, but the cutoff applies to it like any
+other unit. Equal sampling weights keep and trim the units the trim without
+them does, at the same cutoffs, and multiplying the sampling weights by a
+constant changes nothing.
+
+Pass the same sampling weights to \code{ps_trim()}, to \code{\link[=ps_refit]{ps_refit()}}, and to the
+weight function, and fit the propensity score model with them as case
+weights. The trim records that it used sampling weights, and the weight
+functions and \code{\link[=ps_refit]{ps_refit()}} check the record against what they are given.
+Scores trimmed with sampling weights and then given none, scores trimmed
+without them and then given some, and sampling weights that are not a
+constant multiple of the ones the trim used each raise an error of class
+\code{propensity_sampling_weights_trim_error}, which also has class
+\code{propensity_sampling_weights_error}. Weights built without the sampling
+weights from a trim set with them would mix the population's cutoffs with
+the sample's weights. A \code{"ps"} trim and a \code{"resid"} trim at a supplied
+\code{.sigma} accept either, since their cutoffs do not depend on the sampling
+weights.
+
+The record holds the sampling weights themselves only while it covers the
+units in front of it. Subsetting with \code{[}, \code{\link[=sort]{sort()}}, or \code{\link[=na.omit]{na.omit()}}
+re-indexes them, but after \code{\link[vctrs:vec_slice]{vctrs::vec_slice()}}, a dplyr verb, or \code{\link[=c]{c()}} only
+the flag is kept, so the sampling weights are then checked for presence but
+not compared.
+
+\code{\link[=ps_trunc]{ps_trunc()}} and \code{\link[=ps_calibrate]{ps_calibrate()}} replace the record of a trim they modify,
+but keep the part about sampling weights, so weights built from the
+truncated or calibrated scores are checked the same way. A truncation keeps
+the flag and the sampling weights the trim used, one per unit, and compares
+them as the trim does; a calibration keeps only the flag, so the sampling
+weights are then checked for presence but not compared. A truncation or
+calibration of a trim set without sampling weights, or of a \code{"ps"} trim,
+reads as any other does. Scores trimmed with sampling weights and then
+truncated or calibrated cannot be trimmed again, since a second trim would
+replace that record: \code{ps_trim()} raises an error of class
+\code{propensity_sampling_weights_trim_error}. Trim the original scores once and
+truncate or calibrate afterwards.
+
+Combining a trim set with sampling weights and one set without them is a
+combination of different trimming parameters, which warns and returns a
+numeric vector as described below.
+}
+
 \subsection{Object behavior}{
 
 Arithmetic operations on \code{ps_trim} objects return plain numeric vectors,
@@ -404,6 +523,12 @@ of one \code{ps_trim} returns it unchanged, record included, but
 ungrouped \code{dplyr::reframe()} rebuild the column, so a later \code{\link[=ps_refit]{ps_refit()}} or
 \code{\link[=is_unit_trimmed]{is_unit_trimmed()}} on the result refuses it.
 
+Selecting columns of a matrix of scores, as in \code{x[, j]} or \code{x[i, j]}, keeps
+the class and the record when every column is kept exactly once, in any
+order, since the result is still a matrix of scores for the same exposure.
+A repeated or omitted column describes no such matrix and returns a plain
+matrix or vector.
+
 \code{\link[=unique]{unique()}} keeps one element for each distinct value, or one row for each
 distinct row of a matrix of scores, and that element or row stands for every
 unit holding the same scores. A matrix comes back as a matrix of the same
@@ -474,6 +599,15 @@ ps_trim(ps, method = "pctl")
 trimmed <- ps_trim(ps, method = "adaptive")
 refitted <- ps_refit(trimmed, fit)
 wt_ate(refitted, .exposure = z)
+
+# With sampling weights, an estimated cutoff is set in the population they
+# describe. Pass the same vector to ps_trim(), ps_refit(), and the weight
+# function.
+dat <- data.frame(z, x, s = runif(n, 0.5, 2))
+fit_s <- glm(z ~ x, data = dat, family = quasibinomial, weights = s)
+trimmed_s <- ps_trim(fit_s, method = "adaptive", .sampling_weights = dat$s)
+refitted_s <- ps_refit(trimmed_s, fit_s, .sampling_weights = dat$s)
+wt_ate(refitted_s, .exposure = z, .sampling_weights = dat$s)
 
 # Trim the scores a fitted model reports, reading the exposure off the model
 ps_trim(fit, method = "cr")

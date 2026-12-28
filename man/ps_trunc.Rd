@@ -39,7 +39,15 @@ than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}. Scores that \code{\link[=ps_trim]{ps_trim()}} already
 trimmed are truncated as the values they hold, and the result carries
 only the truncation record, which replaces the trim record; a record that
-the scores were calibrated is kept.}
+the scores were calibrated is kept, and so is the part of the record of
+a trim set with sampling weights that is about the sampling weights,
+which the weight functions check as they check the trim's (see
+\strong{Sampling weights} in \code{\link[=ps_trim]{ps_trim()}}).
+
+\code{ps_trunc()} takes no sampling weights: every bound it sets is fixed or
+read in the sample. Passing \code{.sampling_weights} raises an error of class
+\code{propensity_sampling_weights_unsupported_error}, which also has class
+\code{propensity_sampling_weights_error}.}
 
 \item{method}{One of \code{"ps"}, \code{"adaptive"}, \code{"pctl"}, or \code{"cr"}:
 \itemize{
@@ -97,7 +105,7 @@ probability of the named level.}
 the same consequence for \code{.propensity}, and a level the exposure never
 takes is an error. Automatically detected if not supplied.}
 
-\item{...}{Additional arguments passed to methods.}
+\item{...}{Not used; must be empty.}
 
 \item{.treated}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{.focal_level} instead.}
 
@@ -321,6 +329,9 @@ units, and \code{\link[=is_unit_truncated]{is_unit_truncated()}} refuses it. Sub
 \code{unique()}, and \code{rep()} know where the units went and re-index the record,
 and \verb{[<-} and \verb{is.na<-} move no unit and keep it, so reorder with \code{[}, or
 put the propensity scores in the order you want before truncating them.
+Selecting columns of a matrix of scores, as in \code{x[, j]} or \code{x[i, j]}, keeps
+the class and the record when every column is kept exactly once, in any
+order, and returns a plain matrix or vector otherwise.
 
 Casting a numeric vector into a \code{ps_trunc} with \code{\link[vctrs:vec_cast]{vctrs::vec_cast()}} is a type
 operation and not a truncation. The result is described by the method and

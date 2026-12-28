@@ -50,6 +50,8 @@
 #' * [psw()], [as_psw()], [is_psw()]: Create and test propensity score weights
 #' * [estimand()]: Query the causal estimand
 #' * [is_stabilized()]: Check if weights are stabilized
+#' * [is_sampling_weighted()]: Check if weights were built with sampling
+#'   weights
 #'
 #' @seealso
 #' * `vignette("propensity")` for a getting started guide

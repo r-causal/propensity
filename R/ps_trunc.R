@@ -27,7 +27,15 @@
 #'   `propensity_df_class_column_error`. Scores that [ps_trim()] already
 #'   trimmed are truncated as the values they hold, and the result carries
 #'   only the truncation record, which replaces the trim record; a record that
-#'   the scores were calibrated is kept.
+#'   the scores were calibrated is kept, and so is the part of the record of
+#'   a trim set with sampling weights that is about the sampling weights,
+#'   which the weight functions check as they check the trim's (see
+#'   **Sampling weights** in [ps_trim()]).
+#'
+#'   `ps_trunc()` takes no sampling weights: every bound it sets is fixed or
+#'   read in the sample. Passing `.sampling_weights` raises an error of class
+#'   `propensity_sampling_weights_unsupported_error`, which also has class
+#'   `propensity_sampling_weights_error`.
 #' @param .exposure An exposure vector. Required for method `"cr"` (binary
 #'   exposure vector) and for categorical exposures (factor or character vector)
 #'   with any method.
@@ -76,7 +84,7 @@
 #'   (control) group. Naming it makes the exposure's other level focal, with
 #'   the same consequence for `.propensity`, and a level the exposure never
 #'   takes is an error. Automatically detected if not supplied.
-#' @param ... Additional arguments passed to methods.
+#' @param ... Not used; must be empty.
 #' @param ps `r lifecycle::badge("deprecated")` Use `.propensity` instead. A
 #'   call that names `ps` must name the arguments after it as well, since a
 #'   positional argument binds to `.propensity`.
@@ -278,6 +286,9 @@
 #' `unique()`, and `rep()` know where the units went and re-index the record,
 #' and `[<-` and `is.na<-` move no unit and keep it, so reorder with `[`, or
 #' put the propensity scores in the order you want before truncating them.
+#' Selecting columns of a matrix of scores, as in `x[, j]` or `x[i, j]`, keeps
+#' the class and the record when every column is kept exactly once, in any
+#' order, and returns a plain matrix or vector otherwise.
 #'
 #' Casting a numeric vector into a `ps_trunc` with [vctrs::vec_cast()] is a type
 #' operation and not a truncation. The result is described by the method and
@@ -396,9 +407,9 @@ ps_trunc.default <- function(
   check_call_arg(call)
   # The dots reach every route but are read by none of them, so a misspelled
   # bound such as `lowr` would bound the scores at the default the caller
-  # believed they had replaced. The model methods forward their dots here, so
-  # the refusal covers a fit as well as a vector.
-  rlang::check_dots_empty(call = call)
+  # believed they had replaced. Every method refuses them first, so a fit is
+  # refused for them rather than for whatever else it would run into.
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_ps_method(.propensity, call = call)
 
@@ -415,7 +426,9 @@ ps_trunc.default <- function(
   #
   # A score that was already trimmed or truncated by the other function is
   # read the same way: this function truncates the scores it holds, and its own
-  # record replaces the one the class carried.
+  # record replaces the one the class carried, apart from what a trim recorded
+  # about sampling weights.
+  trim_sampling <- kept_trim_sampling_record(.propensity)
   if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
     .propensity <- as.numeric(.propensity)
   }
@@ -426,6 +439,7 @@ ps_trunc.default <- function(
   if (calibrated) {
     meta_list$calibrated <- TRUE
   }
+  meta_list <- c(meta_list, trim_sampling)
 
   # Handle deprecation
   focal_params <- handle_focal_deprecation(
@@ -558,7 +572,7 @@ ps_trunc.matrix <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
-  rlang::check_dots_empty(call = call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   # The generic offers every method, so match against that full set and then
@@ -601,6 +615,10 @@ ps_trunc.matrix <- function(
 
   # Transform to factor and validate
   .exposure <- transform_exposure_categorical(.exposure, call = call)
+
+  # Read before the scores are validated, while they still carry the trim
+  # record, if any, that the truncation replaces.
+  trim_sampling <- kept_trim_sampling_record(.propensity)
 
   # Validate matrix. Truncation exists to pull a score at an endpoint back
   # inside the interval, which is the repair a separated multinomial fit needs,
@@ -746,9 +764,61 @@ ps_trunc.matrix <- function(
   }
 
   # Scores trimmed before they were truncated are truncated as the values they
-  # hold, and the trim record describes an operation this one replaces.
+  # hold, and the trim record describes an operation this one replaces, apart
+  # from what it recorded about sampling weights.
   attr(bounded, "ps_trim_meta") <- NULL
-  new_ps_trunc(bounded, meta)
+  new_ps_trunc(bounded, c(meta, trim_sampling))
+}
+
+# Truncation and calibration replace the record of a trim they are applied to,
+# but a trim read with sampling weights set its cutoffs in the population they
+# describe, and weights built from the modified scores without them would mix
+# that population with the sample. The part of the trim's record that says so
+# is kept, for the weight functions to check as they check a trim's: the trim's
+# method, which their refusal names, the flag, and the sampling weights the
+# trim used, one per unit, which follow the units the way a truncation's own
+# positions do. A trim that read no sampling weights, or used a rule they do
+# not change, leaves nothing to keep, so its truncation or calibration reads as
+# any other does. A truncation or a calibration that kept such a record passes
+# it on in turn, so the order of the two modifications does not lose it.
+kept_trim_sampling_record <- function(x) {
+  fields <- c("trim_method", "trim_sampling_weighted", "trim_sampling_weights")
+  record <- if (inherits(x, "ps_trim")) {
+    meta <- ps_trim_meta(x)
+    if (!trim_reads_sampling_weights(meta)) {
+      return(NULL)
+    }
+    list(
+      trim_method = meta$method,
+      trim_sampling_weighted = meta$sampling_weighted,
+      trim_sampling_weights = meta$sampling_weights
+    )
+  } else if (inherits(x, "ps_trunc")) {
+    ps_trunc_meta(x)[fields]
+  } else if (inherits(x, "ps_calib")) {
+    ps_calib_meta(x)[fields]
+  }
+
+  if (!isTRUE(record$trim_sampling_weighted)) {
+    return(NULL)
+  }
+
+  record <- record[!vapply(record, is.null, logical(1))]
+  record[intersect(fields, names(record))]
+}
+
+# The trim record a truncation or a calibration kept, in the form
+# `check_trim_sampling_weights()` reads, or `NULL` for one that kept none.
+kept_trim_sampling_meta <- function(meta) {
+  if (!isTRUE(meta$trim_sampling_weighted)) {
+    return(NULL)
+  }
+
+  list(
+    method = meta$trim_method,
+    sampling_weighted = TRUE,
+    sampling_weights = meta$trim_sampling_weights
+  )
 }
 
 # The categorical matrix route reads the closed interval because bounding a
@@ -816,6 +886,7 @@ ps_trunc.data.frame <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_predicted_class_column(.propensity, call = call)
 
@@ -827,7 +898,15 @@ ps_trunc.data.frame <- function(
       call = call
     )
     if (exposure_type == "categorical") {
-      ps_matrix <- as.matrix(.propensity)
+      # A frame of trimmed or truncated score columns is the matrix it was made
+      # from, as it is to the weight functions, so its record reaches the
+      # matrix method rather than being dropped with the class.
+      modified <- frame_as_modified_score_matrix(.propensity, call = call)
+      ps_matrix <- if (is.null(modified)) {
+        as.matrix(.propensity)
+      } else {
+        modified$scores
+      }
       # The focal arguments travel on so that the matrix method refuses them.
       # Dropping them here would leave the caller believing the truncation
       # honored a coding the categorical path never reads.
@@ -893,6 +972,7 @@ ps_trunc.glm <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   ps_trunc_from_model(
@@ -934,6 +1014,7 @@ ps_trunc.lm <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   ps_trunc_from_model(
@@ -988,6 +1069,7 @@ ps_trunc.multinom <- function(
   call = rlang::current_env()
 ) {
   check_call_arg(call)
+  check_trunc_dots(..., call = call)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
   check_multinom_response(.propensity, call = call)
 
@@ -1101,6 +1183,7 @@ ps_trunc.ps_trunc <- function(
   .untreated = NULL,
   ps = lifecycle::deprecated()
 ) {
+  check_trunc_dots(...)
   .propensity <- read_method_propensity(rlang::maybe_missing(.propensity), ps)
 
   warn(
@@ -1108,6 +1191,20 @@ ps_trunc.ps_trunc <- function(
     warning_class = "propensity_already_modified_warning"
   )
   .propensity
+}
+
+# Every bound truncation sets is read in the sample, or fixed, whatever the
+# sampling weights are.
+check_trunc_dots <- function(..., call = rlang::caller_env()) {
+  check_modifier_dots(
+    ...,
+    fn = "ps_trunc",
+    found = "Truncation reads its bounds from the sample or takes them as
+             given, so sampling weights would not change them.",
+    remedy = "Truncate without them, and pass the sampling weights to the
+              weight function the truncated scores are given to.",
+    call = call
+  )
 }
 
 abort_adaptive_categorical <- function(call = rlang::caller_env()) {
@@ -1284,6 +1381,9 @@ cast_to_unbounded_ps_trunc <- function(x, call = rlang::caller_env()) {
 reindex_trunc_record <- function(meta, i) {
   meta$truncated_idx <- reindex_positions(meta$truncated_idx, i)
   meta$n_obs <- length(i)
+  if (!is.null(meta$trim_sampling_weights)) {
+    meta$trim_sampling_weights <- meta$trim_sampling_weights[i]
+  }
 
   meta
 }
@@ -1299,6 +1399,7 @@ reindex_trunc_record <- function(meta, i) {
 drop_trunc_record <- function(meta) {
   meta[["truncated_idx"]] <- NULL
   meta[["n_obs"]] <- NULL
+  meta[["trim_sampling_weights"]] <- NULL
 
   meta
 }
@@ -1370,9 +1471,14 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
 #'   * `is_matrix` -- `TRUE` for a categorical score matrix, whose single
 #'     threshold under `method = "ps"` is `lower_bound`, with `upper_bound`
 #'     `NA`
+#'   * `trim_method`, `trim_sampling_weighted`, `trim_sampling_weights` --
+#'     for scores that [ps_trim()] trimmed with `.sampling_weights` before
+#'     they were truncated, the trim's method, `TRUE`, and the sampling
+#'     weights the trim used, one value per observation
 #'
-#'   `truncated_idx` and `n_obs` are absent when an operation that changed the
-#'   number of observations dropped the record; see [ps_trunc()].
+#'   `truncated_idx`, `n_obs`, and `trim_sampling_weights` are absent when an
+#'   operation that changed the number of observations dropped the record; see
+#'   [ps_trunc()].
 #'
 #' @seealso [ps_trunc()], [is_ps_truncated()], [is_unit_truncated()]
 #'
@@ -1544,9 +1650,18 @@ as_tibble.ps_trunc_matrix <- function(x, ...) {
     return(unclass(x)[i])
   }
 
-  # Handle missing i (all rows) - bypass ps_trunc method
+  # Handle missing i (all rows) - bypass ps_trunc method. Every row with every
+  # column, each once, is still a score matrix for the same exposure, which the
+  # weights can be built from, so it keeps the class and the record, which
+  # describes the same rows. A repeated or omitted column describes no such
+  # matrix and comes back plain.
   if (missing(i)) {
-    return(unclass(x)[, j, ..., drop = drop])
+    result <- unclass(x)[, j, ..., drop = drop]
+    if (is.matrix(result) && subscript_keeps_every_column(j, x)) {
+      attr(result, "ps_trunc_meta") <- meta
+      class(result) <- class(x)
+    }
+    return(result)
   }
 
   # For single element extraction, call base method directly to avoid ps_trunc method
@@ -1566,6 +1681,13 @@ as_tibble.ps_trunc_matrix <- function(x, ...) {
   # If result is a single element, return as numeric (no metadata)
   if (length(result) == 1) {
     return(as.numeric(result))
+  }
+
+  # A row subset follows the same column rule as `x[, j]`: a repeated or
+  # omitted column leaves no score matrix for the exposure, so the rows come
+  # back plain.
+  if (!subscript_keeps_every_column(j, x)) {
+    return(result)
   }
 
   # The rows the result was built from, as positions in `x`, which is what
@@ -1737,14 +1859,19 @@ vec_arith.ps_trunc.integer <- function(op, x, y, ...) {
 # How a truncation is described, as opposed to which units it pinned: the
 # method, the bounds it applied, and the percentiles those bounds came from. A
 # bound is read off the scores for every method but `"ps"`, so two objects that
-# agree on the method can still have been bounded at different places.
+# agree on the method can still have been bounded at different places. A
+# truncation of a trim read with sampling weights also describes the population
+# the trim's cutoffs were set in, so the record it kept of that trim is part of
+# the description; the trim's sampling weights are one per unit and are not.
 trunc_parameters <- function(meta) {
   fields <- c(
     "method",
     "lower_bound",
     "upper_bound",
     "lower_pctl",
-    "upper_pctl"
+    "upper_pctl",
+    "trim_method",
+    "trim_sampling_weighted"
   )
 
   rlang::set_names(lapply(fields, function(field) meta[[field]]), fields)

@@ -14,7 +14,11 @@
 #'   propensity scores from one of weights, so make sure it holds weights. The
 #'   modified scores returned by [ps_trim()], [ps_trunc()], and [ps_calibrate()]
 #'   are propensity scores and are refused with an error of class
-#'   `propensity_type_error`: build weights from them first.
+#'   `propensity_type_error`: build weights from them first. Weights built with
+#'   `.sampling_weights` are the balancing weights times the sampling weights,
+#'   and bounding that product differs from bounding the balancing weights, so
+#'   they are refused with an error of class
+#'   `propensity_sampling_weights_unsupported_error`.
 #' @param method The rule that sets the bound:
 #'   * `"adaptive"` (default): an upper bound of \eqn{\sqrt{n} \log(n) / 5}
 #'     (Gruber et al., 2022), where \eqn{n} is the number of weights present.
@@ -308,6 +312,7 @@ wt_trunc.psw <- function(
   call <- rlang::current_env()
   rlang::check_dots_empty(call = call)
   method <- rlang::arg_match(method, error_call = call)
+  check_wt_trunc_sampling_weights(.weights, call = call)
 
   if (is_wt_truncated(.weights)) {
     warn(
@@ -338,6 +343,34 @@ wt_trunc.ps_trunc <- function(.weights, ...) {
 #' @export
 wt_trunc.ps_calib <- function(.weights, ...) {
   abort_wt_trunc_scores(.weights, call = rlang::current_env())
+}
+
+# Weights that carry sampling weights are the balancing weights times the
+# sampling weights, and bounding that product is not the same as bounding the
+# balancing weights and multiplying by the sampling weights afterwards: a unit
+# can reach the bound for its sampling weight alone. Which of the two a
+# truncation should mean is not settled, so neither is done.
+check_wt_trunc_sampling_weights <- function(.weights, call) {
+  if (!is_sampling_weighted(.weights)) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.arg .weights} must not carry sampling weights.",
+      x = "The weights are the balancing weights times the sampling weights,
+           and bounding that product differs from bounding the balancing
+           weights alone.",
+      i = "Truncate weights built without {.arg .sampling_weights}, and
+           multiply the result by the sampling weights yourself if that is the
+           truncation you want."
+    ),
+    error_class = c(
+      "propensity_sampling_weights_unsupported_error",
+      "propensity_sampling_weights_error"
+    ),
+    call = call
+  )
 }
 
 # A modified propensity score is a vector of numbers between 0 and 1, and
