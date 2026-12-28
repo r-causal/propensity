@@ -157,6 +157,16 @@
       x For the censoring model for interval "2", 248 of 249 units at risk in `.data` do not match the rows the model was fit to.
       i The model was fit to other units, or to the same units in another order. Fit it to the rows of `.data` at risk in the interval.
 
+# a censoring model that reads a covariate outside .data is refused by name
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! Every model in `wt_models()` must read its covariates from `.data`.
+      x The censoring model for interval "2" reads `xe`, which is not a column of `.data`.
+      i Add it to `.data`, and fit the model to `.data`.
+
 # wt_models() refuses indicators that are not monotone
 
     Code

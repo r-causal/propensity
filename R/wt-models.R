@@ -1069,6 +1069,11 @@ check_wt_models_treatment_fit <- function(
     return(invisible(TRUE))
   }
 
+  outside <- wt_models_outside_columns(treatment, data)
+  if (length(outside) > 0) {
+    abort_wt_models_outside_columns("{.arg treatment}", outside, call = call)
+  }
+
   n_differ <- sum(differs)
   n_rows <- length(differs)
   abort(
@@ -1129,22 +1134,69 @@ wt_models_rows_differ <- function(model, row_data, observed, fitted) {
 # `wt_models_fitted_values()` reports, or `NULL` when they cannot be computed
 # from it, which the callers read as rows that do not match. A fit with an
 # aliased coefficient predicts without that coefficient, which is how its fitted
-# values were computed. It warns when a row of `newdata` is outside the space
-# its design spans, as when the aliased column has changed since the fit, so
-# for such a fit the warning is read as rows that do not match as well. A mixed
-# model keeps no contrasts in a list element, and rebuilds its design, random
-# effects included, by its own method.
+# values were computed. A mixed model keeps no contrasts in a list element, and
+# rebuilds its design, random effects included, by its own method.
+#
+# A warning from the prediction is read as rows that do not match as well. An
+# aliased fit warns when a row of `newdata` is outside the space its design
+# spans, as when the aliased column has changed since the fit. A fit that read
+# a covariate from outside `newdata` predicts from that covariate, at whatever
+# length it has, and base R warns when that length is not the number of rows of
+# `newdata`; the refusal then names the covariate (see
+# `wt_models_outside_columns()`).
 wt_models_rebuilt <- function(model, newdata) {
   contrasts <- if (!isS4(model)) names(model$contrasts)
   newdata <- drop_contrasts_attrs(newdata, contrasts)
-  if (!isS4(model) && anyNA(stats::coef(model))) {
-    return(tryCatch(
-      wt_models_predict(model, newdata),
-      error = function(e) NULL,
-      warning = function(w) NULL
-    ))
+  tryCatch(
+    wt_models_predict(model, newdata),
+    error = function(e) NULL,
+    warning = function(w) NULL
+  )
+}
+
+# The variables a model's formula reads that are not columns of `.data` but
+# hold several values where the formula finds them: covariates the fit read
+# from outside `.data`, which its rows cannot be rebuilt from. A single value,
+# such as the degree passed to `poly()`, is a constant rather than a covariate.
+wt_models_outside_columns <- function(model, data) {
+  formula <- wt_models_formula(model)
+  env <- environment(formula)
+  if (is.null(env)) {
+    env <- globalenv()
   }
-  tryCatch(wt_models_predict(model, newdata), error = function(e) NULL)
+  candidates <- setdiff(all.vars(formula), names(data))
+  holds_values <- vapply(
+    candidates,
+    function(name) {
+      value <- tryCatch(get(name, envir = env), error = function(e) NULL)
+      is.atomic(value) && length(value) > 1
+    },
+    logical(1)
+  )
+  candidates[holds_values]
+}
+
+# The refusal of a model that read covariates from outside `.data`, which is
+# what a rows check that failed for such a model reports.
+abort_wt_models_outside_columns <- function(what, outside, call) {
+  abort(
+    c(
+      "Every model in {.fun wt_models} must read its covariates from \\
+      {.arg .data}.",
+      x = paste0(
+        what,
+        " reads {.var {outside}}, which {?is/are} not {?a column/columns} of ",
+        "{.arg .data}."
+      ),
+      i = "Add {cli::qty(outside)}{?it/them} to {.arg .data}, and fit the \\
+      model to {.arg .data}."
+    ),
+    error_class = c(
+      "propensity_wt_models_rows_error",
+      "propensity_wt_models_error"
+    ),
+    call = call
+  )
 }
 
 wt_models_predict <- function(model, newdata) {
@@ -1503,6 +1555,15 @@ check_wt_models_censoring_rows <- function(
   )
   if (!any(differs)) {
     return(invisible(TRUE))
+  }
+
+  outside <- wt_models_outside_columns(model, data)
+  if (length(outside) > 0) {
+    abort_wt_models_outside_columns(
+      paste0("The censoring model for interval {.val ", label, "}"),
+      outside,
+      call = call
+    )
   }
 
   n_differ <- sum(differs)
