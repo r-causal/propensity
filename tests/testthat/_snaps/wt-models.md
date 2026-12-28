@@ -117,6 +117,16 @@
       i A covariate it reads is missing for 2 units at risk, so the fit dropped them.
       i Fit every model to the units that are complete over the columns all of the models read.
 
+---
+
+    Code
+      expr
+    Condition <propensity_wt_models_rows_error>
+      Error in `wt_models()`:
+      ! Each censoring model must be fit to the units at risk in its interval.
+      x The censoring model for interval "1" was fit to 200 rows, and 300 units are at risk at its start.
+      i The units at risk in an interval are the units the treatment model was fit to that were not censored in an earlier interval.
+
 # wt_models() refuses a treatment model fit to its rows in another order
 
     Code
@@ -288,6 +298,15 @@
       Error in `wt_models()`:
       ! `.sampling_weights` must be a column of `.data` or a numeric vector.
       x `nope` is not a column of `.data`, and no object of that name was found.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sampling_weights_error>
+      Error in `wt_models()`:
+      ! `.sampling_weights` must be a column of `.data` or a numeric vector.
+      x `d$typo` is `NULL`. Leave `.sampling_weights` out, or set it to `NULL`, for no sampling weights.
 
 ---
 

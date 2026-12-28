@@ -439,8 +439,8 @@ format_psw_censoring_line <- function(x) {
 #' two-level factor, as in [wt_cens()]) for a unit censored in interval k and 0
 #' for a unit that remained uncensored through it. A unit censored in an
 #' earlier interval is not at risk in interval k, and its indicator for
-#' interval k is not read: it can be `NA`, or 1 when the indicators carry the
-#' censoring forward, but not 0. Covariates that change over time are stored as
+#' interval k does not change the risk sets: it can be `NA`, or 1 when the
+#' indicators carry the censoring forward, and a 0 is refused. Covariates that change over time are stored as
 #' one column per interval, such as `l1`, `l2`, and `l3`.
 #'
 #' # Risk sets
@@ -470,8 +470,8 @@ format_psw_censoring_line <- function(x) {
 #'   rather than modeling a binary treatment.
 #' * Each censoring model's response is an indicator column of `.data`, coded
 #'   as described above, with a value for every unit at risk. A 0 for a unit
-#'   censored in an earlier interval is refused, since the risk sets assume
-#'   that a censored unit stays censored.
+#'   censored in an earlier interval is refused, since a censored unit is taken
+#'   to remain censored.
 #' * Each censoring model was fit to its risk set. The number of rows in its
 #'   model frame must equal the number of units at risk, and its predictions
 #'   rebuilt from those rows of `.data` must reproduce its fitted values, so
@@ -528,7 +528,7 @@ format_psw_censoring_line <- function(x) {
 #' `propensity_wt_models_estimand_error`. The treatment and the sampling
 #' weights are read from the record, so supplying `.exposure` or
 #' `.sampling_weights` to a weight function is refused with an error of class
-#' `propensity_wt_models_args_error`. Both classes also carry
+#' `propensity_wt_models_args_error`. Errors of both classes also have class
 #' `propensity_wt_models_error`.
 #'
 #' # Random-effects models
@@ -1123,8 +1123,9 @@ wt_models_rows_differ <- function(model, row_data, observed, fitted) {
 
 # The predictions a model's coefficients give for `newdata`, on the scale
 # `wt_models_fitted_values()` reports, or `NULL` when they cannot be computed
-# from it. A fit with an aliased coefficient predicts as if that coefficient
-# were 0, which is what its fitted values are. A mixed model keeps no contrasts
+# from it. A fit with an aliased coefficient predicts without that coefficient,
+# which is how its fitted values were computed, and warns only for rows its
+# fit did not cover, which are refused here anyway. A mixed model keeps no contrasts
 # in a list element, and rebuilds its design, random effects included, by its
 # own method.
 wt_models_rebuilt <- function(model, newdata) {
@@ -1136,18 +1137,9 @@ wt_models_rebuilt <- function(model, newdata) {
     } else if (inherits(model, c("merMod", "gam"))) {
       as.vector(stats::predict(model, newdata = newdata, type = "link"))
     } else if (inherits(model, "glm")) {
-      as.vector(stats::predict(
-        model,
-        newdata = newdata,
-        type = "link",
-        rankdeficient = "simple"
-      ))
+      as.vector(stats::predict(model, newdata = newdata, type = "link"))
     } else {
-      as.vector(stats::predict(
-        model,
-        newdata = newdata,
-        rankdeficient = "simple"
-      ))
+      as.vector(stats::predict(model, newdata = newdata))
     },
     error = function(e) NULL
   )
@@ -1213,8 +1205,17 @@ wt_models_sampling_weights <- function(
       abort_weights(problem, "{.code {expr}} could not be evaluated.", e)
     }
   )
+  # An expression that evaluates to `NULL`, such as a misspelled column read
+  # with `$`, is a mistake rather than a request for no sampling weights, which
+  # is written as `NULL` itself.
   if (is.null(s)) {
-    return(NULL)
+    expr <- rlang::as_label(quo)
+    abort_weights(
+      "{.arg .sampling_weights} must be a column of {.arg .data} or a numeric \\
+      vector.",
+      "{.code {expr}} is {.code NULL}. Leave {.arg .sampling_weights} out, or \\
+      set it to {.code NULL}, for no sampling weights."
+    )
   }
 
   if (!is.numeric(s) || !is.null(dim(s))) {
@@ -1234,7 +1235,7 @@ wt_models_sampling_weights <- function(
   }
 
   # Only the rows the treatment model was fit to are weighted, so a value
-  # elsewhere is never read.
+  # elsewhere is not read.
   s <- as.double(s)
   bad_values <- list(
     list(rows & is.na(s), "must not be missing", "missing"),
@@ -1347,9 +1348,10 @@ wt_models_indicator <- function(model, label, data, call) {
 # The risk sets the indicators describe. Interval 1's is every row the
 # treatment model was fit to, and interval k's is the units of interval k - 1's
 # that were not censored in it. An indicator must be known for every unit at
-# risk. For a unit censored earlier it is not read, and may be missing or carry
-# the censoring forward as 1, but a 0 there says a censored unit came back,
-# which the risk sets cannot describe.
+# risk. For a unit censored earlier it does not change the risk sets: it can be
+# missing, or 1 when the indicators carry the censoring forward, and a 0 is
+# refused, since it says a censored unit came back, which the risk sets cannot
+# describe.
 wt_models_risk_sets <- function(
   censoring,
   labels,

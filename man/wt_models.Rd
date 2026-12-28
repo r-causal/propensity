@@ -73,8 +73,8 @@ indicator for interval k is coded 1 (or \code{TRUE}, or the second level of a
 two-level factor, as in \code{\link[=wt_cens]{wt_cens()}}) for a unit censored in interval k and 0
 for a unit that remained uncensored through it. A unit censored in an
 earlier interval is not at risk in interval k, and its indicator for
-interval k is not read: it can be \code{NA}, or 1 when the indicators carry the
-censoring forward, but not 0. Covariates that change over time are stored as
+interval k does not change the risk sets: it can be \code{NA}, or 1 when the
+indicators carry the censoring forward, and a 0 is refused. Covariates that change over time are stored as
 one column per interval, such as \code{l1}, \code{l2}, and \code{l3}.
 }
 
@@ -105,8 +105,8 @@ two-column response is refused, since it counts successes and failures
 rather than modeling a binary treatment.
 \item Each censoring model's response is an indicator column of \code{.data}, coded
 as described above, with a value for every unit at risk. A 0 for a unit
-censored in an earlier interval is refused, since the risk sets assume
-that a censored unit stays censored.
+censored in an earlier interval is refused, since a censored unit is taken
+to remain censored.
 \item Each censoring model was fit to its risk set. The number of rows in its
 model frame must equal the number of units at risk, and its predictions
 rebuilt from those rows of \code{.data} must reproduce its fitted values, so
@@ -164,7 +164,7 @@ treatments, and refuse a continuous one with an error of class
 \code{propensity_wt_models_estimand_error}. The treatment and the sampling
 weights are read from the record, so supplying \code{.exposure} or
 \code{.sampling_weights} to a weight function is refused with an error of class
-\code{propensity_wt_models_args_error}. Both classes also carry
+\code{propensity_wt_models_args_error}. Errors of both classes also have class
 \code{propensity_wt_models_error}.
 }
 
