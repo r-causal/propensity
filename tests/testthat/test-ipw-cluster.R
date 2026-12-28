@@ -1963,6 +1963,106 @@ test_that("a zero clustered variance is stored as zero on the continuous route",
   expect_settled_ps_vcov(result)
 })
 
+# A covariate with a small spread far from zero, beside its cluster mean, under
+# a cluster-level treatment. The rounding left in the zero variance of its
+# coefficient is then large beside the other variances of the stack, though not
+# beside the terms that variance is read from.
+sim_cluster_narrow <- function(seed, center, spread) {
+  withr::local_seed(seed)
+  cl <- rep(1:30, each = 20)
+  u <- rnorm(30)[cl]
+  age <- center + spread * (0.5 * u + rnorm(600))
+  age_bar <- stats::ave(age, cl)
+  first <- !duplicated(cl)
+  z <- rbinom(30, 1, plogis((age_bar[first] - center) / (spread / 2)))[cl]
+  y <- 1 + 0.6 * z + 0.5 * (age - center) / spread + u + rnorm(600)
+  data.frame(cl, age, age_bar, z, y)
+}
+
+test_that("a zero clustered variance is settled whatever the covariate's units", {
+  designs <- list(
+    list(center = 1.02, spread = 0.005, seeds = c(4, 7)),
+    list(center = 0.97, spread = 0.01, seeds = c(1, 2))
+  )
+  for (design in designs) {
+    for (seed in design$seeds) {
+      dat <- sim_cluster_narrow(seed, design$center, design$spread)
+      ps_mod <- glm(
+        z ~ age + age_bar,
+        data = dat,
+        family = binomial(),
+        control = glm.control(epsilon = 1e-13, maxit = 200)
+      )
+      outcome_mod <- lm(y ~ z, data = dat, weights = wt_ate(ps_mod))
+
+      result <- expect_no_warning(
+        ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+      )
+      expect_settled_ps_vcov(
+        result,
+        label = paste("center", design$center, "seed", seed)
+      )
+    }
+  }
+})
+
+test_that("settling reads rounding against each coordinate's own scale", {
+  v <- matrix(
+    c(
+      4,
+      0.5,
+      1e-9,
+      0.5,
+      2,
+      2e-9,
+      1e-9,
+      2e-9,
+      -2e-14
+    ),
+    nrow = 3
+  )
+  scale <- c(4, 2, 1)
+
+  settled <- ipw_settle_unresolved(v, others = c(1L, 3L), scale = scale)
+  expect_identical(settled$unsettled, integer())
+  expect_identical(settled$variance[3, ], c(0, 0, 0))
+  expect_identical(settled$variance[, 3], c(0, 0, 0))
+  expect_identical(settled$variance[1:2, 1:2], v[1:2, 1:2])
+
+  # The same covariance in other units: the third parameter measured in units
+  # a thousand times smaller, and the first a thousand times larger. Its
+  # rounding moves with its scale, and so the classification is the same.
+  d <- c(1e-3, 1, 1e3)
+  v_units <- v * outer(d, d)
+  settled_units <- ipw_settle_unresolved(
+    v_units,
+    others = c(1L, 3L),
+    scale = scale * d^2
+  )
+  expect_identical(settled_units$unsettled, integer())
+  expect_identical(settled_units$variance[3, ], c(0, 0, 0))
+  expect_equal(settled_units$variance[1:2, 1:2], v_units[1:2, 1:2])
+})
+
+test_that("a variance negative beyond rounding is stored as missing", {
+  v <- diag(c(4, 2, -1e-3))
+  v[1, 3] <- v[3, 1] <- 1e-4
+
+  settled <- ipw_settle_unresolved(v, others = 3L, scale = c(4, 2, 1))
+  expect_identical(settled$unsettled, 3L)
+  expect_true(all(is.na(settled$variance[3, ])))
+  expect_true(all(is.na(settled$variance[, 3])))
+  expect_identical(settled$variance[1:2, 1:2], v[1:2, 1:2])
+
+  # A coordinate that is not finite is not settled either, and a compared one
+  # is left as it is.
+  v[2, 2] <- NaN
+  settled <- ipw_settle_unresolved(v, others = 2:3, scale = c(4, 2, 1))
+  expect_identical(settled$unsettled, 2:3)
+  untouched <- ipw_settle_unresolved(v, others = integer(), scale = c(4, 2, 1))
+  expect_identical(untouched$variance, v)
+})
+
 test_that("a refusal that points to a bootstrap says to resample whole clusters", {
   skip_if_not_installed("mgcv")
   dat <- sim_cluster()
