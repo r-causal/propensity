@@ -673,3 +673,74 @@ test_that("the clustered linearization route aligns to the rows the models kept"
     )
   }
 })
+
+test_that("the clustered linearization covers the rows only the propensity model read", {
+  dat <- sim_cluster()
+  missing <- c(5L, 21L, 60L, 61L, 133L, 200L, 245L, 310L)
+  dat$yc[missing] <- NA
+  ps_mod <- glm(
+    z ~ x1,
+    data = dat,
+    family = binomial(),
+    control = glm.control(epsilon = 1e-12, maxit = 100)
+  )
+  dat$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(yc ~ z, data = dat, weights = w)
+
+  linearization <- function(...) {
+    ipw(
+      ps_mod,
+      outcome_mod,
+      .data = dat,
+      se_method = "linearization",
+      ...
+    )
+  }
+  plain <- linearization()
+
+  # The propensity score equations are read over every row that model was fit
+  # to, the rows with no outcome among them, so the clusters are read over
+  # those rows too, and a cluster of one row each reproduces the unclustered
+  # fit.
+  expect_equal(
+    linearization(.cluster = id)$estimates,
+    plain$estimates,
+    tolerance = 1e-10
+  )
+
+  # The stacked system over the same rows, written by hand and summed within
+  # clusters. A unit with no outcome enters the propensity score equations and
+  # nothing else. The linearization divides its meat by n - 1 rather than n.
+  observed <- !is.na(dat$yc)
+  y <- ifelse(observed, dat$yc, 0)
+  X <- cbind(1, dat$x1)
+  psi_unit <- function(theta) {
+    e <- plogis(drop(X %*% theta[1:2]))
+    rbind(
+      t((dat$z - e) * X),
+      observed * (1 - dat$z) / (1 - e) * (y - theta[[3]]),
+      observed * dat$z / e * (y - theta[[4]])
+    )
+  }
+  psi <- function(theta) deli::aggregate_efuncs(psi_unit(theta), dat$cl)
+  hand <- deli::estimate(deli::MEstimator(
+    stacked_equations = psi,
+    init = c(unname(stats::coef(ps_mod)), 1, 1)
+  ))
+  n <- nrow(dat)
+  V <- hand@variance
+  reference <- sqrt(n / (n - 1)) *
+    sqrt(c(V[3, 3], V[4, 4], V[3, 3] + V[4, 4] - 2 * V[3, 4]))
+
+  clustered <- linearization(.cluster = cl)
+  expect_equal(clustered$estimates$estimate, plain$estimates$estimate)
+  expect_equal(clustered$estimates$std.err, reference, tolerance = 1e-6)
+  expect_identical(clustered$n_clusters, 40L)
+
+  # A vector as long as `.data` names the same clusters as the column.
+  expect_equal(
+    linearization(.cluster = dat$cl)$estimates,
+    clustered$estimates,
+    tolerance = 1e-12
+  )
+})
