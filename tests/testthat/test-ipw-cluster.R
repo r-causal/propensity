@@ -934,6 +934,76 @@ test_that("a vector as long as .data is aligned to the propensity model's rows",
   expect_equal(full_vector$estimates, oracle$estimates, tolerance = 1e-10)
 })
 
+# The rows the routes below are fit to: the complete cases of the simulated
+# frame, which keeps the incomplete rows as `.data` would.
+cluster_complete_cases <- function() {
+  dat <- sim_cluster()
+  dat$x1[c(3L, 17L, 40L, 88L, 150L)] <- NA
+  list(dat = dat, complete = dat[stats::complete.cases(dat), ])
+}
+
+test_that("a vector as long as .data is aligned on the categorical route", {
+  skip_if_not_installed("nnet")
+  frames <- cluster_complete_cases()
+  dat <- frames$dat
+  complete <- frames$complete
+
+  ps_mod <- nnet::multinom(a_cat ~ x1, data = complete, trace = FALSE)
+  outcome_mod <- glm(
+    y_cat ~ a_cat,
+    data = complete,
+    family = quasibinomial(),
+    weights = wt_ate(
+      predict(ps_mod, type = "probs"),
+      complete$a_cat,
+      exposure_type = "categorical"
+    )
+  )
+
+  from_column <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+  from_vector <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = dat$cl)
+
+  expect_equal(from_vector$estimates, from_column$estimates, tolerance = 1e-12)
+})
+
+test_that("a vector as long as .data is aligned on the continuous route", {
+  frames <- cluster_complete_cases()
+  dat <- frames$dat
+  complete <- frames$complete
+
+  ps_mod <- lm(dose ~ x1, data = complete)
+  outcome_mod <- lm(y_dose ~ dose, data = complete, weights = wt_ate(ps_mod))
+
+  from_column <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+  from_vector <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = dat$cl)
+
+  expect_equal(from_vector$estimates, from_column$estimates, tolerance = 1e-12)
+})
+
+test_that("a vector as long as .data is aligned on the joint route", {
+  frames <- cluster_complete_cases()
+  dat <- frames$dat
+  complete <- frames$complete
+
+  ps_a <- glm(z ~ x1, data = complete, family = binomial())
+  ps_e <- glm(e ~ x1 * z, data = complete, family = binomial())
+  outcome_mod <- lm(
+    y_joint ~ z * e,
+    data = complete,
+    weights = wt_joint(
+      wt_ate(ps_a),
+      wt_ate(ps_e),
+      exposure_type = c("binary", "binary")
+    )
+  )
+  models <- joint_wt_models(z = ps_a, e = ps_e)
+
+  from_column <- ipw(models, outcome_mod, .data = dat, .cluster = cl)
+  from_vector <- ipw(models, outcome_mod, .data = dat, .cluster = dat$cl)
+
+  expect_equal(from_vector$estimates, from_column$estimates, tolerance = 1e-12)
+})
+
 test_that("a wrong-length vector is told a vector as long as .data is accepted", {
   dat <- sim_cluster()
   dropped <- c(3L, 17L, 40L, 88L, 150L)
@@ -960,12 +1030,14 @@ test_that("a wrong-length vector is told a vector as long as .data is accepted",
 test_that("a vector both readings take but align differently is refused", {
   dat <- sim_cluster()
   given <- dat[1:318, ]
-  given$x1[c(3L, 17L)] <- NA
+  incomplete <- c(3L, 17L)
+  given$x1[incomplete] <- NA
 
   # The models are given 318 rows and drop two of them. `.data` holds the same
-  # 318 rows in reverse order, so it is restricted to the same units, but a
-  # vector as long as either frame keeps different positions of it under the
-  # two readings, and there is no saying which order the values are in.
+  # 318 rows with the two incomplete ones moved to the end, so it is restricted
+  # to the same units in the same order and `ipw()` takes it with a column. A
+  # vector as long as either frame, though, keeps different positions under
+  # the two readings, and there is no saying which order its values are in.
   ps_mod <- glm(
     z ~ x1,
     data = given,
@@ -974,27 +1046,30 @@ test_that("a vector both readings take but align differently is refused", {
   )
   given$w <- wt_ate(ps_mod)
   outcome_mod <- glm(y ~ z, data = given, family = quasibinomial(), weights = w)
-  reversed <- given[rev(seq_len(nrow(given))), ]
-  ambiguous <- given$cl
+  moved <- given[c(setdiff(seq_len(nrow(given)), incomplete), incomplete), ]
 
+  from_column <- ipw(ps_mod, outcome_mod, .data = moved, .cluster = cl)
+  expect_identical(from_column$n_clusters, 40L)
+
+  ambiguous <- given$cl
   expect_error(
-    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = ambiguous),
+    ipw(ps_mod, outcome_mod, .data = moved, .cluster = ambiguous),
     class = "propensity_ipw_cluster_length_error"
   )
   expect_propensity_error(
-    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = ambiguous)
+    ipw(ps_mod, outcome_mod, .data = moved, .cluster = ambiguous)
   )
 
   # A vector of another length is not told that the ambiguous length is
   # accepted.
   short <- given$cl[-1]
   err <- expect_error(
-    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = short),
+    ipw(ps_mod, outcome_mod, .data = moved, .cluster = short),
     class = "propensity_ipw_cluster_length_error"
   )
   expect_no_match(conditionMessage(err), "also accepted")
   expect_propensity_error(
-    ipw(ps_mod, outcome_mod, .data = reversed, .cluster = short)
+    ipw(ps_mod, outcome_mod, .data = moved, .cluster = short)
   )
 })
 
