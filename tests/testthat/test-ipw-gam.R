@@ -2278,6 +2278,44 @@ test_that("a default logit bam with a single unexposed unit in a level is refuse
   expect_equal(res$estimates$estimate, lin$estimates$estimate, tolerance = 1e-6)
 })
 
+test_that("linearization reads a quasi-separated bam stopped near 2e-8 as separated", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+
+  # The same level held by one unexposed unit, refit with an `epsilon` of
+  # `1e-10`. The iterations run that unit's probability down to about `2e-8`,
+  # where it carries next to nothing of the information. The smooths' columns
+  # leave the information of this fit far less well conditioned than a glm's,
+  # so that is enough to make it singular in double precision, although the
+  # probability is still above the square root of the machine epsilon. The
+  # singularity is the separation, and the remedy for it is not the centering
+  # or rescaling a badly scaled column would need.
+  n <- 1000
+  dat <- sim_gam_binary(n = n)
+  cell <- which(dat$z == 0)[1]
+  dat$site <- factor(
+    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
+    levels = c("a", "b", "rare")
+  )
+  ps_mod <- mgcv::bam(
+    z ~ s(x1) + s(x2) + x3 + site,
+    data = dat,
+    family = binomial(),
+    control = mgcv::gam.control(epsilon = 1e-10)
+  )
+  expect_gt(min(fitted(ps_mod)), sqrt(.Machine$double.eps))
+  expect_lt(min(fitted(ps_mod)), 1e-7)
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod, outcome = "yc")
+
+  err <- expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_separation_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_precision_error"))
+  msg <- gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err)))
+  expect_match(msg, "singular", fixed = TRUE)
+})
+
 test_that("the score check refuses a smoothing floor at any case weight scale", {
   skip_if_not_installed("mgcv")
   skip_on_cran()
