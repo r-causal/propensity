@@ -2329,11 +2329,12 @@ test_that("linearization reads a quasi-separated gam beside a calendar year as s
   # a few units, so the information of the same model without the site is
   # invertible but poorly conditioned, and that model reads as any other. With
   # the site, the iterations run that unit's probability down near the machine
-  # epsilon, and the information is singular. Giving that unit the largest
-  # share lifts its reciprocal condition number by about twelve orders of
-  # magnitude, to about 6e-13, still far below where a well scaled fit's would
-  # sit. However poorly the rest of the information is conditioned, it is that
-  # one unit that makes it singular, so the fit is separated.
+  # epsilon, and the information is singular. With every column centered and
+  # scaled to unit size it is still singular, its reciprocal condition number
+  # about 2e-21, so rescaling the year would not resolve it. Giving that unit
+  # the largest share lifts that by about twelve orders of magnitude, to about
+  # 2e-8. It is that one unit that makes the information singular, so the fit
+  # is separated.
   withr::local_seed(12)
   n <- 500
   x1 <- runif(n, -2, 2)
