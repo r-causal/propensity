@@ -100,29 +100,30 @@
 #' names stands for the result; the result is stabilized only when both operands
 #' are, and sampling-weighted only when both operands are, and it is marked as
 #' trimmed, truncated, calibrated, or weight-truncated when either operand is.
-#' Censoring is the exception to the first three rules. A label naming
-#' `"uncensored"` is written with the treatment estimands first and
-#' `"uncensored"` once, whatever the order of the operands, so
-#' `wt_cens(cm) * wt_ate(ps)` is `"ate, uncensored"`. A product with censoring
-#' weights that record their censoring takes its stabilization, its
-#' `stabilization_score`, and its numerator model from the treatment weights,
-#' and is sampling-weighted when exactly one operand is. It also takes the
-#' exposure records from the treatment weights, the exposure type, the density
-#' record, the attributes describing a categorical exposure, and the joint
-#' record, without a warning, since the censoring weights' own exposure type
-#' describes the censoring indicator rather than the treatment. See
-#' [censoring_meta()] for these rules and for the censoring record itself.
-#' Outside such a product, the remaining attributes, the
-#' `stabilization_score`, the records left by a
-#' modified propensity score, the attributes describing a categorical exposure,
-#' and the exposure records, are carried by agreement: one only a single
-#' operand records carries, and one both record with the same value carries. One
-#' they record differently is dropped, since neither value describes the
-#' result, and a warning of class `propensity_metadata_conflict_warning` names
-#' it, once for each attribute dropped that way and whatever order the inputs
-#' were given in. The rule is applied per operation, so an attribute one
-#' operation drops for a disagreement can be carried again by a later operation
-#' whose operands agree.
+#' Censoring weights are the exception to the first three rules. When a label
+#' names `"uncensored"`, the treatment estimands are written first and
+#' `"uncensored"` once, in either order of the operands, so
+#' `wt_cens(cm) * wt_ate(ps)` is labeled `"ate, uncensored"`. When treatment
+#' weights are multiplied by censoring weights that have a record, the result
+#' has the stabilization, the `stabilization_score`, and the numerator model of
+#' the treatment weights, and it is marked as sampling-weighted when exactly one
+#' of the two is. Its exposure records are also those of the treatment weights:
+#' the exposure type, the density record, the attributes describing a
+#' categorical exposure, and the joint record. No warning is raised, because the
+#' exposure type the censoring weights record is that of the censoring
+#' indicator, not of the treatment. See [censoring_meta()] for these rules and
+#' for the censoring record itself. In that product, the records left by a
+#' modified propensity score are still kept by agreement. In every other result,
+#' such as the product of two sets of censoring weights, the
+#' `stabilization_score` and the exposure records are kept by agreement as well.
+#' Keeping an attribute by agreement means that an attribute only one operand
+#' records is kept, and so is one that both record with the same value. An
+#' attribute the two record differently is dropped, since neither value
+#' describes the result, with a warning of class
+#' `propensity_metadata_conflict_warning` that names it, once for each attribute
+#' dropped that way and whatever order the inputs were given in. The rule is
+#' applied per operation, so an attribute one operation drops for a disagreement
+#' can be carried again by a later operation whose operands agree.
 #' Two density records agree when they name the same family with the same
 #' parameters and the same numerator and residual scale, so weights built the
 #' same way in two calls agree even though each call builds its own copy of the

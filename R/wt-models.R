@@ -37,47 +37,48 @@
 #' prototype keeps every positional record, but holds no units, so neither the
 #' printed footer nor [wt_trunc()] reads the record there.
 #'
-#' A product of a censoring weight with treatment weights carries the record
-#' unchanged. The product is the treatment weights times a censoring factor,
-#' so its stabilization, its stabilization score, and its numerator model are
-#' those of the treatment weights, while the record keeps the censoring
-#' factor's own stabilization. What the treatment weights record about their
-#' exposure, its type ([exposure_type()]), the density record of a continuous
-#' exposure ([density_meta()]), and the attributes of a categorical exposure,
-#' is kept as well, without the warning a disagreement with the censoring
-#' indicator's own exposure type would otherwise raise. Its label names the
-#' treatment part first and `"uncensored"` once, whatever the order of the
-#' operands: both
+#' When treatment weights are multiplied by censoring weights that have a
+#' record, the result has the same record. The result is the treatment
+#' weights times a censoring factor, so its stabilization, stabilization score,
+#' and numerator model are those of the treatment weights. The `stabilized`
+#' field of the record still describes the censoring factor. The result also
+#' has the exposure type ([exposure_type()]), the density record
+#' ([density_meta()]), the categorical attributes, and the joint record of the
+#' treatment weights, and no warning is given about the exposure type of the
+#' censoring weights. The label lists the treatment estimand first and
+#' `"uncensored"` once, in either order of multiplication: both
 #' `wt_ate(ps) * wt_cens(cm)` and `wt_cens(cm) * wt_ate(ps)` are labeled
-#' `"ate, uncensored"`. A modifier stays with the single `"uncensored"`, so
-#' censoring weights from a trimmed score times other censoring weights are
-#' labeled `"uncensored; trimmed"`. Such a product is marked as
-#' sampling-weighted when exactly one operand is, since the sampling weights
-#' are then carried once.
+#' `"ate, uncensored"`. Modifiers on a censoring label are kept after the single
+#' `"uncensored"`, so censoring weights from a trimmed score times other
+#' censoring weights are labeled `"uncensored; trimmed"`. The result is marked
+#' as sampling-weighted when exactly one of the two sets of weights is, since
+#' the sampling weights then appear in the product once.
 #'
-#' A product of two censoring weights, such as those of two follow-up
-#' intervals, records a unit as censored when either factor does, multiplies
-#' the factors with 0 wherever either records the unit censored, and adds the
-#' numbers of intervals. A missing factor for a unit censored in another
-#' interval therefore leaves the record's factor 0, although the weight itself
-#' is missing there. The product is stabilized when both factors are, unless
-#' exactly one operand also names a treatment estimand, whose stabilization
-#' then stands for the product.
+#' When two sets of censoring weights are multiplied, such as those of two
+#' follow-up intervals, the record of the result lists a unit as censored when
+#' either record does. Its factor is the product of the two factors, set to 0
+#' wherever either record lists the unit as censored, and its number of
+#' intervals is the sum of the two. If a unit was censored in one interval and
+#' its factor for the other interval is missing, the factor in the record is 0
+#' for that unit, although its weight is missing. The result is stabilized when
+#' both sets of weights are. If exactly one of them also names a treatment
+#' estimand, the result has the stabilization of that operand instead.
 #'
-#' Weights that name no estimand name no treatment either, so in a product with
-#' censoring weights they do not stand for the treatment: the product is
-#' stabilized only when both operands are, and its other attributes follow the
-#' general rules in [psw], whatever the order of the operands.
+#' Weights that name no estimand are not read as treatment weights. When they
+#' are multiplied by censoring weights, the result is stabilized only when both
+#' sets of weights are, and it is marked as sampling-weighted when exactly one
+#' of the two is. The general rules in [psw] apply to its other attributes.
+#' The result is the same in either order of multiplication.
 #'
-#' A record is carried only when every censoring factor in a product records
-#' itself. A product of a recorded factor with weights whose label names
-#' `"uncensored"` but that carry no record, such as censoring weights whose
-#' record a [vctrs::vec_slice()], `dplyr::arrange()`, or `dplyr::filter()`
-#' dropped, a continuous `wt_cens()`, or a `psw` labeled `"uncensored"` by
-#' hand, has no record, since the record could not say which units the other
-#' factor censored. Such a product is no censoring product, so its
-#' stabilization, its sampling-weight mark, and its exposure records also
-#' follow the general rules for arithmetic in [psw].
+#' A product has a censoring record only when every set of censoring weights
+#' in it has one. Some weights are labeled `"uncensored"` but have no record:
+#' censoring weights whose record was dropped by [vctrs::vec_slice()],
+#' `dplyr::arrange()`, or `dplyr::filter()`; a continuous `wt_cens()`; and a
+#' `psw` labeled `"uncensored"` by hand. When weights with a record are
+#' multiplied by such weights, the result has no record, because nothing in the
+#' record shows which units were censored in the other weights. The
+#' stabilization, the sampling-weight mark, and the exposure records of that
+#' result follow the general rules for arithmetic in [psw].
 #'
 #' Multiplying or dividing the weights by a single number, alone or repeated,
 #' keeps the record. Every other operation drops it.
@@ -265,10 +266,11 @@ estimand_factor_heads <- function(estimand) {
 # product is stabilized and on what. With one record, the other operand is the
 # treatment part when its label names a treatment estimand. With a record on
 # both sides, the treatment part is the one operand whose label names a
-# treatment estimand. Where no operand is the treatment part, such as weights
-# that name no estimand at all, the product is stabilized only when both are,
-# and the general merge settles the rest, so the order of the operands changes
-# nothing.
+# treatment estimand. When no operand is the treatment part, as for weights
+# that name no estimand, the product is stabilized only when both operands are,
+# the sampling-weight mark follows the rule below, and the general merge
+# decides the remaining attributes, so the order of the operands does not
+# change the result.
 #
 # A censoring factor is a ratio of probabilities that carries no sampling
 # weights, so a product carries them once exactly when one operand does.
