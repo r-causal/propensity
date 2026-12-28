@@ -304,7 +304,8 @@ test_that("a standard error too small for the steps to hold to the tolerance kee
   # they are reported as computed: an outcome shifted by 1e13 keeps the
   # standard errors of the unshifted fit, and one near 1000 that varies by
   # 1e-10 keeps them times 1e-10. Neither is reported as zero. Where the
-  # solver says the equations are not resolved, only the second holds.
+  # solver warns that the equations are not solved, only the check that no
+  # standard error is zero applies.
   d <- scale_data()
   cases <- list(
     shifted = list(move = function(y) y + 1e13, units = 1),
@@ -383,15 +384,16 @@ test_that("a fit refused for want of precision reports nothing its steps raised"
     d$w <- scale_weights(ps)
     ipw(ps, glm(yb ~ z, data = d, weights = w, family = quasibinomial()))
   }
-  reference <- as.data.frame(fit(d)$estimates)$std.err
+  reference <- as.data.frame(fit(d)$estimates)
   d$x <- d$x + 1e4
   attempt <- scale_attempt(fit, d)
   expect_length(attempt$warnings, 0)
   if (inherits(attempt$out, "error")) {
     expect_s3_class(attempt$out, "propensity_ipw_precision_error")
   } else {
-    std.err <- as.data.frame(attempt$out$estimates)$std.err
-    expect_lt(max(abs(std.err / reference - 1)), 1e-4)
+    got <- as.data.frame(attempt$out$estimates)
+    expect_equal(got$estimate, reference$estimate, tolerance = 1e-8)
+    expect_lt(max(abs(got$std.err / reference$std.err - 1)), 1e-4)
   }
 })
 

@@ -4736,12 +4736,12 @@ ipw_mestimation_estimates <- function(
   }
 
   # Where it does name it and the two step sizes also disagree on it (see
-  # `ipw_solve_variance()`), the standard error is rounding left of a row with
-  # no spread. Its sign and size depend on the order the arithmetic ran in, so
+  # `ipw_solve_variance()`), its variance is rounding left of a row with no
+  # spread, whose sign and size depend on the order the arithmetic ran in:
   # reordering the rows, or running on another build of R, gives a different
-  # small value of either sign. It is reported as exactly zero. One that the
-  # two step sizes give to within the tolerance has a spread, however small
-  # beside the estimates, and is reported as computed.
+  # small value of either sign. The standard error is reported as exactly
+  # zero. One that the two step sizes give to within the tolerance has a
+  # spread, however small beside the estimates, and is reported as computed.
   std.err[idx %in% collapsed & degenerate] <- 0
 
   out <- ipw_estimates_frame(
