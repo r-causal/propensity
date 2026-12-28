@@ -135,3 +135,13 @@
       i Refit `wt_mod` as a `stats::glm()`, writing the shape each smooth term carries out as columns of the formula.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
+# the joint refusal that points to a bootstrap says to resample whole clusters
+
+    Code
+      expr
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` cannot build a sandwich variance for weights built with a "kernel" density.
+      x The bandwidth of a kernel estimate is chosen from the residuals of the propensity score model, so the weights are not a differentiable function of that model's parameters.
+      i This route builds standard errors from the stacked system alone. Build the dose weights from a model and a density that system can differentiate, or bootstrap the whole joint fit yourself: resample the rows, or whole clusters when the units are clustered, refit both treatment models, rebuild the weights with `wt_joint()`, and refit the outcome model on each resample.
+

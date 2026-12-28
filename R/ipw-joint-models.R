@@ -911,9 +911,10 @@ check_ipw_joint_models_treatment_levels <- function(
 ipw_joint_models_dose_hint <- function() {
   "This route builds standard errors from the stacked system alone. Build the
    dose weights from a model and a density that system can differentiate, or
-   bootstrap the whole joint fit yourself: resample the rows, refit both
-   treatment models, rebuild the weights with {.fn wt_joint}, and refit the
-   outcome model on each resample."
+   bootstrap the whole joint fit yourself: resample the rows, or whole
+   clusters when the units are clustered, refit both treatment models, rebuild
+   the weights with {.fn wt_joint}, and refit the outcome model on each
+   resample."
 }
 
 # The dose component's density record, read positionally off the product. A

@@ -30,7 +30,7 @@
       Error in `ipw()`:
       ! `ipw()` cannot build a sandwich variance for weights built with a "kernel" density.
       x The bandwidth of a kernel estimate is chosen from the residuals of the propensity score model, so the weights are not a differentiable function of that model's parameters.
-      i This route builds standard errors from the stacked system alone. Build the dose weights from a model and a density that system can differentiate, or bootstrap the whole joint fit yourself: resample the rows, refit both treatment models, rebuild the weights with `wt_joint()`, and refit the outcome model on each resample.
+      i This route builds standard errors from the stacked system alone. Build the dose weights from a model and a density that system can differentiate, or bootstrap the whole joint fit yourself: resample the rows, or whole clusters when the units are clustered, refit both treatment models, rebuild the weights with `wt_joint()`, and refit the outcome model on each resample.
 
 # ipw() refuses a dose psi it cannot write, under the component's name
 
@@ -41,7 +41,7 @@
       ! `ipw()` cannot write the equation this <rlm/lm> propensity score model of a continuous exposure is the root of.
       x `e` was fit with a psi function this path cannot recognize.
       i Refit `e` with `MASS::psi.huber()`, `MASS::psi.bisquare()`, or `MASS::psi.hampel()`, whose constants `ipw()` reads off the fit.
-      i This route builds standard errors from the stacked system alone. Build the dose weights from a model and a density that system can differentiate, or bootstrap the whole joint fit yourself: resample the rows, refit both treatment models, rebuild the weights with `wt_joint()`, and refit the outcome model on each resample.
+      i This route builds standard errors from the stacked system alone. Build the dose weights from a model and a density that system can differentiate, or bootstrap the whole joint fit yourself: resample the rows, or whole clusters when the units are clustered, refit both treatment models, rebuild the weights with `wt_joint()`, and refit the outcome model on each resample.
 
 # the weights mismatch names the ratio the dose records
 

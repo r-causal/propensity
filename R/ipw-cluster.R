@@ -342,10 +342,12 @@ ipw_cluster_psi <- function(psi, cluster) {
 }
 
 # The parameters whose standard errors the solve of a clustered stack has to
-# resolve: those a clustered result reports, which are the outcome model's
-# coefficients, read by the conditional reading, the counterfactual means, and
-# the effects, overall and within each stratum. `NULL` without clusters, which
-# has the solve resolve every parameter as it always has.
+# resolve: those a clustered result reports. They are the outcome model's
+# coefficients, which the conditional reading reports and which are the
+# reported rows of a continuous exposure's slope or dose basis, along with the
+# counterfactual means and the effects, overall and within each stratum.
+# `NULL` without clusters, which has the solve resolve every parameter as it
+# always has.
 #
 # A clustered stack can hold parameters whose clustered variance is zero, since
 # their influence sums to zero within every cluster. The coefficient on a unit

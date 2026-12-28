@@ -3708,7 +3708,10 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   meat <- R_inv %*% fit@meat %*% t(R_inv)
   dimnames(bread) <- dims
   dimnames(meat) <- dims
-  asymptotic_variance <- transform_variance(resolved$asymptotic_variance)
+  asymptotic_variance <- ipw_settle_unresolved(
+    transform_variance(resolved$asymptotic_variance),
+    resolve
+  )
 
   # The fit is handed on in the coordinates the equations were written in, so
   # that everything downstream reads it as it would a direct solve.
@@ -3833,6 +3836,40 @@ ipw_solve_variance <- function(
     previous <- current
   }
   NULL
+}
+
+# The variance of a solve that compared only the parameters in `resolve`, with
+# the diagonal of the others settled. Those parameters can have a variance of
+# zero, as a clustered stack's can, and the solve leaves such a variance as
+# rounding of either sign. The variance is read back from the coordinates it
+# was solved in as a product of matrices, so its rounding is relative to the
+# largest variance in the product rather than to its own size. A diagonal
+# entry negative by no more than `tolerance` times that largest variance is
+# stored as zero, so that the covariance of the propensity score model reads
+# as a covariance. One that is negative beyond that, or not finite, is not a
+# variance any step resolved, and its row and column are stored as missing
+# rather than as a number nothing supports. `NULL` in `resolve` compared every
+# parameter, and the variance is returned as it was.
+ipw_settle_unresolved <- function(
+  v,
+  resolve,
+  tolerance = 1e3 * .Machine$double.eps
+) {
+  if (is.null(resolve) || is.null(v)) {
+    return(v)
+  }
+
+  others <- setdiff(seq_len(nrow(v)), resolve)
+  d <- diag(v)
+  largest <- max(0, abs(d[is.finite(d)]))
+  settled <- d[others]
+  rounding <- is.finite(settled) & settled < 0 & -settled <= tolerance * largest
+  settled[rounding] <- 0
+  broken <- !is.finite(settled) | settled < 0
+  diag(v)[others[!broken]] <- settled[!broken]
+  v[others[broken], ] <- NA_real_
+  v[, others[broken]] <- NA_real_
+  v
 }
 
 # The coordinates `ipw_solve_balanced()` solves in. Rows and columns are balanced
