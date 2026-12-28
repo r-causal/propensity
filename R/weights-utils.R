@@ -1438,13 +1438,14 @@ calculate_weight_from_modified_ps <- function(
   # Only check refit for trim. A trim read in one population and weights read
   # in another are refused first, since the reminder to refit would describe
   # weights that are never built. A kernel density takes no sampling weights
-  # at any step, so that refusal comes before either. A truncation of a trim
-  # read with sampling weights keeps that part of the trim's record, and is
-  # held to it the same way.
+  # at any step, so that refusal comes before either. A truncation or a
+  # calibration of a trim read with sampling weights keeps that part of the
+  # trim's record, and is held to it the same way.
   trim_meta <- switch(
     modification_type,
     trim = attr(.propensity, "ps_trim_meta"),
-    trunc = trunc_trim_sampling_meta(ps_trunc_meta(.propensity))
+    trunc = kept_trim_sampling_meta(ps_trunc_meta(.propensity)),
+    calib = kept_trim_sampling_meta(ps_calib_meta(.propensity))
   )
   if (modification_type == "trim" || !is.null(trim_meta)) {
     sampling_weights <- list(...)[[".sampling_weights"]]

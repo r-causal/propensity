@@ -347,10 +347,11 @@
 #' the flag is kept, so the sampling weights are then checked for presence but
 #' not compared.
 #'
-#' [ps_trunc()] replaces the record of a trim it truncates, but keeps the part
-#' that says the trim used sampling weights, so weights built from the
-#' truncated scores are checked the same way. A truncation of a trim set
-#' without sampling weights, or of a `"ps"` trim, reads as any truncation does.
+#' [ps_trunc()] and [ps_calibrate()] replace the record of a trim they modify,
+#' but keep the part that says the trim used sampling weights, so weights built
+#' from the truncated or calibrated scores are checked the same way. A
+#' calibration keeps only the flag. A truncation or calibration of a trim set
+#' without sampling weights, or of a `"ps"` trim, reads as any other does.
 #'
 #' Combining a trim set with sampling weights and one set without them is a
 #' combination of different trimming parameters, which warns and returns a

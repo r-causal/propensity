@@ -44,8 +44,9 @@
   `vctrs::vec_slice()`, a dplyr verb, or `c()`, the trim keeps only the flag
   that it used sampling weights, so they are checked for presence but not
   compared. `ps_trunc()` and `ps_calibrate()` still take no sampling weights,
-  but `ps_trunc()` of scores trimmed with sampling weights keeps the trim's
-  record, and the weight functions check it the same way.
+  but either one applied to scores trimmed with sampling weights keeps the
+  trim's record, and the weight functions check it the same way;
+  `ps_calibrate()` keeps only the flag.
 
 * A unit of sampling weight zero gets a weight of exactly zero, unless its
   exposure, fitted mean, or per-observation `.sigma` is missing, which gives a

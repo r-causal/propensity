@@ -419,7 +419,7 @@ ps_trunc.default <- function(
   # read the same way: this function truncates the scores it holds, and its own
   # record replaces the one the class carried, apart from what a trim recorded
   # about sampling weights.
-  trim_sampling <- trunc_trim_sampling_record(.propensity)
+  trim_sampling <- kept_trim_sampling_record(.propensity)
   if (inherits(.propensity, c("ps_calib", "ps_trim", "ps_trunc"))) {
     .propensity <- as.numeric(.propensity)
   }
@@ -609,7 +609,7 @@ ps_trunc.matrix <- function(
 
   # Read before the scores are validated, while they still carry the trim
   # record, if any, that the truncation replaces.
-  trim_sampling <- trunc_trim_sampling_record(.propensity)
+  trim_sampling <- kept_trim_sampling_record(.propensity)
 
   # Validate matrix. Truncation exists to pull a score at an endpoint back
   # inside the interval, which is the repair a separated multinomial fit needs,
@@ -761,37 +761,46 @@ ps_trunc.matrix <- function(
   new_ps_trunc(bounded, c(meta, trim_sampling))
 }
 
-# A truncation replaces the record of the trim it is applied to, but a trim
-# read with sampling weights set its cutoffs in the population they describe,
-# and weights built from the truncated scores without them would mix that
-# population with the sample. The part of the trim's record that says so is
-# kept, for the weight functions to check as they check a trim's: the trim's
+# Truncation and calibration replace the record of a trim they are applied to,
+# but a trim read with sampling weights set its cutoffs in the population they
+# describe, and weights built from the modified scores without them would mix
+# that population with the sample. The part of the trim's record that says so
+# is kept, for the weight functions to check as they check a trim's: the trim's
 # method, which their refusal names, the flag, and the sampling weights the
-# trim used, one per unit, which follow the units the way the truncation's own
-# positions do. A trim that read no sampling weights, or used a rule they do not
-# change, leaves nothing to keep, so its truncation reads as any truncation
-# does.
-trunc_trim_sampling_record <- function(x) {
-  if (!inherits(x, "ps_trim")) {
+# trim used, one per unit, which follow the units the way a truncation's own
+# positions do. A trim that read no sampling weights, or used a rule they do
+# not change, leaves nothing to keep, so its truncation or calibration reads as
+# any other does. A truncation or a calibration that kept such a record passes
+# it on in turn, so the order of the two modifications does not lose it.
+kept_trim_sampling_record <- function(x) {
+  fields <- c("trim_method", "trim_sampling_weighted", "trim_sampling_weights")
+  record <- if (inherits(x, "ps_trim")) {
+    meta <- ps_trim_meta(x)
+    if (!trim_reads_sampling_weights(meta)) {
+      return(NULL)
+    }
+    list(
+      trim_method = meta$method,
+      trim_sampling_weighted = meta$sampling_weighted,
+      trim_sampling_weights = meta$sampling_weights
+    )
+  } else if (inherits(x, "ps_trunc")) {
+    ps_trunc_meta(x)[fields]
+  } else if (inherits(x, "ps_calib")) {
+    ps_calib_meta(x)[fields]
+  }
+
+  if (!isTRUE(record$trim_sampling_weighted)) {
     return(NULL)
   }
 
-  meta <- ps_trim_meta(x)
-  if (!isTRUE(meta$sampling_weighted) || !trim_reads_sampling_weights(meta)) {
-    return(NULL)
-  }
-
-  record <- list(
-    trim_method = meta$method,
-    trim_sampling_weighted = TRUE,
-    trim_sampling_weights = meta$sampling_weights
-  )
-  record[!vapply(record, is.null, logical(1))]
+  record <- record[!vapply(record, is.null, logical(1))]
+  record[intersect(fields, names(record))]
 }
 
-# The trim record a truncation kept, in the form `check_trim_sampling_weights()`
-# reads, or `NULL` for a truncation that kept none.
-trunc_trim_sampling_meta <- function(meta) {
+# The trim record a truncation or a calibration kept, in the form
+# `check_trim_sampling_weights()` reads, or `NULL` for one that kept none.
+kept_trim_sampling_meta <- function(meta) {
   if (!isTRUE(meta$trim_sampling_weighted)) {
     return(NULL)
   }
