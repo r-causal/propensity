@@ -64,8 +64,8 @@
 # `constant` holds the coefficients that reproduce the constant column,
 # `X constant = 1`, and `e = Ginv constant` the same in the standardized basis;
 # both are `NULL` when the design does not span the constant. A design that is
-# not finite, or that has more columns than rows, is not standardized, and the
-# result is `NULL`.
+# not finite, or that has at least as many columns as rows, is not standardized,
+# and the result is `NULL`.
 ipw_standardize_design <- function(X, penalized = FALSE) {
   if (!is.matrix(X) || !all(is.finite(X))) {
     return(NULL)
@@ -140,10 +140,13 @@ ipw_standardize_design <- function(X, penalized = FALSE) {
   # value in its own place and zero elsewhere, which a penalty that leaves the
   # intercept alone multiplies to exactly zero. Without one, the constant is
   # projected onto the basis, and a design spans it only where the projection
-  # reproduces it to rounding. A design that comes close without spanning it,
-  # such as a covariate near 1e9 in a model with no intercept, is not centered:
-  # centering it would move every residual by the mean of the dose times what
-  # the projection misses.
+  # reproduces it to within `max(n, 100)` times machine epsilon. The floor of
+  # 100 keeps a small design, whose projection can miss by more than `n` times
+  # epsilon even where the constant is an exact sum of its columns, from being
+  # refused. A design that comes close without spanning it, such as a covariate
+  # near 1e9 in a model with no intercept, misses by far more than that. Its
+  # dose is not centered: centering it would move every residual by the mean of
+  # the dose times what the projection misses.
   literal <- which(vapply(
     seq_len(p),
     function(j) X[[1L, j]] != 0 && all(X[, j] == X[[1L, j]]),
@@ -156,7 +159,7 @@ ipw_standardize_design <- function(X, penalized = FALSE) {
     design$e <- drop(Ginv %*% constant)
   } else {
     e <- drop(crossprod(Xs, rep(1, n))) / n
-    if (max(abs(drop(Xs %*% e) - 1)) <= n * .Machine$double.eps) {
+    if (max(abs(drop(Xs %*% e) - 1)) <= max(n, 100) * .Machine$double.eps) {
       design$e <- e
       design$constant <- ipw_design_apply_g(design, e)
     }
@@ -277,9 +280,8 @@ ipw_continuous_standardize <- function(spec, layout) {
   # Dividing it by its spread would be, `a / s = exp(X alpha - log s)` where the
   # design spans the constant, but the dose's size is then only a difference
   # of scale between the dose block and the others, which the balanced solve
-  # already removes, while the score of a log-link model picks up a factor that
-  # depends on how its equation weighs the residuals. The designs are still
-  # standardized, which is what a covariate far from zero needs.
+  # already removes, so scaling the dose would gain nothing. The designs are
+  # still standardized, which is what a covariate far from zero needs.
   identity_ps <- identical(spec$ps$link, "identity")
   identity_num <- !has_model || identical(model$link, "identity")
   can_scale <- identity_ps && identity_num

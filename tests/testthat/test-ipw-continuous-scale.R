@@ -423,8 +423,9 @@ test_that("standardization is left out where it does not apply", {
   spec$outcome$X[1, 2] <- Inf
   expect_null(ipw_continuous_standardize(spec, layout))
 
-  # A design with more columns than rows, and an unpenalized design that is
-  # rank deficient, have no unique fit for a standardized one to reproduce.
+  # A design with at least as many columns as rows, and an unpenalized design
+  # that is rank deficient, have no unique fit for a standardized one to
+  # reproduce.
   withr::local_seed(3)
   expect_null(ipw_standardize_design(matrix(rnorm(6), 2, 3)))
   x <- rnorm(50)
@@ -527,6 +528,7 @@ test_that("a dummy-coded design with no intercept spans the constant at a small 
     expect_equal(
       drop(X %*% design$constant),
       rep(1, n),
+      ignore_attr = "names",
       info = paste("seed", seed)
     )
   }
