@@ -2320,6 +2320,55 @@ test_that("linearization reads a quasi-separated bam far from the machine epsilo
   expect_match(msg, "singular", fixed = TRUE)
 })
 
+test_that("linearization reads a bam that a fixed smoothing parameter keeps singular as imprecise", {
+  skip_if_not_installed("mgcv")
+  skip_on_cran()
+
+  # The level held by one unexposed unit of the test above, beside a smooth
+  # whose smoothing parameter is fixed at 1e15, fit with an `epsilon` of
+  # `1e-10`. The iterations stop with that unit's probability near 2e-8, and
+  # the information is singular. Giving that unit the largest share lifts the
+  # standardized information by a factor of about 1e7, as far as it lifts a
+  # separated fit's, but only to about 0.01 times the machine epsilon: the
+  # fixed smoothing parameter, whose penalty dwarfs the rest of the
+  # information, keeps it singular whatever that unit carries. The fit is
+  # refused for its precision, and the remedy is to let the fit choose its
+  # smoothing parameters.
+  n <- 1000
+  dat <- sim_gam_binary(n = n)
+  cell <- which(dat$z == 0)[1]
+  dat$site <- factor(
+    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
+    levels = c("a", "b", "rare")
+  )
+  ps_mod <- mgcv::bam(
+    z ~ s(x1, sp = 1e15) + s(x2) + x3 + site,
+    data = dat,
+    family = binomial(),
+    control = mgcv::gam.control(epsilon = 1e-10)
+  )
+  expect_gt(min(fitted(ps_mod)), 1e-10)
+
+  cause <- ps_singular_information_cause(
+    weight_matrix = predict(ps_mod, type = "lpmatrix"),
+    ps = as.double(fitted(ps_mod)),
+    ps_link = "logit",
+    n = n,
+    penalty = gam_hand_penalty(ps_mod)
+  )
+  expect_identical(cause$replaced, 1L)
+  expect_gt(cause$lift, 1e5)
+  expect_lt(cause$rebuilt_rcond, 0.1 * .Machine$double.eps)
+  expect_identical(cause$cause, "precision")
+
+  mods <- fit_gam_binary(dat, ps_mod = ps_mod, outcome = "yc")
+  err <- expect_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+})
+
 test_that("linearization reads a quasi-separated gam beside a calendar year as separated", {
   skip_if_not_installed("mgcv")
   skip_on_cran()

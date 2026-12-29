@@ -3837,16 +3837,18 @@ test_that("linearization reads a fit beside a date in days that rescaling resolv
   res <- ipw(centered, outcome_mod, se_method = "linearization")
   expect_true(all(is.finite(res$estimates$std.err)))
 
-  # The centered fit, run to an `epsilon` of `1e-16`, takes those three units'
-  # probabilities down to about 2e-16. Its information is then singular however
-  # its columns are scaled, the standardized reciprocal condition number about
-  # 3e-18, and giving those units the largest share lifts that to about 3e-3.
-  # It is the three units that make it singular, so the fit is separated.
+  # The centered fit, run to an `epsilon` of `1e-15`, takes those three units'
+  # probabilities down to about 2e-16, the floor `glm()` puts on them, and a
+  # smaller `epsilon` leaves the fit there. Its information is then singular
+  # however its columns are scaled, the standardized reciprocal condition
+  # number about 3e-18, and giving those units the largest share lifts that to
+  # about 3e-3. It is the three units that make it singular, so the fit is
+  # separated.
   tight <- suppressWarnings(glm(
     z ~ I((date - 17897) / 365.25) + x2 + site,
     data = dat,
     family = binomial(),
-    control = glm.control(epsilon = 1e-16, maxit = 200)
+    control = glm.control(epsilon = 1e-15, maxit = 200)
   ))
   expect_true(tight$converged)
   dat$wts <- wt_ate(as.double(fitted(tight)), dat$z)
@@ -3912,6 +3914,219 @@ test_that("linearization reads a badly scaled spline fit whose tail units sit ne
 
   res <- ipw(rescaled, outcome_mod, se_method = "linearization")
   expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("linearization reads a fit that its units near the boundary barely lift as imprecise", {
+  skip_on_cran()
+
+  # A calendar year entered as a raw cubic beside a covariate strong enough to
+  # put some fitted probabilities within 1e-6 of 0 or 1. Nothing is separated:
+  # the fit converges, and the same cubic in the centered year has the same
+  # probabilities and reads as any other. Centering and scaling each column on
+  # its own leaves the year's three powers nearly collinear, so the
+  # standardized information is still singular, its reciprocal condition
+  # number about 70 times the machine epsilon. Giving the units near the
+  # boundary the largest share leaves it about where it was, so those units
+  # are not what make it singular, and the fit is refused for its precision.
+  withr::local_seed(21)
+  n <- 1000
+  dat <- data.frame(year = sample(2010:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 4 * dat$x2))
+  dat$y <- 1 + dat$z + rnorm(n)
+
+  ps_mod <- glm(
+    z ~ poly(year, 3, raw = TRUE) + x2,
+    data = dat,
+    family = binomial()
+  )
+  centered <- glm(
+    z ~ poly(year - 2015, 3, raw = TRUE) + x2,
+    data = dat,
+    family = binomial()
+  )
+  expect_true(ps_mod$converged)
+  expect_lt(min(pmin(fitted(ps_mod), 1 - fitted(ps_mod))), 1e-6)
+  expect_equal(
+    as.double(fitted(centered)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-6
+  )
+
+  cause <- ps_singular_information_cause(
+    weight_matrix = model.matrix(ps_mod),
+    ps = as.double(fitted(ps_mod)),
+    ps_link = "logit",
+    n = n
+  )
+  expect_gt(cause$replaced, 0)
+  expect_gt(cause$standardized_rcond, 10 * .Machine$double.eps)
+  expect_lt(cause$standardized_rcond, 1e2 * .Machine$double.eps)
+  expect_lt(cause$lift, 10)
+  expect_identical(cause$cause, "precision")
+
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("the design standardizer centers varying columns against the intercept and scales them", {
+  withr::local_seed(3)
+  n <- 60
+  w <- runif(n, 0.5, 2)
+  x <- cbind(
+    year = sample(2000:2020, n, replace = TRUE),
+    intercept = 1,
+    x2 = rnorm(n),
+    five = 5,
+    zero = 0
+  )
+
+  transform <- ps_design_standardizer(x, w)
+  standardized <- x %*% transform
+
+  # Each varying column is centered at its weighted mean and divided by its
+  # largest absolute value, by subtracting a multiple of the intercept, which
+  # need not be the first column.
+  for (j in c(1, 3)) {
+    center <- sum(w * x[, j]) / sum(w)
+    expect_equal(
+      standardized[, j],
+      (x[, j] - center) / max(abs(x[, j] - center)),
+      tolerance = 1e-12
+    )
+  }
+  expect_identical(transform[c(3, 4, 5), 1], c(0, 0, 0))
+  expect_identical(transform[c(1, 4, 5), 3], c(0, 0, 0))
+
+  # The intercept, a second constant column, and an all-zero column are left
+  # as they are.
+  expect_identical(transform[, c(2, 4, 5)], diag(5)[, c(2, 4, 5)])
+})
+
+test_that("the design standardizer only scales the columns of a design without an intercept", {
+  withr::local_seed(3)
+  n <- 60
+  dat <- data.frame(
+    grp = factor(sample(c("a", "b"), n, replace = TRUE)),
+    year = sample(2000:2020, n, replace = TRUE)
+  )
+  x <- model.matrix(~ 0 + grp + year, dat)
+
+  # A design without an intercept has no constant column to center against,
+  # so each varying column is divided by its largest absolute value as it is.
+  transform <- ps_design_standardizer(x, rep(1, n))
+  expect_equal(transform, diag(1 / apply(abs(x), 2, max)), ignore_attr = TRUE)
+})
+
+test_that("the design standardizer reads only the units with positive case weights", {
+  withr::local_seed(3)
+  n <- 60
+  w <- runif(n, 0.5, 2)
+  x <- cbind(intercept = 1, year = sample(2000:2020, n, replace = TRUE))
+  dropped <- 1:6
+  w[dropped] <- 0
+
+  # Rows with a case weight of zero, however far their values sit from the
+  # rest, change neither the centers nor the sizes, and a column that varies
+  # only among them is constant among the units the fit was made with.
+  odd <- cbind(x, only_dropped = 0)
+  odd[dropped, "year"] <- 1e9
+  odd[dropped, "only_dropped"] <- seq_along(dropped)
+  transform <- ps_design_standardizer(odd, w)
+
+  expect_equal(
+    transform[1:2, 1:2],
+    ps_design_standardizer(x[-dropped, ], w[-dropped])
+  )
+  expect_identical(transform[, 3], c(0, 0, 1))
+})
+
+test_that("the singular information cause carries the penalty through the standardizer", {
+  withr::local_seed(3)
+  n <- 200
+  x <- cbind(
+    intercept = 1,
+    year = sample(1995:2020, n, replace = TRUE),
+    x2 = 1e3 * rnorm(n)
+  )
+  ps <- plogis(-0.3 + 0.04 * (x[, "year"] - 2008) + 4e-4 * x[, "x2"])
+  penalty <- n * diag(c(0, 1e3, 1e3))
+
+  # The standardized information is `T' I T`, the penalty carried as
+  # `T' S T`, for the matrix `T` the standardizer returns.
+  transform <- ps_design_standardizer(x, rep(1, n))
+  information <- crossprod(x, x * (ps * (1 - ps))) / n + penalty / n
+  cause <- ps_singular_information_cause(
+    weight_matrix = x,
+    ps = ps,
+    ps_link = "logit",
+    n = n,
+    penalty = penalty
+  )
+  expect_equal(
+    cause$standardized_rcond,
+    rcond(crossprod(transform, information %*% transform)),
+    tolerance = 1e-6
+  )
+
+  # It is therefore the same for the same fit in other coefficients: the year
+  # shifted and stretched and the second covariate shrunk, with the penalty
+  # carried to the new coefficients, give the same standardized information.
+  a <- diag(c(1, 1e4, 1e-3))
+  a[1, 2] <- 3e6
+  moved <- ps_singular_information_cause(
+    weight_matrix = x %*% a,
+    ps = ps,
+    ps_link = "logit",
+    n = n,
+    penalty = crossprod(a, penalty %*% a)
+  )
+  expect_equal(
+    moved$standardized_rcond,
+    cause$standardized_rcond,
+    tolerance = 1e-6
+  )
+})
+
+test_that("the singular information cause counts only the units with positive case weights", {
+  withr::local_seed(3)
+  n <- 200
+  x <- cbind(intercept = 1, x2 = rnorm(n), cell = rep(c(1, 0), c(3, n - 3)))
+  ps <- plogis(-0.3 + 0.4 * x[, "x2"])
+  ps[1:3] <- 1e-14
+
+  # Three units hold a level alone with probabilities near 0: the standardized
+  # information is singular, and giving those units the largest share lifts
+  # it far, so they are what make it singular.
+  separated <- ps_singular_information_cause(x, ps, "logit", n)
+  expect_identical(separated$cause, "separation")
+  expect_identical(separated$replaced, 3L)
+  expect_gt(separated$lift, 1e3)
+
+  # Rows with a case weight of zero and probabilities nearer 0 still are
+  # neither replaced nor counted in the information.
+  extra <- 1:10
+  padded <- ps_singular_information_cause(
+    rbind(x, x[extra, ]),
+    c(ps, rep(1e-300, length(extra))),
+    "logit",
+    n,
+    prior_weights = rep(c(1, 0), c(n, length(extra)))
+  )
+  expect_identical(padded$replaced, separated$replaced)
+  expect_equal(
+    padded$standardized_rcond,
+    separated$standardized_rcond,
+    tolerance = 1e-10
+  )
+  expect_equal(padded$rebuilt_rcond, separated$rebuilt_rcond, tolerance = 1e-10)
 })
 
 test_that("linearization rejects a separated probit propensity model", {
