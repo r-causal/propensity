@@ -58,14 +58,14 @@ record no model.}
 anything other than a score the caller supplied is \code{NULL}. A record
 written before this element existed holds none at all, which says the
 same thing as a record whose components each record no score.}
-\item{\code{score_dropped}}{Whether each component's stabilization score was
-dropped by an operation through vctrs other than \code{[}, such as
-\code{dplyr::arrange()}, in order. A drop empties the component's
+\item{\code{score_dropped}}{Whether each component's stabilization score, in
+order, was dropped by an operation through vctrs other than \code{[}, such as
+\code{dplyr::arrange()}. A drop empties the component's
 \code{stabilization_score} slot, which
 is the slot a component stabilized on anything else has, so a component
 marked \code{TRUE} here was stabilized on a score that is gone rather than on
 a numerator an estimator can rebuild. A record holding no such element,
-which is what a product nothing has shortened carries, says no
+which is what a product no such operation has touched carries, says no
 component's score was dropped.}
 }
 

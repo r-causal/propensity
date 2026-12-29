@@ -493,8 +493,8 @@
 #' one parameter wider as a result. There is a third way: pass the fitted
 #' numerator model to `stabilize` itself, a [stats::glm()] of a binary exposure
 #' or an [nnet::multinom()] of a categorical one, and its own equations join the
-#' stack, which is what a supplied score has none of. That accounting has
-#' something to say only where the reported model is not saturated in the
+#' stack, which is what a supplied score has none of. That accounting matters
+#' only where the reported model is not saturated in the
 #' variables the numerator reads; a numerator on a modifier the reported model
 #' interacts with fully divides out of every cell, so the estimates and the
 #' standard errors are the ones the unstabilized weights give.
@@ -1536,7 +1536,7 @@
 #' ones the fit gives either way, so this is a warning and not a refusal: add
 #' the variables to `outcome_mod`, or refit the model given to `stabilize`
 #' without them. The default stabilizer, an intercept-only numerator model, and
-#' a `stabilization_score` name no variable to compare, so they raise no
+#' a `stabilization_score` name no variable to compare, so they raise no such
 #' warning.
 #'
 #' The propensity score model must not separate the exposure. A model whose
@@ -1578,8 +1578,8 @@
 #' propensity score model's score and information. The correction reads the
 #' information at its expected value, which for the logit link is the
 #' derivative of the score, so for a logit model the standard errors are those
-#' of the stacked sandwich of the weighted fit, up to the factor
-#' \eqn{\sqrt{n / (n - 1)}} on the standard errors, from the \eqn{n / (n - 1)}
+#' of the stacked sandwich of the weighted fit, up to a factor of
+#' \eqn{\sqrt{n / (n - 1)}}, the square root of the \eqn{n / (n - 1)}
 #' by which the linearization route rescales every variance. For any other
 #' link they use the expected information in place of
 #' the observed. With `.data`, the case weights are read from its rows the way

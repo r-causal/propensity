@@ -25,7 +25,7 @@
 #' * [wt_trunc_sensitivity()]: Tabulate truncated weights over a grid of bounds
 #' * [wt_joint()], [joint_wt_models()]: Product weights for a joint
 #'   intervention on two treatments, and the record of the two treatment models
-#'   they are built from
+#'   that [ipw()] estimates them from
 #' * [ps_tilt()]: The tilting function that is the numerator of each weight
 #'
 #' @section Propensity score modifications:

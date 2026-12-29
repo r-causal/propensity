@@ -176,8 +176,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' missing exposure but an observed score is still calibrated. Isotonic
 #' calibration fits two monotone curves, one for the probability of each
 #' exposure level, and reads each unit off the curve for the level it took; a
-#' unit with a missing exposure has no level to read and is returned as `NA`. Under both methods a
-#' missing propensity score yields a missing calibrated score.
+#' unit with a missing exposure has no curve to be read from and is returned as
+#' `NA`. Under both methods a missing propensity score yields a missing
+#' calibrated score.
 #'
 #' The calibrated scores are returned as a `ps_calib` object, which can be
 #' passed directly to weight functions such as [wt_ate()].

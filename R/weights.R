@@ -93,9 +93,9 @@
 #' the estimator; see **Effect modification** in [ipw()]. When no
 #' `stabilization_score` is supplied, that estimate is the share of units at
 #' the level each unit took for a binary or categorical exposure, and for a
-#' continuous exposure the marginal density in the family `.density` names,
-#' evaluated at the sample mean of `.exposure` over the rows the propensity
-#' model kept and at
+#' continuous
+#' exposure the marginal density in the family `.density` names, evaluated at
+#' the sample mean of `.exposure` over the rows the propensity model kept and at
 #' the scale the same estimator gives for it. Stabilization is supported for ATE
 #' and censoring weights (`wt_ate()` and `wt_cens()`) alone.
 #'

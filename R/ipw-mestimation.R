@@ -316,8 +316,10 @@ ipw_spec_binary <- function(
         "M-estimation standard errors do not support a propensity score model \\
         fit with case weights.",
         x = "The propensity score model was fit with non-unit {.arg weights}.",
-        i = "Refit the propensity score model without {.arg weights}, or use \\
-        {.code se_method = \"linearization\"}, which accepts case weights."
+        i = "Refit the propensity score model without {.arg weights}. For an \\
+        outcome model of the exposure alone, unstabilized {.val ate}, \\
+        {.val att}, {.val ato}, or {.val atm} weights, and no {.arg .by}, \\
+        {.code se_method = \"linearization\"} accepts case weights."
       ),
       error_class = "propensity_ipw_ps_weights_error",
       call = call

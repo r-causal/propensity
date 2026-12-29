@@ -262,15 +262,17 @@
   and its record replaces the earlier one. 0.1.0 failed with an internal vctrs
   error.
 
-* Trimming, truncation, and calibration records follow the values through
-  `[`, `rev()`, `sort()`, `unique()`, `rep()`, and assignment, and through
-  arithmetic on weights; arithmetic on the scores themselves returns a plain
-  numeric vector. A stabilization score follows the weights through `[`,
+* Trimming, truncation, and calibration records follow propensity scores
+  through `[`, `rev()`, `sort()`, `unique()`, `rep()`, and assignment, and
+  follow weights through `[`, `rev()`, `sort()`, arithmetic, and assignment;
+  arithmetic on the scores themselves returns a plain numeric vector. A
+  stabilization score follows the weights through `[`,
   `rev()`, `sort()`, arithmetic, and assignment, and `unique()`, `rep()`, and
-  `c()` drop it with a warning. `c()`, and operations that cannot re-index a
-  record, such as `dplyr::arrange()`, drop the trimming and truncation
-  positions, and `is_unit_trimmed()`, `is_unit_truncated()`, and `ps_refit()`
-  then refuse rather than name the wrong units.
+  `c()` drop it with a warning. `c()`, operations that cannot re-index a
+  record, such as `dplyr::arrange()`, and `unique()` and `rep()` on weights drop
+  the trimming and truncation positions, and `is_unit_trimmed()`,
+  `is_unit_truncated()`, and `ps_refit()` then refuse rather than name the
+  wrong units.
 
 * Combining `psw`, `ps_trim`, `ps_trunc`, and `ps_calib` objects keeps the
   class and parameters the inputs agree on, and warns when they disagree and

@@ -383,8 +383,9 @@ an indicator. When it reports named effects instead, it labels the rows as the
 effect of the first treatment at a dose of zero and the slope of the dose at the
 reference level. Those labels are true only of indicator columns, so in that
 case `ipw()` refuses any other coding rather than attach them to columns that
-do not support them. `?ipw.glm` explains under **Joint exposures** which of the
-two a fit reports.
+do not support them. `?ipw.glm` explains under **Joint exposures**, in **The
+vocabulary surface** and **The coefficient surface**, which of the two a fit
+reports.
 
 ## Learning more
 

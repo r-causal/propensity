@@ -32,7 +32,7 @@ density-ratio weights for a continuous exposure
 \item \code{\link[=wt_trunc_sensitivity]{wt_trunc_sensitivity()}}: Tabulate truncated weights over a grid of bounds
 \item \code{\link[=wt_joint]{wt_joint()}}, \code{\link[=joint_wt_models]{joint_wt_models()}}: Product weights for a joint
 intervention on two treatments, and the record of the two treatment models
-they are built from
+that \code{\link[=ipw]{ipw()}} estimates them from
 \item \code{\link[=ps_tilt]{ps_tilt()}}: The tilting function that is the numerator of each weight
 }
 }

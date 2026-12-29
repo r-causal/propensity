@@ -1344,10 +1344,10 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
       "{.code {fn}} has no usable truncation record for these propensity
        scores.",
       x = problem,
-      i = "Reordering or slicing through vctrs drops the record, and growing
-           the scores leaves it describing fewer observations than they hold.
-           Truncate the propensity scores you want to work with, or query the
-           object the record was written for."
+      i = "Reordering, slicing, or combining through vctrs drops the record,
+           and growing the scores leaves it describing fewer observations than
+           they hold. Truncate the propensity scores you want to work with,
+           or query the object the record was written for."
     ),
     error_class = "propensity_missing_meta_error",
     call = call

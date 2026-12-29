@@ -135,8 +135,9 @@ score to calibrated score and reads every unit off it, so a unit with a
 missing exposure but an observed score is still calibrated. Isotonic
 calibration fits two monotone curves, one for the probability of each
 exposure level, and reads each unit off the curve for the level it took; a
-unit with a missing exposure has no level to read and is returned as \code{NA}. Under both methods a
-missing propensity score yields a missing calibrated score.
+unit with a missing exposure has no curve to be read from and is returned as
+\code{NA}. Under both methods a missing propensity score yields a missing
+calibrated score.
 
 The calibrated scores are returned as a \code{ps_calib} object, which can be
 passed directly to weight functions such as \code{\link[=wt_ate]{wt_ate()}}.
