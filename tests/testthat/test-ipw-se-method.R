@@ -3529,6 +3529,611 @@ test_that("linearization still runs on a near-separated propensity model", {
   expect_true(all(is.finite(res$estimates$std.err)))
 })
 
+test_that("linearization rejects a quasi-separated glm on either side", {
+  skip_on_cran()
+
+  # A covariate cell holding units of one exposure level only, fit with the
+  # iterations allowed to run on. The cell's probabilities come within about
+  # 1e-15 of 0 or 1 without saturating, so the saturation guard passes the fit,
+  # and the units there carry no information about the coefficients. The
+  # information the influence functions invert is then singular in double
+  # precision, which is the separation, on whichever side of 0.5 the cell sits.
+  for (side in c("lower", "upper")) {
+    dat <- quasi_separation_data(side)
+    ps_mod <- suppressWarnings(glm(
+      z ~ x1 + xs,
+      data = dat,
+      family = binomial(),
+      control = glm.control(maxit = 40, epsilon = 1e-16)
+    ))
+    mods <- quasi_separation_models(dat, ps_mod)
+    expect_identical(se_n_saturated(mods$ps_mod), 0L, label = side)
+
+    err <- expect_error(
+      ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
+      class = "propensity_ipw_separation_error",
+      label = side
+    )
+    msg <- gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err)))
+    expect_match(msg, "singular", fixed = TRUE, label = side)
+    expect_match(msg, "separation", fixed = TRUE, label = side)
+    expect_identical(
+      condition_call_name(
+        ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
+      ),
+      "ipw",
+      label = side
+    )
+
+    # The robust diagnostic holds the weights fixed and inverts no information,
+    # so it has nothing singular to stop on and reads the fit as before.
+    res <- ipw(mods$ps_mod, mods$outcome_mod, se_method = "robust")
+    expect_true(all(is.finite(res$estimates$std.err)), label = side)
+  }
+
+  expect_propensity_error(
+    ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization")
+  )
+})
+
+test_that("linearization reports a singular information without separation as imprecision", {
+  skip_on_cran()
+
+  # A calendar year entered with its square: the two columns sit near 2000 and
+  # 4e6 and vary by a few units, so the information is singular in double
+  # precision although every fitted probability is well inside (0, 1). Nothing
+  # here separates the exposure, and centering the year gives a fit with the
+  # same probabilities that reads as any other.
+  withr::local_seed(21)
+  n <- 700
+  dat <- data.frame(year = sample(1995:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 0.4 * dat$x2))
+  dat$y <- 1 + dat$z + 0.05 * (dat$year - 2008) + rnorm(n)
+
+  ps_mod <- glm(z ~ year + I(year^2) + x2, data = dat, family = binomial())
+  expect_true(ps_mod$converged)
+  expect_gt(min(fitted(ps_mod)), 0.1)
+  expect_lt(max(fitted(ps_mod)), 0.9)
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+  expect_identical(
+    condition_call_name(ipw(ps_mod, outcome_mod, se_method = "linearization")),
+    "ipw"
+  )
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization")
+  )
+
+  # M-estimation reports the same fit with the same class.
+  expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "mestimation"),
+    class = "propensity_ipw_precision_error"
+  )
+
+  centered <- glm(
+    z ~ I(year - 2008) + I((year - 2008)^2) + x2,
+    data = dat,
+    family = binomial()
+  )
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("linearization reads a badly scaled fit with extreme probabilities as imprecise", {
+  skip_on_cran()
+
+  # The calendar year and its square again, beside a covariate strong enough to
+  # put some fitted probabilities within 1e-8 of 0. Nothing is separated: the
+  # fit converges, and centering the year gives the same probabilities and an
+  # information that inverts. The information is singular for its columns, and
+  # stays singular however much the units near 0 carry, so the remedy is the
+  # rescaling and not the overlap.
+  withr::local_seed(21)
+  n <- 5000
+  dat <- data.frame(year = sample(1995:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 5 * dat$x2))
+  dat$y <- 1 + dat$z + 0.05 * (dat$year - 2008) + rnorm(n)
+
+  ps_mod <- glm(z ~ year + I(year^2) + x2, data = dat, family = binomial())
+  expect_true(ps_mod$converged)
+  expect_lt(min(fitted(ps_mod)), 1e-8)
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  centered <- glm(
+    z ~ I(year - 2008) + I((year - 2008)^2) + x2,
+    data = dat,
+    family = binomial()
+  )
+  expect_equal(
+    as.double(fitted(centered)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-8
+  )
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("linearization reads a badly scaled fit that its extreme units barely move as imprecise", {
+  skip_on_cran()
+
+  # A covariate multiplied by 10^7.5 beside a covariate strong enough to put
+  # some fitted probabilities within 1e-8 of 0 or 1. Nothing is separated: the
+  # fit converges to the probabilities of the unscaled fit, which reads as any
+  # other. The scaled column leaves the information singular, its reciprocal
+  # condition number about half the machine epsilon, and giving the units near
+  # the boundary the largest share lifts that only about seven times. With
+  # every column centered and scaled to unit size, the information has a
+  # reciprocal condition number of about 5.2e-3, some 2.4e13 times the machine
+  # epsilon, so the fit is imprecise, and the remedy is the rescaling.
+  withr::local_seed(21)
+  n <- 5000
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.4 * dat$x1 + 5 * dat$x2))
+  dat$y <- 1 + dat$z + rnorm(n)
+
+  ps_mod <- glm(z ~ I(x1 * 10^7.5) + x2, data = dat, family = binomial())
+  unscaled <- glm(z ~ x1 + x2, data = dat, family = binomial())
+  expect_true(ps_mod$converged)
+  expect_lt(min(pmin(fitted(ps_mod), 1 - fitted(ps_mod))), 1e-8)
+  expect_equal(
+    as.double(fitted(ps_mod)),
+    as.double(fitted(unscaled)),
+    tolerance = 1e-8
+  )
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  res <- ipw(unscaled, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("linearization reads a separated fit beside a calendar year and its square by what rescaling leaves", {
+  skip_on_cran()
+
+  # A calendar year with its square beside a site held by three unexposed
+  # units. At the default control the iterations stop with those units'
+  # probabilities near 4e-7, and the year's columns leave the information
+  # singular. With every column centered and scaled to unit size, its
+  # reciprocal condition number is about 6e-9, so rescaling resolves it: the
+  # fit is refused for its columns, and centered it reads as any other.
+  withr::local_seed(21)
+  n <- 1000
+  dat <- data.frame(year = sample(1995:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 0.4 * dat$x2))
+  dat$y <- 1 + dat$z + rnorm(n)
+  cell <- which(dat$z == 0)[1:3]
+  dat$site <- factor(
+    ifelse(seq_len(n) %in% cell, "rare", "a"),
+    levels = c("a", "rare")
+  )
+  fit_year <- function(formula, control = glm.control()) {
+    glm(formula, data = dat, family = binomial(), control = control)
+  }
+
+  ps_mod <- fit_year(z ~ year + I(year^2) + x2 + site)
+  centered <- fit_year(z ~ I(year - 2008) + I((year - 2008)^2) + x2 + site)
+  expect_true(ps_mod$converged)
+  expect_equal(
+    as.double(fitted(centered)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-6
+  )
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+
+  # Fit to an `epsilon` of `1e-14`, the iterations take those units'
+  # probabilities down to about 1e-12. The standardized information then has
+  # a reciprocal condition number of about 60 times the machine epsilon, below
+  # the 1000 times it a resolvable fit needs, so rescaling does not reliably
+  # resolve it. Giving those units the largest share lifts it by a factor of at
+  # least 3e7, so it is the three units that make it singular, and the fit is
+  # separated whether or not the year is centered. The control is chosen for
+  # that: 60 sits more than 15 times below the margin and 60 times above the
+  # machine epsilon, so the fit checks both. It moves with `epsilon`, to about
+  # 440 times the machine epsilon at `1e-13` and about 3300 times it at `1e-12`,
+  # where both fits read as imprecise, and down to about 0.01 times it at
+  # `1e-15`, where the probabilities reach the floor `glm()` puts on them.
+  control <- glm.control(epsilon = 1e-14, maxit = 100)
+  tight <- fit_year(z ~ year + I(year^2) + x2 + site, control = control)
+  tight_centered <- fit_year(
+    z ~ I(year - 2008) + I((year - 2008)^2) + x2 + site,
+    control = control
+  )
+  expect_true(tight$converged)
+  expect_true(tight_centered$converged)
+  expect_lt(min(fitted(tight_centered)), 1e-10)
+  expect_equal(
+    as.double(fitted(tight_centered)),
+    as.double(fitted(tight)),
+    tolerance = 1e-8
+  )
+  dat$wts <- wt_ate(as.double(fitted(tight)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  for (fit in list(tight, tight_centered)) {
+    err <- expect_error(
+      ipw(fit, outcome_mod, se_method = "linearization"),
+      class = "propensity_ipw_separation_error"
+    )
+    expect_false(inherits(err, "propensity_ipw_precision_error"))
+  }
+})
+
+test_that("linearization reads a fit beside a date in days that rescaling resolves as imprecise", {
+  skip_on_cran()
+
+  # A date counted in days since 1970, spanning three years, beside a site held
+  # by three unexposed units, fit at the default control. The iterations stop
+  # with those units' probabilities near 3e-7, and the information is singular.
+  # The same fit with every column centered and scaled to unit size has an
+  # information whose reciprocal condition number is about 6e-9, far above the
+  # machine epsilon, so it is the date's column, near 18000 and varying by a few
+  # hundred, that makes it singular. Refit with the date centered and counted in
+  # years, the fit has the same probabilities and reads as any other, so the
+  # fit is refused for its columns, whatever those three units carry.
+  withr::local_seed(21)
+  n <- 1000
+  year <- sample(2018:2020, n, replace = TRUE)
+  dat <- data.frame(
+    date = 365.25 * (year - 1970) + sample(0:364, n, replace = TRUE),
+    x2 = rnorm(n)
+  )
+  dat$z <- rbinom(
+    n,
+    1,
+    plogis(-0.3 + 0.04 * (dat$date - 17897) / 365.25 + 0.4 * dat$x2)
+  )
+  dat$y <- 1 + dat$z + rnorm(n)
+  cell <- which(dat$z == 0)[1:3]
+  dat$site <- factor(
+    ifelse(seq_len(n) %in% cell, "rare", "a"),
+    levels = c("a", "rare")
+  )
+
+  ps_mod <- glm(z ~ date + x2 + site, data = dat, family = binomial())
+  centered <- glm(
+    z ~ I((date - 17897) / 365.25) + x2 + site,
+    data = dat,
+    family = binomial()
+  )
+  expect_true(ps_mod$converged)
+  expect_lt(min(fitted(ps_mod)), 1e-5)
+  expect_equal(
+    as.double(fitted(centered)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-6
+  )
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+
+  # The centered fit, run to an `epsilon` of `1e-15`, takes those three units'
+  # probabilities down to about 2e-16, the floor `glm()` puts on them, and a
+  # smaller `epsilon` leaves the fit there. Its information is then singular
+  # however its columns are scaled, the standardized reciprocal condition
+  # number about 3e-18, and giving those units the largest share lifts that to
+  # about 3e-3. It is the three units that make it singular, so the fit is
+  # separated.
+  tight <- suppressWarnings(glm(
+    z ~ I((date - 17897) / 365.25) + x2 + site,
+    data = dat,
+    family = binomial(),
+    control = glm.control(epsilon = 1e-15, maxit = 200)
+  ))
+  expect_true(tight$converged)
+  dat$wts <- wt_ate(as.double(fitted(tight)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  err <- expect_error(
+    ipw(tight, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_separation_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_precision_error"))
+})
+
+test_that("linearization reads a badly scaled spline fit whose tail units sit near the boundary as imprecise", {
+  skip_if_not_installed("splines")
+  skip_on_cran()
+
+  # Income in dollars beside a natural spline of a strong, skewed dose. Nothing
+  # is separated: the fit converges, and run to a tight `epsilon` its
+  # coefficients move by less than 1e-10 of their size. A few units in the
+  # dose's upper tail have probabilities at the floor `glm()` puts on them and
+  # carry most of the information about the tail of the spline, so giving the
+  # units near the boundary the largest share lifts the reciprocal condition
+  # number of the information by about 1.3e4, as far as it lifts a separated
+  # fit's. With every column centered and scaled to unit size, though, the
+  # information has a reciprocal condition number of about 1e-7, so the
+  # income's scale is what makes it singular. The same model with income in
+  # units of 1e4 has the same probabilities and reads as any other.
+  withr::local_seed(4)
+  n <- 2000
+  year <- sample(2018:2020, n, replace = TRUE)
+  dat <- data.frame(
+    date = 365.25 * (year - 1970) + sample(0:364, n, replace = TRUE),
+    x1 = rnorm(n),
+    dose = rexp(n)
+  )
+  dat$income <- 50000 + 15000 * dat$x1
+  dat$z <- rbinom(n, 1, plogis(1 + 0.4 * dat$x1 - 3 * dat$dose))
+  dat$y <- 1 + dat$z + rnorm(n)
+
+  ps_mod <- suppressWarnings(glm(
+    z ~ income + splines::ns(dose, 4),
+    data = dat,
+    family = binomial()
+  ))
+  rescaled <- suppressWarnings(glm(
+    z ~ I(income / 1e4) + splines::ns(dose, 4),
+    data = dat,
+    family = binomial()
+  ))
+  expect_true(ps_mod$converged)
+  expect_equal(
+    as.double(fitted(rescaled)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-8
+  )
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  res <- ipw(rescaled, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("linearization reads a fit that its units near the boundary barely lift as imprecise", {
+  skip_on_cran()
+
+  # A calendar year entered as a raw cubic beside a covariate strong enough to
+  # put some fitted probabilities within 1e-6 of 0 or 1. Nothing is separated:
+  # the fit converges, and the same cubic in the centered year has the same
+  # probabilities and reads as any other. Centering and scaling each column on
+  # its own leaves the year's three powers nearly collinear, so the
+  # standardized information is still singular, its reciprocal condition
+  # number about 70 times the machine epsilon. Giving the units near the
+  # boundary the largest share leaves it about where it was, so those units
+  # are not what make it singular, and the fit is refused for its precision.
+  withr::local_seed(21)
+  n <- 1000
+  dat <- data.frame(year = sample(2010:2020, n, replace = TRUE), x2 = rnorm(n))
+  dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 4 * dat$x2))
+  dat$y <- 1 + dat$z + rnorm(n)
+
+  ps_mod <- glm(
+    z ~ poly(year, 3, raw = TRUE) + x2,
+    data = dat,
+    family = binomial()
+  )
+  centered <- glm(
+    z ~ poly(year - 2015, 3, raw = TRUE) + x2,
+    data = dat,
+    family = binomial()
+  )
+  expect_true(ps_mod$converged)
+  expect_lt(min(pmin(fitted(ps_mod), 1 - fitted(ps_mod))), 1e-6)
+  expect_equal(
+    as.double(fitted(centered)),
+    as.double(fitted(ps_mod)),
+    tolerance = 1e-6
+  )
+
+  cause <- ps_singular_information_cause(
+    weight_matrix = model.matrix(ps_mod),
+    ps = as.double(fitted(ps_mod)),
+    ps_link = "logit",
+    n = n
+  )
+  expect_gt(cause$replaced, 0)
+  expect_gt(cause$standardized_rcond, 10 * .Machine$double.eps)
+  expect_lt(cause$standardized_rcond, 1e3 * .Machine$double.eps)
+  expect_lt(cause$lift, 10)
+  expect_identical(cause$cause, "precision")
+
+  dat$wts <- wt_ate(as.double(fitted(ps_mod)), dat$z)
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+  err <- expect_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_false(inherits(err, "propensity_ipw_separation_error"))
+
+  res <- ipw(centered, outcome_mod, se_method = "linearization")
+  expect_true(all(is.finite(res$estimates$std.err)))
+})
+
+test_that("the design standardizer centers varying columns against the intercept and scales them", {
+  withr::local_seed(3)
+  n <- 60
+  w <- runif(n, 0.5, 2)
+  x <- cbind(
+    year = sample(2000:2020, n, replace = TRUE),
+    intercept = 1,
+    x2 = rnorm(n),
+    five = 5,
+    zero = 0
+  )
+
+  transform <- ps_design_standardizer(x, w)
+  standardized <- x %*% transform
+
+  # Each varying column is centered at its weighted mean and divided by its
+  # largest absolute value, by subtracting a multiple of the intercept, which
+  # need not be the first column.
+  for (j in c(1, 3)) {
+    center <- sum(w * x[, j]) / sum(w)
+    expect_equal(
+      standardized[, j],
+      (x[, j] - center) / max(abs(x[, j] - center)),
+      tolerance = 1e-12
+    )
+  }
+  expect_identical(transform[c(3, 4, 5), 1], c(0, 0, 0))
+  expect_identical(transform[c(1, 4, 5), 3], c(0, 0, 0))
+
+  # The intercept, a second constant column, and an all-zero column are left
+  # as they are.
+  expect_identical(transform[, c(2, 4, 5)], diag(5)[, c(2, 4, 5)])
+})
+
+test_that("the design standardizer only scales the columns of a design without an intercept", {
+  withr::local_seed(3)
+  n <- 60
+  dat <- data.frame(
+    grp = factor(sample(c("a", "b"), n, replace = TRUE)),
+    year = sample(2000:2020, n, replace = TRUE)
+  )
+  x <- model.matrix(~ 0 + grp + year, dat)
+
+  # A design without an intercept has no constant column to center against,
+  # so each varying column is divided by its largest absolute value as it is.
+  transform <- ps_design_standardizer(x, rep(1, n))
+  expect_equal(transform, diag(1 / apply(abs(x), 2, max)), ignore_attr = TRUE)
+})
+
+test_that("the design standardizer reads only the units with positive case weights", {
+  withr::local_seed(3)
+  n <- 60
+  w <- runif(n, 0.5, 2)
+  x <- cbind(intercept = 1, year = sample(2000:2020, n, replace = TRUE))
+  dropped <- 1:6
+  w[dropped] <- 0
+
+  # Rows with a case weight of zero, however far their values sit from the
+  # rest, change neither the centers nor the sizes, and a column that varies
+  # only among them is constant among the units the fit was made with.
+  odd <- cbind(x, only_dropped = 0)
+  odd[dropped, "year"] <- 1e9
+  odd[dropped, "only_dropped"] <- seq_along(dropped)
+  transform <- ps_design_standardizer(odd, w)
+
+  expect_equal(
+    transform[1:2, 1:2],
+    ps_design_standardizer(x[-dropped, ], w[-dropped])
+  )
+  expect_identical(transform[, 3], c(0, 0, 1))
+})
+
+test_that("the singular information cause carries the penalty through the standardizer", {
+  withr::local_seed(3)
+  n <- 200
+  x <- cbind(
+    intercept = 1,
+    year = sample(1995:2020, n, replace = TRUE),
+    x2 = 1e3 * rnorm(n)
+  )
+  ps <- plogis(-0.3 + 0.04 * (x[, "year"] - 2008) + 4e-4 * x[, "x2"])
+  penalty <- n * diag(c(0, 1e3, 1e3))
+
+  # The standardized information is `T' I T`, the penalty carried as
+  # `T' S T`, for the matrix `T` the standardizer returns.
+  transform <- ps_design_standardizer(x, rep(1, n))
+  information <- crossprod(x, x * (ps * (1 - ps))) / n + penalty / n
+  cause <- ps_singular_information_cause(
+    weight_matrix = x,
+    ps = ps,
+    ps_link = "logit",
+    n = n,
+    penalty = penalty
+  )
+  expect_equal(
+    cause$standardized_rcond,
+    rcond(crossprod(transform, information %*% transform)),
+    tolerance = 1e-6
+  )
+
+  # It is therefore the same for the same fit in other coefficients: the year
+  # shifted and stretched and the second covariate shrunk, with the penalty
+  # carried to the new coefficients, give the same standardized information.
+  a <- diag(c(1, 1e4, 1e-3))
+  a[1, 2] <- 3e6
+  moved <- ps_singular_information_cause(
+    weight_matrix = x %*% a,
+    ps = ps,
+    ps_link = "logit",
+    n = n,
+    penalty = crossprod(a, penalty %*% a)
+  )
+  expect_equal(
+    moved$standardized_rcond,
+    cause$standardized_rcond,
+    tolerance = 1e-6
+  )
+})
+
+test_that("the singular information cause counts only the units with positive case weights", {
+  withr::local_seed(3)
+  n <- 200
+  x <- cbind(intercept = 1, x2 = rnorm(n), cell = rep(c(1, 0), c(3, n - 3)))
+  ps <- plogis(-0.3 + 0.4 * x[, "x2"])
+  ps[1:3] <- 1e-14
+
+  # Three units hold a level alone with probabilities near 0: the standardized
+  # information is singular, and giving those units the largest share lifts
+  # it far, so they are what make it singular.
+  separated <- ps_singular_information_cause(x, ps, "logit", n)
+  expect_identical(separated$cause, "separation")
+  expect_identical(separated$replaced, 3L)
+  expect_gt(separated$lift, 1e3)
+
+  # Rows with a case weight of zero and probabilities nearer 0 still are
+  # neither replaced nor counted in the information.
+  extra <- 1:10
+  padded <- ps_singular_information_cause(
+    rbind(x, x[extra, ]),
+    c(ps, rep(1e-300, length(extra))),
+    "logit",
+    n,
+    prior_weights = rep(c(1, 0), c(n, length(extra)))
+  )
+  expect_identical(padded$replaced, separated$replaced)
+  expect_equal(
+    padded$standardized_rcond,
+    separated$standardized_rcond,
+    tolerance = 1e-10
+  )
+  expect_equal(padded$rebuilt_rcond, separated$rebuilt_rcond, tolerance = 1e-10)
+})
+
 test_that("linearization rejects a separated probit propensity model", {
   skip_on_cran()
   dat <- se_separation_data()
@@ -3562,16 +4167,43 @@ test_that("linearization leaves a separated cauchit fit to the link rejection", 
 
   # It does not apply. The guard measures saturation through the link's
   # unclamped inverse, and there is none for cauchit, so it steps aside rather
-  # than aborting. What speaks instead is the rejection this path already made
-  # of a link its influence functions are not derived for, unchanged and
-  # carrying none of the package's own error classes.
+  # than aborting. What speaks instead is the rejection of a link the influence
+  # functions are not derived for, made before the guard and with the class the
+  # M-estimation path raises for the same link.
   err <- expect_error(
     ipw(mods$ps_mod, mods$outcome_mod, se_method = "linearization"),
-    class = "rlang_error"
+    class = "propensity_ipw_link_error"
   )
   expect_match(conditionMessage(err), "cauchit", fixed = TRUE)
   expect_false(inherits(err, "propensity_ipw_separation_error"))
-  expect_false(inherits(err, "propensity_error"))
+})
+
+test_that("linearization refuses a propensity link it has no derivation for", {
+  dat <- se_method_data()
+  ps_mod <- glm(z ~ x1 + x2, data = dat, family = binomial(link = "cauchit"))
+  wts <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ate(ps_mod, dat$z)
+  )
+  outcome_mod <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts)
+
+  # The same refusal and class the M-estimation path makes for the same fit,
+  # rather than whatever the influence functions trip over first.
+  for (method in c("mestimation", "linearization")) {
+    err <- expect_error(
+      ipw(ps_mod, outcome_mod, se_method = method),
+      class = "propensity_ipw_link_error",
+      label = method
+    )
+    expect_match(conditionMessage(err), "cauchit", fixed = TRUE)
+    expect_identical(
+      condition_call_name(ipw(ps_mod, outcome_mod, se_method = method)),
+      "ipw"
+    )
+  }
+  expect_propensity_error(
+    ipw(ps_mod, outcome_mod, se_method = "linearization")
+  )
 })
 
 test_that("the linearization separation error reads in the user's terms", {

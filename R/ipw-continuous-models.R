@@ -144,12 +144,17 @@ ipw_continuous_gam_entry <- function(
     call = call
   )
 
-  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+  fit <- ipw_gam_penalized_fit(
+    ps_mod,
+    score = ipw_continuous_link_fns(link)$score,
+    residual = ipw_continuous_residual(link),
+    classes = classes,
+    hint = hint,
+    label = label,
+    role = role
+  )
 
-  # A fit holding a penalty this path cannot place is refused rather than
-  # stacked without it: a penalty left out of the score moves its root, and the
-  # solve would walk the coefficients off the fit the user has.
-  if (is.null(smoothing)) {
+  if (!fit$stackable) {
     return(ipw_continuous_entry(
       kind = "gam",
       classes = classes,
@@ -157,21 +162,79 @@ ipw_continuous_gam_entry <- function(
       stackable = FALSE,
       label = label,
       role = role,
+      error_class = fit$error_class,
+      reason = fit$reason
+    ))
+  }
+
+  ipw_continuous_entry(
+    kind = "gam",
+    link = link,
+    stackable = TRUE,
+    penalty = fit$penalty,
+    design = fit$design
+  )
+}
+
+# The penalty an additive fit was made under and the design it is read at, or
+# the refusal for a fit whose penalty cannot be rebuilt from its record. Every
+# route that stacks an `mgcv::gam()` at its penalized score reads the fit
+# through here, so the gaussian dose model and the binomial propensity score
+# model of a binary exposure are refused on the same terms. `score` is the
+# unpenalized score of the fit's family and link, and `residual` the per-unit
+# factor that score multiplies each design column by, which are all that differ
+# between them.
+#
+# What comes back has the shape of a registry entry: `stackable`, and either
+# the `penalty` and `design` a stacked fit carries or the `error_class` and
+# `reason` its refusal raises. The reasons are glued where they are raised, so
+# they read the model's classes, its label, and its role out of the entry, and
+# the entry carries all three.
+#
+# `read_at_fit` says whether the caller reads the fit at the coefficients it
+# reports rather than solving for them again, as the linearization does. Only
+# then is a probit or cloglog `bam()` held to the wider tolerance its
+# convergence leaves.
+ipw_gam_penalized_fit <- function(
+  ps_mod,
+  score,
+  residual,
+  classes = class(ps_mod),
+  hint = ipw_continuous_resample_hint(),
+  label = "wt_mod",
+  role = "propensity score model",
+  read_at_fit = FALSE
+) {
+  refusal <- function(reason) {
+    list(
+      kind = "gam",
+      classes = classes,
+      label = label,
+      role = role,
+      stackable = FALSE,
       error_class = c(
         "propensity_ipw_se_method_unavailable_error",
         "propensity_method_error"
       ),
-      reason = c(
-        "{.fun ipw} reads the penalty of a {.cls {entry$classes}} \\
-        {entry$role} off the smooth terms it was fit with.",
-        x = "{.arg {entry$label}} records more smoothing parameters than its \\
-        smooth terms account for, which is what a penalty on a parametric \\
-        term, such as one from {.arg paraPen}, adds.",
-        i = "Refit {.arg {entry$label}} so that every penalty in it belongs \\
-        to a smooth term.",
-        i = hint
-      )
-    ))
+      reason = reason
+    )
+  }
+
+  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+
+  # A fit holding a penalty this path cannot place is refused rather than
+  # stacked without it: a penalty left out of the score moves its root, and the
+  # solve would walk the coefficients off the fit the user has.
+  if (is.null(smoothing)) {
+    return(refusal(c(
+      "{.fun ipw} reconstructs the penalty for a {.cls {entry$classes}} \\
+      {entry$role} from its smooth terms.",
+      x = "{.arg {entry$label}} has more smoothing parameters than its \\
+      smooth terms account for. A penalty on a parametric term, such as \\
+      one specified with {.arg paraPen}, adds smoothing parameters.",
+      i = "Refit {.arg {entry$label}} with penalties only on smooth terms.",
+      i = hint
+    )))
   }
 
   penalty <- ipw_gam_penalty(ps_mod, smoothing)
@@ -185,52 +248,71 @@ ipw_continuous_gam_entry <- function(
 
   # A fit whose own coefficients are not at the root of the score built from its
   # record is refused for the same reason, one step later and on the arithmetic
-  # rather than on a count. `min.sp` is the shape that reaches here: it puts a
+  # rather than on a count. `min.sp` is one shape that reaches here: it puts a
   # floor under the smoothing parameters, adds that floor to the penalty, and
   # records the smoothing parameters as excluding it, so the penalty rebuilt
   # from the record is not the one the fit was made under and nothing in the
-  # fitted object says so. The score is the check that no field is.
+  # fitted object says so. A fixed penalty from `H` and an offset, which the
+  # score here does not carry, leave the same gap. A `t2()` smooth leaves it in
+  # a `gam()` fit, though a `bam()` fit holds one at its root. A binomial fit
+  # separated so that its fitted probabilities reach 0 or 1, whose iterations
+  # stop before its score reaches zero, leaves it as well, but the binary route
+  # refuses that fit for its separation before asking here. The score is the
+  # check that no field is, so the refusal names the gap and lists those as
+  # causes rather than claiming any one.
   #
-  # The tolerance is on the score divided by the number of observations, so it
-  # reads the same at any sample size. The fits this route stacks sit five or
-  # more orders of magnitude below it, and a floor small enough to move the
+  # The tolerance is on each element of the score per unit of case weight,
+  # read against the root mean square of its design column and of the
+  # residuals, so it reads the same at any sample size, at any scale of the
+  # weights, and at any scale of a covariate or of the dose: the score and the
+  # gap a record that misses it leaves both grow with each of those. A `gam()`
+  # fit, and a gaussian `bam()`, which is solved directly, sit five or more
+  # orders of magnitude below it, and a floor small enough to move the
   # smoothing parameters in their fourth significant digit already sits above
   # it at the sample size the fixtures use. That last margin is the one thing
   # here that is not a property of the check: what passes is a floor whose
   # effect on the stacked fit is proportionally below the tolerance, and at a
-  # larger sample size a floor of the same relative size can fall under it.
-  gap <- ipw_gam_score_gap(ps_mod, link, penalty, X = design)
-
-  if (!isTRUE(gap < ipw_gam_score_tolerance)) {
-    return(ipw_continuous_entry(
-      kind = "gam",
-      classes = classes,
-      link = link,
-      stackable = FALSE,
-      label = label,
-      role = role,
-      error_class = c(
-        "propensity_ipw_se_method_unavailable_error",
-        "propensity_method_error"
-      ),
-      reason = c(
-        "{.fun ipw} stacks a {.cls {entry$classes}} {entry$role} at the \\
-        penalized score its coefficients solve, which it rebuilds from the \\
-        penalty the fit records.",
-        x = "The penalty {.arg {entry$label}} records does not reproduce the \\
-        score {.arg {entry$label}} is at, so a system seeded at its \\
-        coefficients would settle away from them.",
-        i = "A smoothing floor from {.arg min.sp} is one cause: it is added to \\
-        the penalty and left out of the smoothing parameters the fit reports. \\
-        Refit {.arg {entry$label}} without {.arg min.sp}.",
-        i = hint
-      )
-    ))
+  # larger sample size a floor of the same relative size can fall under it. A
+  # probit or cloglog `bam()`, read at its own coefficients, is held to a
+  # wider tolerance, for the reason given where that tolerance is set.
+  gap <- ipw_gam_score_gap(ps_mod, score, residual, penalty, X = design)
+  bam_iterated <- ipw_gam_bam_iterated(ps_mod)
+  slow_link <- isTRUE(ps_mod$family$link %in% ipw_bam_slow_links)
+  tolerance <- if (bam_iterated && slow_link && read_at_fit) {
+    ipw_bam_score_tolerance
+  } else {
+    ipw_gam_score_tolerance
   }
 
-  ipw_continuous_entry(
+  if (!isTRUE(gap < tolerance)) {
+    convergence <- if (bam_iterated) {
+      c(
+        i = "This can also occur when {.fn mgcv::bam} stops iterating \\
+        before convergence. In that case, refit the model with a smaller \\
+        {.arg epsilon} in {.code control = mgcv::gam.control()}."
+      )
+    }
+    return(refusal(c(
+      "{.fun ipw} stacks a {.cls {entry$classes}} {entry$role} at the \\
+      penalized score it reconstructs from the penalty the fit records.",
+      x = "The reconstructed penalized score is not zero at the fitted \\
+      coefficients of {.arg {entry$label}}. Solving the stacked equations \\
+      would change those coefficients.",
+      i = "Possible causes include a smoothing floor from {.arg min.sp}, a \\
+      fixed penalty from {.arg H}, a {.fn t2} smooth, or an offset. The \\
+      floor is added to the penalty but omitted from the smoothing \\
+      parameters the fit reports. Refit {.arg {entry$label}} without the \\
+      argument or term responsible.",
+      convergence,
+      i = hint
+    )))
+  }
+
+  list(
     kind = "gam",
-    link = link,
+    classes = classes,
+    label = label,
+    role = role,
     stackable = TRUE,
     penalty = penalty,
     design = design
@@ -242,23 +324,87 @@ ipw_continuous_gam_entry <- function(
 # `model.matrix()` as for `predict(type = "lpmatrix")`, since they are the same
 # call.
 #
+# For a `gam()` that call pads the design back to the full data under
+# `na.exclude`, with a row of missing values for each row the fit dropped, while
+# the response and the weights are the fit's own rows. Those rows are dropped
+# again here, so the design is the one the fit's coefficients were estimated
+# over. A `bam()` under `na.exclude` returns the design over the rows it kept
+# and pads nothing, so the rows are dropped only from a design longer than the
+# response.
+#
 # A fit that cannot be read at all, which is one keeping neither its design nor
 # the frame to rebuild it from, has no design here and is refused further along
 # by the score it leaves unreadable.
 ipw_gam_design <- function(fit) {
-  tryCatch(stats::model.matrix(fit), error = function(e) NULL)
+  X <- tryCatch(stats::model.matrix(fit), error = function(e) NULL)
+  omitted <- stats::na.action(fit)
+  padded <- !is.null(X) &&
+    inherits(omitted, "exclude") &&
+    nrow(X) > length(fit$y)
+  if (padded) {
+    X <- X[-as.integer(omitted), , drop = FALSE]
+  }
+  X
 }
 
 # How far a fitted additive model's coefficients sit from the root of the
-# penalized score rebuilt from its record, per observation:
+# penalized score rebuilt from its record, with each element of the score read
+# per unit of case weight and against the scale of its design column and of the
+# residuals:
 #
-#   max |X'W(a - mu(X alpha)) - S_lambda alpha| / n.
+#   max_j |sum_i w_i x_ij r_i - (S_lambda alpha)_j| / (sum(w) * s_j),
+#   s_j = sqrt(sum_i w_i x_ij^2 / sum(w)) * sqrt(sum_i w_i r_i^2 / sum(w)),
 #
-# The data half is the score this route stacks, read at the fit's own design and
-# response, and the penalty half is the one built from the fit's smoothing
-# parameters. A fit whose record describes the penalty it was made under leaves
-# the two at the same place, and the difference is the arithmetic of the solve
-# rather than a quantity.
+# where r_i is the factor unit i's contribution to every element of the
+# unpenalized score carries: its residual, weighted as the family and link
+# weight it. That is the residual itself for a gaussian fit through the
+# identity link, `z - e` for a logit fit, and `(z - e) e' / (e (1 - e))` for
+# any other binomial link. Each route passes its own as `residual`, beside the
+# score it stacks.
+#
+# Each division takes a unit of measurement out of the check. For a fit made
+# without case weights the total of the weights is the number of observations.
+# A fit made with them solves a score on the scale of the weights, and so does
+# the gap a record that misses it leaves, so dividing by their total reads both
+# per unit of weight: a constant weight of 50 multiplies the gap of the same fit
+# by about 50, and the check is not to refuse it for that. Element j of the
+# score is likewise on the scale of design column j, and for a gaussian fit on
+# the scale of the dose as well, and so is what a stopping rule or rounding
+# leaves of it: a logit `bam()` at its default `epsilon` with a covariate
+# entered in dollars has left gaps per unit of weight of up to 1e-3, which read
+# at 4e-8 or below against that scale, and a gaussian `gam()` with an income in
+# cents and a dose a million times its standard scale leaves one of about 3e-2,
+# which reads at about 5e-13. Dividing by the root mean square of the
+# column and of the residuals reads each element in its own units, so
+# rescaling a column, the dose, or the weights leaves the gap where it was, and
+# a gap of rounding reads as rounding whatever the units. A smooth column's
+# penalty half is on the same scale as its data half, since the coefficients
+# solve the two against each other, so the division reads a missing penalty in
+# the same terms.
+#
+# The residual half of the scale is taken over every unit rather than over the
+# units a column is supported on. A column that is zero but at a few units,
+# such as a factor level or an indicator held by one unit, has a score summed
+# over those units alone, and the fit puts their residuals at or near zero, so
+# a scale read from that column's own contributions would shrink with the
+# numerator and read the rounding the fit leaves there as a gap of order the
+# square root of the share of units the column holds.
+#
+# The check is invariant to rescaling a column and not to shifting it. A
+# column whose values sit far from zero beside their spread has a root mean
+# square set by its mean, and reads as the intercept's column does, so a gap
+# its spread alone would leave is read against a larger scale than that spread.
+#
+# A column of zeros, which `mgcv` keeps with a zero coefficient, has no scale of
+# its own, so its column scale is taken as 1 and its element is read per unit of
+# weight and against the residuals alone. That element is zero, so the division
+# changes nothing.
+#
+# The data half is the score the route asking stacks, passed in as `score` and
+# read at the fit's own design and response, and the penalty half is the one
+# built from the fit's smoothing parameters. A fit whose record describes the
+# penalty it was made under leaves the two at the same place, and the difference
+# is the arithmetic of the solve rather than a quantity.
 #
 # The prior weights are the fit's own, so what is asked here is whether the
 # record reproduces the fit's score rather than whether the fit is one this
@@ -273,8 +419,15 @@ ipw_gam_design <- function(fit) {
 # cannot be checked is not one to stack on. That branch is defensive rather than
 # reachable from any fitting call known here: mgcv keeps the model frame even
 # under `model = FALSE`, so `model.matrix()` and the response are there for
-# every fit this route sees.
-ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
+# every fit this route sees. A fit whose residuals are all zero returns `NA` as
+# well, having no scale to read any element against.
+ipw_gam_score_gap <- function(
+  fit,
+  score,
+  residual,
+  penalty,
+  X = ipw_gam_design(fit)
+) {
   if (is.null(X)) {
     return(NA_real_)
   }
@@ -288,10 +441,14 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
       if (is.null(weights)) {
         weights <- rep(1, length(y))
       }
+      rms <- function(v) sqrt(sum(weights * v^2) / sum(weights))
 
-      score <- ipw_continuous_link_fns(link)$score
       total <- as.vector(score(alpha, X = X, y = y) %*% weights)
-      max(abs(total - as.vector(penalty %*% alpha))) / length(y)
+      per_weight <- abs(total - as.vector(penalty %*% alpha)) / sum(weights)
+
+      column_scale <- apply(X, 2, rms)
+      column_scale[column_scale == 0] <- 1
+      max(per_weight / (column_scale * rms(residual(alpha, X = X, y = y))))
     },
     error = function(e) NA_real_
   )
@@ -302,17 +459,98 @@ ipw_gam_score_gap <- function(fit, link, penalty, X = ipw_gam_design(fit)) {
 
   gap
 }
-
 # How close to the root of its own penalized score a fitted additive model's
-# coefficients have to sit, per observation, to be stacked. The fits this route
-# reads solve their score to rounding and the shapes it refuses miss it by
-# orders of magnitude, so the tolerance is placed between the two with room on
-# both sides rather than at either edge.
+# coefficients have to sit to be stacked, with the score read per unit of case
+# weight and against the scale of each column and of the residuals, as
+# `ipw_gam_score_gap()` reads it. The fits this route reads solve their score to
+# rounding and the shapes it refuses miss it by orders of magnitude, so the
+# tolerance is placed between the two with room on both sides rather than at
+# either edge.
 #
 # Room on both sides is not the same as a bright line: what passes is a floor
 # whose effect on the stacked fit is proportionally below the tolerance, which
 # depends on the sample size the gap is read over as well as on the floor.
 ipw_gam_score_tolerance <- 1e-6
+
+# The tolerance for a `bam()` fit through a binomial probit or cloglog link,
+# read at the coefficients it reports. All gaps here are read as
+# `ipw_gam_score_gap()` reads them, per unit of case weight and against the
+# scale of each column and of the residuals. `gam()` iterates its coefficients
+# to the root of the penalized score, and leaves a gap of the order of 1e-11.
+# `bam()` stops its penalized iterations when the relative change in the
+# deviance falls below `epsilon`, 1e-7 by default, and the deviance is quadratic
+# in the distance from its optimum, so that criterion holds the score only to
+# the order of the square root of `epsilon`, and more loosely when the
+# iterations converge slowly. A non-canonical link makes them converge slowly:
+# at the default `epsilon`, probit and cloglog fits leave gaps of up to about
+# 5e-5 across sample sizes from 500 to 100000, constant case weights from 0.02
+# to 50, and a linear covariate standardized, in dollars, or as a calendar year.
+# A cloglog fit with unit weights at a sample size of 20000 already leaves one
+# of about 4e-6, and at a sample size of 200 under weights of 50, two cloglog
+# fits in forty left gaps of about 4e-4 and 5e-4; sixteen of those forty had no
+# gap to read, their fitted probabilities being within rounding of 1, and are
+# refused for separation under linearization. Refit with `epsilon = 1e-13`,
+# the fits checked leave gaps below 1e-10, so the gap comes from the stopping
+# rule rather than from the weights or the record. Logit fits, whose iterations
+# are Newton steps, sit below about 4e-8 at the default `epsilon` and gain
+# nothing from a wider tolerance but the passage of the small floors and offsets
+# it would let through, so they are held to the one a `gam()` is. The exception
+# is a quasi-separated logit fit, such as one with a factor level held by a
+# single unexposed unit, whose probability for that unit approaches zero slowly:
+# from about 850 units on it has been seen to stop with gaps of about 1e-6 to
+# 1e-5, and it is refused, with a smaller `epsilon` as the remedy the refusal
+# names.
+#
+# The tolerance is the square root of the default `epsilon`, about 3e-4, six
+# times the largest gap those fits leave at a sample size of 500 or more. The
+# two small cloglog fits above sit just over it and are refused, with a smaller
+# `epsilon` as the remedy. The shapes that matter more than they do either sit
+# well above the tolerance or pass under any tolerance the ordinary fits allow.
+# An offset of 0.1 leaves a gap of 1e-3 or more, a smoothing floor of 5 under
+# REML, GCV.Cp, or ML that sits above the smoothing parameters the fit would
+# choose leaves one of 2e-3 or more under unit case weights, a `paraPen` penalty
+# is refused on its count before the score is read, and a `t2()` smooth is held
+# at its root by `bam()`. A smaller floor or offset can pass. `bam()` ignores
+# `min.sp` under its default fREML criterion and under NCV, and honors it under
+# REML, GCV.Cp, and ML, so a probit or cloglog fit there with a floor that is
+# small beside the information reaches the linearization. Floors from 5e-6 to 5
+# left gaps from about 2e-8 upward, and the largest relative error in the
+# standard error among those that passed, about 4e-3, came from a floor of 0.05
+# under case weights of 50 whose gap was 5e-5, the size of the gaps ordinary
+# fits leave, so no tolerance on the score separates it. A floor of 5 under
+# weights of 50 at a sample size of 20000 passed with a gap of 3e-4 and an error
+# of 3e-3, and under weights of 0.02, where it sits far below the smoothing
+# parameters the fit chooses, with an error below 1e-8. An offset that passes
+# moves nothing: the linearization reads the probabilities from the fit's linear
+# predictors, which carry the offset, so the influence functions are the ones an
+# offset-aware score gives.
+#
+# It applies only where the fit is read at the coefficients it reports, which
+# is what the linearization does: its influence functions are evaluated there.
+# In the fits measured, stopping short moved the standard error, relative to
+# the one at the root, by up to about 3e-4 for the gaps the default `epsilon`
+# leaves and by up to about 1e-2 for gaps between 1e-4 and the tolerance, as
+# much as 80 times the gap. The stacked system solves for the coefficients
+# again and settles at the root of the score, away from the fit and from the
+# weights built on it; at a gap a little above 1e-6 that already moves the
+# estimates in their fifth significant digit, so M-estimation keeps the
+# tolerance a `gam()` is held to.
+ipw_bam_score_tolerance <- sqrt(1e-7)
+
+# The links through which a binomial `bam()` converges slowly enough to be
+# allowed the wider tolerance above.
+ipw_bam_slow_links <- c("probit", "cloglog")
+
+# Whether an additive fit is a `bam()` whose coefficients come from iterations
+# stopped on the change in its deviance. That is every fit but a gaussian one
+# through the identity link, whose penalized least squares `bam()` solves
+# directly; a gaussian fit through any other link iterates as the other
+# families do.
+ipw_gam_bam_iterated <- function(fit) {
+  inherits(fit, "bam") &&
+    !(identical(fit$family$family, "gaussian") &&
+      identical(fit$family$link, "identity"))
+}
 
 # The smoothing parameters of a fitted additive model, one for each penalty
 # matrix its smooth terms carry, or `NULL` for a fit whose record of them does
@@ -729,6 +967,20 @@ ipw_continuous_link_fns <- function(link) {
     mean = function(X, alpha) inv_link(as.vector(X %*% alpha)),
     score = score
   )
+}
+
+# The factor the score of a gaussian model through `link` multiplies each design
+# column by at a unit: the residual times the derivative of the mean in the
+# linear predictor, over a variance that is constant for a normal model. For the
+# identity link that is the residual. `ipw_gam_score_gap()` reads the scale of
+# an additive fit's score from it.
+ipw_continuous_residual <- function(link) {
+  link_fns <- stats::make.link(link)
+
+  function(alpha, X, y) {
+    eta <- as.vector(X %*% alpha)
+    (y - link_fns$linkinv(eta)) * link_fns$mu.eta(eta)
+  }
 }
 
 # The families whose score the stacked system writes. A gaussian model is the

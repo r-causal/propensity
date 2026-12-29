@@ -16,7 +16,9 @@
 #' log, and `ipw()` reports the single exposure coefficient of that model. A
 #' [MASS::rlm()] fit with one of the psi functions MASS supplies and an
 #' [mgcv::gam()] fit of a gaussian family are read as the equations their own
-#' coefficients solve; every other subclass errors.
+#' coefficients solve. All other subclasses raise an error. For a binary
+#' exposure, `ipw()` also supports a binomial [mgcv::gam()] propensity score
+#' model and uses its penalized score.
 #'
 #' @param wt_mod The weighting object: a fitted propensity score model that
 #'   produced the weights, typically a logistic regression of class
@@ -221,12 +223,14 @@
 #'
 #'   Which exposure types support which: `"mestimation"` supports every one of
 #'   them; `"linearization"` and `"robust"` support a binary exposure alone. A
-#'   binary or a categorical exposure has a sandwich for every fit it accepts.
-#'   A few
-#'   continuous fits have no sandwich, and the package computes no standard
-#'   error for them: weights built with a `"kernel"` density are refused, and so
-#'   are a [MASS::rlm()] and an [mgcv::gam()] fit whose score the stacked system
-#'   cannot write. See **Continuous propensity score models** below.
+#'   categorical exposure supports sandwich standard errors for every fit it
+#'   accepts. The same holds for a binary exposure, except when `ipw()` cannot
+#'   reconstruct the penalized score of a binomial [mgcv::gam()] fit; see
+#'   **Additive propensity score models for a binary exposure** below. For a
+#'   continuous exposure, `ipw()` computes no sandwich standard error for
+#'   weights built with a `"kernel"` density, or for a [MASS::rlm()] or
+#'   [mgcv::gam()] fit whose score it cannot write into the stacked equations,
+#'   and rejects them. See **Continuous propensity score models** below.
 #'
 #'   `"linearization"` and `"robust"` support only an outcome model of the
 #'   exposure alone, fit with an intercept; a covariate-adjusted outcome model
@@ -981,7 +985,9 @@
 #' Stefanski and Boos (2002) for the M-estimation framework.
 #'
 #' M-estimation standard errors are available for all exposure types: binary
-#' (from a [stats::glm()] propensity score model), categorical (from a
+#' (from a binomial [stats::glm()] or [mgcv::gam()] propensity score model; see
+#' **Additive propensity score models for a binary exposure** below),
+#' categorical (from a
 #' [nnet::multinom()] model), and continuous (from an [stats::lm()], a gaussian
 #' [stats::glm()], a [MASS::rlm()], or an [mgcv::gam()] model; see **Continuous
 #' propensity score models** below). The `atm` weight
@@ -989,19 +995,6 @@
 #' central finite difference straddles the kink there and averages the one-sided
 #' slopes. Its effect on the variance is negligible unless many observations sit
 #' at exactly `0.5`.
-#'
-#' A binary exposure's propensity score model is read as an unpenalized logistic
-#' fit, whatever the standard error method: the stacked system solves that
-#' score, and both the linearization and the robust diagnostic differentiate it.
-#' An [mgcv::gam()] fit of a binomial family is not at the root of that score
-#' but of a penalized one, so it is refused with class
-#' `propensity_ipw_se_method_unavailable_error` rather than described by a
-#' standard error for a model that was not fit. What is refused is the standard
-#' error and not the weights: [wt_ate()] reads the same fit and builds them from
-#' its fitted probabilities. Write the shape each smooth term carries out as
-#' columns of a [stats::glm()] formula, or bootstrap the whole fit by hand. An
-#' additive dose model is stacked at its penalized score instead, as described
-#' under **Continuous propensity score models**.
 #'
 #' Data far from zero beside its spread, such as an outcome measured in large
 #' units or a covariate near a million that varies by a few units, puts the
@@ -1020,6 +1013,163 @@
 #' from the stacked estimating-equation machinery rather than any single term,
 #' and for very large samples you can expect long, garbage-collection-heavy
 #' fits. This is expected behavior.
+#'
+#' ## Additive propensity score models for a binary exposure
+#'
+#' A binary exposure's propensity score model may be an [mgcv::gam()] fit of a
+#' binomial family, and [wt_ate()] and the other weight functions read it
+#' directly. Such a fit is a binomial regression on a smooth basis, fit by
+#' penalized likelihood, so `ipw()` stacks it as that: its design is the basis
+#' the fit was built on rather than the columns its formula names, and its
+#' coefficients are the root of the binomial score of that basis less the
+#' gradient of the penalty, the penalty matrix the fit's smoothing parameters
+#' define times the coefficients. This is the additive route a gaussian
+#' [mgcv::gam()] takes for a continuous exposure, described under **Continuous
+#' propensity score models**, with the binomial score in place of least
+#' squares. `ipw()` handles [mgcv::bam()] fits the same way.
+#'
+#' For a binary exposure, additive models support the same estimands, outcome
+#' models, stabilizers, and links as [stats::glm()] models. For logit, probit,
+#' and complementary log-log links, `ipw()` uses the penalized score for that
+#' link. With any other link, `se_method = "mestimation"` and
+#' `se_method = "linearization"` raise `propensity_ipw_link_error`, as they do
+#' for a [stats::glm()].
+#'
+#' `ipw()` treats the smoothing parameters as fixed at their fitted values. The
+#' standard errors account for uncertainty in the coefficients conditional on
+#' those values. They exclude uncertainty from selecting the smoothing
+#' parameters.
+#'
+#' One simulation isolated the effect of selecting the smoothing parameters. It
+#' used 800 units, two smooth terms, and the ATE. A bootstrap that selected the
+#' smoothing parameters in each replicate gave standard errors about one percent
+#' larger than a bootstrap that held them fixed at their fitted values. The
+#' ratio was 1.009, with a simulation standard error of 0.004.
+#'
+#' In the other simulated designs, bootstrap standard errors from refitting the
+#' propensity score model were 0.93 to 1.10 times the stacked standard error.
+#' These comparisons include other sources of variation and do not isolate the
+#' effect of selecting the smoothing parameters. That effect may be larger with
+#' smaller samples or more smooth terms.
+#'
+#' In four designs, the stacked standard error was 2 to 10 percent below the
+#' Monte Carlo standard deviation of the estimates, and Wald coverage ranged
+#' from 0.91 to 0.94. In a fifth design with extreme weights (a median maximum
+#' weight of 44), the stacked standard error was far below the Monte Carlo
+#' standard deviation, and Wald coverage was 0.81. The bootstrap that refit the
+#' model also underestimated the standard error.
+#'
+#' The propensity score block reports an empirical sandwich covariance of the
+#' penalized fit at the fixed smoothing parameters. It is comparable to the
+#' frequentist covariance `vcov(fit, freq = TRUE)`, though not equal to it, and
+#' the two agree more closely as the sample grows. It is not the Bayesian
+#' covariance mgcv reports by default.
+#'
+#' The same restrictions apply as for the gaussian additive route.
+#' `se_method = "mestimation"` and `se_method = "linearization"` raise
+#' `propensity_ipw_se_method_unavailable_error` in either of two cases.
+#'
+#' * `ipw()` cannot reconstruct the penalty from the fitted model because a
+#'   parametric term has a penalty, such as one specified with `paraPen`.
+#' * The fitted coefficients do not solve the reconstructed penalized score.
+#'   Possible causes include a smoothing floor from `min.sp`, a fixed penalty
+#'   from `H`, an offset, or an [mgcv::t2()] smooth in an [mgcv::gam()] fit.
+#'   mgcv adds the floor to the penalty but omits it from the smoothing
+#'   parameters it records. An [mgcv::bam()] fit with an [mgcv::t2()] smooth
+#'   solves its penalized score and is supported.
+#'
+#' To check the penalized score, `ipw()` divides each element of the score by
+#' the total case weight, the weighted root mean square of the corresponding
+#' design column, and the weighted root mean square of the residuals across all
+#' observations. The largest absolute scaled element must be below `1e-6`.
+#'
+#' Rescaling the weights or a covariate does not affect the check. Nor does a
+#' design column with few nonzero entries, such as an indicator for a rare
+#' factor level. That does not let every such fit through: at its default
+#' `epsilon`, a binomial [mgcv::bam()] whose rare level is held by one or a few
+#' unexposed units can stop short of the root of its score. In the logit fits
+#' checked, the gap has been seen between about `1e-6` and `1e-5` from about
+#' 850 units on, and those fits were rejected. Such a fit can need a smaller
+#' `epsilon` in `control`, such as `1e-8`, or smaller still for larger samples:
+#' in the fits checked, the gap at `1e-8` grew with the sample size and was
+#' only about 2.4 times below the tolerance at 20000 units. Shifting a
+#' covariate can affect the check. When its mean is large relative to its
+#' spread, the mean determines the scale, as it does for the intercept.
+#'
+#' For a binomial [mgcv::bam()] with a probit or complementary log-log link,
+#' `se_method = "linearization"` uses a tolerance of `sqrt(1e-7)`, about
+#' `3e-4`. Linearization evaluates the score at the fitted coefficients without
+#' estimating them again. [mgcv::bam()] stops iterating on the relative change
+#' in the deviance, and with its default `epsilon` of `1e-7` such fits have
+#' been seen to stop with a largest scaled element of the score as large as
+#' `5e-5` at sample sizes of 500 and more. Logit fits usually converge well
+#' within `1e-6` and keep that tolerance. M-estimation keeps `1e-6` for every
+#' link, because solving the score again would move the coefficients off the
+#' fit. The wider margin can let through a probit or complementary log-log
+#' [mgcv::bam()] holding a small offset or a small `min.sp` floor, which
+#' [mgcv::bam()] honors under `method = "REML"`, `"GCV.Cp"`, and `"ML"` and
+#' ignores under its default `"fREML"`. The linearization reads the
+#' probabilities such a fit reports, offset included, so a small offset that
+#' passes changes nothing; a small floor that passed moved the standard error
+#' by up to about 0.4 percent in the fits checked. An [mgcv::bam()] rejected
+#' for its convergence alone is supported once refit with a smaller `epsilon`
+#' in `control`.
+#'
+#' The separation checks are those for a [stats::glm()] fit. Every method
+#' raises `propensity_ipw_separation_error` for a separated fit whose fitted
+#' probabilities reach 0 or 1. `se_method = "linearization"` also raises it for
+#' a quasi-separated fit with a singular information matrix.
+#'
+#' If the information matrix is singular for reasons other than the units near 0
+#' or 1, linearization raises `propensity_ipw_precision_error` instead. This can
+#' occur when a smoothing parameter is fixed far above the value the data
+#' support or the basis dimension `k` of a smooth is far larger than the data
+#' support. See **Model requirements**.
+#'
+#' The additive part of an [mgcv::gamm()] fit has only the `gam` class. Every
+#' method raises `propensity_method_error` for it. Refit the model with
+#' [mgcv::gam()] or [mgcv::bam()].
+#'
+#' `se_method = "mestimation"` rejects a binomial [mgcv::gam()] passed as the
+#' numerator model of stabilized weights, with class
+#' `propensity_ipw_se_method_unavailable_error`, because the numerator block is
+#' stacked at the unpenalized score of a [stats::glm()]; fit the numerator with
+#' [stats::glm()]. `se_method = "linearization"` rejects weights stabilized on
+#' any fitted numerator model, and `se_method = "robust"` supports them.
+#'
+#' `se_method = "mestimation"` uses the unweighted score. As for a weighted
+#' [stats::glm()], it raises `propensity_ipw_ps_weights_error` for a model fit
+#' with prior case weights, including constant weights other than 1.
+#'
+#' `se_method = "linearization"` uses the weighted penalized score: the sum of
+#' each unit's binomial score multiplied by its case weight, less the gradient
+#' of the penalty, which belongs to the fit and is not weighted. The penalized
+#' information matrix is the case-weighted information matrix plus the penalty
+#' matrix.
+#'
+#' The penalty does not scale with the case weights, so linearization keeps
+#' their scale, including constant weights other than 1. For a [stats::glm()]
+#' fit, constant weights cancel. See **Model requirements** for the case weight
+#' checks. For an additive fit, these checks use the penalized score at the
+#' fitted coefficients and put weights read from `.data` back on the scale of
+#' the fit's own.
+#'
+#' Linearization uses the penalized information matrix, so its propensity score
+#' correction is the influence function of the penalized fit.
+#'
+#' `se_method = "robust"` treats the weights as known constants and requires no
+#' derivatives of the propensity score model's score or link. It therefore
+#' supports fits with a `paraPen` penalty, a `min.sp` floor, a fixed `H`
+#' penalty, an [mgcv::t2()] smooth, or an offset, a link the other methods
+#' reject, fits made with case weights, and weights stabilized with a binomial
+#' [mgcv::gam()] numerator model. It does not support a separated fit or the
+#' additive part of an [mgcv::gamm()] fit, which it rejects as the other
+#' methods do.
+#'
+#' Every method rejects a propensity score modified with [ps_trim()],
+#' [ps_trunc()], or [ps_refit()], whatever model it came from. For an additive
+#' model, refitting would also select the smoothing parameters again on the
+#' retained rows.
 #'
 #' ## Stabilizing numerators for a discrete exposure
 #'
@@ -1159,18 +1309,32 @@
 #' smoothing parameters held at the values the fit reports. Its design is the
 #' smooth basis it was built on rather than the columns its formula names, and
 #' its coefficients are the root of the least-squares score of that basis less
-#' the penalty those smoothing parameters define. An [mgcv::bam()] is the same
+#' the gradient of the penalty, the penalty matrix those smoothing parameters
+#' define times the coefficients. An [mgcv::bam()] is the same
 #' fit computed for larger data and is read the same way. The additive part of
 #' an [mgcv::gamm()] fit is not: it carries the `gam` class alone, without the
 #' `glm` and `lm` classes `ipw()` reads a model through, and errors with class
 #' `propensity_method_error`. Refit it with [mgcv::gam()] or [mgcv::bam()]. A
 #' penalty attached to a parametric term, such as one from `paraPen`, belongs to
 #' no smooth term and is not one this route can place, so such a fit errors with
-#' class `propensity_ipw_se_method_unavailable_error`. A fit made under a
-#' smoothing floor from `min.sp` errors with the same class, because mgcv adds
-#' that floor to the penalty and leaves it out of the smoothing parameters the
-#' fitted object reports, so nothing in the fit records the penalty it was made
-#' under; refit without `min.sp`, which [mgcv::bam()] ignores in any case.
+#' class `propensity_ipw_se_method_unavailable_error`. The same error occurs
+#' when the fitted coefficients do not solve the penalized score rebuilt from
+#' the fit's record.
+#'
+#' One possible cause is a smoothing floor from `min.sp`. mgcv adds the floor
+#' to the penalty but omits it from the smoothing parameters the fitted object
+#' reports, so nothing in the fit records the penalty it was made under. Refit
+#' the model without `min.sp`. [mgcv::bam()] ignores `min.sp` under its
+#' default `method = "fREML"` and honors it under `"REML"`, `"GCV.Cp"`, and
+#' `"ML"`.
+#'
+#' Other possible causes include a fixed penalty from `H`, an offset, or an
+#' [mgcv::t2()] smooth in an [mgcv::gam()] fit. An [mgcv::bam()] fit with an
+#' [mgcv::t2()] smooth solves its penalized score.
+#'
+#' A binomial [mgcv::gam()] of a binary exposure is stacked the same way at its
+#' penalized binomial score; see **Additive propensity score models for a
+#' binary exposure** above.
 #'
 #' Four limitations come with the additive route, and each is a property of the
 #' method rather than of a particular fit.
@@ -1271,12 +1435,18 @@
 #' ## Standard errors by linearization
 #'
 #' Setting `se_method = "linearization"` instead uses the influence-function
-#' linearization of Kostouraki et al. (2024). It is available only for a binary
-#' exposure and only for the `ate`, `att`, `ato`, and `atm` estimands; a
-#' categorical or continuous exposure, or the `atu` or `entropy` estimand,
-#' requires `se_method = "mestimation"`. The linearization also supports only an
-#' outcome model whose formula contains the exposure alone. Its point estimates
-#' come from g-computation on the fitted outcome model, while its influence
+#' linearization of Kostouraki et al. (2024). For a binomial [mgcv::gam()]
+#' fit, linearization uses the penalized information matrix of the fit.
+#'
+#' Linearization supports binary exposures and the `ate`, `att`, `ato`, and
+#' `atm` estimands. Use `se_method = "mestimation"` for a categorical or
+#' continuous exposure or for the `atu` or `entropy` estimand.
+#'
+#' The influence functions assume a logit, probit, or complementary log-log
+#' link for the propensity score model. As with M-estimation, any other link
+#' raises `propensity_ipw_link_error`. The outcome model formula must contain
+#' only the exposure. Point estimates come from g-computation on the fitted
+#' outcome model, while the influence
 #' functions are those of the Hajek weighted-mean estimator; the two agree only
 #' for an exposure-only outcome model. A covariate-adjusted outcome model (any
 #' term beyond the exposure, including covariates, interactions, or transformed
@@ -1670,16 +1840,60 @@
 #' or one, leaving the corresponding weights undefined. For a binary exposure,
 #' whose propensity score model is a binomial `glm()`, both standard error
 #' methods reject such a fit at the same threshold: the fitted linear predictors,
-#' put through the link's inverse, saturate for at least one observation. Nothing
-#' short of saturation is rejected. A fitted model's `predict()` cannot show this
-#' on its own, because the inverse link `glm` uses is bounded away from zero and
-#' one, so a separated fit otherwise yields finite weights and a standard error
-#' that looks ordinary. For a categorical exposure, which runs on the
-#' M-estimation path alone, the threshold is narrower: only a probability of
-#' exactly zero at the level a unit was actually assigned is rejected, since that
-#' alone leaves the unit's own weight undefined, and a softmax column for a level
-#' the unit was not assigned may reach zero without the fit being refused. A
-#' continuous exposure has no saturating inverse link and is not checked.
+#' put through the link's inverse, saturate for at least one observation. A
+#' fitted model's `predict()` cannot show this on its own, because the inverse
+#' link `glm` uses is bounded away from zero and one, so a separated fit
+#' otherwise yields finite weights and a standard error that looks ordinary.
+#' Short of saturation, `se_method = "linearization"` also rejects a
+#' quasi-separated fit with `propensity_ipw_separation_error`: one whose fitted
+#' probabilities come so close to 0 or 1 that the information matrix of the
+#' propensity score model, which its influence functions invert, is singular in
+#' double precision. A covariate pattern holding units of one exposure level
+#' only can produce such a fit. For a penalized fit, the penalty may keep the
+#' coefficients finite while the fitted probabilities still reach the boundary
+#' in double precision. A singular information matrix is not always
+#' separation: a column in large units, such as an income in dollars, or one far
+#' from zero beside its spread, such as a calendar year or a date counted in
+#' days, can make it singular with nothing separated, even in a fit with fitted
+#' probabilities at the floor [stats::glm()] puts on them. Linearization tells
+#' the two apart in two steps, and tests rescaling first. It forms the
+#' information matrix of the same fit with every column that varies divided by
+#' its largest absolute value, and first centered when the model has an
+#' intercept, which is the same model in other coefficients, with the same
+#' fitted probabilities. If that matrix has a reciprocal condition number of at
+#' least `1000` times the machine epsilon, rescaling resolves the singularity,
+#' and the fit errors with class `propensity_ipw_precision_error`, the class
+#' M-estimation raises for a fit it cannot resolve. Otherwise, linearization
+#' rebuilds that matrix with each unit whose share of the information is below
+#' `1e-4` of the largest share given that largest share instead. The fit is
+#' separated if at least one unit was given it and the rebuilt matrix has a
+#' reciprocal condition number that is at least the machine epsilon and at least
+#' `1000` times the standardized matrix's; if not, it errors with
+#' `propensity_ipw_precision_error`, as it does when a smoothing parameter is
+#' fixed far above the value the data support or the basis dimension `k` of a
+#' smooth is far larger than the data support. In the fits checked, the
+#' standardized matrix of fits singular for the scales of their columns alone
+#' had a reciprocal condition number of at least about `4e5` times the machine
+#' epsilon, and most of them one of at least about `2e7` times it, while that of
+#' separated fits with well scaled columns was at most about `4` times it. Raw
+#' powers of a calendar year are the exception: centered and scaled one by one,
+#' they stay nearly linearly dependent, and a raw cubic in a year spanning a
+#' decade had a standardized matrix with a reciprocal condition number of about
+#' `70` times the machine epsilon. Such a fit is reported for its precision
+#' unless the units near 0 or 1 are what make it singular. A separated fit
+#' beside a badly scaled column can fall on either side. One whose fitted
+#' probabilities stop near `1e-7`, as a [stats::glm()] beside a date counted in
+#' days can at its default control, is reported for its columns, and once they
+#' are rescaled it reads as any other fit. Most of those whose fitted
+#' probabilities reached `1e-10` or below were reported as separated. Centering
+#' or rescaling such a covariate is a common remedy, and for an unpenalized
+#' parametric term it leaves the fitted probabilities and the weights unchanged.
+#' M-estimation counts saturation alone. For a categorical exposure, which runs
+#' on the M-estimation path alone, the threshold is narrower: only a probability
+#' of exactly zero at the level a unit was actually assigned is rejected, since
+#' that alone leaves the unit's own weight undefined, and a softmax column for a
+#' level the unit was not assigned may reach zero without the fit being refused.
+#' A continuous exposure has no saturating inverse link and is not checked.
 #'
 #' The weight functions apply a stricter rule to the propensity scores they are
 #' handed: a categorical matrix holding an exact 0 or 1 anywhere is refused,
@@ -1711,20 +1925,27 @@
 #' shuffled is read correctly, and every column the fit's `weights` reads must
 #' be in `.data`; a `subset` the fit was made under is not applied again, since
 #' `.data` already holds the rows it kept. The weights read are then checked
-#' against the fit's: they must be its values up to a constant multiple, which
-#' cancels from the correction, and at the fitted coefficients the weighted
-#' score over the rows of `.data` must vanish as the fit's did, which it does
-#' only when each weight sits with the unit it was given to. Weights that cannot
-#' be read that way, because a column is missing or because the fit read them
-#' from outside its data, and weights that fail either check, such as a column
-#' that shares a name with the weights the fit read or one changed after the
-#' fit, are refused with an error of class `propensity_ipw_ps_weights_error`.
-#' Without `.data` the
-#' fit's own weights are read in the order of its own rows, and an outcome model
-#' fit to other rows is refused before they are read, with an error of class
-#' `propensity_length_error` when the row counts differ and
+#' against the fit's: they must be its values up to a constant multiple, and at
+#' the fitted coefficients the weighted score over the rows of `.data`, less the
+#' penalty for an additive fit, must vanish as the fit's did, which it does only
+#' when each weight sits with the unit it was given to. Weights that cannot be
+#' read that way, because a column is missing or because the fit read them from
+#' outside its data, and weights that fail either check, such as a column that
+#' shares a name with the weights the fit read or one changed after the fit, are
+#' refused with an error of class `propensity_ipw_ps_weights_error`. Without
+#' `.data` the fit's own weights are read in the order of its own rows, and an
+#' outcome model fit to other rows is refused before they are read, with an
+#' error of class `propensity_length_error` when the row counts differ and
 #' `propensity_ipw_weights_mismatch_error` when the same number of rows is in
-#' another order. Constant case weights change nothing and are not read.
+#' another order. For a [stats::glm()] fit, multiplying all case weights by
+#' the same constant scales the score and the information matrix equally. The
+#' constant cancels from the correction, so the linearization route ignores
+#' constant case weights.
+#'
+#' For an [mgcv::gam()] fit, the penalty does not scale with the case weights.
+#' The linearization route puts weights read from `.data` back on the scale
+#' used to fit the model and keeps constant case weights other than 1.
+#'
 #' The robust diagnostic drops the correction, and with it any use of the case
 #' weights, which is what makes it a diagnostic.
 #'
@@ -1996,13 +2217,21 @@ ipw.glm <- function(
   # did not fit. So the family is read here, ahead of the link.
   check_ipw_model_family(wt_mod)
 
-  # A binary propensity score model is stacked, differentiated, and linearized
-  # at the unpenalized score of a logistic fit. An additive fit's coefficients
-  # are the root of the penalized score instead, so every method here would
-  # describe a model that was not fit, which makes the refusal the model's
-  # rather than any one method's. The continuous route writes the penalized
-  # score; this one does not.
-  check_ipw_binary_gam(wt_mod)
+  # An additive fit's coefficients are the root of the penalized logistic
+  # score, so the two methods that read the propensity score model's score, the
+  # stacked system and the linearization, read it with the penalty its
+  # smoothing parameters define. A fit whose penalty cannot be rebuilt is
+  # refused here for both. The robust diagnostic reads the weights as known
+  # constants and never the score, so it skips this reading. It still refuses
+  # a separated fit, through the saturation guard below, and it never sees the
+  # additive part of a `gamm()` fit, which carries the `gam` class without
+  # `glm` and is refused by the default method.
+  ps_gam <- if (!identical(se_method, "robust")) {
+    ipw_binary_gam_model(
+      wt_mod,
+      read_at_fit = identical(se_method, "linearization")
+    )
+  }
 
   # Both standard error methods accept only the link `wt_mod` was fit with, so
   # the one value `ps_link` can carry without changing the result is the value
@@ -2040,7 +2269,8 @@ ipw.glm <- function(
       estimand = estimand,
       ps_link = ps_link,
       .by = .by,
-      .cluster = .cluster
+      .cluster = .cluster,
+      ps_gam = ps_gam
     )
     fit <- ipw_mestimation(spec, conf_level = conf_level)
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
@@ -2090,6 +2320,7 @@ ipw.glm <- function(
     exposure_name = exposure_name,
     exposure_type = "binary",
     check_exposure_levels = TRUE,
+    ps_X = ps_gam$design,
     numerator_mod = num_mod,
     outcome_rows = if (identical(se_method, "linearization")) {
       "stack"
@@ -2158,10 +2389,27 @@ ipw.glm <- function(
   # different data. This is what `predict(type = "response")` does: it puts the
   # linear predictors through the family's own inverse link, and the two forms
   # agree to the bit.
-  eta <- predict(
-    wt_mod,
-    newdata = drop_contrasts_attrs(model_data, names(wt_mod$contrasts))
-  )
+  #
+  # An additive fit is read on its own terms. `predict.gam()` reads a `NULL`
+  # `newdata` as a frame missing every variable, and with no `newdata` it pads
+  # the rows an `na.exclude` fit dropped, so a fit read off itself gives the
+  # linear predictors it keeps, which are the ones over the rows it used. Given
+  # `.data`, it returns a one-dimensional array, which is flattened to the
+  # vector every reader below expects.
+  eta <- if (inherits(wt_mod, "gam")) {
+    as.vector(
+      if (is.null(model_data)) {
+        wt_mod$linear.predictors
+      } else {
+        predict(wt_mod, newdata = model_data)
+      }
+    )
+  } else {
+    predict(
+      wt_mod,
+      newdata = drop_contrasts_attrs(model_data, names(wt_mod$contrasts))
+    )
+  }
   ps <- wt_mod$family$linkinv(eta)
 
   # The score factor, the weight derivatives, and the correction matrix are all
@@ -2185,6 +2433,19 @@ ipw.glm <- function(
         {.arg wt_mod} with the link you intend."
       ),
       error_class = "propensity_ipw_link_error"
+    )
+  }
+
+  # The influence functions are derived for the three links the M-estimation
+  # path stacks, so a fit through any other is refused with the condition that
+  # path raises, before anything reads the link. The robust diagnostic reads
+  # the weights as known constants and never differentiates through the link,
+  # so it reads such a fit.
+  if (identical(se_method, "linearization")) {
+    check_ipw_binary_ps_link(
+      ps_link,
+      settable = FALSE,
+      call = rlang::current_env()
     )
   }
 
@@ -2326,10 +2587,12 @@ ipw.glm <- function(
       )
       observed <- rep(TRUE, length(outcome))
     } else {
-      ps_full <- wt_mod$family$linkinv(predict(
+      # An additive fit predicts a one-dimensional array, flattened here to the
+      # vector the readers below multiply against the design.
+      ps_full <- wt_mod$family$linkinv(as.vector(predict(
         wt_mod,
         newdata = drop_contrasts_attrs(ps_rows$data, names(wt_mod$contrasts))
-      ))
+      )))
       ps_side <- list(
         data = ps_rows$data,
         exposure = as.double(
@@ -2369,9 +2632,14 @@ ipw.glm <- function(
         wt_mod,
         ps_side,
         ps_link,
+        penalty = ps_gam$penalty,
+        ps_coefs = stats::coef(wt_mod),
         call = rlang::current_env()
       ),
-      stabilizer = on_ps_rows(stabilizer)
+      stabilizer = on_ps_rows(stabilizer),
+      penalty = ps_gam$penalty,
+      ps_coefs = stats::coef(wt_mod),
+      call = rlang::current_env()
     )
   }
 
@@ -2569,17 +2837,20 @@ check_ipw_model_family <- function(wt_mod, call = rlang::caller_env()) {
   )
 }
 
-# The binary route reads a propensity score model as an unpenalized logistic
-# fit: the stacked system solves that score, and the linearization and the
-# robust diagnostic both differentiate it. An additive fit's coefficients are
-# the root of the penalized score instead, so none of the three describes the
-# fit and the refusal belongs to the model rather than to a method. What is
-# refused is the standard error and not the weights: `wt_ate()` reads the same
-# fit and builds them from its fitted probabilities.
+# The binary numerator block reads a numerator model as an unpenalized
+# logistic fit, on the single-treatment route and on the joint route that
+# shares it. An additive fit's coefficients are the root of the penalized score
+# instead, so a block written without the penalty would describe a numerator
+# that was not fit, and the refusal belongs to the model rather than to a
+# method. What is refused is the standard error and not the weights:
+# `wt_ate()` reads the same fit and builds them from its fitted probabilities.
+#
+# The binary propensity score model itself is stacked at its penalized score
+# by `ipw_binary_gam_model()`, so this guard is for the numerator alone.
 check_ipw_binary_gam <- function(
   wt_mod,
-  arg = "wt_mod",
-  what = "a binary propensity score model",
+  arg = "stabilize",
+  what = "a binary numerator model",
   component = NULL,
   call = rlang::caller_env()
 ) {
@@ -4376,8 +4647,13 @@ linearize_variables_for_wts <- function(Z, Y, wts, marginal_means) {
 # correction is the one for a model that was not fit, and on a fit whose weights
 # track the exposure the standard errors come out far too small.
 #
-# A constant weight scales the score and the information alike and cancels, so
-# it changes nothing and is not read at all.
+# Without a penalty, a constant weight scales the score and the information
+# alike and cancels, so it changes nothing and is not read at all. An additive
+# fit's penalty does not scale with the weights: a fit made with weights c times
+# another's solves c times the logistic score less the same penalty, so the
+# scale of its weights is part of the equation it solves and is read as the
+# fit's own. A constant weight is still placed without being read, since every
+# unit carries the same one.
 #
 # `ps_side` holds the rows the equations are read over: the exposure, the
 # scores, and the design there, and the frame they were rebuilt from when the
@@ -4385,19 +4661,30 @@ linearize_variables_for_wts <- function(Z, Y, wts, marginal_means) {
 # so the fit's own weights are in the order of those rows. With `.data` the
 # scores are predicted from its rows, in its order, which need not be the order
 # the fit kept them in, so the weights are read from those rows the way the fit
-# read them from its own data, and then checked against the fit's.
+# read them from its own data, and then checked against the fit's. The check
+# accepts the fit's values up to a constant multiple, so for an additive fit the
+# weights read are put back on the fit's own scale, the one its penalty was
+# weighed against.
+#
+# `penalty` is the penalty an additive fit was made under and `ps_coefs` the
+# coefficients it was fit at, for the check that reads the penalized score.
 ipw_linearization_prior_weights <- function(
   wt_mod,
   ps_side,
   ps_link,
+  penalty = NULL,
+  ps_coefs = NULL,
   call = rlang::caller_env()
 ) {
   n <- length(ps_side$ps)
   fit_weights <- ipw_model_prior_weights(wt_mod)
-  if (is.null(fit_weights) || all(fit_weights == fit_weights[[1]])) {
+  if (is.null(fit_weights)) {
     return(rep(1, n))
   }
   fit_weights <- unname(as.double(fit_weights))
+  if (all(fit_weights == fit_weights[[1]])) {
+    return(rep(if (is.null(penalty)) 1 else fit_weights[[1]], n))
+  }
 
   if (is.null(ps_side$data)) {
     if (!identical(length(fit_weights), as.integer(n))) {
@@ -4424,10 +4711,16 @@ ipw_linearization_prior_weights <- function(
     fit_weights,
     ps_side,
     ps_link,
+    penalty = penalty,
+    ps_coefs = ps_coefs,
     call = call
   )
 
-  weights
+  if (is.null(penalty)) {
+    return(weights)
+  }
+
+  weights * sum(fit_weights) / sum(weights)
 }
 
 # The case weights of a fit read over the rows of `data`, by evaluating the
@@ -4520,19 +4813,32 @@ ipw_read_prior_weights <- function(wt_mod, data, call) {
 # Whether the case weights read from `.data` are the ones the fit was made with,
 # placed on the units the fit gave them to. Two things are read, neither of
 # which depends on the order of the rows. The weights have to be the fit's own
-# values, up to a constant multiple, which cancels from the correction. And at
+# values, up to a constant multiple, which cancels from the correction for a
+# glm and which the caller removes for an additive fit, whose penalty does not
+# scale with the weights. And at
 # the fitted coefficients the weighted score over the rows of `.data` has to
 # vanish as the fit's own did, which it does only when each weight sits with the
 # unit it was given to: the same values on other units leave a score of the
 # order of one over the square root of the number of rows. A column that shares
 # a name with the weights the fit read, or one changed after the fit, fails one
 # or the other.
+#
+# An additive fit's score is the weighted one less its penalty, which belongs to
+# the fit rather than to any unit, and it is that score which vanishes at the
+# fitted coefficients. The weighted score alone sits at the penalty there, far
+# enough from zero that weights on other units would pass beside it, so the
+# penalty is subtracted, from scores read with the weights put back on the
+# fit's own scale. The fit's own score is read at the design its coefficients
+# were estimated over, which for an additive fit under `na.exclude` is not what
+# `model.matrix()` returns.
 check_ipw_read_prior_weights <- function(
   wt_mod,
   weights,
   fit_weights,
   ps_side,
   ps_link,
+  penalty = NULL,
+  ps_coefs = NULL,
   call
 ) {
   headline <- "The case weights in {.arg .data} are not the ones {.arg wt_mod} \\
@@ -4565,21 +4871,30 @@ check_ipw_read_prior_weights <- function(
   }
 
   score_factor_f <- derive_score_factor(ps_link)
+  shift <- if (is.null(penalty)) 0 else as.vector(penalty %*% ps_coefs)
   relative_score <- function(w, X, z, ps) {
     u <- w * (z - ps) * score_factor_f(ps) * X
-    max(abs(colSums(u)) / pmax(colSums(abs(u)), .Machine$double.xmin))
+    max(
+      abs(colSums(u) - shift) /
+        pmax(colSums(abs(u)) + abs(shift), .Machine$double.xmin)
+    )
   }
 
   read_score <- relative_score(
-    weights,
+    weights * sum(fit_weights) / sum(weights),
     ps_side$X,
     ps_side$exposure,
     ps_side$ps
   )
+  fit_design <- if (inherits(wt_mod, "gam")) {
+    ipw_gam_design(wt_mod)
+  } else {
+    stats::model.matrix(wt_mod)
+  }
   fit_score <- tryCatch(
     relative_score(
       fit_weights,
-      stats::model.matrix(wt_mod),
+      fit_design,
       as.double(wt_mod$y),
       as.double(wt_mod$fitted.values)
     ),
@@ -4615,7 +4930,10 @@ linearize_variables_for_ps <- function(
   uncorrected_lin_vars,
   ps_link,
   prior_weights = rep(1, length(exposure)),
-  stabilizer = effective_stabilizer(wts, exposure, estimand)
+  stabilizer = effective_stabilizer(wts, exposure, estimand),
+  penalty = NULL,
+  ps_coefs = NULL,
+  call = rlang::caller_env()
 ) {
   n <- length(exposure)
   score_factor_f <- derive_score_factor(ps_link)
@@ -4638,8 +4956,18 @@ linearize_variables_for_ps <- function(
     ps = ps,
     ps_link = ps_link,
     n = n,
-    prior_weights = prior_weights
+    prior_weights = prior_weights,
+    penalty = penalty,
+    call = call
   )
+
+  # An additive fit's score is the logistic one less its penalty, which is a
+  # constant per observation once spread across them. It centers the
+  # propensity score influence values, which then sum to zero as the
+  # penalized score does.
+  penalty_shift <- if (!is.null(penalty)) {
+    as.vector(penalty %*% ps_coefs) / n
+  }
 
   l1 <- uncorrected_lin_vars$l1 +
     correct_for_ps(
@@ -4653,7 +4981,8 @@ linearize_variables_for_ps <- function(
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
       prior_weights = prior_weights,
-      n = n
+      n = n,
+      penalty_shift = penalty_shift
     )
 
   l0 <- uncorrected_lin_vars$l0 +
@@ -4669,7 +4998,8 @@ linearize_variables_for_ps <- function(
       correction_mat = correction_mat,
       score_factor_f = score_factor_f,
       prior_weights = prior_weights,
-      n = n
+      n = n,
+      penalty_shift = penalty_shift
     )
 
   list(l1 = l1, l0 = l0)
@@ -4677,41 +5007,290 @@ linearize_variables_for_ps <- function(
 
 # The information of the propensity score model, each unit's contribution scaled
 # by the case weight it was fit with.
+#
+# A unit whose fitted probability sits near 0 or 1 contributes next to nothing
+# to the information, so a fit with some direction of its coefficients held up
+# by such units alone has an information that is singular in double precision.
+# That is quasi-complete separation: a covariate pattern that holds units of one
+# exposure level only, whose coefficient the iterations push out until they
+# stop. Its probabilities come close to the boundary without reaching it, so
+# the saturation guard passes the fit, and it would otherwise stop at the solve
+# below with base R's report about a computationally singular system. The test
+# is the one `solve()` makes, a reciprocal condition number below the machine
+# epsilon, so every matrix that solve accepted is still inverted as before and
+# it reads the same on whichever side of 0.5 the probabilities sit. A design
+# whose columns depend on one another does not reach here: its fit drops a
+# coefficient, and that is refused when the coefficients are read.
+#
+# A singular information is not always separation. Columns far from zero beside
+# their spread, such as a calendar year, a date counted in days, or an income in
+# dollars, leave the information singular in double precision with nothing
+# separated, as do a smoothing parameter fixed many orders of magnitude above
+# what the data support and a basis far larger than the data support. A fit
+# with such columns can have probabilities at the floor `glm()` puts on them,
+# with a few units in the tail of a strong covariate carrying most of the
+# information about a spline's tail, and still have a finite maximum
+# likelihood estimate. No cut on the probabilities tells the two apart, and
+# neither does how far giving those units more of the information lifts it:
+# the lift barely depends on the columns' scales, and in such fits it reached
+# about 3e6, more than some separated fits are lifted. So the information is
+# asked in two steps, and rescaling is tested first.
+#
+# First, the information is rebuilt for the same fit with its columns
+# standardized. Each column that varies among the units the fit was made with is
+# centered against the intercept and divided by its largest absolute value, so
+# the standardized information is `T' I T`, penalty included, for the matrix `T`
+# that maps the standardized design onto the original: the information of the
+# same fit in other coefficients, with the same probabilities. If its reciprocal
+# condition number is at least 1000 times the machine epsilon, rescaling
+# resolves the singularity, and the fit is refused for its columns. The columns
+# are divided by their largest absolute value and not by their standard
+# deviation because the indicator of a rare level, which is what usually holds a
+# separated cell, has a standard deviation far below its size: divided by that,
+# its column grows by the square root of the number of units over the number in
+# the level, the information with it, and in the fits checked that alone took
+# the standardized information of separated fits with well scaled columns as
+# high as 1.6e4 times the machine epsilon. The margin of 1000 is the one the
+# second step asks a rebuilt information to be lifted by, and it leaves room for
+# a rescaling that differs from this one by a factor of up to about 30 in a
+# column's size, since the reciprocal condition number moves with its square. In
+# the fits checked, those singular for the scales of their columns alone had a
+# standardized reciprocal condition number of at least 4.4e5 times the machine
+# epsilon, most of them one of at least 2e7 times it, and separated fits with
+# well scaled columns one of at most 4.1 times it. Raw powers of a calendar year
+# are the exception to the first: centering and scaling each power on its own
+# leaves them nearly linearly dependent, and a raw cubic in a year spanning a
+# decade had one of about 70 times the machine epsilon. Such a fit goes on to
+# the second step, which reads it as imprecise unless the units near the
+# boundary are what make it singular. A separated fit beside a badly scaled
+# column can sit on either side: those whose probabilities stopped near 1e-7, as
+# a glm beside a date counted in days does at its default control, had one of at
+# least 1.2e7 times the machine epsilon and read as any other fit once their
+# columns are rescaled. The glm fits whose probabilities reached 1e-10 or below
+# had one between 19 and 2e4 times it, so most are reported as separated, and
+# the gam and bam fits beside a calendar year, whose probabilities stopped
+# between 6e-8 and 2e-16, had one between 9e-8 and 8.2 times it, so all are.
+#
+# Second, if the standardized information is singular or nearly so, the units
+# near the boundary are given more of it. Each unit whose information per unit
+# of case weight is below 1e-4 of the largest any unit carries is given that
+# largest share, and the standardized information is rebuilt. The fit is
+# separated if some unit was replaced and the rebuilt information has a
+# reciprocal condition number that both clears the machine epsilon and is at
+# least 1000 times the standardized one. Otherwise something other than the
+# columns' scales and the units near the boundary keeps it singular, such as a
+# fixed smoothing parameter or an over-large basis, and the fit is refused for
+# its precision. In the fits checked, the separated fits that reached this step
+# were lifted by a factor of at least 2.2e6, to at least 5.5 times the machine
+# epsilon; of the others, those with units replaced, all with a smoothing
+# parameter fixed at 1e15 beside a separated cell, stayed below 0.03 times the
+# machine epsilon, except a raw cubic in a calendar year, which had 16 units
+# replaced and no fixed smoothing parameter and was rebuilt to 72.5 times it, a
+# lift of about 1.0 and so short of the 1000 the lift condition asks; the rest
+# had no unit replaced. Only the units the fit was made with count, so a row
+# carrying a case weight of zero says nothing either way, and a small case
+# weight does not by itself put a unit near the boundary.
 compute_ps_correction_matrix_inv <- function(
   weight_matrix,
   ps,
   ps_link,
   n,
-  prior_weights = rep(1, length(ps))
+  prior_weights = rep(1, length(ps)),
+  penalty = NULL,
+  call = rlang::caller_env()
 ) {
   deriv_link_f <- derive_link(ps_link)
 
-  # row-by-row x_i x_i^T
-  crossprods <- t_tcrossprod_over_rows(weight_matrix)
+  # sum_i w_i x_i x_i^T / n, with w_i the case weight over the variance and
+  # squared link derivative of unit i, without forming each x_i x_i^T
+  unit_weight <- prior_weights / (ps * (1 - ps) * (deriv_link_f(ps)^2))
+  correction_mat <- crossprod(weight_matrix, weight_matrix * unit_weight) / n
 
-  # build the correction matrix
-  correction_mat <- matrix(
-    colSums(
-      crossprods * prior_weights / (ps * (1 - ps) * (deriv_link_f(ps)^2))
-    ) /
-      n,
-    ncol(weight_matrix),
-    ncol(weight_matrix)
-  )
+  # An additive fit's information is penalized: its score is the logistic one
+  # less `S_lambda alpha`, so the derivative of that score picks up the penalty,
+  # divided by n as the rest of the matrix is.
+  if (!is.null(penalty)) {
+    correction_mat <- correction_mat + penalty / n
+  }
+
+  if (
+    all(is.finite(correction_mat)) &&
+      rcond(correction_mat) < .Machine$double.eps
+  ) {
+    cause <- ps_singular_information_cause(
+      weight_matrix = weight_matrix,
+      ps = ps,
+      ps_link = ps_link,
+      n = n,
+      prior_weights = prior_weights,
+      penalty = penalty
+    )
+    if (identical(cause$cause, "separation")) {
+      abort_ipw_ps_singular_information(call = call)
+    }
+    abort_ipw_ps_imprecise_information(call = call)
+  }
 
   solve(correction_mat)
 }
 
-# faster than `t(apply(mat, 1, \(x) tcrossprod(x)))`
-t_tcrossprod_over_rows <- function(mat) {
-  n <- nrow(mat)
-  p <- ncol(mat)
-  out <- matrix(0, nrow = n, ncol = p * p)
-  for (i in seq_len(n)) {
-    out[i, ] <- tcrossprod(mat[i, ])
+# Why the information of a propensity score fit is singular: "precision" when
+# its columns are what make it singular, "separation" when the units with
+# fitted probabilities near 0 or 1 are, by the two steps described above
+# `compute_ps_correction_matrix_inv()`. The diagnostics are returned alongside
+# the cause. The standardized information is built from the standardized
+# design, with the penalty carried over as `T' S T`. That is `T' I T` in exact
+# arithmetic, and building it so keeps the centering of a column far from zero
+# out of the rounding the original information already carries.
+ps_singular_information_cause <- function(
+  weight_matrix,
+  ps,
+  ps_link,
+  n,
+  prior_weights = rep(1, length(ps)),
+  penalty = NULL
+) {
+  deriv_link_f <- derive_link(ps_link)
+  kept <- prior_weights > 0
+  unit_info <- 1 / (ps * (1 - ps) * (deriv_link_f(ps)^2))
+
+  transform <- ps_design_standardizer(weight_matrix, prior_weights)
+  standardized <- weight_matrix %*% transform
+  standardized_penalty <- if (!is.null(penalty)) {
+    crossprod(transform, penalty %*% transform)
+  }
+  information <- function(unit_info) {
+    unit_weight <- ifelse(kept, prior_weights * unit_info, 0)
+    out <- crossprod(standardized, standardized * unit_weight) / n
+    if (!is.null(standardized_penalty)) {
+      out <- out + standardized_penalty / n
+    }
+    out
   }
 
-  out
+  standardized_rcond <- rcond(information(unit_info))
+
+  largest <- max(unit_info[kept])
+  near_boundary <- kept & unit_info < 1e-4 * largest
+  rebuilt_info <- unit_info
+  rebuilt_info[near_boundary] <- largest
+  rebuilt_rcond <- rcond(information(rebuilt_info))
+  lift <- if (standardized_rcond > 0) {
+    rebuilt_rcond / standardized_rcond
+  } else {
+    Inf
+  }
+
+  separated <- standardized_rcond < 1e3 * .Machine$double.eps &&
+    any(near_boundary) &&
+    rebuilt_rcond >= .Machine$double.eps &&
+    lift >= 1e3
+
+  list(
+    cause = if (separated) "separation" else "precision",
+    standardized_rcond = standardized_rcond,
+    rebuilt_rcond = rebuilt_rcond,
+    lift = lift,
+    replaced = sum(near_boundary)
+  )
+}
+
+# The matrix `T` that takes the coefficients of a design to those of the same
+# design with its columns standardized: `X %*% T` has every column that varies
+# among the units the fit was made with centered and divided by its largest
+# absolute value, so `T' I T` is the information of the same fit in those
+# coefficients, with the same fitted probabilities. A column is centered by
+# subtracting a multiple of the intercept, so it is centered only when the
+# design has one, a column that is constant and not zero; without one, a
+# column is divided by its largest absolute value as it is. Constant columns
+# are left as they are. The means are weighted by the case weights the fit was
+# made with.
+ps_design_standardizer <- function(design, prior_weights) {
+  kept <- prior_weights > 0
+  x <- design[kept, , drop = FALSE]
+  w <- prior_weights[kept] / sum(prior_weights[kept])
+  p <- ncol(x)
+  constant <- vapply(
+    seq_len(p),
+    function(j) all(x[, j] == x[1, j]),
+    logical(1)
+  )
+  intercept <- match(TRUE, constant & x[1, ] != 0)
+  transform <- diag(p)
+  for (j in which(!constant)) {
+    center <- if (is.na(intercept)) 0 else sum(w * x[, j])
+    size <- max(abs(x[, j] - center))
+    transform[j, j] <- 1 / size
+    if (!is.na(intercept)) {
+      transform[intercept, j] <- -center / (size * x[1, intercept])
+    }
+  }
+  transform
+}
+
+# The refusal of a propensity score fit whose information is singular because
+# of the units whose probabilities sit near the boundary. It is separation
+# reached short of saturation, so it carries the class and the remedy of the
+# saturation guard's refusal and differs in what it found.
+abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
+  abort(
+    c(
+      "{.arg wt_mod} must not separate the exposure.",
+      x = "The information matrix for {.arg wt_mod} is singular in double \
+      precision at the fitted coefficients. The correction for estimating \
+      the propensity scores cannot be computed.",
+      i = "This is usually quasi-complete separation, which a covariate \
+      pattern holding units of one exposure level only can produce: the fit \
+      drives their probabilities so close to 0 or 1 that they carry no \
+      information about its coefficients. An unpenalized fit then has no \
+      finite maximum likelihood estimate, however its iterations ended. A \
+      penalty may keep a penalized fit's coefficients finite while its \
+      probabilities still reach the boundary in double precision.",
+      i = "Check overlap in {.arg wt_mod} rather than the weights. Dropping \
+      or combining the covariate that separates, or penalizing the fit, \
+      gives a model with finite coefficients."
+    ),
+    error_class = "propensity_ipw_separation_error",
+    call = call
+  )
+}
+
+# The refusal of a propensity score fit whose information is singular for
+# reasons other than the units near the boundary: centering and rescaling its
+# columns resolves it, or something other than those units, such as a fixed
+# smoothing parameter or an over-large basis, keeps it singular. That is the
+# condition M-estimation reports when it cannot resolve a fit, so this carries
+# its class and its remedy. M-estimation solves its equations on a balanced
+# scale and reads some of these fits, such as a covariate multiplied by a large
+# constant, so it is named as well.
+abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
+  abort(
+    c(
+      "Can't compute standard errors for this fit in double precision.",
+      x = "The information matrix for {.arg wt_mod} is singular in double \\
+      precision at the fitted coefficients, and the units with fitted \\
+      probabilities nearest 0 or 1 are not what make it singular: either \\
+      centering and rescaling the columns of the model would resolve it, or \\
+      giving those units as much information as any other unit would leave \\
+      it singular or barely change it. The correction for estimating the \\
+      propensity scores cannot be computed.",
+      i = "A common cause is a covariate in large units, such as an income in \\
+      dollars or a covariate multiplied by a large constant, or one with a \\
+      large mean relative to its spread, such as a calendar year or a date \\
+      counted in days. Other causes include fixing a smoothing parameter \\
+      far above the value the data support and giving a smooth a basis \\
+      dimension {.code k} far larger than the data support.",
+      i = "Centering or rescaling such a covariate before fitting \\
+      {.arg wt_mod} is a common remedy; for an unpenalized parametric term \\
+      it leaves the fitted probabilities and the weights unchanged. For a \\
+      fixed smoothing parameter, let the fit choose its smoothing \\
+      parameters, and for an over-large basis, reduce {.code k}. \\
+      {.code se_method = \"mestimation\"}, which solves on a balanced scale, \\
+      reads some such fits as they are."
+    ),
+    error_class = "propensity_ipw_precision_error",
+    call = call
+  )
 }
 
 correct_for_ps <- function(
@@ -4726,7 +5305,8 @@ correct_for_ps <- function(
   correction_mat,
   score_factor_f,
   prior_weights = rep(1, length(ps)),
-  n
+  n,
+  penalty_shift = NULL
 ) {
   # first, compute partial-derivative sums over subjects (averaged by n)
   partial_derivative_sums <- colSums(
@@ -4740,8 +5320,18 @@ correct_for_ps <- function(
   # for the canonical logit, leaving the logit influence values unchanged. A fit
   # with case weights solves the weighted score, so each unit's score carries
   # its weight.
-  transformation_mat <- correction_mat %*%
-    t(prior_weights * (exposure - ps) * score_factor_f(ps) * weight_matrix)
+  #
+  # An additive fit's score subtracts its penalty from each observation's
+  # column, a vector recycled down the columns of the transposed score. The
+  # penalty belongs to the fit rather than to any unit, so it is spread evenly
+  # and is not scaled by the case weights.
+  score <- t(
+    prior_weights * (exposure - ps) * score_factor_f(ps) * weight_matrix
+  )
+  if (!is.null(penalty_shift)) {
+    score <- score - penalty_shift
+  }
+  transformation_mat <- correction_mat %*% score
 
   # and then apply the partial-derivative sums to that transformation
   correction_contrib <- rbind(partial_derivative_sums) %*% transformation_mat

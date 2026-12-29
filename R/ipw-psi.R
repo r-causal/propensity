@@ -882,6 +882,8 @@ ipw_psi_binary <- function(
   x_ps <- spec$ps$X
   ps_link <- spec$ps$link
   inv_ps <- ipw_inv_link(ps_link, call = call)
+  # The logistic score, less the penalty an additive fit was made under.
+  ps_score <- ipw_binary_ps_score(ps_link, spec$ps$penalty)
   z <- spec$exposure
   x_out <- spec$outcome$X
   y <- spec$outcome$y
@@ -914,13 +916,7 @@ ipw_psi_binary <- function(
     th_mu <- theta[idx$mu]
     th_con <- theta[idx$contrast]
 
-    ps_rows <- deli::ee_glm(
-      th_ps,
-      X = x_ps,
-      y = z,
-      distribution = "binomial",
-      link = ps_link
-    )
+    ps_rows <- ps_score(th_ps, X = x_ps, y = z)
     e <- inv_ps(as.vector(x_ps %*% th_ps))
 
     stab_prob <- ipw_binary_stab_prob(spec$stab$model, th_stab, call = call)

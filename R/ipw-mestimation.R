@@ -288,6 +288,43 @@ first_identical_design_pair <- function(designs) {
   NULL
 }
 
+# The links a binary propensity score model is stacked and linearized through.
+# The score factor, the weight derivatives, and the link derivative are written
+# for these three alone, so a fit through any other is refused by name, the
+# same way on every method that reads the scores.
+#
+# `settable` is whether the route asking lets `ps_link` choose the link. The
+# M-estimation route reads it in place of the fit's, so a link named there is
+# one remedy. The linearization route refuses any `ps_link` other than the
+# fit's own before asking here, so the one remedy it has is a refit.
+check_ipw_binary_ps_link <- function(
+  ps_link,
+  settable = TRUE,
+  call = rlang::caller_env()
+) {
+  ps_link_supported <- c("logit", "probit", "cloglog")
+  if (!isTRUE(ps_link %in% ps_link_supported)) {
+    remedy <- if (settable) {
+      "Refit {.arg wt_mod} with a supported link, or set {.arg ps_link} to \\
+      one of them."
+    } else {
+      "Refit {.arg wt_mod} with a supported link."
+    }
+    abort(
+      c(
+        "{.fun ipw} does not support the {.val {ps_link}} link for a binary \\
+        propensity score model.",
+        i = "Supported links: {.val {ps_link_supported}}.",
+        i = remedy
+      ),
+      error_class = "propensity_ipw_link_error",
+      call = call
+    )
+  }
+
+  invisible(ps_link)
+}
+
 ipw_spec_binary <- function(
   ps_mod,
   outcome_mod,
@@ -296,6 +333,7 @@ ipw_spec_binary <- function(
   ps_link = NULL,
   .by = NULL,
   .cluster = NULL,
+  ps_gam = NULL,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, "glm")
@@ -324,6 +362,13 @@ ipw_spec_binary <- function(
     )
   }
 
+  # An additive fit is stacked at its penalized score, and the design that
+  # score is checked at is the one the system multiplies, so it is read once.
+  # `ipw()` reads the fit before choosing a method and hands it on.
+  if (is.null(ps_gam)) {
+    ps_gam <- ipw_binary_gam_model(ps_mod, call = call)
+  }
+
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
   check_ipw_outcome_exposure(outcome_mod, exposure_name, call = call)
@@ -342,6 +387,7 @@ ipw_spec_binary <- function(
     exposure_name = exposure_name,
     exposure_type = "binary",
     check_exposure_levels = TRUE,
+    ps_X = ps_gam$design,
     numerator_mod = numerator_mod,
     linearization_hint = ipw_linearization_offered(
       outcome_mod,
@@ -380,20 +426,7 @@ ipw_spec_binary <- function(
   # leaving an unsupported propensity model to be estimated without complaint.
   # Membership is all that is checked: a supported link whose weights disagree
   # with the fitted model is the weight-consistency preflight's business.
-  ps_link_supported <- c("logit", "probit", "cloglog")
-  if (!isTRUE(ps_link %in% ps_link_supported)) {
-    abort(
-      c(
-        "{.fun ipw} does not support the {.val {ps_link}} link for a binary \\
-        propensity score model.",
-        i = "Supported links: {.val {ps_link_supported}}.",
-        i = "Refit {.arg wt_mod} with a supported link, or set {.arg ps_link} \\
-        to one of them."
-      ),
-      error_class = "propensity_ipw_link_error",
-      call = call
-    )
-  }
+  check_ipw_binary_ps_link(ps_link, call = call)
 
   estimand <- check_estimand(wts, estimand, call = call)
 
@@ -520,7 +553,8 @@ ipw_spec_binary <- function(
         X = ps_X,
         link = ps_link,
         coefs = stats::coef(ps_mod),
-        k = 2L
+        k = 2L,
+        penalty = ps_gam$penalty
       ),
       stab = list(
         stabilized = is_stabilized(wts),

@@ -135,6 +135,38 @@
       x The weights record "control" as the focal level, but `ipw()` treats "treat" as focal: it takes the second sorted level of a binary exposure as the exposed group.
       i Relevel `zf` so that "control" sorts second, then refit both `wt_mod` and `outcome_mod`.
 
+# linearization rejects a quasi-separated glm on either side
+
+    Code
+      expr
+    Condition <propensity_ipw_separation_error>
+      Error in `ipw()`:
+      ! `wt_mod` must not separate the exposure.
+      x The information matrix for `wt_mod` is singular in double precision at the fitted coefficients. The correction for estimating the propensity scores cannot be computed.
+      i This is usually quasi-complete separation, which a covariate pattern holding units of one exposure level only can produce: the fit drives their probabilities so close to 0 or 1 that they carry no information about its coefficients. An unpenalized fit then has no finite maximum likelihood estimate, however its iterations ended. A penalty may keep a penalized fit's coefficients finite while its probabilities still reach the boundary in double precision.
+      i Check overlap in `wt_mod` rather than the weights. Dropping or combining the covariate that separates, or penalizing the fit, gives a model with finite coefficients.
+
+# linearization reports a singular information without separation as imprecision
+
+    Code
+      expr
+    Condition <propensity_ipw_precision_error>
+      Error in `ipw()`:
+      ! Can't compute standard errors for this fit in double precision.
+      x The information matrix for `wt_mod` is singular in double precision at the fitted coefficients, and the units with fitted probabilities nearest 0 or 1 are not what make it singular: either centering and rescaling the columns of the model would resolve it, or giving those units as much information as any other unit would leave it singular or barely change it. The correction for estimating the propensity scores cannot be computed.
+      i A common cause is a covariate in large units, such as an income in dollars or a covariate multiplied by a large constant, or one with a large mean relative to its spread, such as a calendar year or a date counted in days. Other causes include fixing a smoothing parameter far above the value the data support and giving a smooth a basis dimension `k` far larger than the data support.
+      i Centering or rescaling such a covariate before fitting `wt_mod` is a common remedy; for an unpenalized parametric term it leaves the fitted probabilities and the weights unchanged. For a fixed smoothing parameter, let the fit choose its smoothing parameters, and for an over-large basis, reduce `k`. `se_method = "mestimation"`, which solves on a balanced scale, reads some such fits as they are.
+
+# linearization refuses a propensity link it has no derivation for
+
+    Code
+      expr
+    Condition <propensity_ipw_link_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the "cauchit" link for a binary propensity score model.
+      i Supported links: "logit", "probit", and "cloglog".
+      i Refit `wt_mod` with a supported link.
+
 # the linearization separation error reads in the user's terms
 
     Code
