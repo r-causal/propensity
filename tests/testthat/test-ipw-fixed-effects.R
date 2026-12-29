@@ -893,7 +893,10 @@ test_that("a fit solved from the structure carries what deli records", {
     new <- call_ipw()$fit
     old <- without_structured_solve(call_ipw())$fit
     for (prop in c("n_obs", "applied_correction", "init", "subset")) {
-      expect_identical(S7::prop(new, prop), S7::prop(old, prop))
+      expect_identical(
+        attr(new, prop, exact = TRUE),
+        attr(old, prop, exact = TRUE)
+      )
     }
     expect_identical(dimnames(new@meat), dimnames(old@meat))
     expect_identical(dimnames(new@variance), dimnames(old@variance))
