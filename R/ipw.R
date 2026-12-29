@@ -1732,15 +1732,15 @@
 #' information matrix of the same fit with every column that varies divided by
 #' its largest absolute value, and first centered when the model has an
 #' intercept, which is the same model in other coefficients, with the same
-#' fitted probabilities. If that matrix has a reciprocal condition number of at least
-#' `1000` times the machine epsilon, rescaling resolves the singularity, and the
-#' fit errors with class `propensity_ipw_precision_error`, the class
+#' fitted probabilities. If that matrix has a reciprocal condition number of at
+#' least `1000` times the machine epsilon, rescaling resolves the singularity,
+#' and the fit errors with class `propensity_ipw_precision_error`, the class
 #' M-estimation raises for a fit it cannot resolve. Otherwise, linearization
 #' rebuilds that matrix with each unit whose share of the information is below
 #' `1e-4` of the largest share given that largest share instead. The fit is
 #' separated if at least one unit was given it and the rebuilt matrix has a
-#' reciprocal condition number that is at least the machine epsilon and at
-#' least `1000` times the standardized matrix's; if not, it errors with
+#' reciprocal condition number that is at least the machine epsilon and at least
+#' `1000` times the standardized matrix's; if not, it errors with
 #' `propensity_ipw_precision_error`, as it does when a smoothing parameter is
 #' fixed far above the value the data support or the basis dimension `k` of a
 #' smooth is far larger than the data support. In the fits checked, the
@@ -1751,21 +1751,21 @@
 #' powers of a calendar year are the exception: centered and scaled one by one,
 #' they stay nearly linearly dependent, and a raw cubic in a year spanning a
 #' decade had a standardized matrix with a reciprocal condition number of about
-#' `70` times the machine epsilon. Such a fit is reported for its precision unless the
-#' units near 0 or 1 are what make it singular. A separated fit beside a badly scaled column can fall on either
-#' side. One whose fitted probabilities stop near `1e-7`, as a [stats::glm()]
-#' beside a date counted in days can at its default control, is reported for
-#' its columns, and once they are rescaled it reads as any other fit. Most of
-#' those whose fitted probabilities reached `1e-10` or below were reported as
-#' separated. Centering or rescaling such a covariate is a common remedy, and
-#' for an unpenalized parametric term it leaves the fitted probabilities and
-#' the weights unchanged. M-estimation counts saturation alone. For a
-#' categorical exposure, which runs on the M-estimation path alone, the
-#' threshold is narrower: only a probability of exactly zero at the level a
-#' unit was actually assigned is rejected, since that alone leaves the unit's
-#' own weight undefined, and a softmax column for a level the unit was not
-#' assigned may reach zero without the fit being refused. A continuous exposure
-#' has no saturating inverse link and is not checked.
+#' `70` times the machine epsilon. Such a fit is reported for its precision
+#' unless the units near 0 or 1 are what make it singular. A separated fit
+#' beside a badly scaled column can fall on either side. One whose fitted
+#' probabilities stop near `1e-7`, as a [stats::glm()] beside a date counted in
+#' days can at its default control, is reported for its columns, and once they
+#' are rescaled it reads as any other fit. Most of those whose fitted
+#' probabilities reached `1e-10` or below were reported as separated. Centering
+#' or rescaling such a covariate is a common remedy, and for an unpenalized
+#' parametric term it leaves the fitted probabilities and the weights unchanged.
+#' M-estimation counts saturation alone. For a categorical exposure, which runs
+#' on the M-estimation path alone, the threshold is narrower: only a probability
+#' of exactly zero at the level a unit was actually assigned is rejected, since
+#' that alone leaves the unit's own weight undefined, and a softmax column for a
+#' level the unit was not assigned may reach zero without the fit being refused.
+#' A continuous exposure has no saturating inverse link and is not checked.
 #'
 #' The weight functions apply a stricter rule to the propensity scores they are
 #' handed: a categorical matrix holding an exact 0 or 1 anywhere is refused,
@@ -4801,7 +4801,7 @@ linearize_variables_for_ps <- function(
 # likelihood estimate. No cut on the probabilities tells the two apart, and
 # neither does how far giving those units more of the information lifts it:
 # the lift barely depends on the columns' scales, and in such fits it reached
-# about 2e5, more than some separated fits are lifted. So the information is
+# about 3e6, more than some separated fits are lifted. So the information is
 # asked in two steps, and rescaling is tested first.
 #
 # First, the information is rebuilt for the same fit with its columns
@@ -4828,16 +4828,16 @@ linearize_variables_for_ps <- function(
 # well scaled columns one of at most 4.1 times it. Raw powers of a calendar year
 # are the exception to the first: centering and scaling each power on its own
 # leaves them nearly linearly dependent, and a raw cubic in a year spanning a
-# decade had one of about 70 times the machine epsilon. Such a fit goes on to the second
-# step, which reads it as imprecise unless the units near the boundary are what
-# make it singular. A separated fit beside a badly scaled column can sit on
-# either side: those whose probabilities stopped near 1e-7, as a glm beside a
-# date counted in days does at its default control, had one of at least 1.2e7
-# times the machine epsilon and read as any other fit once their columns are
-# rescaled. The glm fits whose probabilities reached 1e-10 or below had one
-# between 19 and 2e4 times it, so most are reported as separated, and the gam
-# and bam fits beside a calendar year, whose probabilities stopped between 6e-8
-# and 2e-16, had one between 1.9e-7 and 8.2 times it, so all are.
+# decade had one of about 70 times the machine epsilon. Such a fit goes on to
+# the second step, which reads it as imprecise unless the units near the
+# boundary are what make it singular. A separated fit beside a badly scaled
+# column can sit on either side: those whose probabilities stopped near 1e-7, as
+# a glm beside a date counted in days does at its default control, had one of at
+# least 1.2e7 times the machine epsilon and read as any other fit once their
+# columns are rescaled. The glm fits whose probabilities reached 1e-10 or below
+# had one between 19 and 2e4 times it, so most are reported as separated, and
+# the gam and bam fits beside a calendar year, whose probabilities stopped
+# between 6e-8 and 2e-16, had one between 9e-8 and 8.2 times it, so all are.
 #
 # Second, if the standardized information is singular or nearly so, the units
 # near the boundary are given more of it. Each unit whose information per unit
@@ -4852,10 +4852,12 @@ linearize_variables_for_ps <- function(
 # were lifted by a factor of at least 2.2e6, to at least 5.5 times the machine
 # epsilon; of the others, those with units replaced, all with a smoothing
 # parameter fixed at 1e15 beside a separated cell, stayed below 0.03 times the
-# machine epsilon, and the rest had no unit replaced. Only the units the fit
-# was made with count, so a row carrying a case weight of zero says nothing
-# either way, and a small case weight does not by itself put a unit near the
-# boundary.
+# machine epsilon, except a raw cubic in a calendar year, which had 16 units
+# replaced and no fixed smoothing parameter and was rebuilt to 72.5 times it, a
+# lift of about 1.0 and so short of the 1000 the lift condition asks; the rest
+# had no unit replaced. Only the units the fit was made with count, so a row
+# carrying a case weight of zero says nothing either way, and a small case
+# weight does not by itself put a unit near the boundary.
 compute_ps_correction_matrix_inv <- function(
   weight_matrix,
   ps,

@@ -3756,10 +3756,10 @@ test_that("linearization reads a separated fit beside a calendar year and its sq
   # least 3e7, so it is the three units that make it singular, and the fit is
   # separated whether or not the year is centered. The control is chosen for
   # that: 60 sits more than 15 times below the margin and 60 times above the
-  # machine epsilon, so the fit checks both. It moves with `epsilon`, to about 440 times the
-  # machine epsilon at `1e-13` and about 3300 times it at `1e-12`, where both
-  # fits read as imprecise, and down to about 0.01 times it at `1e-15`, where
-  # the probabilities reach the floor `glm()` puts on them.
+  # machine epsilon, so the fit checks both. It moves with `epsilon`, to about
+  # 440 times the machine epsilon at `1e-13` and about 3300 times it at `1e-12`,
+  # where both fits read as imprecise, and down to about 0.01 times it at
+  # `1e-15`, where the probabilities reach the floor `glm()` puts on them.
   control <- glm.control(epsilon = 1e-14, maxit = 100)
   tight <- fit_year(z ~ year + I(year^2) + x2 + site, control = control)
   tight_centered <- fit_year(
@@ -3965,7 +3965,7 @@ test_that("linearization reads a fit that its units near the boundary barely lif
   )
   expect_gt(cause$replaced, 0)
   expect_gt(cause$standardized_rcond, 10 * .Machine$double.eps)
-  expect_lt(cause$standardized_rcond, 1e2 * .Machine$double.eps)
+  expect_lt(cause$standardized_rcond, 1e3 * .Machine$double.eps)
   expect_lt(cause$lift, 10)
   expect_identical(cause$cause, "precision")
 

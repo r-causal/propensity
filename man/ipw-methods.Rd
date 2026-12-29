@@ -2018,15 +2018,15 @@ the two apart in two steps, and tests rescaling first. It forms the
 information matrix of the same fit with every column that varies divided by
 its largest absolute value, and first centered when the model has an
 intercept, which is the same model in other coefficients, with the same
-fitted probabilities. If that matrix has a reciprocal condition number of at least
-\code{1000} times the machine epsilon, rescaling resolves the singularity, and the
-fit errors with class \code{propensity_ipw_precision_error}, the class
+fitted probabilities. If that matrix has a reciprocal condition number of at
+least \code{1000} times the machine epsilon, rescaling resolves the singularity,
+and the fit errors with class \code{propensity_ipw_precision_error}, the class
 M-estimation raises for a fit it cannot resolve. Otherwise, linearization
 rebuilds that matrix with each unit whose share of the information is below
 \code{1e-4} of the largest share given that largest share instead. The fit is
 separated if at least one unit was given it and the rebuilt matrix has a
-reciprocal condition number that is at least the machine epsilon and at
-least \code{1000} times the standardized matrix's; if not, it errors with
+reciprocal condition number that is at least the machine epsilon and at least
+\code{1000} times the standardized matrix's; if not, it errors with
 \code{propensity_ipw_precision_error}, as it does when a smoothing parameter is
 fixed far above the value the data support or the basis dimension \code{k} of a
 smooth is far larger than the data support. In the fits checked, the
@@ -2037,21 +2037,21 @@ separated fits with well scaled columns was at most about \code{4} times it. Raw
 powers of a calendar year are the exception: centered and scaled one by one,
 they stay nearly linearly dependent, and a raw cubic in a year spanning a
 decade had a standardized matrix with a reciprocal condition number of about
-\code{70} times the machine epsilon. Such a fit is reported for its precision unless the
-units near 0 or 1 are what make it singular. A separated fit beside a badly scaled column can fall on either
-side. One whose fitted probabilities stop near \code{1e-7}, as a \code{\link[stats:glm]{stats::glm()}}
-beside a date counted in days can at its default control, is reported for
-its columns, and once they are rescaled it reads as any other fit. Most of
-those whose fitted probabilities reached \code{1e-10} or below were reported as
-separated. Centering or rescaling such a covariate is a common remedy, and
-for an unpenalized parametric term it leaves the fitted probabilities and
-the weights unchanged. M-estimation counts saturation alone. For a
-categorical exposure, which runs on the M-estimation path alone, the
-threshold is narrower: only a probability of exactly zero at the level a
-unit was actually assigned is rejected, since that alone leaves the unit's
-own weight undefined, and a softmax column for a level the unit was not
-assigned may reach zero without the fit being refused. A continuous exposure
-has no saturating inverse link and is not checked.
+\code{70} times the machine epsilon. Such a fit is reported for its precision
+unless the units near 0 or 1 are what make it singular. A separated fit
+beside a badly scaled column can fall on either side. One whose fitted
+probabilities stop near \code{1e-7}, as a \code{\link[stats:glm]{stats::glm()}} beside a date counted in
+days can at its default control, is reported for its columns, and once they
+are rescaled it reads as any other fit. Most of those whose fitted
+probabilities reached \code{1e-10} or below were reported as separated. Centering
+or rescaling such a covariate is a common remedy, and for an unpenalized
+parametric term it leaves the fitted probabilities and the weights unchanged.
+M-estimation counts saturation alone. For a categorical exposure, which runs
+on the M-estimation path alone, the threshold is narrower: only a probability
+of exactly zero at the level a unit was actually assigned is rejected, since
+that alone leaves the unit's own weight undefined, and a softmax column for a
+level the unit was not assigned may reach zero without the fit being refused.
+A continuous exposure has no saturating inverse link and is not checked.
 
 The weight functions apply a stricter rule to the propensity scores they are
 handed: a categorical matrix holding an exact 0 or 1 anywhere is refused,

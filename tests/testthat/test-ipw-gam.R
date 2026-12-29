@@ -835,9 +835,9 @@ gam_binary_ps <- function(dat, ...) {
   )
 }
 
-# Weights built from the additive fit itself, and the marginal outcome model they
-# fit. The weight function is the estimand's own, so every estimand the binary
-# route reports is reached the way a user reaches it.
+# Weights built from the additive fit itself, and the marginal outcome model
+# they fit. The weight function is the estimand's own, so every estimand the
+# binary route reports is reached the way a user reaches it.
 fit_gam_binary <- function(
   dat,
   ps_mod = gam_binary_ps(dat),
