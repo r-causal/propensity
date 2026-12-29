@@ -344,3 +344,58 @@ test_that("a random-effect smooth is not read as a fixed effect", {
 
   expect_no_warning(wt_ate(ps_mod))
 })
+
+test_that("a unit with a prior weight of zero is not counted", {
+  dat <- sim_pure_clusters()
+
+  # Cluster 2 is given a single untreated unit, and that unit a prior weight of
+  # zero, so every unit the likelihood reads in that cluster is treated.
+  dat$z[dat$cl == 2] <- c(0, rep(1, 9))
+  dat$w <- as.double(!(dat$cl == 2 & dat$z == 0))
+  ps_mod <- glm(
+    z ~ x + factor(cl),
+    data = dat,
+    family = binomial(),
+    weights = w
+  )
+
+  warning <- expect_warning(
+    wt_ate(ps_mod),
+    class = "propensity_wt_single_exposure_cluster_warning"
+  )
+  expect_match(conditionMessage(warning), "3 levels of", fixed = TRUE)
+})
+
+test_that("a random intercept for a cluster with one exposure is not read as a fixed effect", {
+  skip_on_cran()
+  skip_if_not_installed("lme4")
+  dat <- sim_pure_clusters()
+  ps_mod <- lme4::glmer(z ~ x + (1 | cl), data = dat, family = binomial())
+
+  wts <- expect_no_warning(wt_ate(ps_mod))
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  # `ipw()` refuses a random-effects model for its own reason, which is the
+  # only one it gives.
+  expect_error(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+})
+
+test_that("a covariate factor whose levels all have both exposures is accepted", {
+  dat <- sim_pure_clusters(treated = integer(), untreated = integer())
+  withr::with_seed(5102, {
+    dat$grp <- factor(sample(c("p", "q", "r"), nrow(dat), replace = TRUE))
+  })
+  expect_true(all(table(dat$grp, dat$z) > 0))
+
+  ps_mod <- glm(z ~ x + grp, data = dat, family = binomial())
+  wts <- expect_no_warning(wt_ate(ps_mod))
+  outcome_mod <- lm(y ~ z, data = dat, weights = wts)
+
+  expect_s3_class(
+    expect_no_warning(ipw(ps_mod, outcome_mod)),
+    "ipw"
+  )
+})
