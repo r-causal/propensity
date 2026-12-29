@@ -116,7 +116,7 @@
       expr
     Condition <propensity_df_ncol_error>
       Error in `wt_ate()`:
-      ! `.propensity` data frame must have at least one column.
+      ! The `.propensity` data frame must have at least one column.
 
 ---
 
@@ -132,7 +132,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_ate()`:
-      ! No method for objects of class character
+      ! No method for objects of class character.
 
 ---
 
@@ -140,7 +140,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_att()`:
-      ! No method for objects of class list
+      ! No method for objects of class list.
 
 # wt_* functions error appropriately on invalid inputs
 
@@ -167,8 +167,8 @@
     Condition <propensity_length_error>
       Error in `wt_ate()`:
       ! `.propensity` and `.exposure` must have the same length.
-      i `.propensity` has length 2
-      i `.exposure` has length 3
+      i `.propensity` has length 2.
+      i `.exposure` has length 3.
 
 ---
 
@@ -184,7 +184,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_ate()`:
-      ! No method for objects of class character
+      ! No method for objects of class character.
 
 ---
 
@@ -262,7 +262,7 @@
       expr
     Condition <propensity_df_ncol_error>
       Error in `wt_ate()`:
-      ! `.propensity` data frame must have at least one column.
+      ! The `.propensity` data frame must have at least one column.
 
 ---
 
@@ -317,8 +317,8 @@
     Condition <propensity_length_error>
       Error in `wt_ate()`:
       ! `.propensity` and `.exposure` must have the same length.
-      i `.propensity` has length 2
-      i `.exposure` has length 4
+      i `.propensity` has length 2.
+      i `.exposure` has length 4.
 
 # default methods provide informative errors
 
@@ -326,7 +326,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_ate()`:
-      ! No method for objects of class my_custom_class
+      ! No method for objects of class my_custom_class.
 
 ---
 
@@ -334,7 +334,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_att()`:
-      ! No method for objects of class my_custom_class
+      ! No method for objects of class my_custom_class.
 
 ---
 
@@ -342,7 +342,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_atu()`:
-      ! No method for objects of class my_custom_class
+      ! No method for objects of class my_custom_class.
 
 ---
 
@@ -350,7 +350,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_atm()`:
-      ! No method for objects of class my_custom_class
+      ! No method for objects of class my_custom_class.
 
 ---
 
@@ -358,7 +358,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_ato()`:
-      ! No method for objects of class my_custom_class
+      ! No method for objects of class my_custom_class.
 
 ---
 
@@ -366,7 +366,7 @@
       expr
     Condition <propensity_method_error>
       Error in `wt_entropy()`:
-      ! No method for objects of class my_custom_class
+      ! No method for objects of class my_custom_class.
 
 # GLM methods handle non-binomial families appropriately
 
@@ -384,6 +384,6 @@
     Condition <propensity_length_error>
       Error in `wt_ate()`:
       ! `.propensity` and `.exposure` must have the same length.
-      i `.propensity` has length 18
-      i `.exposure` has length 20
+      i `.propensity` has length 18.
+      i `.exposure` has length 20.
 

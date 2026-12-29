@@ -2,7 +2,8 @@ abort_no_method <- function(.propensity, call = rlang::caller_env()) {
   abort(
     paste0(
       "No method for objects of class ",
-      paste(class(.propensity), collapse = ", ")
+      paste(class(.propensity), collapse = ", "),
+      "."
     ),
     call = call,
     error_class = "propensity_method_error"
@@ -284,13 +285,15 @@ transform_exposure_binary <- function(
 
   if (causalgenerics::has_two_levels(.exposure)) {
     levels <- binary_exposure_levels(.exposure)
-    alert_info("Setting focal level to {.val {levels[[2]]}}")
+    alert_info("Setting focal level to {.val {levels[[2]]}}.")
     return(ifelse(.exposure == levels[[2]], 1, 0))
   } else {
     abort(
       c(
-        "Don't know how to transform `.exposure` to 0/1 binary variable.",
-        i = "Specify `.focal_level` and `.reference_level`."
+        "Can't recode {.arg .exposure} as a 0/1 binary variable.",
+        x = "It does not have exactly two levels.",
+        i = "Name the focal level with {.arg .focal_level}, or the reference \\
+        level with {.arg .reference_level}."
       ),
       call = call,
       error_class = "propensity_binary_transform_error"
@@ -763,8 +766,7 @@ check_bounds_not_missing <- function(
   abort(
     c(
       "{.arg {missing_bounds}} must not be missing.",
-      i = "Each bound is read into the comparison that decides what happens to a
-           propensity score, and a missing bound decides nothing.",
+      i = "A missing bound can't be compared with the propensity scores.",
       i = "Supply a value, or leave the argument unset to take the default for
            this method."
     ),
@@ -784,8 +786,8 @@ check_lower_upper <- function(
   if (lower >= upper) {
     abort(
       c(
-        "{.arg lower} must be smaller than {.arg upper}",
-        x = "{.arg lower} is {lower} and {.arg upper} is {upper}",
+        "{.arg lower} must be smaller than {.arg upper}.",
+        x = "{.arg lower} is {lower} and {.arg upper} is {upper}.",
         i = hint
       ),
       call = call,
@@ -958,8 +960,8 @@ check_lengths_match <- function(
     abort(
       c(
         "{.arg .propensity} and {.arg .exposure} must have the same length.",
-        i = "{.arg .propensity} has {if (is.matrix(.propensity) || is.data.frame(.propensity)) 'rows' else 'length'} {len_prop}",
-        i = "{.arg .exposure} has length {len_exp}"
+        i = "{.arg .propensity} has {if (is.matrix(.propensity) || is.data.frame(.propensity)) 'rows' else 'length'} {len_prop}.",
+        i = "{.arg .exposure} has length {len_exp}."
       ),
       call = call,
       error_class = "propensity_length_error"
@@ -984,9 +986,9 @@ transform_exposure_categorical <- function(
   if (n_levels <= 2) {
     abort(
       c(
-        "Categorical exposure must have more than 2 levels.",
+        "A categorical exposure must have more than two levels.",
         i = "Found {n_levels} levels.",
-        i = "Use binary exposure methods for 2-level exposures."
+        i = "Use the binary exposure methods for an exposure with two levels."
       ),
       call = call,
       error_class = "propensity_categorical_levels_error"
@@ -998,8 +1000,8 @@ transform_exposure_categorical <- function(
     if (!.focal_level %in% levels(.exposure)) {
       abort(
         c(
-          "Focal category must be one of the exposure levels.",
-          i = "Focal category: {.val {(.focal_level)}}",
+          "{.arg .focal_level} must be one of the exposure levels.",
+          x = "{.arg .focal_level} is {.val {(.focal_level)}}.",
           i = "Available levels: {.val {levels(.exposure)}}"
         ),
         call = call,
@@ -1029,7 +1031,8 @@ check_ps_matrix <- function(
   # Check if it's a matrix
   if (!is.matrix(ps_matrix)) {
     abort(
-      "For categorical exposures, `.propensity` must be a matrix or data frame.",
+      "For categorical exposures, {.arg .propensity} must be a matrix or \\
+      data frame.",
       call = call,
       error_class = "propensity_matrix_type_error"
     )
@@ -1054,9 +1057,10 @@ check_ps_matrix <- function(
   if (nrow(ps_matrix) != n_obs) {
     abort(
       c(
-        "Number of rows in propensity score matrix must match number of observations.",
-        i = "Matrix rows: {nrow(ps_matrix)}",
-        i = "Observations: {n_obs}"
+        "The number of rows in the propensity score matrix must match the \\
+        number of observations.",
+        i = "Matrix rows: {nrow(ps_matrix)}.",
+        i = "Observations: {n_obs}."
       ),
       call = call,
       error_class = "propensity_matrix_dims_error"
@@ -1066,9 +1070,10 @@ check_ps_matrix <- function(
   if (ncol(ps_matrix) != n_cats) {
     abort(
       c(
-        "Number of columns in propensity score matrix must match number of exposure categories.",
-        i = "Matrix columns: {ncol(ps_matrix)}",
-        i = "Categories: {n_cats}"
+        "The number of columns in the propensity score matrix must match the \\
+        number of exposure categories.",
+        i = "Matrix columns: {ncol(ps_matrix)}.",
+        i = "Categories: {n_cats}."
       ),
       call = call,
       error_class = "propensity_matrix_dims_error"
@@ -1112,9 +1117,10 @@ check_ps_matrix <- function(
       # Column names don't match factor levels
       abort(
         c(
-          "Column names of propensity score matrix must match exposure levels.",
-          i = "Expected levels: {.val {exp_levels}}",
-          i = "Found columns: {.val {clean_names}}"
+          "The column names of the propensity score matrix must match the \\
+          exposure levels.",
+          i = "Expected levels: {.val {exp_levels}}.",
+          i = "Found columns: {.val {clean_names}}."
         ),
         call = call,
         error_class = "propensity_matrix_names_error"
@@ -1125,8 +1131,8 @@ check_ps_matrix <- function(
     # Issue a warning as this is risky
     warn(
       c(
-        "Propensity score matrix has no column names.",
-        i = "Assuming columns are in factor level order: {.val {exp_levels}}",
+        "The propensity score matrix has no column names.",
+        i = "Assuming columns are in factor level order: {.val {exp_levels}}.",
         i = "This may lead to incorrect results if columns are misaligned."
       ),
       warning_class = "propensity_matrix_no_names_warning",
@@ -1811,7 +1817,7 @@ extract_propensity_from_df <- function(
 
     if (length(col_pos) != 1) {
       abort(
-        "`.propensity_col` must select exactly one column.",
+        "{.arg .propensity_col} must select exactly one column.",
         call = call,
         error_class = "propensity_df_column_error"
       )
@@ -1822,7 +1828,7 @@ extract_propensity_from_df <- function(
 
   if (ncol(.propensity) == 0) {
     abort(
-      "`.propensity` data frame must have at least one column.",
+      "The {.arg .propensity} data frame must have at least one column.",
       call = call,
       error_class = "propensity_df_ncol_error"
     )
@@ -2000,7 +2006,7 @@ handle_data_frame_weight_calculation <- function(
   # Validate inputs
   if (!is.data.frame(.propensity)) {
     abort(
-      "`.propensity` must be a data frame.",
+      "{.arg .propensity} must be a data frame.",
       call = call,
       error_class = "propensity_matrix_type_error"
     )
@@ -2204,7 +2210,7 @@ extract_exposure_from_model <- function(
     .exposure <- extract_model_exposure(model)
     exposure_name <- fmla_extract_left_chr(model)
     alert_info(
-      "Using exposure variable {.val {exposure_name}} from the propensity score model"
+      "Using exposure variable {.val {exposure_name}} from the propensity score model."
     )
   }
   .exposure

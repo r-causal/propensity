@@ -13,9 +13,9 @@
       out <- vec_ptype2(x, z)
     Condition <propensity_coercion_warning>
       Warning in `vec_ptype2.psw.psw()`:
-      Converting psw to numeric: incompatible estimands 'ate' and 'att'
-      i Metadata cannot be preserved when combining incompatible objects
-      i Use identical objects or explicitly cast to numeric to avoid this warning
+      Converting psw to numeric: incompatible estimands 'ate' and 'att'.
+      i Metadata cannot be preserved when combining incompatible objects.
+      i Use identical objects or explicitly cast to numeric to avoid this warning.
 
 ---
 
@@ -23,9 +23,9 @@
       expect_equal(vec_ptype2(x, double()), double())
     Condition <propensity_class_downgrade_warning>
       Warning in `vec_ptype2.psw.double()`:
-      Converting psw to numeric
-      i Class-specific attributes and metadata have been dropped
-      i Use explicit casting to numeric to avoid this warning
+      Converting psw to numeric.
+      i Class-specific attributes and metadata have been dropped.
+      i Use explicit casting to numeric to avoid this warning.
 
 ---
 
@@ -33,9 +33,9 @@
       expect_equal(vec_ptype2(double(), x), double())
     Condition <propensity_class_downgrade_warning>
       Warning in `vec_ptype2.double.psw()`:
-      Converting psw to numeric
-      i Class-specific attributes and metadata have been dropped
-      i Use explicit casting to numeric to avoid this warning
+      Converting psw to numeric.
+      i Class-specific attributes and metadata have been dropped.
+      i Use explicit casting to numeric to avoid this warning.
 
 ---
 
@@ -43,9 +43,9 @@
       expect_equal(vec_ptype2(x, integer()), double())
     Condition <propensity_class_downgrade_warning>
       Warning in `vec_ptype2.psw.integer()`:
-      Converting psw to numeric
-      i Class-specific attributes and metadata have been dropped
-      i Use explicit casting to numeric to avoid this warning
+      Converting psw to numeric.
+      i Class-specific attributes and metadata have been dropped.
+      i Use explicit casting to numeric to avoid this warning.
 
 ---
 
@@ -53,9 +53,9 @@
       expect_equal(vec_ptype2(integer(), x), double())
     Condition <propensity_class_downgrade_warning>
       Warning in `vec_ptype2.integer.psw()`:
-      Converting psw to numeric
-      i Class-specific attributes and metadata have been dropped
-      i Use explicit casting to numeric to avoid this warning
+      Converting psw to numeric.
+      i Class-specific attributes and metadata have been dropped.
+      i Use explicit casting to numeric to avoid this warning.
 
 # vec_arith performs arithmetic on psw objects
 

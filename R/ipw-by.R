@@ -399,8 +399,8 @@ check_ipw_by_stabilizer <- function(wts, name, call = rlang::caller_env()) {
       "The weights {.arg outcome_mod} was fit with are stabilized on a \\
       numerator that conditions on nothing.",
       i = "The default stabilizer is the marginal probability of the exposure, \\
-      which is constant within each exposure arm, so it tightens the weights \\
-      by nothing {.val {name}} explains.",
+      which is constant within each exposure arm, so it does not use \\
+      {.val {name}} to tighten the weights.",
       i = "A numerator conditioning on {.val {name}} leaves the estimator \\
       consistent for the same stratum effects and tightens the weights \\
       further. Build one with {.fun wt_ate}'s {.arg stabilize}, given a model \\
@@ -439,11 +439,11 @@ check_ipw_by_numerator_model <- function(
   model_bullet <- if (length(variables) == 0) {
     "{.arg stabilize} was given a model of the exposure on an intercept \\
     alone, the marginal numerator fit as a model, so the numerator does not \\
-    vary with {.val {name}} and tightens the weights by nothing it explains."
+    vary with {.val {name}} and does not use it to tighten the weights."
   } else {
     "{.arg stabilize} was given a model of the exposure on \\
     {.val {variables}}, so the numerator does not vary with {.val {name}} \\
-    and tightens the weights by nothing it explains."
+    and does not use it to tighten the weights."
   }
 
   warn(

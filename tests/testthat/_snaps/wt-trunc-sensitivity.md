@@ -43,7 +43,7 @@
     Condition <propensity_missing_value_error>
       Error in `wt_trunc_sensitivity()`:
       ! `upper` must not be missing.
-      i A missing bound decides nothing about which weights to move. Supply a value, or leave `lower` unset to bound only the upper tail.
+      i A missing bound can't be compared with the weights. Supply a value, or leave `lower` unset to bound only the upper tail.
       i The refused bound is at position 2 of the grid.
 
 # an empty grid is refused

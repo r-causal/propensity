@@ -3,7 +3,7 @@
     Code
       from_model <- wt_ate(fit)
     Message
-      i Using exposure variable "trt" from the propensity score model
+      i Using exposure variable "trt" from the propensity score model.
       i Treating `.exposure` as categorical
 
 # a two-level fit refuses a categorical exposure of three levels

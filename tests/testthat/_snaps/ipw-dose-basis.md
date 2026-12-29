@@ -3,7 +3,7 @@
     Code
       res <- ipw(fx$ps_mod, fx$outcome_mod, .data = dat)
     Message
-      i `ipw()` reports only the conditional reading because the exposure enters `outcome_mod` through more than one term, such as a spline or polynomial.
+      i `ipw()` reports only the conditional reading because the exposure enters `outcome_mod` through more than one design column, as a spline or a polynomial does.
       i With a nonlinear dose-response, no single coefficient is the effect of the exposure, so there is no marginal effect to report.
       i Use the marginaleffects package to marginalize over the dose: `avg_slopes()` for slopes, `avg_comparisons()` for contrasts, and `avg_predictions()` for causal dose-response functions. See <https://marginaleffects.com/chapters/interactions.html>.
       i Set `effects = "conditional"` to silence this message.
@@ -14,7 +14,7 @@
       expr
     Condition <propensity_ipw_effects_error>
       Error in `ipw()`:
-      ! `ipw()` reports only the conditional reading because the exposure enters `outcome_mod` through more than one term, such as a spline or polynomial.
+      ! `ipw()` reports only the conditional reading because the exposure enters `outcome_mod` through more than one design column, as a spline or a polynomial does.
       x `effects = "marginal"` is not available for this model.
       i With a nonlinear dose-response, no single coefficient is the effect of the exposure, so there is no marginal effect to report.
       i Use the marginaleffects package to marginalize over the dose: `avg_slopes()` for slopes, `avg_comparisons()` for contrasts, and `avg_predictions()` for causal dose-response functions. See <https://marginaleffects.com/chapters/interactions.html>.
@@ -41,5 +41,5 @@
       x `poly(e, 2):x1` is not a term of "e" alone.
       i A term reading anything else contributes a coefficient that depends on what it reads, so there is no one effect for a row to report.
       i A term reading the exposure alone is admitted however it is written, so a curve such as `e + I(e^2)` reports one row per coefficient.
-      i Read the full coefficient vector from the returned fit object for a model this surface cannot report.
+      i Read the full coefficient vector from the returned fit object for a model whose coefficients `ipw()` cannot report as effects.
 

@@ -38,8 +38,8 @@
     Condition <propensity_ipw_joint_by_error>
       Error in `ipw()`:
       ! `ipw()` does not support `.by` for a joint exposure.
-      x A joint exposure already reports an interaction between two treatments, and reporting it within the levels of a modifier is a three-way question this surface does not answer.
-      i Drop `.by` to report the joint surface, or weight the crossing of the two treatments as one plain categorical exposure to report each cell against the reference cell within each subgroup.
+      x A joint exposure already reports an interaction between two treatments, and reporting it within the levels of a modifier is a three-way question `ipw()` does not answer.
+      i Drop `.by` to report the joint effects, or weight the crossing of the two treatments as one plain categorical exposure to report each cell against the reference cell within each subgroup.
 
 # ipw() refuses linearization standard errors on the two-model route
 

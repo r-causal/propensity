@@ -216,7 +216,7 @@
       Error:
       ! `.density` cannot fit a kernel on fewer than two standardized residuals.
       x It was given 1 to fit on.
-      i The bandwidth is chosen from the spread of the residuals, which takes at least two of them. Use a parametric family, such as `dens_normal()`, on a sample this small.
+      i Use a parametric family, such as `dens_normal()`, on a sample this small.
 
 ---
 

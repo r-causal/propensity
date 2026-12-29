@@ -174,9 +174,9 @@ pava_weighted <- function(x, y, w = rep(1, length(x))) {
 #' method. Logistic calibration, smoothed or not, fits a curve from propensity
 #' score to calibrated score and reads every unit off it, so a unit with a
 #' missing exposure but an observed score is still calibrated. Isotonic
-#' calibration fits separately within each exposure group and reads each unit
-#' from the fit for the group it belongs to; a unit with a missing exposure
-#' belongs to neither group and is returned as `NA`. Under both methods a
+#' calibration fits two monotone curves, one for the probability of each
+#' exposure level, and reads each unit off the curve for the level it took; a
+#' unit with a missing exposure has no level to read and is returned as `NA`. Under both methods a
 #' missing propensity score yields a missing calibrated score.
 #'
 #' The calibrated scores are returned as a `ps_calib` object, which can be
@@ -349,7 +349,10 @@ ps_calibrate.default <- function(
 
   if (is_ps_calibrated(.propensity)) {
     abort(
-      "{.arg .propensity} is already calibrated. Cannot calibrate already calibrated propensity scores.",
+      c(
+        "{.arg .propensity} is already calibrated.",
+        i = "Calibrate the original propensity scores instead."
+      ),
       error_class = "propensity_already_calibrated_error",
       call = call
     )
@@ -447,7 +450,7 @@ ps_calibrate.default <- function(
 
     if (isFALSE(calib_model$converged)) {
       warn(
-        "Calibration model did not converge",
+        "Calibration model did not converge.",
         warning_class = "propensity_convergence_warning",
         call = call
       )

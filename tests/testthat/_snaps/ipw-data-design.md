@@ -48,7 +48,7 @@
       ipw(ps_mod, out, .data = dat_flip)
     Condition
       Error in `ipw()`:
-      ! `.data` must supply the outcome "yf" with the level `outcome_mod` was fit to treat as the failure first.
+      ! `.data` must supply the outcome "yf" with the failure level first, as `outcome_mod` was fit.
       x `.data` declares "yes" first; `outcome_mod` was fit with "no" first.
       x `ipw()` codes a factor outcome as an indicator for its non-first levels, following `glm()`, so the two orders describe opposite outcomes and every estimate reverses.
       i Re-level "yf" so "no" comes first, or supply the data the models were fit to.

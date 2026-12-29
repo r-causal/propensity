@@ -257,7 +257,7 @@ check_ipw_joint_estimand <- function(
       "{.fun ipw} reports a joint exposure for the {.val {'ate'}} estimand \\
       only.",
       x = "The weights were built for the {.val {estimand}} estimand.",
-      i = "Every cell mean on the joint surface standardizes to one \\
+      i = "Every cell mean of a joint exposure standardizes to one \\
       population, and a tilted estimand standardizes each of them to a \\
       population the simple effects and the interaction are not defined over.",
       i = "Refit the weights for {.val {'ate'}}, or drop the declaration with \\
@@ -294,7 +294,7 @@ check_ipw_joint_by <- function(joint, .by, remedy, call = rlang::caller_env()) {
       "{.fun ipw} does not support {.arg .by} for a joint exposure.",
       x = "A joint exposure already reports an interaction between two \\
       treatments, and reporting it within the levels of a modifier is a \\
-      three-way question this surface does not answer.",
+      three-way question {.fun ipw} does not answer.",
       i = remedy
     ),
     error_class = "propensity_ipw_joint_by_error",

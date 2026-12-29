@@ -10,8 +10,8 @@
 #' @param .propensity A numeric vector of propensity scores in (0, 1) (binary
 #'   exposures), or a matrix/data.frame where each column contains propensity
 #'   scores for one level of a categorical exposure. A data frame truncated for
-#'   a binary exposure is reduced to a single column: the second column of a two
-#'   column data frame, which is the probability of the second level in the
+#'   a binary exposure is reduced to a single column: the second column of a
+#'   two-column data frame, which is the probability of the second level in the
 #'   layout model predictions come in, and the first column otherwise. The
 #'   column taken is announced; `options(propensity.quiet = TRUE)` silences the
 #'   announcement. A vector is held to the open interval, so a score of exactly
@@ -490,7 +490,7 @@ ps_trunc.default <- function(
   } else if (method == "cr") {
     if (is.null(.exposure)) {
       abort(
-        "For {.code method = 'cr'}, must supply {.arg .exposure}.",
+        "For {.code method = 'cr'}, {.arg .exposure} must be supplied.",
         error_class = "propensity_missing_arg_error",
         call = call
       )
@@ -593,7 +593,8 @@ ps_trunc.matrix <- function(
   # Validate exposure for categorical
   if (is.null(.exposure)) {
     abort(
-      "`.exposure` must be provided for categorical propensity score truncation.",
+      "{.arg .exposure} must be provided for categorical propensity score \\
+      truncation.",
       error_class = "propensity_missing_arg_error",
       call = call
     )
@@ -1343,7 +1344,8 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
       "{.code {fn}} has no usable truncation record for these propensity
        scores.",
       x = problem,
-      i = "An operation that changed the number of observations dropped it.
+      i = "Reordering or slicing through vctrs drops the record, and growing
+           the scores leaves it describing fewer observations than they hold.
            Truncate the propensity scores you want to work with, or query the
            object the record was written for."
     ),
@@ -1360,19 +1362,20 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
 #'
 #' @param x A `ps_trunc` object created by [ps_trunc()].
 #' @return A named list with truncation metadata, including:
-#'   * `method` -- the truncation method used (`"ps"`, `"adaptive"`,
+#'   * `method`: the truncation method used (`"ps"`, `"adaptive"`,
 #'     `"pctl"`, or `"cr"`)
-#'   * `lower_bound`, `upper_bound` -- the applied bounds
-#'   * `truncated_idx` -- integer positions of values that were winsorized
-#'   * `n_obs` -- the number of observations those positions describe
-#'   * `lower_pctl`, `upper_pctl` -- for `method = "pctl"`, the percentiles
+#'   * `lower_bound`, `upper_bound`: the applied bounds
+#'   * `truncated_idx`: integer positions of values that were winsorized
+#'   * `n_obs`: the number of observations those positions describe
+#'   * `lower_pctl`, `upper_pctl`: for `method = "pctl"`, the percentiles
 #'     the bounds were read at
-#'   * `is_matrix` -- `TRUE` for a categorical score matrix, whose single
+#'   * `is_matrix`: `TRUE` for a categorical score matrix, whose single
 #'     threshold under `method = "ps"` is `lower_bound`, with `upper_bound`
 #'     `NA`
 #'
-#'   `truncated_idx` and `n_obs` are absent when an operation that changed the
-#'   number of observations dropped the record; see [ps_trunc()].
+#'   `truncated_idx` and `n_obs` are absent when an operation through vctrs
+#'   other than `[`, such as `dplyr::arrange()`, dropped the record; see
+#'   [ps_trunc()].
 #'
 #' @seealso [ps_trunc()], [is_ps_truncated()], [is_unit_truncated()]
 #'
@@ -1470,7 +1473,7 @@ is_unit_truncated <- function(x) {
 #' @export
 is_unit_truncated.default <- function(x) {
   abort(
-    "{.code is_unit_truncated()} not supported for class {.val {class(x)}}",
+    "{.fun is_unit_truncated} is not supported for class {.cls {class(x)}}.",
     error_class = "propensity_method_error"
   )
 }

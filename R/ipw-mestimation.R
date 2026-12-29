@@ -313,10 +313,11 @@ ipw_spec_binary <- function(
   if (!is.null(ps_weights) && !all(ps_weights == 1)) {
     abort(
       c(
-        "{.fun ipw} does not support a propensity score model fit with case \\
-        weights.",
+        "M-estimation standard errors do not support a propensity score model \\
+        fit with case weights.",
         x = "The propensity score model was fit with non-unit {.arg weights}.",
-        i = "Refit the propensity score model without {.arg weights}."
+        i = "Refit the propensity score model without {.arg weights}, or use \\
+        {.code se_method = \"linearization\"}, which accepts case weights."
       ),
       error_class = "propensity_ipw_ps_weights_error",
       call = call
@@ -359,9 +360,9 @@ ipw_spec_binary <- function(
   if (!identical(length(exposure), length(outcome))) {
     abort(
       c(
-        "{.arg exposure} and {.arg outcome} must be the same length.",
-        x = "{.arg exposure} is length {length(exposure)}",
-        x = "{.arg outcome} is length {length(outcome)}"
+        "The exposure and the outcome must have the same length.",
+        x = "The exposure has length {length(exposure)}.",
+        x = "The outcome has length {length(outcome)}."
       ),
       error_class = "propensity_length_error",
       call = call
@@ -386,8 +387,7 @@ ipw_spec_binary <- function(
         "{.fun ipw} does not support the {.val {ps_link}} link for a binary \\
         propensity score model.",
         i = "Supported links: {.val {ps_link_supported}}.",
-        i = "Refit {.arg wt_mod} with a supported link, or set {.arg ps_link} \\
-        to one of them."
+        i = "Refit {.arg wt_mod} with a supported link."
       ),
       error_class = "propensity_ipw_link_error",
       call = call
@@ -420,9 +420,12 @@ ipw_spec_binary <- function(
   if (!isTRUE(length(exposure_values) == 2)) {
     abort(
       c(
-        "{.fun ipw} currently only supports binary exposures.",
+        "A binomial propensity score model can only be used with binary \\
+        exposures.",
         x = "There are {length(exposure_values)} unique value{?s} of the \\
-        exposure."
+        exposure.",
+        i = "For a categorical exposure, fit {.arg wt_mod} with \\
+        {.fun nnet::multinom}."
       ),
       error_class = "propensity_ipw_exposure_error",
       call = call
@@ -2237,7 +2240,7 @@ check_ipw_response_levels <- function(
   abort(
     c(
       "{.arg .data} must supply the outcome {.val {response_name}} with the \\
-      level {.arg outcome_mod} was fit to treat as the failure first.",
+      failure level first, as {.arg outcome_mod} was fit.",
       x = "{.arg .data} declares {.val {supplied_first}} first; \\
       {.arg outcome_mod} was fit with {.val {fit_first}} first.",
       x = "{.fun ipw} codes a factor outcome as an indicator for its non-first \\
@@ -2311,7 +2314,7 @@ check_ipw_exposure_levels <- function(
       {.val {fit_levels}}.",
       x = "{.fun ipw} treats the second level of a binary exposure as the \\
       exposed group, so a different order contrasts the levels the other way \\
-      round.",
+      around.",
       i = "Re-level {.val {exposure_name}} to the order {.arg {arg}} was fit \\
       with, or supply the data the models were fit to."
     ),
@@ -2494,9 +2497,9 @@ ipw_spec_categorical <- function(
   if (!identical(length(exposure), length(outcome))) {
     abort(
       c(
-        "{.arg exposure} and {.arg outcome} must be the same length.",
-        x = "{.arg exposure} is length {length(exposure)}",
-        x = "{.arg outcome} is length {length(outcome)}"
+        "The exposure and the outcome must have the same length.",
+        x = "The exposure has length {length(exposure)}.",
+        x = "The outcome has length {length(outcome)}."
       ),
       error_class = "propensity_length_error",
       call = call
@@ -2636,7 +2639,7 @@ ipw_spec_categorical <- function(
   check_ipw_joint_by(
     causalgenerics::is_joint_exposure(declared),
     .by,
-    remedy = "Drop {.arg .by} to report the joint surface, or drop the \\
+    remedy = "Drop {.arg .by} to report the joint effects, or drop the \\
     declaration with {.code factor(x)} to report each cell against the \\
     reference cell within each subgroup.",
     call = call
@@ -2824,9 +2827,9 @@ ipw_spec_continuous <- function(
   if (!identical(length(exposure), length(outcome))) {
     abort(
       c(
-        "{.arg exposure} and {.arg outcome} must be the same length.",
-        x = "{.arg exposure} is length {length(exposure)}",
-        x = "{.arg outcome} is length {length(outcome)}"
+        "The exposure and the outcome must have the same length.",
+        x = "The exposure has length {length(exposure)}.",
+        x = "The outcome has length {length(outcome)}."
       ),
       error_class = "propensity_length_error",
       call = call
@@ -3052,7 +3055,8 @@ check_ipw_msm_terms <- function(
       {.code {exposure_name} + I({exposure_name}^2)} reports one row per \\
       coefficient.",
       i = "Read the full coefficient vector from the returned {.field fit} \\
-      object for a model this surface cannot report."
+      object for a model whose coefficients {.fun ipw} cannot report as \\
+      effects."
     ),
     error_class = "propensity_ipw_msm_error",
     call = call

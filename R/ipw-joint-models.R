@@ -61,8 +61,9 @@
 #' the first treatment and one dose slope at its reference level. The
 #' dose model is read through the same registry the single-treatment route
 #' reads, so an [stats::lm()], a gaussian [stats::glm()] at an identity or a log
-#' link, and a [MASS::rlm()] fit with one of the psi functions MASS supplies are
-#' stacked, and the dose component's weights may be any density ratio [wt_ate()]
+#' link, a [MASS::rlm()] fit with one of the psi functions MASS supplies, and an
+#' [mgcv::gam()] of a gaussian family are stacked, and the dose component's
+#' weights may be any density ratio [wt_ate()]
 #' builds. A dose model or a density the stacked system cannot differentiate is
 #' refused rather than resampled, since this route has no resampling method; see
 #' **Joint exposures**.
@@ -92,7 +93,8 @@
 #'
 #' The factorization is validated when the container is built rather than here:
 #' [joint_wt_models()] refuses a second model that does not condition on the
-#' first treatment, and a pair that condition on each other. By the time a
+#' first treatment, and a pair of models that each condition on the other. By
+#' the time a
 #' container reaches `ipw()` those questions are settled.
 #'
 #' @name ipw-methods
@@ -127,7 +129,7 @@ ipw.joint_wt_models <- function(
   check_ipw_joint_by(
     TRUE,
     .by,
-    remedy = "Drop {.arg .by} to report the joint surface, or weight the \\
+    remedy = "Drop {.arg .by} to report the joint effects, or weight the \\
     crossing of the two treatments as one plain categorical exposure to report \\
     each cell against the reference cell within each subgroup."
   )
@@ -762,8 +764,8 @@ check_ipw_joint_models_types <- function(
       i = "The stacked system carries a binomial score for a binary treatment, \\
       a multinomial score for a categorical one, and a linear score with a \\
       conditional variance for a dose. A dose is carried as the second \\
-      treatment, the one whose model conditions on the first, and nothing here \\
-      carries the density of a first factor that is one.",
+      treatment, the one whose model conditions on the first, and the \\
+      stacked system has no density block for a dose as the first treatment.",
       i = "Cross two discrete treatments, weight a dose as the second of a \\
       discrete first, or report the two treatments separately."
     ),
@@ -880,7 +882,7 @@ check_ipw_joint_models_treatment_levels <- function(
       on {.val {fit_levels}}.",
       x = "{.fun ipw} treats the second level of a binary treatment as the \\
       exposed group, so a different order contrasts the levels the other way \\
-      round.",
+      around.",
       i = "Supply {.val {exposure_name}} as a factor with the levels \\
       {.arg {exposure_name}} was fit with."
     ),
@@ -1191,7 +1193,7 @@ check_ipw_joint_dose_terms <- function(
       per unit of that covariate, so no row could name the effect it stands for.",
       i = "A covariate entering on its own is admitted and contributes no row, \\
       so adjust {.arg outcome_mod} for it that way, or cross two discrete \\
-      treatments to report a surface that standardizes over the covariates."
+      treatments to report effects standardized over the covariates."
     ),
     error_class = "propensity_ipw_msm_error",
     call = call
@@ -1436,9 +1438,8 @@ check_ipw_joint_dose_coding <- function(
       before it.",
       i = "Cross the two in {.arg outcome_mod}, as \\
       {.code {first} * {second}}, which gives {.val {second}} a term of its \\
-      own and reports on this vocabulary. A model written in bare terms with \\
-      an intercept has no other surface to report, so the formula is what \\
-      changes here."
+      own. A model written in bare terms with an intercept cannot be reported \\
+      any other way, so the formula has to change."
     )
   }
 
@@ -1455,7 +1456,7 @@ check_ipw_joint_dose_coding <- function(
       every model, the treatment models, any numerator model, and \\
       {.arg outcome_mod}, or write the transformation into the formula of \\
       {.arg outcome_mod}, as {.code I({second} / 10)} or \\
-      {.code scale({second})}, which reports the coefficient surface."
+      {.code scale({second})}, which reports one row per coefficient."
     )
   }
 

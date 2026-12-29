@@ -95,8 +95,8 @@
 #' [ps_trunc()], or [ps_calibrate()]. It gains a `wt_truncated` flag, read by
 #' [is_wt_truncated()], and a record of the method, the bounds as given and as
 #' applied, and the positions of the weights moved, read by
-#' [is_unit_wt_truncated()]. The record is positional and is dropped by any
-#' operation that changes the length of the weights; see [psw].
+#' [is_unit_wt_truncated()]. The record is positional: `[` re-indexes it, and
+#' other operations through vctrs drop its positions; see [psw].
 #'
 #' The estimand gains the label `"; weights truncated"`, as in
 #' `"ate; weights truncated"`. A bound that moves weights generally changes the
@@ -641,7 +641,7 @@ wt_trunc_bound_arg <- function(value, arg, method, call) {
     abort(
       c(
         "{.arg {arg}} must not be missing.",
-        i = "A missing bound decides nothing about which weights to move.
+        i = "A missing bound can't be compared with the weights.
              Supply a value, or leave {.arg lower} unset to bound only the
              upper tail."
       ),

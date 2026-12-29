@@ -90,8 +90,8 @@
 #' `"ate"` included, so an observation whose propensity score is unknown never
 #' counts toward a tilted mean. A numeric `.propensity` propagates `NA` position
 #' by position, and a matrix `.propensity` gives `NA` for any row holding one: a
-#' probability vector with a missing entry is not one this can tilt on,
-#' whichever level the tilt reads.
+#' probability vector with a missing entry has no tilt, whichever level the
+#' tilt reads.
 #'
 #' # Fitted models
 #'
@@ -527,7 +527,7 @@ resolve_tilt_focal <- function(
     abort(
       c(
         "{.arg .focal_level} must name a single column of {.arg .propensity}.",
-        x = "It is length {length(focal)}."
+        x = "It has length {length(focal)}."
       ),
       call = call,
       error_class = "propensity_tilt_focal_error"
@@ -575,8 +575,8 @@ check_focal_level_required <- function(
 ) {
   if (is.null(.focal_level)) {
     abort(
-      "Focal category must be specified for {toupper(estimand)} with \\
-      categorical exposures.",
+      "{.arg .focal_level} must be supplied for the {toupper(estimand)} with a \\
+      categorical exposure.",
       error_class = "propensity_focal_required_error",
       call = call
     )

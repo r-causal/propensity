@@ -4,7 +4,7 @@
       out <- ps_trim(ps_matrix, .exposure = exposure, method = "ps", lower = 0.1)
     Condition <propensity_no_data_warning>
       Warning in `ps_trim()`:
-      One or more groups removed after trimming; returning original data
+      Trimming would remove every unit in at least one exposure group, so the propensity scores were left untrimmed.
 
 # ps_trim validates delta < 1/k
 
@@ -57,7 +57,7 @@
       out <- ps_trim(ps_matrix, .exposure = exposure, method = "ps", lower = 0.25)
     Condition <propensity_no_data_warning>
       Warning in `ps_trim()`:
-      One or more groups removed after trimming; returning original data
+      Trimming would remove every unit in at least one exposure group, so the propensity scores were left untrimmed.
 
 # ps_trim warns when no column names provided
 
@@ -65,8 +65,8 @@
       out <- ps_trim(ps_matrix, .exposure = exposure, method = "ps", lower = 0.1)
     Condition <propensity_matrix_no_names_warning>
       Warning in `ps_trim()`:
-      Propensity score matrix has no column names.
-      i Assuming columns are in factor level order: "A", "B", and "C"
+      The propensity score matrix has no column names.
+      i Assuming columns are in factor level order: "A", "B", and "C".
       i This may lead to incorrect results if columns are misaligned.
 
 # ps_trim.ps_trim warns about already trimmed scores
@@ -83,7 +83,7 @@
       out <- ps_trim(.propensity = ps_matrix, .exposure = trt, method = "ps", lower = 0.06)
     Condition <propensity_no_data_warning>
       Warning in `ps_trim()`:
-      One or more groups removed after trimming; returning original data
+      Trimming would remove every unit in at least one exposure group, so the propensity scores were left untrimmed.
 
 # ps_refit errors when all observations are trimmed for categorical
 
@@ -92,7 +92,7 @@
         lower = 0.3)
     Condition <propensity_no_data_warning>
       Warning in `ps_trim()`:
-      One or more groups removed after trimming; returning original data
+      Trimming would remove every unit in at least one exposure group, so the propensity scores were left untrimmed.
 
 ---
 
@@ -101,7 +101,7 @@
         lower = 0.02)
     Condition <propensity_no_data_warning>
       Warning in `ps_trim()`:
-      One or more groups removed after trimming; returning original data
+      Trimming would remove every unit in at least one exposure group, so the propensity scores were left untrimmed.
 
 ---
 
@@ -118,7 +118,7 @@
       lower = 0.25)
     Condition <propensity_no_data_warning>
       Warning in `ps_trim()`:
-      One or more groups removed after trimming; returning original data
+      Trimming would remove every unit in at least one exposure group, so the propensity scores were left untrimmed.
 
 # wt_ate warns when using trimmed but not refitted categorical PS
 

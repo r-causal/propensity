@@ -4,9 +4,9 @@
       expr
     Condition <propensity_categorical_levels_error>
       Error in `wt_ate()`:
-      ! Categorical exposure must have more than 2 levels.
+      ! A categorical exposure must have more than two levels.
       i Found 2 levels.
-      i Use binary exposure methods for 2-level exposures.
+      i Use the binary exposure methods for an exposure with two levels.
 
 ---
 
@@ -14,8 +14,8 @@
       expr
     Condition <propensity_focal_category_error>
       Error in `wt_att()`:
-      ! Focal category must be one of the exposure levels.
-      i Focal category: "D"
+      ! `.focal_level` must be one of the exposure levels.
+      x `.focal_level` is "D".
       i Available levels: "A", "B", and "C"
 
 # propensity score matrix validation works
@@ -32,9 +32,9 @@
       expr
     Condition <propensity_matrix_dims_error>
       Error in `wt_ate()`:
-      ! Number of rows in propensity score matrix must match number of observations.
-      i Matrix rows: 3
-      i Observations: 5
+      ! The number of rows in the propensity score matrix must match the number of observations.
+      i Matrix rows: 3.
+      i Observations: 5.
 
 ---
 
@@ -42,9 +42,9 @@
       expr
     Condition <propensity_matrix_dims_error>
       Error in `wt_ate()`:
-      ! Number of columns in propensity score matrix must match number of exposure categories.
-      i Matrix columns: 2
-      i Categories: 3
+      ! The number of columns in the propensity score matrix must match the number of exposure categories.
+      i Matrix columns: 2.
+      i Categories: 3.
 
 ---
 
@@ -71,7 +71,7 @@
       expr
     Condition <propensity_focal_required_error>
       Error in `wt_att()`:
-      ! Focal category must be specified for ATT with categorical exposures.
+      ! `.focal_level` must be supplied for the ATT with a categorical exposure.
 
 # categorical weights error on mismatched column names
 
@@ -79,9 +79,9 @@
       expr
     Condition <propensity_matrix_names_error>
       Error in `wt_ate()`:
-      ! Column names of propensity score matrix must match exposure levels.
-      i Expected levels: "A", "B", and "C"
-      i Found columns: "X", "Y", and "Z"
+      ! The column names of the propensity score matrix must match the exposure levels.
+      i Expected levels: "A", "B", and "C".
+      i Found columns: "X", "Y", and "Z".
 
 # categorical weights warn on unnamed columns
 
@@ -89,8 +89,8 @@
       wt_ate(ps_matrix, trt, exposure_type = "categorical")
     Condition <propensity_matrix_no_names_warning>
       Warning in `wt_ate()`:
-      Propensity score matrix has no column names.
-      i Assuming columns are in factor level order: "A", "B", and "C"
+      The propensity score matrix has no column names.
+      i Assuming columns are in factor level order: "A", "B", and "C".
       i This may lead to incorrect results if columns are misaligned.
     Output
       <psw{estimand = ate}[50]>
@@ -109,8 +109,8 @@
       wt_att(ps_matrix, trt, exposure_type = "categorical", .focal_level = "A")
     Condition <propensity_matrix_no_names_warning>
       Warning in `wt_att()`:
-      Propensity score matrix has no column names.
-      i Assuming columns are in factor level order: "A", "B", and "C"
+      The propensity score matrix has no column names.
+      i Assuming columns are in factor level order: "A", "B", and "C".
       i This may lead to incorrect results if columns are misaligned.
     Output
       <psw{estimand = att}[50]>
@@ -130,8 +130,8 @@
       wt_atu(ps_matrix, trt, exposure_type = "categorical", .focal_level = "A")
     Condition <propensity_matrix_no_names_warning>
       Warning in `wt_atu()`:
-      Propensity score matrix has no column names.
-      i Assuming columns are in factor level order: "A", "B", and "C"
+      The propensity score matrix has no column names.
+      i Assuming columns are in factor level order: "A", "B", and "C".
       i This may lead to incorrect results if columns are misaligned.
     Output
       <psw{estimand = atu}[50]>
@@ -150,8 +150,8 @@
       wt_atm(ps_matrix, trt, exposure_type = "categorical")
     Condition <propensity_matrix_no_names_warning>
       Warning in `wt_atm()`:
-      Propensity score matrix has no column names.
-      i Assuming columns are in factor level order: "A", "B", and "C"
+      The propensity score matrix has no column names.
+      i Assuming columns are in factor level order: "A", "B", and "C".
       i This may lead to incorrect results if columns are misaligned.
     Output
       <psw{estimand = atm}[50]>
@@ -171,8 +171,8 @@
       wt_ato(ps_matrix, trt, exposure_type = "categorical")
     Condition <propensity_matrix_no_names_warning>
       Warning in `wt_ato()`:
-      Propensity score matrix has no column names.
-      i Assuming columns are in factor level order: "A", "B", and "C"
+      The propensity score matrix has no column names.
+      i Assuming columns are in factor level order: "A", "B", and "C".
       i This may lead to incorrect results if columns are misaligned.
     Output
       <psw{estimand = ato}[50]>
@@ -192,8 +192,8 @@
       wt_entropy(ps_matrix, trt, exposure_type = "categorical")
     Condition <propensity_matrix_no_names_warning>
       Warning in `wt_entropy()`:
-      Propensity score matrix has no column names.
-      i Assuming columns are in factor level order: "A", "B", and "C"
+      The propensity score matrix has no column names.
+      i Assuming columns are in factor level order: "A", "B", and "C".
       i This may lead to incorrect results if columns are misaligned.
     Output
       <psw{estimand = entropy}[50]>

@@ -8,7 +8,7 @@
       x `e:x1` is not a term of "e" alone.
       i A term reading anything else contributes a coefficient that depends on what it reads, so there is no one effect for a row to report.
       i A term reading the exposure alone is admitted however it is written, so a curve such as `e + I(e^2)` reports one row per coefficient.
-      i Read the full coefficient vector from the returned fit object for a model this surface cannot report.
+      i Read the full coefficient vector from the returned fit object for a model whose coefficients `ipw()` cannot report as effects.
 
 ---
 
@@ -20,7 +20,7 @@
       x `a:e` is not a term of "e" alone.
       i A term reading anything else contributes a coefficient that depends on what it reads, so there is no one effect for a row to report.
       i A term reading the exposure alone is admitted however it is written, so a curve such as `e + I(e^2)` reports one row per coefficient.
-      i Read the full coefficient vector from the returned fit object for a model this surface cannot report.
+      i Read the full coefficient vector from the returned fit object for a model whose coefficients `ipw()` cannot report as effects.
 
 # ipw() refuses dose weights built from a kernel density
 
@@ -66,7 +66,7 @@
       ! `ipw()` requires a joint marginal structural model whose treatment terms read the treatments alone.
       x `a:x1`, `e:x1`, and `a:e:x1` in `outcome_mod` are not terms of "a" and "e" alone.
       i A coefficient of a term reading a covariate is a change in an effect per unit of that covariate, so no row could name the effect it stands for.
-      i A covariate entering on its own is admitted and contributes no row, so adjust `outcome_mod` for it that way, or cross two discrete treatments to report a surface that standardizes over the covariates.
+      i A covariate entering on its own is admitted and contributes no row, so adjust `outcome_mod` for it that way, or cross two discrete treatments to report effects standardized over the covariates.
 
 ---
 
@@ -77,7 +77,7 @@
       ! `ipw()` requires a joint marginal structural model whose treatment terms read the treatments alone.
       x `e:x1` in `outcome_mod` is not a term of "a" and "e" alone.
       i A coefficient of a term reading a covariate is a change in an effect per unit of that covariate, so no row could name the effect it stands for.
-      i A covariate entering on its own is admitted and contributes no row, so adjust `outcome_mod` for it that way, or cross two discrete treatments to report a surface that standardizes over the covariates.
+      i A covariate entering on its own is admitted and contributes no row, so adjust `outcome_mod` for it that way, or cross two discrete treatments to report effects standardized over the covariates.
 
 # ipw() refuses a treatment column coded some other way
 
@@ -128,7 +128,7 @@
       x `e` and `a:e` in `outcome_mod` contribute a column built from a dose the treatment models were not fit to.
       i The "e" column of `outcome_mod` has to hold the same values the treatment models were fit to. `ipw()` reads the dose from those models, or from `.data` where one is supplied.
       i A dose rescaled or recentered in the data after those models were fit leaves them and `outcome_mod` describing different variables, and the weights `outcome_mod` carries were built for the dose the treatment models hold.
-      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports the coefficient surface.
+      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports one row per coefficient.
 
 # an interaction-only model on a rescaled dose still says the dose
 
@@ -140,7 +140,7 @@
       x `a:e` in `outcome_mod` contributes a column built from a dose the treatment models were not fit to.
       i The "e" column of `outcome_mod` has to hold the same values the treatment models were fit to. `ipw()` reads the dose from those models, or from `.data` where one is supplied.
       i A dose rescaled or recentered in the data after those models were fit leaves them and `outcome_mod` describing different variables, and the weights `outcome_mod` carries were built for the dose the treatment models hold.
-      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports the coefficient surface.
+      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports one row per coefficient.
 
 # an interaction without the dose's own term names the expansion
 
@@ -152,7 +152,7 @@
       x `a:e` in `outcome_mod` contributes one column per level of "a".
       i The reported rows name the coefficients of a model in which "a" enters as 0 for "no" and 1 for "yes", "e" enters as itself, and their interaction is the product of the two.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own and reports on this vocabulary. A model written in bare terms with an intercept has no other surface to report, so the formula is what changes here.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. A model written in bare terms with an intercept cannot be reported any other way, so the formula has to change.
 
 # a coding and an expansion together render both remedies
 
@@ -166,7 +166,7 @@
       i A contrast coding other than treatment contrasts rescales or recenters those columns without changing what the formula says. An ordered factor carries polynomial contrasts, and `options(contrasts = )` sets a coding for every factor in the session.
       i Refit `outcome_mod` with "a" as an unordered factor under treatment contrasts. A treatment with two levels also has a numeric coding whose bare term contributes that column, 0 for "no" and 1 for "yes".
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own and reports on this vocabulary. A model written in bare terms with an intercept has no other surface to report, so the formula is what changes here.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. A model written in bare terms with an intercept cannot be reported any other way, so the formula has to change.
 
 # a moved dose and an expansion together render both remedies
 
@@ -179,9 +179,9 @@
       i The reported rows name the coefficients of a model in which "a" enters as 0 for "no" and 1 for "yes", "e" enters as itself, and their interaction is the product of the two.
       i The "e" column of `outcome_mod` has to hold the same values the treatment models were fit to. `ipw()` reads the dose from those models, or from `.data` where one is supplied.
       i A dose rescaled or recentered in the data after those models were fit leaves them and `outcome_mod` describing different variables, and the weights `outcome_mod` carries were built for the dose the treatment models hold.
-      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports the coefficient surface.
+      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports one row per coefficient.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own and reports on this vocabulary. A model written in bare terms with an intercept has no other surface to report, so the formula is what changes here.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. A model written in bare terms with an intercept cannot be reported any other way, so the formula has to change.
 
 # an interaction-only crossing names the expansion
 
@@ -193,7 +193,7 @@
       x `a:e` in `outcome_mod` contributes one column per level of "a".
       i The reported rows name the coefficients of a model in which "a" enters as 0 for "no" and 1 for "yes", "e" enters as itself, and their interaction is the product of the two.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own and reports on this vocabulary. A model written in bare terms with an intercept has no other surface to report, so the formula is what changes here.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. A model written in bare terms with an intercept cannot be reported any other way, so the formula has to change.
 
 # ipw() refuses .by on a joint continuous fit
 
@@ -202,8 +202,8 @@
     Condition <propensity_ipw_joint_by_error>
       Error in `ipw()`:
       ! `ipw()` does not support `.by` for a joint exposure.
-      x A joint exposure already reports an interaction between two treatments, and reporting it within the levels of a modifier is a three-way question this surface does not answer.
-      i Drop `.by` to report the joint surface, or weight the crossing of the two treatments as one plain categorical exposure to report each cell against the reference cell within each subgroup.
+      x A joint exposure already reports an interaction between two treatments, and reporting it within the levels of a modifier is a three-way question `ipw()` does not answer.
+      i Drop `.by` to report the joint effects, or weight the crossing of the two treatments as one plain categorical exposure to report each cell against the reference cell within each subgroup.
 
 # ipw() refuses linearization on a joint continuous fit
 

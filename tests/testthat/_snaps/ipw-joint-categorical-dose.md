@@ -20,7 +20,7 @@
       x `e` and `z:e` in `outcome_mod` contribute a column built from a dose the treatment models were not fit to.
       i The "e" column of `outcome_mod` has to hold the same values the treatment models were fit to. `ipw()` reads the dose from those models, or from `.data` where one is supplied.
       i A dose rescaled or recentered in the data after those models were fit leaves them and `outcome_mod` describing different variables, and the weights `outcome_mod` carries were built for the dose the treatment models hold.
-      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports the coefficient surface.
+      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports one row per coefficient.
 
 # an interaction-only model on a rescaled dose says the dose at three levels
 
@@ -33,7 +33,7 @@
       i The reported rows name the coefficients of a model in which "z" enters as one 0/1 indicator per non-reference level, "mid" and "hi" in that order and each against "lo", "e" enters as itself, and each interaction column is the product of one indicator with it.
       i The "e" column of `outcome_mod` has to hold the same values the treatment models were fit to. `ipw()` reads the dose from those models, or from `.data` where one is supplied.
       i A dose rescaled or recentered in the data after those models were fit leaves them and `outcome_mod` describing different variables, and the weights `outcome_mod` carries were built for the dose the treatment models hold.
-      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports the coefficient surface.
+      i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports one row per coefficient.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "lo" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `z * e`, which gives "e" a term of its own and reports on this vocabulary. A model written in bare terms with an intercept has no other surface to report, so the formula is what changes here.
+      i Cross the two in `outcome_mod`, as `z * e`, which gives "e" a term of its own. A model written in bare terms with an intercept cannot be reported any other way, so the formula has to change.
 

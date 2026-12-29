@@ -11,8 +11,8 @@ ipw_is_dose_basis <- function(spec) {
 # marginal reading is asked.
 ipw_dose_basis_lead <- function() {
   "{.fun ipw} reports only the conditional reading because the exposure \\
-  enters {.arg outcome_mod} through more than one term, such as a spline or \\
-  polynomial."
+  enters {.arg outcome_mod} through more than one design column, as a spline \\
+  or a polynomial does."
 }
 
 # Why there is one reading, and where the estimand this package does not compute

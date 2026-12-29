@@ -4,7 +4,7 @@
       expr
     Condition <propensity_missing_arg_error>
       Error in `ps_trunc()`:
-      ! For `method = 'cr'`, must supply `.exposure`.
+      ! For `method = 'cr'`, `.exposure` must be supplied.
 
 ---
 
@@ -12,8 +12,9 @@
       expr
     Condition <propensity_binary_transform_error>
       Error in `ps_trunc()`:
-      ! Don't know how to transform `.exposure` to 0/1 binary variable.
-      i Specify `.focal_level` and `.reference_level`.
+      ! Can't recode `.exposure` as a 0/1 binary variable.
+      x It does not have exactly two levels.
+      i Name the focal level with `.focal_level`, or the reference level with `.reference_level`.
 
 ---
 
@@ -21,8 +22,8 @@
       expr
     Condition <propensity_range_error>
       Error in `ps_trunc()`:
-      ! `lower` must be smaller than `upper`
-      x `lower` is 0.8 and `upper` is 0.3
+      ! `lower` must be smaller than `upper`.
+      x `lower` is 0.8 and `upper` is 0.3.
 
 # ps_trunc warns when combining objects with different parameters
 
@@ -30,9 +31,9 @@
       out <- c(ps_trunc1, ps_trunc2)
     Condition <propensity_coercion_warning>
       Warning in `vec_ptype2.ps_trunc.ps_trunc()`:
-      Converting ps_trunc to numeric: different truncation parameters
-      i Metadata cannot be preserved when combining incompatible objects
-      i Use identical objects or explicitly cast to numeric to avoid this warning
+      Converting ps_trunc to numeric: different truncation parameters.
+      i Metadata cannot be preserved when combining incompatible objects.
+      i Use identical objects or explicitly cast to numeric to avoid this warning.
 
 # ps_trunc names `.exposure` when the common range method requires one
 
@@ -40,7 +41,7 @@
       expr
     Condition <propensity_missing_arg_error>
       Error in `ps_trunc()`:
-      ! For `method = 'cr'`, must supply `.exposure`.
+      ! For `method = 'cr'`, `.exposure` must be supplied.
 
 # ps_trunc() refuses an exposure with missing values
 
@@ -59,8 +60,8 @@
       expr
     Condition <propensity_range_error>
       Error in `ps_trunc()`:
-      ! `lower` must be smaller than `upper`
-      x `lower` is 0.95 and `upper` is 0.05
+      ! `lower` must be smaller than `upper`.
+      x `lower` is 0.95 and `upper` is 0.05.
 
 # ps_trunc() refuses percentile bounds outside the unit interval
 
@@ -79,7 +80,7 @@
     Condition <propensity_missing_value_error>
       Error in `ps_trunc()`:
       ! `lower` must not be missing.
-      i Each bound is read into the comparison that decides what happens to a propensity score, and a missing bound decides nothing.
+      i A missing bound can't be compared with the propensity scores.
       i Supply a value, or leave the argument unset to take the default for this method.
 
 # ps_trunc() refuses a common range the exposure groups do not share
@@ -99,9 +100,9 @@
       out <- vec_c(x, 1L)
     Condition <propensity_class_downgrade_warning>
       Warning in `vec_ptype2.ps_trunc.integer()`:
-      Converting ps_trunc to numeric
-      i Class-specific attributes and metadata have been dropped
-      i Use explicit casting to numeric to avoid this warning
+      Converting ps_trunc to numeric.
+      i Class-specific attributes and metadata have been dropped.
+      i Use explicit casting to numeric to avoid this warning.
 
 # the column ps_trunc() announces is named in a full sentence
 
@@ -116,7 +117,7 @@
       expr
     Condition <propensity_method_error>
       Error in `ps_trunc()`:
-      ! No method for objects of class not_a_model
+      ! No method for objects of class not_a_model.
 
 # ps_trunc() refuses a model of a dose and names the routes that work
 

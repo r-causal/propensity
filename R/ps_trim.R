@@ -12,7 +12,7 @@
 #'   score for one level of a categorical exposure, or a fitted model (see
 #'   **Fitted models** and **Trimming a dose model** in Details). A data frame trimmed
 #'   for a binary exposure is reduced to a single column: the second column of
-#'   a two column data frame, which is the probability of the second level in
+#'   a two-column data frame, which is the probability of the second level in
 #'   the layout model predictions come in, and the first column otherwise. The
 #'   column taken is announced; `options(propensity.quiet = TRUE)` silences the
 #'   announcement. A matrix is held to the same open interval as a vector, so a
@@ -720,7 +720,7 @@ ps_trim.default <- function(
   } else if (method == "pref") {
     if (is.null(.exposure)) {
       abort(
-        "For {.code method = 'pref'}, must supply {.arg .exposure}.",
+        "For {.code method = 'pref'}, {.arg .exposure} must be supplied.",
         error_class = "propensity_missing_arg_error",
         call = call
       )
@@ -739,7 +739,7 @@ ps_trim.default <- function(
   } else if (method == "cr") {
     if (is.null(.exposure)) {
       abort(
-        "For {.code method = 'cr'}, must supply {.arg .exposure}.",
+        "For {.code method = 'cr'}, {.arg .exposure} must be supplied.",
         error_class = "propensity_missing_arg_error",
         call = call
       )
@@ -854,7 +854,8 @@ ps_trim.matrix <- function(
   # Validate exposure for categorical
   if (is.null(.exposure)) {
     abort(
-      "`.exposure` must be provided for categorical propensity score trimming.",
+      "{.arg .exposure} must be provided for categorical propensity score \\
+      trimming.",
       error_class = "propensity_missing_arg_error",
       call = call
     )
@@ -916,7 +917,8 @@ ps_trim.matrix <- function(
     # Check if all treatment groups are preserved
     if (length(unique(.exposure[which(keep)])) < k) {
       warn(
-        "One or more groups removed after trimming; returning original data",
+        "Trimming would remove every unit in at least one exposure group, \\
+        so the propensity scores were left untrimmed.",
         warning_class = "propensity_no_data_warning",
         call = call
       )
@@ -957,7 +959,8 @@ ps_trim.matrix <- function(
         },
         error = function(e) {
           warn(
-            "Could not find optimal trimming threshold; using no trimming",
+            "No optimal trimming threshold was found, so the propensity \\
+            scores were left untrimmed.",
             warning_class = "propensity_convergence_warning",
             call = call
           )
@@ -972,7 +975,8 @@ ps_trim.matrix <- function(
         # Check if all treatment groups are preserved
         if (length(unique(.exposure[which(keep)])) < k) {
           warn(
-            "One or more groups removed after trimming; returning original data",
+            "Trimming would remove every unit in at least one exposure \\
+            group, so the propensity scores were left untrimmed.",
             warning_class = "propensity_no_data_warning",
             call = call
           )
@@ -1857,7 +1861,8 @@ check_trim_record <- function(meta, n, fn, call = rlang::caller_env()) {
     c(
       "{.code {fn}} has no usable trimming record for these propensity scores.",
       x = problem,
-      i = "An operation that changed the number of observations dropped it.
+      i = "Reordering or slicing through vctrs drops the record, and growing
+           the scores leaves it describing fewer observations than they hold.
            Trim the propensity scores you want to work with, or query the
            object the record was written for."
     ),
@@ -1961,7 +1966,7 @@ is_unit_trimmed <- function(x) {
 #' @export
 is_unit_trimmed.default <- function(x) {
   abort(
-    "{.code is_unit_trimmed()} not supported for class {.val {class(x)}}",
+    "{.fun is_unit_trimmed} is not supported for class {.cls {class(x)}}.",
     error_class = "propensity_method_error"
   )
 }
@@ -3421,8 +3426,9 @@ is_refit.ps_trim <- function(x) {
 #' Additional method-specific elements (e.g. `cutoff`, `delta`, `lambda`) may
 #' also be present.
 #'
-#' `keep_idx`, `trimmed_idx`, and `n_obs` are absent when an operation that
-#' changed the number of observations dropped the record; see [ps_trim()].
+#' `keep_idx`, `trimmed_idx`, and `n_obs` are absent when an operation through
+#' vctrs other than `[`, such as `dplyr::arrange()`, dropped the record; see
+#' [ps_trim()].
 #'
 #' @seealso [ps_trim()] for trimming propensity scores, [is_ps_trimmed()] and
 #'   [is_unit_trimmed()] for predicate queries.
