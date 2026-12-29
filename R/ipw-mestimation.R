@@ -3464,7 +3464,15 @@ ipw_mestimation <- function(
     )
   }
 
-  solved <- ipw_solve_scaled(build_psi, layout$init)
+  # A continuous exposure is solved on standardized data and read back exactly
+  # (see `ipw_continuous_standardize()`); every other system is solved as it
+  # is written.
+  standardized <- ipw_continuous_standardize(spec, layout)
+  solved <- if (is.null(standardized)) {
+    ipw_solve_scaled(build_psi, layout$init)
+  } else {
+    ipw_solve_standardized(standardized, build_psi, layout$init, call = call)
+  }
 
   # Before the estimates are read, because reading them is where a fit with no
   # variance dies: the standard errors come from the variance the solve did not
