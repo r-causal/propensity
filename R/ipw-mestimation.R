@@ -3818,17 +3818,19 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 # parameter or stops shrinking, which is where rounding takes over, and is
 # kept only when that step is below `1e-10` of the largest parameter.
 #
-# deli then builds the fit at that root: the equations unit by unit, for the
-# meat, its CR1 correction where the equations are clustered, and its checks
-# that the equations are solved and identified. deli has no argument for a
-# caller's derivatives, and differentiates by central differences whatever
-# sums it is handed. It is handed the root itself as the solver's answer and,
-# as the sums, the linearization of the summed equations at the root,
-# `f(root) + J (theta - root)`, which has the Jacobian of the equations there
-# as its own, so deli's differences reproduce it without evaluating the
-# equations away from the root. The bread and the variance the fit carries
-# are then those of the arrow: `B = -J / n`, and the sandwich
-# `n^2 J^-1 M J^-T` with deli's meat `M`, both solved through the arrow.
+# The fit is then built from the structure at that root, without forming the
+# full matrix of equations: the bread `B = -J / n` from the arrow, the meat
+# `M` from each cluster's sums (see `ipw_fixed_effect_meat()`), and the
+# sandwich `n^2 J^-1 M J^-T`, solved through the arrow, with `n` the number of
+# clusters for clustered equations and of units otherwise, as deli counts
+# them. deli has no argument for a caller's derivatives, bread, or meat, and
+# `deli::estimate()` would form the full matrix, its meat, and several dense
+# products and factorizations of the bread, each of a cost that grows with
+# the cube of the number of parameters. The checks deli makes there are made
+# here in the terms of the structure: the solve must converge, and the arrow
+# must factor, which it does not where a direction of the equations is
+# undetermined. A system that fails either is left to the solve in balanced
+# coordinates, where deli diagnoses it.
 #
 # `resolve` names the parameters whose variance is read as is, as the
 # balanced solve reads it (see `ipw_solve_variance()`); the others can have a
@@ -3880,9 +3882,8 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
     return(NULL)
   }
 
-  value <- summed(theta)
   arrow <- jacobian(theta)
-  if (is.null(arrow) || !all(is.finite(value))) {
+  if (is.null(arrow)) {
     return(NULL)
   }
   factored <- ipw_arrow_factor(arrow)
@@ -3890,42 +3891,29 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
     return(NULL)
   }
 
-  root <- stats::setNames(theta, names(init))
-  linearized <- function(at) {
-    value + drop(ipw_arrow_multiply(arrow, unname(at) - theta))
+  # The meat, the sum over clusters (or units) of the outer products of their
+  # sums of the equations, from the structure (see `ipw_fixed_effect_meat()`),
+  # over the number of columns of the clustered equations, with the CR1
+  # correction deli applies to clustered equations, `G / (G - 1)` times
+  # `(N - 1) / (N - p)` for `G` clusters of `N` units in all. A system the
+  # correction is not defined for is left to the other solves, where deli
+  # reports it.
+  sums <- attr(psi, "ipw_meat", exact = TRUE)(theta)
+  if (is.null(sums)) {
+    return(NULL)
   }
-  # deli evaluates the equations at the initial values it is handed and again
-  # at the root it is handed, which here are one point; the second is read
-  # back rather than evaluated again.
-  last <- new.env(parent = emptyenv())
-  equations <- function(at) {
-    if (!identical(at, last$at)) {
-      last$value <- psi(at)
-      last$at <- at
+  n <- sums$n_obs
+  meat <- sums$meat / n
+  if (!is.null(sums$correction)) {
+    if (n < 2 || sums$n_units <= p) {
+      return(NULL)
     }
-    last$value
+    meat <- meat * (n / (n - 1)) * ((sums$n_units - 1) / (sums$n_units - p))
   }
-  solved <- ipw_solve(
-    deli::MEstimator(
-      stacked_equations = equations,
-      init = root,
-      summed_equations = linearized,
-      check_summed_equations = FALSE
-    ),
-    solver = function(stacked_equations, init) init
-  )
-  fit <- solved$fit
-  if (
-    solved$no_variance ||
-      solved$unsolved ||
-      is.null(fit@variance) ||
-      !all(is.finite(fit@meat))
-  ) {
+  if (!all(is.finite(meat))) {
     return(NULL)
   }
 
-  n <- fit@n_obs
-  meat <- unname(fit@meat)
   left <- ipw_arrow_solve(factored, meat)
   asymptotic_variance <- n^2 * ipw_arrow_solve(factored, t(left))
   asymptotic_variance <- (asymptotic_variance + t(asymptotic_variance)) / 2
@@ -3945,17 +3933,20 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
   dims <- list(names(init), names(init))
   bread <- -ipw_arrow_dense(arrow) / n
   dimnames(bread) <- dims
+  dimnames(meat) <- dims
   dimnames(asymptotic_variance) <- dims
 
-  # The fit is handed on as the other solves hand theirs on.
-  fit <- ipw_drop_summed(fit)
-  fit@stacked_equations <- psi
-  fit@init <- init
+  # The fit is handed on as the other solves hand theirs on: a deli fit of
+  # the stacked equations, holding what `deli::estimate()` would record.
+  fit <- deli::MEstimator(stacked_equations = psi, init = init)
+  fit@theta <- stats::setNames(theta, names(init))
+  fit@n_obs <- as.integer(n)
+  fit@applied_correction <- sums$correction
   fit@bread <- bread
+  fit@meat <- meat
   fit@asymptotic_variance <- asymptotic_variance
   fit@variance <- asymptotic_variance / n
-  solved$fit <- fit
-  solved
+  list(fit = fit, unsolved = FALSE, no_variance = FALSE)
 }
 
 # The derivatives of the summed estimating equations at `theta`, by central
@@ -4262,13 +4253,13 @@ ipw_solve_rcond_floor <- 1e-13
 # A `deli_bread_na` and a variance that was not built are the same event: deli
 # raises the warning exactly where it abandons the sandwich, so the flag stands
 # in for the missing variance and nothing here reaches into the fit to ask.
-ipw_solve <- function(m, ...) {
+ipw_solve <- function(m) {
   seen <- new.env(parent = emptyenv())
   seen$unsolved <- FALSE
   seen$no_variance <- FALSE
 
   fit <- withCallingHandlers(
-    deli::estimate(m, ...),
+    deli::estimate(m),
     deli_solver_not_converged = function(cnd) {
       seen$unsolved <- TRUE
       rlang::cnd_muffle(cnd)

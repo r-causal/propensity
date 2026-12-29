@@ -209,7 +209,11 @@ ipw_attach_summed <- function(stacked, psi, cluster) {
     stacked,
     cluster
   )
-  attr(stacked, "ipw_jacobian") <- ipw_fixed_effect_jacobian(partial)
+  jacobian <- ipw_fixed_effect_jacobian(partial)
+  if (!is.null(jacobian)) {
+    attr(stacked, "ipw_jacobian") <- jacobian
+    attr(stacked, "ipw_meat") <- ipw_fixed_effect_meat(partial, cluster)
+  }
   stacked
 }
 
@@ -545,7 +549,7 @@ ipw_fixed_effect_jacobian <- function(partial) {
         if (!resolved(scores, max(abs(scores$value)))) {
           return(NULL)
         }
-        scores <- scores$value
+        scores <- as.matrix(scores$value)
       }
       # The rows of the other propensity coefficients are `x_ij` times the
       # shared factor, so their derivatives are `x_ij` times its derivative.
@@ -725,4 +729,121 @@ ipw_arrow_solve <- function(factored, rhs) {
   out[rest, ] <- x1
   out[dummy, ] <- y2 - factored$D_inv_C %*% x1
   out
+}
+
+# ---- the meat ----------------------------------------------------------------
+
+# The meat of a fixed-effect system, the sum over clusters (or over units,
+# without clusters) of the outer products of each cluster's sums of the
+# equations, taken from the structure, as a function of the parameters. It
+# returns `NULL` where the equations are not finite, and otherwise the sum
+# `U`, the number of columns `n_obs` the sum runs over, and the number of
+# units, which is what the CR1 correction reads (see `ipw_solve_structured()`).
+#
+# A unit's equations are zero in every indicator row but those of its own
+# level, one per set of propensity equations, where they hold the shared
+# factor. A cluster's sums are therefore the sums of the other rows over its
+# units, `s_c`, and for each level the cluster reaches, the sums of the shared
+# factor over the cluster's units at that level, `v_cl`, one per set. With the
+# indicator rows last, the outer products sum to
+#
+#   U = [ sum_c s_c s_c'           sum_(c, l) s_c v_cl'                ]
+#       [ sum_(c, l) v_cl s_c'     sum_c sum_(l, l' in c) v_cl v_cl''  ]
+#
+# where the last block pairs the levels a cluster reaches with each other, so
+# it is diagonal when each cluster reaches one level, as a cluster fixed
+# effect and no clustering both give. That costs work in proportion to the
+# number of units times the square of the number of other parameters, against
+# the number of units times the square of all of them that the full matrix's
+# `tcrossprod()` costs.
+ipw_fixed_effect_meat <- function(partial, cluster) {
+  design <- partial$design
+  n_blocks <- partial$n_blocks
+  n <- design$n
+  n_levels <- length(design$dummy_cols)
+  level <- integer(n)
+  for (l in seq_len(n_levels)) {
+    level[design$dummy_units[[l]]] <- l
+  }
+  offsets <- (seq_len(n_blocks) - 1L) * design$width
+  dummy <- as.vector(outer(design$dummy_cols, offsets, `+`))
+
+  # The clusters coded as `deli::aggregate_efuncs()` codes them, in sorted
+  # order, and the pairs of a cluster and a level that some unit falls in.
+  if (is.null(cluster)) {
+    code <- seq_len(n)
+  } else {
+    id <- as.vector(cluster$id)
+    code <- match(id, sort(unique(id)))
+  }
+  n_codes <- max(code)
+  has <- which(level > 0L)
+  key <- (code[has] - 1L) * n_levels + level[has]
+  keys <- sort(unique(key))
+  pair <- match(key, keys)
+  pair_cluster <- (keys - 1L) %/% n_levels + 1L
+  pair_level <- (keys - 1L) %% n_levels + 1L
+  # Every pair of pairs that share a cluster, the terms of the last block.
+  by_cluster <- unname(split(seq_along(keys), pair_cluster))
+  left <- unlist(
+    lapply(by_cluster, function(ix) rep(ix, times = length(ix))),
+    use.names = FALSE
+  )
+  right <- unlist(
+    lapply(by_cluster, function(ix) rep(ix, each = length(ix))),
+    use.names = FALSE
+  )
+  cell <- (pair_level[left] - 1L) * n_levels + pair_level[right]
+
+  function(theta) {
+    part <- partial$evaluate(theta)
+    if (is.null(part)) {
+      return(NULL)
+    }
+    rows <- part$rows
+    scores <- as.matrix(part$scores)
+    if (!all(is.finite(rows)) || !all(is.finite(scores))) {
+      return(NULL)
+    }
+    p <- nrow(rows) + length(dummy)
+    rest <- seq_len(p)[-dummy]
+    sums <- if (is.null(cluster)) {
+      rows
+    } else {
+      t(rowsum(t(rows), code, reorder = TRUE))
+    }
+    values <- rowsum(scores[has, , drop = FALSE], pair, reorder = TRUE)
+
+    U <- matrix(0, p, p)
+    U[rest, rest] <- tcrossprod(sums)
+    for (b in seq_len(n_blocks)) {
+      level_b <- dummy[(b - 1L) * n_levels + seq_len(n_levels)]
+      cross <- rowsum(
+        t(sums[, pair_cluster, drop = FALSE]) * values[, b],
+        pair_level,
+        reorder = TRUE
+      )
+      reached <- level_b[as.integer(rownames(cross))]
+      U[reached, rest] <- cross
+      U[rest, reached] <- t(cross)
+      for (c in seq_len(n_blocks)) {
+        level_c <- dummy[(c - 1L) * n_levels + seq_len(n_levels)]
+        terms <- rowsum(
+          values[left, b] * values[right, c],
+          cell,
+          reorder = TRUE
+        )
+        at <- as.integer(rownames(terms)) - 1L
+        U[cbind(level_b[at %/% n_levels + 1L], level_c[at %% n_levels + 1L])] <-
+          as.vector(terms)
+      }
+    }
+
+    list(
+      meat = U,
+      n_obs = n_codes,
+      n_units = n,
+      correction = if (!is.null(cluster)) "CR1"
+    )
+  }
 }
