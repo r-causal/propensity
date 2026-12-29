@@ -115,6 +115,9 @@ keeps the record. Every other operation drops it.
 weights report how many units were censored. Both read the record only
 when it covers the weights in front of them; otherwise \code{\link[=wt_trunc]{wt_trunc()}} reads
 a zero in weights whose estimand names \code{"uncensored"} as a censored unit.
+\code{\link[=ipw]{ipw()}} reads the censored units and the censoring factor from the record
+of outcome weights such as \code{wt_ate(ps) * wt_cens(cm)}, and refuses weights
+labeled \code{"uncensored"} that carry none.
 }
 }
 \examples{

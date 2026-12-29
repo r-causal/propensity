@@ -91,9 +91,19 @@ for interval 2 fit to every unit is the most common mistake, and is refused.
 Fitting \code{glm(c2 ~ ..., data = .data)} with \code{c2} missing after censoring
 gives the right units, since the fit drops the rows whose response is
 missing. With indicators that carry the censoring forward, fit each model to
-a subset, such as \code{subset = c1 == 0}. A censoring model must also leave out
-the rows the treatment model dropped, such as a unit missing a covariate the
-treatment model reads, since that unit is at risk in no interval.
+a subset, such as \code{subset = c1 == 0}.
+
+When the treatment model dropped rows, such as units missing a covariate it
+reads, those units are at risk in no interval. Fit each censoring model to
+rows of the same \code{.data}, leaving those units out, so that its risk set is a
+subset of the units the treatment model was fit to: for a covariate \code{x2}
+that only the treatment model reads, \code{subset = !is.na(x2)} does this. A
+censoring model fit to one of those units, or one that drops a unit at risk
+because a covariate it reads is missing there, is refused, since it was not
+fit to its risk set. In the second case, fit every model to the units
+complete over the columns all of the models read. A covariate of a later
+interval may be missing for a unit censored before it, since that unit is
+not at risk there.
 }
 
 \section{What is checked}{
@@ -118,10 +128,12 @@ the rows have to be in the order of \code{.data} as well.
 \item With \code{.sampling_weights}, every model was fit with case weights
 proportional to the sampling weights over its rows. A model fit without
 case weights is refused unless the sampling weights are constant over its
-rows. Over the rows the treatment model was fit to, the sampling weights
-must be finite and not negative, and they must not all be zero over the
-rows of any one model. A unit with sampling weight 0 is allowed. The
-sampling weights of the other rows of \code{.data} are not read.
+rows, and so is a \code{MASS::rlm()} treatment model fit with case weights under
+its default \code{wt.method = "inv.var"}, which reads them as inverse variances.
+Over the rows the treatment model was fit to, the sampling weights must be
+finite and not negative, and they must not all be zero over the rows of any
+one model. A unit with sampling weight 0 is allowed. The sampling weights
+of the other rows of \code{.data} are not read.
 }
 
 Each refusal is an error of class \code{propensity_wt_models_error}, along with
@@ -168,10 +180,10 @@ not stabilized. Every unit uncensored through follow-up was at risk in every
 interval, so a stabilizer that does not depend on covariates would multiply
 all of their weights by the same constant and change no estimate.
 
-\code{wt_ate()} supports every treatment type. \code{wt_att()}, \code{wt_atu()},
-\code{wt_atm()}, \code{wt_ato()}, and \code{wt_entropy()} support binary and categorical
-treatments, and refuse a continuous one with an error of class
-\code{propensity_wt_models_estimand_error}. The treatment and the sampling
+\code{wt_ate()} supports every treatment type. \code{wt_att()}, \code{wt_atu()} (and its
+alias \code{wt_atc()}), \code{wt_atm()}, \code{wt_ato()}, and \code{wt_entropy()} support binary
+and categorical treatments, and refuse a continuous one with an error of
+class \code{propensity_wt_models_estimand_error}. The treatment and the sampling
 weights are read from the record, so supplying \code{.exposure} or
 \code{.sampling_weights} to a weight function is refused with an error of class
 \code{propensity_wt_models_args_error}. Errors of both classes also have class
