@@ -1610,38 +1610,425 @@ test_that("as.data.frame() rebuilds at the default level a result stored at anot
   expect_equal(frame$p.value, est$p.value)
 })
 
-test_that("a clustered dose-basis result stores its estimates on the standard normal", {
+test_that("a clustered dose-basis result is referred to t(G - 1)", {
   dat <- sim_cluster()
   ps_dose <- lm(dose ~ x1, data = dat)
-  outcome_mod <- lm(
-    y_dose ~ poly(dose, 2),
-    data = dat,
-    weights = wt_ate(ps_dose)
+  outcome_mods <- list(
+    lm(y_dose ~ poly(dose, 2), data = dat, weights = wt_ate(ps_dose)),
+    lm(y_dose ~ dose + I(dose^2), data = dat, weights = wt_ate(ps_dose))
   )
-  result <- ipw(ps_dose, outcome_mod, .data = dat, .cluster = cl)
+
+  for (outcome_mod in outcome_mods) {
+    result <- ipw(ps_dose, outcome_mod, .data = dat, .cluster = cl)
+    est <- result$estimates
+
+    # A basis has only the conditional reading, which is referred to the same
+    # t(G - 1) as the marginal one, so what the result stores is what it
+    # reports.
+    t_val <- stats::qt(0.975, df = 39)
+    expect_equal(
+      est$ci.lower,
+      est$estimate - t_val * est$std.err,
+      tolerance = 1e-12
+    )
+    expect_equal(
+      est$ci.upper,
+      est$estimate + t_val * est$std.err,
+      tolerance = 1e-12
+    )
+    expect_equal(
+      est$p.value,
+      2 * stats::pt(-abs(est$z), df = 39),
+      tolerance = 1e-12
+    )
+
+    tidied <- generics::tidy(result, conf.int = TRUE)
+    rows <- match(est$contrast, tidied$term)
+    expect_equal(tidied$estimate[rows], est$estimate, tolerance = 1e-12)
+    expect_equal(tidied$std.error[rows], est$std.err, tolerance = 1e-12)
+    expect_equal(tidied$conf.low[rows], est$ci.lower, tolerance = 1e-12)
+    expect_equal(tidied$conf.high[rows], est$ci.upper, tolerance = 1e-12)
+    expect_equal(tidied$p.value[rows], est$p.value, tolerance = 1e-12)
+
+    limits <- stats::confint(result)
+    expect_equal(
+      unname(limits[est$contrast, 1]),
+      est$ci.lower,
+      tolerance = 1e-12
+    )
+    expect_equal(
+      unname(limits[est$contrast, 2]),
+      est$ci.upper,
+      tolerance = 1e-12
+    )
+
+    # At another level, both surfaces rebuild on the same reference.
+    t_80 <- stats::qt(0.9, df = 39)
+    tidied <- generics::tidy(result, conf.int = TRUE, conf.level = 0.8)
+    rows <- match(est$contrast, tidied$term)
+    expect_equal(
+      tidied$conf.low[rows],
+      est$estimate - t_80 * est$std.err,
+      tolerance = 1e-12
+    )
+    expect_equal(
+      tidied$conf.high[rows],
+      est$estimate + t_80 * est$std.err,
+      tolerance = 1e-12
+    )
+    limits <- stats::confint(result, level = 0.8)
+    expect_equal(
+      unname(limits[est$contrast, 1]),
+      est$estimate - t_80 * est$std.err,
+      tolerance = 1e-12
+    )
+    expect_equal(
+      unname(limits[est$contrast, 2]),
+      est$estimate + t_80 * est$std.err,
+      tolerance = 1e-12
+    )
+
+    expect_identical(stats::df.residual(result), 39L)
+  }
+})
+
+# ---- the conditional reading ------------------------------------------------
+
+# The conditional reading of `result`, checked against t on `df` degrees of
+# freedom on the three surfaces that report it: `tidy()`, `as.data.frame()`,
+# and `confint()`. `effects` is passed to each of them, and `NULL` reads the
+# reading the result records. The estimates are the outcome model's
+# coefficients and the standard errors come from the covariance the result
+# carries for them.
+expect_conditional_on_t <- function(
+  result,
+  effects = NULL,
+  df = 39,
+  levels = c(0.95, 0.8)
+) {
+  co <- stats::coef(result, effects = "conditional")
+  se <- sqrt(diag(stats::vcov(result, effects = "conditional")))[names(co)]
+  statistic <- unname(co / se)
+  p_value <- 2 * stats::pt(-abs(statistic), df = df)
+
+  for (level in levels) {
+    t_val <- stats::qt(1 - (1 - level) / 2, df = df)
+    lower <- unname(co - t_val * se)
+    upper <- unname(co + t_val * se)
+
+    tidied <- generics::tidy(
+      result,
+      conf.int = TRUE,
+      conf.level = level,
+      effects = effects
+    )
+    frame <- as.data.frame(
+      result,
+      conf.int = TRUE,
+      conf.level = level,
+      effects = effects
+    )
+    for (table in list(tidied, frame)) {
+      expect_identical(table$term, names(co))
+      expect_equal(table$estimate, unname(co), tolerance = 1e-12)
+      expect_equal(table$std.error, unname(se), tolerance = 1e-12)
+      expect_equal(table$statistic, statistic, tolerance = 1e-12)
+      expect_equal(table$p.value, p_value, tolerance = 1e-12)
+      expect_equal(table$conf.low, lower, tolerance = 1e-12)
+      expect_equal(table$conf.high, upper, tolerance = 1e-12)
+    }
+
+    limits <- stats::confint(result, level = level, effects = effects)
+    expect_identical(rownames(limits), names(co))
+    expect_equal(unname(limits[, 1]), lower, tolerance = 1e-12)
+    expect_equal(unname(limits[, 2]), upper, tolerance = 1e-12)
+  }
+}
+
+# A clustered result on each route that has a conditional reading: a binary
+# exposure, one estimated within subgroups, a categorical exposure, a
+# continuous exposure's slope, and a joint exposure.
+cluster_route_results <- function(dat) {
+  dat$v <- factor(dat$x1 > 0, labels = c("low", "high"))
+  fits <- fit_cluster_binary(dat)
+  ps_bin <- glm(z ~ x1 + v, data = dat, family = binomial())
+  out_by <- lm(yc ~ z * v, data = dat, weights = wt_ate(ps_bin))
+  ps_cat <- nnet::multinom(a_cat ~ x1, data = dat, trace = FALSE)
+  out_cat <- glm(
+    y_cat ~ a_cat,
+    data = dat,
+    family = quasibinomial(),
+    weights = wt_ate(
+      predict(ps_cat, type = "probs"),
+      dat$a_cat,
+      exposure_type = "categorical"
+    )
+  )
+  ps_dose <- lm(dose ~ x1, data = dat)
+  out_dose <- lm(y_dose ~ dose, data = dat, weights = wt_ate(ps_dose))
+  ps_a <- glm(z ~ x1, data = dat, family = binomial())
+  ps_e <- glm(e ~ x1 * z, data = dat, family = binomial())
+  out_joint <- lm(
+    y_joint ~ z * e,
+    data = dat,
+    weights = wt_joint(
+      wt_ate(ps_a),
+      wt_ate(ps_e),
+      exposure_type = c("binary", "binary")
+    )
+  )
+
+  list(
+    binary = ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl),
+    by = ipw(ps_bin, out_by, .data = dat, .by = v, .cluster = cl),
+    categorical = ipw(ps_cat, out_cat, .data = dat, .cluster = cl),
+    continuous = ipw(ps_dose, out_dose, .data = dat, .cluster = cl),
+    joint = ipw(
+      joint_wt_models(z = ps_a, e = ps_e),
+      out_joint,
+      .data = dat,
+      .cluster = cl
+    )
+  )
+}
+
+test_that("conditional intervals and p-values are on t(G - 1) on the binary route", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  result <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  expect_conditional_on_t(as_conditional(result))
+  expect_conditional_on_t(result, effects = "conditional")
+})
+
+test_that("conditional intervals and p-values are on t(G - 1) on every route", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- sim_cluster()
+
+  for (result in cluster_route_results(dat)) {
+    expect_conditional_on_t(as_conditional(result))
+    expect_conditional_on_t(result, effects = "conditional")
+  }
+})
+
+test_that("a result built in the conditional reading is on t(G - 1)", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  marginal <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+  conditional <- ipw(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = cl,
+    effects = "conditional"
+  )
+
+  expect_conditional_on_t(conditional)
+  expect_identical(
+    generics::tidy(as_marginal(conditional), conf.int = TRUE),
+    generics::tidy(marginal, conf.int = TRUE)
+  )
+})
+
+test_that("exponentiated conditional intervals are built on t(G - 1)", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  result <- as_conditional(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+  )
+  co <- stats::coef(result)
+  se <- sqrt(diag(stats::vcov(result)))[names(co)]
+  t_val <- stats::qt(0.95, df = 39)
+
+  tidied <- generics::tidy(
+    result,
+    conf.int = TRUE,
+    conf.level = 0.9,
+    exponentiate = TRUE
+  )
+  expect_equal(tidied$estimate, unname(exp(co)), tolerance = 1e-12)
+  expect_equal(tidied$std.error, unname(se), tolerance = 1e-12)
+  expect_equal(
+    tidied$conf.low,
+    unname(exp(co - t_val * se)),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    tidied$conf.high,
+    unname(exp(co + t_val * se)),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    tidied$p.value,
+    2 * stats::pt(-abs(unname(co / se)), df = 39),
+    tolerance = 1e-12
+  )
+})
+
+test_that("the conditional surfaces keep their rows, columns, and covariance", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  clustered <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+  result <- as_conditional(clustered)
+  co <- stats::coef(result)
+  se <- sqrt(diag(stats::vcov(result)))[names(co)]
+  t_val <- stats::qt(0.975, df = 39)
+
+  limits <- stats::confint(result, parm = "z")
+  expect_identical(rownames(limits), "z")
+  expect_equal(
+    unname(limits[1, ]),
+    unname(co[["z"]] + c(-1, 1) * t_val * se[["z"]]),
+    tolerance = 1e-12
+  )
+
+  plain <- as_conditional(ipw(fits$ps_mod, fits$outcome_mod))
+  expect_identical(
+    names(as.data.frame(result, conf.int = TRUE)),
+    names(as.data.frame(plain, conf.int = TRUE))
+  )
+
+  frame <- as.data.frame(result)
+  expect_false("conf.low" %in% names(frame))
+  expect_identical(
+    attr(frame, "ipw_vcov"),
+    stats::vcov(clustered, effects = "conditional")
+  )
+})
+
+test_that("a fixed-effect propensity model is referred to t(G - 1) in both readings", {
+  dat <- sim_cluster(seed = 4102, n_clusters = 15, size = 24)
+  ps_mod <- glm(z ~ x1 + factor(cl), data = dat, family = binomial())
+  outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
+  result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
+
+  # The clusters less the parameters of the stack would be negative.
+  expect_gt(length(stats::coef(result$fit)), result$n_clusters)
+
+  for (reading in list(result, as_conditional(result))) {
+    expect_identical(stats::df.residual(reading), 14L)
+    expect_identical(generics::glance(reading)$df.residual, 14L)
+  }
+
   est <- result$estimates
+  expect_equal(
+    est$ci.lower,
+    est$estimate - stats::qt(0.975, df = 14) * est$std.err,
+    tolerance = 1e-12
+  )
+  expect_conditional_on_t(as_conditional(result), df = 14, levels = 0.95)
+})
 
-  # A basis has only the conditional reading, which is referred to the
-  # standard normal, so what the result stores is what it reports.
-  z_val <- stats::qnorm(0.975)
-  expect_equal(est$ci.lower, est$estimate - z_val * est$std.err)
-  expect_equal(est$ci.upper, est$estimate + z_val * est$std.err)
-  expect_equal(est$p.value, 2 * stats::pnorm(-abs(est$z)))
+test_that("the two readings agree where they report one number", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat, "gaussian")
+  result <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
 
-  tidied <- generics::tidy(result, conf.int = TRUE)
-  rows <- match(est$contrast, tidied$term)
-  expect_equal(tidied$estimate[rows], est$estimate)
-  expect_equal(tidied$std.error[rows], est$std.err)
-  expect_equal(tidied$conf.low[rows], est$ci.lower)
-  expect_equal(tidied$conf.high[rows], est$ci.upper)
-  expect_equal(tidied$p.value[rows], est$p.value)
+  # With a linear outcome model on the exposure alone, the coefficient on the
+  # exposure is the difference in the counterfactual means, so the two
+  # readings report one estimate and one interval for it.
+  diff <- grep("^diff", names(stats::coef(result)), value = TRUE)
+  expect_equal(
+    unname(stats::confint(result, effects = "conditional")["z", ]),
+    unname(stats::confint(result)[diff, ]),
+    tolerance = 1e-6
+  )
+})
 
-  limits <- stats::confint(result)
-  expect_equal(unname(limits[est$contrast, 1]), est$ci.lower)
-  expect_equal(unname(limits[est$contrast, 2]), est$ci.upper)
+test_that("unclustered and uncorrected results keep the normal conditional reference", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  expect_conditional_on_normal <- function(result) {
+    co <- stats::coef(result)
+    se <- sqrt(diag(stats::vcov(result)))[names(co)]
+    z_val <- stats::qnorm(0.975)
+    tidied <- generics::tidy(result, conf.int = TRUE)
+    expect_equal(tidied$conf.low, unname(co - z_val * se), tolerance = 1e-12)
+    expect_equal(tidied$conf.high, unname(co + z_val * se), tolerance = 1e-12)
+    expect_equal(
+      tidied$p.value,
+      2 * stats::pnorm(-abs(unname(co / se))),
+      tolerance = 1e-12
+    )
+  }
 
-  # The clusters still set the residual degrees of freedom.
-  expect_identical(stats::df.residual(result), 39L)
+  expect_conditional_on_normal(
+    as_conditional(ipw(fits$ps_mod, fits$outcome_mod))
+  )
+
+  raw <- uncorrected(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+  )
+  expect_false(inherits(raw, "ipw_clustered"))
+  expect_conditional_on_normal(as_conditional(raw))
+})
+
+test_that("the conditional surfaces refuse what an unclustered result refuses", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  result <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  expect_error(
+    as.data.frame(as_conditional(result), conf.level = 2),
+    class = "causalgenerics_invalid_argument_conf.level"
+  )
+
+  for (method in c("linearization", "robust")) {
+    diagnostic <- ipw(
+      fits$ps_mod,
+      fits$outcome_mod,
+      .data = dat,
+      .cluster = cl,
+      se_method = method
+    )
+    expect_error(
+      generics::tidy(diagnostic, effects = "conditional"),
+      class = "propensity_no_conditional_vcov_error"
+    )
+  }
+})
+
+test_that("the reference helpers read G - 1 from the record and the result", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  plain <- ipw(fits$ps_mod, fits$outcome_mod)
+  clustered <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  expect_null(ipw_reference_df(plain))
+  expect_null(ipw_reference_df(as_conditional(plain)))
+  expect_identical(ipw_reference_df(clustered), 39L)
+  expect_identical(ipw_reference_df(as_conditional(clustered)), 39L)
+
+  expect_null(ipw_cluster_reference_df(NULL))
+  expect_null(
+    ipw_cluster_reference_df(list(n_clusters = 12L, correction = "none"))
+  )
+  expect_identical(
+    ipw_cluster_reference_df(list(n_clusters = 12L, correction = "CR1")),
+    11L
+  )
+  expect_identical(
+    ipw_cluster_reference_df(list(n_clusters = 12L, correction = "CR3")),
+    11L
+  )
+
+  table <- ipw_conditional_table(as_conditional(clustered))
+  expect_identical(table$estimate, stats::coef(fits$outcome_mod))
+  expect_identical(table$df, 39L)
+  expect_equal(
+    table$p.value,
+    2 * stats::pt(-abs(table$statistic), df = 39),
+    tolerance = 1e-12
+  )
+
+  table <- ipw_conditional_table(as_conditional(plain))
+  expect_null(table$df)
+  expect_equal(
+    table$p.value,
+    2 * stats::pnorm(-abs(table$statistic)),
+    tolerance = 1e-12
+  )
 })
 
 # ---- printing ---------------------------------------------------------------
@@ -1664,12 +2051,45 @@ test_that("printing a clustered result names the clusters and the reference", {
     )
   )
 
-  # The conditional reading is referred to the standard normal.
+  # The conditional reading is referred to the same t(G - 1), and its table
+  # says so in its column names.
+  conditional <- as_conditional(marginal)
+  expect_snapshot(print(conditional))
   expect_identical(
-    last_line(as_conditional(marginal)),
+    last_line(conditional),
     paste0(
       "Clustered standard errors: 40 clusters, CR1 correction; ",
-      "conditional p-values use the standard normal"
+      "intervals and p-values use t(39)"
+    )
+  )
+  out <- utils::capture.output(print(conditional))
+  expect_true(any(grepl("t value", out, fixed = TRUE)))
+  expect_true(any(grepl("Pr(>|t|)", out, fixed = TRUE)))
+  expect_false(any(grepl("z value", out, fixed = TRUE)))
+
+  # Everything above the table is what an unclustered result prints.
+  heading <- "Conditional estimates (outcome model):"
+  plain_out <- utils::capture.output(
+    print(as_conditional(ipw(fits$ps_mod, fits$outcome_mod)))
+  )
+  expect_identical(
+    out[seq_len(match(heading, out))],
+    plain_out[seq_len(match(heading, plain_out))]
+  )
+
+  # A dose basis reports only the conditional reading, on the same reference.
+  ps_dose <- lm(dose ~ x1, data = dat)
+  dose_basis <- ipw(
+    ps_dose,
+    lm(y_dose ~ poly(dose, 2), data = dat, weights = wt_ate(ps_dose)),
+    .data = dat,
+    .cluster = cl
+  )
+  expect_identical(
+    last_line(dose_basis),
+    paste0(
+      "Clustered standard errors: 40 clusters, CR1 correction; ",
+      "intervals and p-values use t(39)"
     )
   )
 
@@ -1703,6 +2123,75 @@ test_that("printing a clustered result names the clusters and the reference", {
   # An unclustered result prints no such line.
   plain <- utils::capture.output(print(ipw(fits$ps_mod, fits$outcome_mod)))
   expect_false(any(grepl("Clustered", plain)))
+})
+
+# The conditional print of a clustered result reports t statistics and their
+# p-values, and above its table prints what the same result without `.cluster`
+# prints.
+expect_conditional_print_on_t <- function(clustered, plain) {
+  out <- utils::capture.output(print(as_conditional(clustered)))
+  expect_true(any(grepl("t value", out, fixed = TRUE)))
+  expect_true(any(grepl("Pr(>|t|)", out, fixed = TRUE)))
+  expect_false(any(grepl("z value", out, fixed = TRUE)))
+
+  heading <- "Conditional estimates (outcome model):"
+  plain_out <- utils::capture.output(print(as_conditional(plain)))
+  expect_true(heading %in% out)
+  expect_identical(
+    out[seq_len(match(heading, out))],
+    plain_out[seq_len(match(heading, plain_out))]
+  )
+}
+
+test_that("the conditional print of a clustered categorical result uses t", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- sim_cluster()
+  ps_cat <- nnet::multinom(a_cat ~ x1, data = dat, trace = FALSE)
+  outcome_mod <- glm(
+    y_cat ~ a_cat,
+    data = dat,
+    family = quasibinomial(),
+    weights = wt_ate(ps_cat)
+  )
+
+  expect_conditional_print_on_t(
+    ipw(ps_cat, outcome_mod, .data = dat, .cluster = cl),
+    ipw(ps_cat, outcome_mod, .data = dat)
+  )
+})
+
+test_that("the conditional print of a clustered joint result uses t", {
+  skip_on_cran()
+  dat <- sim_cluster()
+  ps_a <- glm(z ~ x1, data = dat, family = binomial())
+  ps_e <- glm(e ~ x1 * z, data = dat, family = binomial())
+  outcome_mod <- lm(
+    y_joint ~ z * e,
+    data = dat,
+    weights = wt_joint(
+      wt_ate(ps_a),
+      wt_ate(ps_e),
+      exposure_type = c("binary", "binary")
+    )
+  )
+  models <- joint_wt_models(z = ps_a, e = ps_e)
+
+  expect_conditional_print_on_t(
+    ipw(models, outcome_mod, .data = dat, .cluster = cl),
+    ipw(models, outcome_mod, .data = dat)
+  )
+})
+
+test_that("printing the conditional table of a marginal reading is an internal error", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  marginal <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  expect_error(
+    utils::capture.output(print_ipw_clustered_conditional(marginal)),
+    class = "propensity_internal_error"
+  )
 })
 
 # ---- the residual degrees of freedom ----------------------------------------
@@ -1756,11 +2245,26 @@ test_that("pool_ipw() reads G - 1 as the complete-data degrees of freedom", {
   withr::local_seed(4104)
   dat$x1[sample(nrow(dat), 40)] <- NA
   imp <- mice::mice(
-    dat[c("cl", "x1", "z", "yc")],
+    dat[c("cl", "x1", "z", "yc", "dose", "y_dose")],
     m = 3,
     print = FALSE,
     seed = 4105
   )
+
+  # The pooled degrees of freedom are below the complete-data ones, and the
+  # pooled intervals are built on them.
+  expect_pooled_on_t <- function(pooled) {
+    est <- pooled$estimates
+    expect_identical(as.numeric(pooled$dfcom), 14)
+    expect_true(all(is.finite(est$df)))
+    expect_true(all(est$df > 0))
+    expect_true(all(est$df <= 14))
+    expect_equal(
+      est$ci.lower,
+      est$estimate - stats::qt(0.975, df = est$df) * est$std.err,
+      tolerance = 1e-12
+    )
+  }
 
   for (fixed_effect in c(FALSE, TRUE)) {
     fits <- lapply(seq_len(3), function(i) {
@@ -1771,12 +2275,26 @@ test_that("pool_ipw() reads G - 1 as the complete-data degrees of freedom", {
       ipw(ps_mod, outcome_mod, .data = completed, .cluster = cl)
     })
 
-    pooled <- pool_ipw(fits)
+    expect_pooled_on_t(pool_ipw(fits))
+    expect_pooled_on_t(pool_ipw(fits, effects = "conditional"))
+    expect_pooled_on_t(pool_ipw(lapply(fits, as_conditional)))
+    expect_identical(as.numeric(generics::glance(pool_ipw(fits))$dfcom), 14)
 
-    expect_identical(as.numeric(pooled$dfcom), 14)
-    expect_true(all(is.finite(pooled$estimates$df)))
-    expect_true(all(pooled$estimates$df > 0))
+    analyses <- mice::as.mira(lapply(fits, as_conditional))
+    expect_true(all(mice::pool(analyses)$pooled$dfcom == 14))
   }
+
+  dose_fits <- lapply(seq_len(3), function(i) {
+    completed <- mice::complete(imp, i)
+    ps_dose <- lm(dose ~ x1, data = completed)
+    outcome_mod <- lm(
+      y_dose ~ poly(dose, 2),
+      data = completed,
+      weights = wt_ate(ps_dose)
+    )
+    ipw(ps_dose, outcome_mod, .data = completed, .cluster = cl)
+  })
+  expect_identical(as.numeric(pool_ipw(dose_fits)$dfcom), 14)
 })
 
 # ---- parameters with no clustered variance --------------------------------
@@ -2066,11 +2584,10 @@ test_that("a variance negative beyond rounding is stored as missing", {
 test_that("a refusal that points to a bootstrap says to resample whole clusters", {
   skip_if_not_installed("mgcv")
   dat <- sim_cluster()
-  ps_mod <- mgcv::gam(
-    z ~ x1 + s(cl, bs = "re"),
-    data = transform(dat, cl = factor(cl)),
-    family = binomial()
-  )
+  # A smoothing floor from `min.sp` is added to the penalty and left out of
+  # the smoothing parameters the fit reports, so `ipw()` cannot rebuild the
+  # score the fit solves and refuses it.
+  ps_mod <- mgcv::gam(z ~ s(x1), data = dat, family = binomial(), min.sp = 5)
   outcome_mod <- lm(yc ~ z, data = dat, weights = wt_ate(ps_mod))
 
   err <- expect_error(

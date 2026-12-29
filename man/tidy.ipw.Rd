@@ -25,10 +25,9 @@ between 0 and 1. Defaults to \code{0.95}, which is this method's own default
 rather than the level \code{x} was fit at. When the two differ, the bounds are
 recomputed as the normal approximation
 \verb{estimate +/- qnorm(1 - (1 - conf.level) / 2) * std.error}, which is the
-interval \code{\link[=ipw]{ipw()}} itself reports. For the marginal estimates of a result
-estimated with \code{.cluster}, the quantile of the t distribution with one
-fewer degree of freedom than there are clusters replaces the normal one,
-as in the interval such a result reports. Not used when \code{conf.int} is
+interval \code{\link[=ipw]{ipw()}} itself reports. With \code{.cluster}, both marginal and
+conditional intervals use a t quantile with \code{G - 1} degrees of freedom,
+where \code{G} is the number of clusters. Not used when \code{conf.int} is
 \code{FALSE}, though it must still be a valid level.}
 
 \item{exponentiate}{Logical. Should the estimate and its bounds be
@@ -105,11 +104,12 @@ result. Present only for those results.}
 \code{\link[mice:pool]{mice::pool()}} keys rows on. Present only where \code{group} is.}
 \item{\code{estimate}}{The estimated effect.}
 \item{\code{std.error}}{The standard error of the estimate.}
-\item{\code{statistic}}{The z statistic, the estimate over its standard error.}
+\item{\code{statistic}}{The test statistic, the estimate over its standard
+error.}
 \item{\code{p.value}}{The two-sided p-value of that statistic, from the
-standard normal, or, for the marginal estimates of a result estimated
-with \code{.cluster}, from the t distribution with one fewer degree of
-freedom than there are clusters.}
+standard normal, or, for a result estimated with \code{.cluster}, from the
+t distribution with one fewer degree of freedom than there are
+clusters.}
 \item{\code{conf.low}, \code{conf.high}}{The interval bounds. Present only when
 \code{conf.int} is \code{TRUE}.}
 }
@@ -118,11 +118,12 @@ The conditional reading returns those columns in that order, holding one row
 per coefficient of the outcome model: \code{term} is the coefficient's name,
 \code{estimate} is the coefficient, \code{std.error} is the square root of the diagonal
 of the corrected covariance, \code{statistic} is the estimate over that standard
-error, and \code{p.value} is the two-sided normal p-value of the statistic. There
-is no \code{contrast} column, whatever the exposure, because a coefficient names
-neither an exposure level nor a pair of them, and the bounds are built at the
-level \code{conf.level} asks for, the stored ones belonging to the effects the
-marginal reading reports.
+error, and \code{p.value} is the two-sided p-value of the statistic, from the
+standard normal or, for a result estimated with \code{.cluster}, from the t
+distribution described above. There is no \code{contrast} column, whatever the
+exposure, because a coefficient names neither an exposure level nor a pair of
+them. Conditional confidence intervals are computed at the level you specify
+in \code{conf.level}. The stored intervals are for marginal estimates.
 }
 \description{
 \code{tidy()} returns the estimates of an \code{\link[=ipw]{ipw()}} result as a tibble using the

@@ -404,13 +404,28 @@ influence_cluster_covariance <- function(influence, n, exact, cluster) {
 # and p-values are referred to, G - 1, which is the reference deli gives a CR1
 # fit and the one Stata's `regress` uses with clusters. `NULL` for a result
 # referred to the standard normal: an unclustered one, or a clustered one whose
-# correction is switched off.
+# correction is switched off. Any correction other than none takes the same
+# reference, since the degrees of freedom count the clusters rather than the
+# parameters the correction accounts for.
 ipw_cluster_reference_df <- function(cluster) {
-  if (is.null(cluster) || !identical(cluster$correction, "CR1")) {
+  if (is.null(cluster) || identical(cluster$correction, "none")) {
     return(NULL)
   }
 
   as.integer(cluster$n_clusters - 1L)
+}
+
+# The same degrees of freedom, read from a built result rather than from the
+# cluster record it was built from. A result referred to t(G - 1) carries the
+# class `ipw_clustered`, so the class decides it; `NULL` otherwise, for the
+# standard normal. Every surface that rebuilds an interval or a p-value of a
+# built result reads the reference here.
+ipw_reference_df <- function(x) {
+  if (!inherits(x, "ipw_clustered")) {
+    return(NULL)
+  }
+
+  as.integer(x$n_clusters - 1L)
 }
 
 # The two-sided critical value at `conf_level`, from the standard normal or,
@@ -432,26 +447,14 @@ ipw_p_value <- function(statistic, df = NULL) {
   2 * stats::pt(abs(statistic), df = df, lower.tail = FALSE)
 }
 
-# An estimates table with its intervals and p-values read against the standard
-# normal, at the level each row was built at. Only those columns move; the
-# estimates, the standard errors, the test statistics, and the covariance the
-# table carries are kept.
-ipw_estimates_on_normal <- function(estimates) {
-  half_width <- ipw_critical_value(estimates$conf.level) * estimates$std.err
-  estimates$ci.lower <- estimates$estimate - half_width
-  estimates$ci.upper <- estimates$estimate + half_width
-  estimates$p.value <- ipw_p_value(estimates$z)
-  estimates
-}
-
 # ---- the record -------------------------------------------------------------
 
 # The number of clusters a clustered result was estimated over, kept on the
 # result so that `glance()` can report it beside the number of observations. A
 # result whose inference is referred to t(G - 1) also gains the class
 # `ipw_clustered`, whose methods report G - 1 residual degrees of freedom and
-# rebuild an interval at another level on the same reference. An unclustered
-# result carries neither.
+# keep every interval and p-value they report, in either reading and at any
+# level, on the same reference. An unclustered result carries neither.
 ipw_record_clusters <- function(result, cluster) {
   if (is.null(cluster)) {
     return(result)
@@ -466,20 +469,20 @@ ipw_record_clusters <- function(result, cluster) {
 }
 
 # The result with its stored intervals rebuilt at `level` on t(G - 1), so that
-# the surfaces that rebuild an interval at a level other than the stored one,
-# which read the standard normal, find one stored at the level asked for. A
-# level that is not one is left for those surfaces to refuse in their own
-# words, and a result already stored at the level is returned as it is. A
-# result with no marginal reading, such as a dose-basis fit, is rebuilt too,
-# but the surfaces that read it report the conditional reading, which this
-# table is not, so nothing they report moves.
+# the surfaces that rebuild a marginal interval at a level other than the
+# stored one, which read the standard normal, find one stored at the level
+# asked for. A level that is not one is left for those surfaces to refuse in
+# their own words, and a result already stored at the level is returned as it
+# is. The conditional reading is not read from this table; see
+# `ipw_conditional_table()`.
 ipw_cluster_restamp <- function(x, level) {
   valid <- is.numeric(level) &&
     length(level) == 1L &&
     !is.na(level) &&
     level > 0 &&
     level < 1
-  if (!valid || is.null(x$n_clusters)) {
+  df <- ipw_reference_df(x)
+  if (!valid || is.null(df)) {
     return(x)
   }
 
@@ -488,8 +491,7 @@ ipw_cluster_restamp <- function(x, level) {
     return(x)
   }
 
-  half_width <- ipw_critical_value(level, x$n_clusters - 1L) *
-    estimates$std.err
+  half_width <- ipw_critical_value(level, df) * estimates$std.err
   estimates$ci.lower <- estimates$estimate - half_width
   estimates$ci.upper <- estimates$estimate + half_width
   estimates$conf.level <- level
@@ -497,19 +499,51 @@ ipw_cluster_restamp <- function(x, level) {
   x
 }
 
+# The outcome model's coefficients, the conditional reading, with their
+# standard errors, test statistics, and p-values on the reference the result is
+# read against. causalgenerics tables this reading on the standard normal,
+# which is right for an unclustered result, so the methods below replace its
+# p-values and intervals with these for a clustered one. The covariance is the
+# one the conditional reading reports, which causalgenerics checks against the
+# coefficients and orders by them. Every vector is named by coefficient and on
+# the scale of the outcome model's linear predictor; `df` is `NULL` for the
+# standard normal.
+ipw_conditional_table <- function(x) {
+  estimate <- stats::coef(x$outcome_mod)
+  covariance <- stats::vcov(x, effects = "conditional")
+  std_error <- sqrt(diag(covariance))[names(estimate)]
+  statistic <- estimate / std_error
+  df <- ipw_reference_df(x)
+
+  list(
+    estimate = estimate,
+    std.error = std_error,
+    statistic = statistic,
+    p.value = ipw_p_value(statistic, df),
+    df = df
+  )
+}
+
+# The reading a call to one of the methods below reports: the one `effects`
+# names when the caller passed it, and the one the result records otherwise.
+# The next method has resolved and validated it by the time this is read.
+ipw_cluster_reading <- function(x, effects = NULL) {
+  if (is.null(effects)) ipw_stored_effects(x) else effects
+}
+
 # ---- methods ----------------------------------------------------------------
 
 #' Methods for a clustered inverse probability weighted result
 #'
 #' A result of [ipw()] estimated with `.cluster` takes the CR1 small-sample
-#' correction, and its marginal confidence intervals and p-values use the
+#' correction, and its confidence intervals and p-values use the
 #' t distribution with \eqn{G - 1} degrees of freedom, where G is the number of
 #' clusters; see **Clustered data** in [ipw()]. Such a result carries the class
 #' `ipw_clustered` ahead of `ipw`, and these methods keep the intervals,
 #' p-values, and degrees of freedom they report on that distribution. In every
 #' other respect, the result reports what any [ipw()] result reports.
 #'
-#' `df.residual()` reports \eqn{G - 1}, the degrees of freedom of the marginal
+#' `df.residual()` reports \eqn{G - 1}, the degrees of freedom of the
 #' intervals and p-values, rather than the number of observations less the
 #' number of parameters. Under M-estimation the stacked estimating functions
 #' are summed into one column per cluster, so subtracting the parameters would
@@ -519,29 +553,31 @@ ipw_cluster_restamp <- function(x, level) {
 #' of freedom.
 #'
 #' `confint()` and `as.data.frame()`, and through it [`tidy()`][tidy.ipw()],
-#' use the same t distribution for a marginal interval at a level other than
-#' the one the result was fit at. The conditional estimates, the outcome
-#' model's coefficients, come from causalgenerics, and their intervals and
-#' p-values use the standard normal. So do those of a result that reports only
-#' conditional estimates, such as one whose continuous exposure enters the
-#' outcome model through a basis like `poly()`.
+#' use the same t distribution when you request a different confidence level
+#' for marginal estimates and when you request confidence intervals or p-values
+#' for the outcome model's coefficients. This includes models that report only
+#' conditional estimates, such as those with a continuous exposure modeled using
+#' `poly()`.
 #'
 #' `print()` prints what it prints for any [ipw()] result, then one line giving
-#' the number of clusters, the correction, and the reference distribution:
-#' t on \eqn{G - 1} degrees of freedom for marginal estimates, and the standard
-#' normal for conditional ones. Conditional estimates with no standard errors,
+#' the number of clusters, the correction, and the reference distribution,
+#' t on \eqn{G - 1} degrees of freedom. In the conditional reading, the
+#' coefficient table is headed `t value` and `Pr(>|t|)` and holds p-values from
+#' that distribution. Conditional estimates with no standard errors,
 #' as under `se_method = "linearization"` or `"robust"`, get no such line.
 #'
 #' @param object,x An `ipw` result estimated with `.cluster`.
 #' @param parm,level Passed to the next method. `level` is the confidence level
 #'   of the interval.
 #' @param row.names,optional Passed to the next method.
-#' @param ... Passed to the next method. `as.data.frame()` reads `conf.level`
-#'   from them as the confidence level of the interval.
+#' @param ... Passed to the next method. `as.data.frame()` uses `conf.level` to
+#'   set the confidence level and handles `conf.int`, `exponentiate`, and
+#'   `effects` as the next method does. For `confint()`, `effects` selects
+#'   marginal or conditional estimates.
 #'
 #' @return `df.residual()` returns the number of clusters less one, as an
 #'   integer. `confint()` and `as.data.frame()` return the same structures as
-#'   for any [ipw()] result, with the marginal intervals on the t distribution.
+#'   for any [ipw()] result, with the intervals on the t distribution.
 #'   `print()` returns `x`, invisibly.
 #'
 #' @examples
@@ -563,19 +599,35 @@ ipw_cluster_restamp <- function(x, level) {
 #' df.residual(result)
 #' confint(result, level = 0.9)
 #'
+#' # The outcome model's coefficients, on the same t distribution
+#' as_conditional(result)
+#'
 #' @seealso [ipw()] for the estimator and **Clustered data** there for the
 #'   correction and the reference distribution.
 #'
 #' @exportS3Method stats::df.residual ipw_clustered
 df.residual.ipw_clustered <- function(object, ...) {
-  as.integer(object$n_clusters - 1L)
+  ipw_reference_df(object)
 }
 
 #' @rdname df.residual.ipw_clustered
 #' @exportS3Method stats::confint ipw_clustered
 confint.ipw_clustered <- function(object, parm, level = 0.95, ...) {
   object <- ipw_cluster_restamp(object, level)
-  NextMethod()
+  # Forced for the reason `as.data.frame.ipw_clustered()` forces it. The next
+  # method validates `parm` and `effects` and selects the rows.
+  limits <- NextMethod()
+
+  if (ipw_cluster_reading(object, list(...)[["effects"]]) != "conditional") {
+    return(limits)
+  }
+
+  table <- ipw_conditional_table(object)
+  rows <- rownames(limits)
+  half_width <- ipw_critical_value(level, table$df) * table$std.error[rows]
+  limits[, 1] <- table$estimate[rows] - half_width
+  limits[, 2] <- table$estimate[rows] + half_width
+  limits
 }
 
 #' @rdname df.residual.ipw_clustered
@@ -589,37 +641,109 @@ as.data.frame.ipw_clustered <- function(
   # The level is read where the next method reads it, which defaults to 0.95.
   # Only the stored intervals are rebuilt; the next method validates the level
   # and builds the table from them.
-  level <- list(...)[["conf.level"]]
+  dots <- list(...)
+  level <- dots[["conf.level"]]
   if (is.null(level)) {
     level <- 0.95
   }
   x <- ipw_cluster_restamp(x, level)
-  NextMethod()
+
+  # Forced here rather than returned as an unevaluated argument: a promise
+  # holding `NextMethod()` runs in whatever frame first forces it, and a
+  # refusal raised inside it would then name that frame rather than the call
+  # the user made. The next method validates `conf.int`, `conf.level`,
+  # `exponentiate`, and `effects`, so every refusal is the one an unclustered
+  # result gives.
+  frame <- NextMethod()
+
+  if (ipw_cluster_reading(x, dots[["effects"]]) != "conditional") {
+    return(frame)
+  }
+
+  # The rows of the conditional frame are the outcome model's coefficients in
+  # order, which is the order of the table, so its columns are replaced in
+  # place. That keeps the order of the columns and the covariance the frame
+  # carries. The interval is built on the linear predictor's scale and moved to
+  # the natural one afterwards, as the next method builds it.
+  table <- ipw_conditional_table(x)
+  frame$p.value <- unname(table$p.value)
+  if (isTRUE(dots[["conf.int"]])) {
+    half_width <- ipw_critical_value(level, table$df) * table$std.error
+    lower <- unname(table$estimate - half_width)
+    upper <- unname(table$estimate + half_width)
+    if (isTRUE(dots[["exponentiate"]])) {
+      lower <- exp(lower)
+      upper <- exp(upper)
+    }
+    frame$conf.low <- lower
+    frame$conf.high <- upper
+  }
+
+  frame
 }
 
 #' @rdname df.residual.ipw_clustered
 #' @export
 print.ipw_clustered <- function(x, ...) {
-  NextMethod()
-
-  reference <- if (identical(ipw_stored_effects(x), "marginal")) {
-    paste0("intervals and p-values use t(", x$n_clusters - 1L, ")")
-  } else if (inherits(x$outcome_mod, "ipw_model")) {
-    "conditional p-values use the standard normal"
-  }
+  conditional <- identical(ipw_stored_effects(x), "conditional")
 
   # A conditional reading whose outcome model carries no covariance prints no
-  # standard errors, so there is nothing for the line to describe.
-  if (!is.null(reference)) {
+  # standard errors, so there is nothing on any reference to print.
+  has_se <- !conditional || inherits(x$outcome_mod, "ipw_model")
+
+  if (conditional && has_se) {
+    print_ipw_clustered_conditional(x, ...)
+  } else {
+    NextMethod()
+  }
+
+  if (has_se) {
     cat("\n")
     cat(paste0(
       "Clustered standard errors: ",
       x$n_clusters,
-      " clusters, CR1 correction; ",
-      reference,
-      "\n"
+      " clusters, CR1 correction; intervals and p-values use t(",
+      ipw_reference_df(x),
+      ")\n"
     ))
   }
+
+  invisible(x)
+}
+
+# The conditional reading of a clustered result, printed as an unclustered
+# result prints it but with its coefficient table on t(G - 1). causalgenerics
+# prints that table on the standard normal and has no way to print it on
+# another reference, so everything above the table is taken from its print of
+# the result without the class, and the table is printed here.
+print_ipw_clustered_conditional <- function(x, ...) {
+  plain <- x
+  class(plain) <- setdiff(class(x), "ipw_clustered")
+  lines <- utils::capture.output(print(plain, ...))
+
+  heading <- match("Conditional estimates (outcome model):", lines)
+  if (is.na(heading)) {
+    abort(
+      "The conditional table of a clustered result has no heading to print \\
+      it under.",
+      error_class = "propensity_internal_error",
+      .internal = TRUE
+    )
+  }
+  cat(lines[seq_len(heading)], sep = "\n")
+
+  table <- ipw_conditional_table(x)
+  stats::printCoefmat(
+    cbind(
+      Estimate = table$estimate,
+      `Std. Error` = table$std.error,
+      `t value` = table$statistic,
+      `Pr(>|t|)` = table$p.value
+    ),
+    has.Pvalue = TRUE,
+    cs.ind = 1:2,
+    tst.ind = 3
+  )
 
   invisible(x)
 }

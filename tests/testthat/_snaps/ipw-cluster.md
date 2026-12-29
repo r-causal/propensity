@@ -124,15 +124,39 @@
       
       Clustered standard errors: 40 clusters, CR1 correction; intervals and p-values use t(39)
 
+---
+
+    Code
+      print(conditional)
+    Output
+      Inverse Probability Weight Estimator
+      Estimand: ATE 
+      Effects: conditional (outcome model) 
+      
+      Weight Estimator:
+        Call: glm(formula = z ~ x1, family = binomial(), data = dat) 
+      
+      Outcome Model:
+        Call: glm(formula = y ~ z, family = quasibinomial(), data = dat, weights = wts) 
+      
+      Conditional estimates (outcome model):
+                  Estimate Std. Error t value  Pr(>|t|)    
+      (Intercept) -0.36224    0.18106 -2.0006   0.05243 .  
+      z            1.12057    0.22292  5.0268 1.151e-05 ***
+      ---
+      Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+      
+      Clustered standard errors: 40 clusters, CR1 correction; intervals and p-values use t(39)
+
 # a refusal that points to a bootstrap says to resample whole clusters
 
     Code
       expr
     Condition <propensity_ipw_se_method_unavailable_error>
       Error in `ipw()`:
-      ! `ipw()` stacks a binary propensity score model at the unpenalized score of a `stats::glm()`.
-      x `wt_mod` has class <gam/glm/lm>, whose coefficients are the root of a penalized score instead, so every standard error here would describe a model that was not fit.
-      i Refit `wt_mod` as a `stats::glm()`, writing the shape each smooth term carries out as columns of the formula.
+      ! `ipw()` stacks a <gam/glm/lm> binary propensity score model at the penalized score it reconstructs from the penalty the fit records.
+      x The reconstructed penalized score is not zero at the fitted coefficients of `wt_mod`. Solving the stacked equations would change those coefficients.
+      i Possible causes include a smoothing floor from `min.sp`, a fixed penalty from `H`, a `t2()` smooth, or an offset. The floor is added to the penalty but omitted from the smoothing parameters the fit reports. Refit `wt_mod` without the argument or term responsible.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample the rows, or whole clusters when the units are clustered, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # the joint refusal that points to a bootstrap says to resample whole clusters

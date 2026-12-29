@@ -34,3 +34,20 @@ quasi_separation_models <- function(dat, ps_mod) {
   outcome_mod <- lm(y ~ z, data = dat, weights = wts)
   list(ps_mod = ps_mod, outcome_mod = outcome_mod, wts = wts)
 }
+
+# The design columns of a site factor with levels "a" and "rare", or "a", "b",
+# and "rare" when `b = TRUE`, where `rare` picks out the units of the last
+# level and the others alternate between "a" and "b". They are the columns
+# `model.matrix()` gives the factor, under the same names, so a fit on them is
+# the fit on the factor. They are entered as numbers because `ipw()` refuses a
+# factor level at which every unit has one exposure before it reads the fit,
+# and the weight functions warn about one; as numbers, the cell reaches the
+# separation and precision readings these fixtures test.
+rare_site_columns <- function(dat, rare, b = TRUE) {
+  if (b) {
+    alternate <- rep(c(FALSE, TRUE), length.out = nrow(dat))
+    dat$siteb <- as.numeric(!rare & alternate)
+  }
+  dat$siterare <- as.numeric(rare)
+  dat
+}

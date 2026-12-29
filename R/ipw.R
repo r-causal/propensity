@@ -173,12 +173,14 @@
 #'
 #'   The cluster must have no missing values on the observations the models
 #'   were fit to and must identify at least two clusters. Every standard error
-#'   method supports it and applies the CR1 small-sample correction. Marginal
-#'   intervals and p-values use the t distribution with one fewer degree of
-#'   freedom than there are clusters. Conditional ones, which causalgenerics
-#'   builds from the outcome model's coefficients, as with
-#'   `effects = "conditional"` or a dose basis, use the standard normal; see
-#'   **Clustered data**.
+#'   method supports it and applies the CR1 small-sample correction.
+#'   Intervals and p-values, for marginal and conditional estimates alike, use
+#'   the t distribution with one fewer degree of freedom than there are
+#'   clusters; see **Clustered data**.
+#'
+#'   A propensity score model with a fixed effect for a cluster in which every
+#'   unit has the same exposure is refused whether or not `.cluster` is
+#'   supplied; see **Clustered data**.
 #' @param estimand A character string specifying the causal estimand: one of
 #'   `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. The available
 #'   estimands depend on the exposure type: a binary or categorical exposure
@@ -1541,10 +1543,12 @@
 #' clusters, n observations, and p parameters, the sandwich is multiplied by
 #' \eqn{G / (G - 1) \times (n - 1) / (n - p)}, the variance correction used by
 #' `sandwich::vcovCL(type = "HC1")` and by the `regress` command in Stata with
-#' clustered standard errors. Marginal confidence intervals and p-values use the
+#' clustered standard errors. Confidence intervals and p-values use the
 #' t distribution with \eqn{G - 1} degrees of freedom rather than the standard
-#' normal. The `z` column still holds the estimate divided by its standard
-#' error. What p counts depends on the method:
+#' normal. That holds for the marginal estimates and for the conditional
+#' estimates, the outcome model's coefficients. The `z`
+#' column still holds the estimate divided by its standard error. What p counts
+#' depends on the method:
 #'
 #' - Under M-estimation, p counts every parameter of the stacked system: the
 #'   propensity score model's coefficients, the outcome model's, the
@@ -1564,6 +1568,37 @@
 #' defined whenever there are at least two clusters and more observations than
 #' parameters, so a propensity score model with a fixed effect per cluster is
 #' supported, including one with more coefficients than there are clusters.
+#' The degrees of freedom are \eqn{G - 1} for such a model too: each fixed
+#' effect belongs to one cluster, and the CR1 correction already accounts for
+#' the number of parameters, so [ipw()] does not subtract that count from the
+#' number of clusters.
+#'
+#' A fixed effect for a cluster in which every unit is treated, or none is, is
+#' refused with an error of class `propensity_ipw_single_exposure_cluster_error`
+#' that names the first five such clusters and counts the rest. So is a
+#' multinomial model with a fixed effect for a cluster that lacks one of the
+#' exposure levels. In either case, the model has no finite maximum likelihood
+#' estimate. For a binary exposure, [stats::glm()] can converge without a
+#' warning even when the fitted propensity scores of the cluster's units are
+#' nearly 0 or 1. For a multinomial exposure, the fitted probability of each
+#' missing exposure level is nearly 0. The weights of those units pass every
+#' check on the scores, and under the ATE they are near 1 rather than extreme,
+#' but those units have no counterpart under the other exposure within their
+#' cluster, so they can bias the estimate. The ATM, ATO, and binary entropy
+#' weights of those units are near 0 instead, but the model is refused under
+#' every estimand, since it has no finite maximum likelihood estimate. The
+#' check reads every main-effect factor, character, and logical term of the
+#' model over the rows it was fit to, so a level of any such term
+#' is refused in the same way. It applies whether or not `.cluster` is
+#' supplied, because the problem is in the model rather than in the standard
+#' errors, and the error calls the levels clusters when the term groups the
+#' units as `.cluster` does. To keep a fixed effect per cluster, fit the model
+#' to the other clusters and report the estimate as describing them, or merge
+#' each such cluster with another in the model. A Mundlak model uses the cluster
+#' means of the covariates in place of the fixed effects and avoids this
+#' problem. When a factor level lacks an exposure level, the weight functions
+#' issue a warning of class `propensity_wt_single_exposure_cluster_warning` and
+#' still return the weights.
 #'
 #' A parameter whose influence sums to zero within every cluster is supported
 #' too, and its clustered variance is 0. One example is the coefficient on a
@@ -1584,20 +1619,20 @@
 #' than rounding, it is not a variance, and its row and column are stored as
 #' `NA`.
 #'
-#' The correction and the t reference make the marginal intervals wider than
-#' the uncorrected sandwich and the standard normal would, but cluster-robust
+#' The correction and the t reference make the intervals wider than the
+#' uncorrected sandwich and the standard normal would, but cluster-robust
 #' inference still relies on having enough clusters. With few clusters, the
 #' standard errors can still be too small and the intervals too narrow,
 #' especially when the clusters differ in size; 30 to 50 clusters is a common
 #' rough guideline. A clustered result reports \eqn{G - 1} from
 #' [stats::df.residual()], which [pool_ipw()] and `mice::pool()` use as the
 #' complete-data degrees of freedom, and [`tidy()`][tidy.ipw()] and
-#' [stats::confint()] use the same t distribution for a marginal interval at
-#' another level; see [`df.residual()`][df.residual.ipw_clustered()]. The
-#' conditional estimates of the outcome model's coefficients have intervals and
-#' p-values on the standard normal, as does a dose-basis result, which reports
-#' only conditional estimates. The clusters leave the weights, the propensity
-#' score model, and the outcome model as they were supplied.
+#' [stats::confint()] use the same t distribution for an interval at another
+#' level, in either reading; see
+#' [`df.residual()`][df.residual.ipw_clustered()]. The same distribution
+#' applies when you model a continuous exposure with a basis such as `poly()`
+#' and obtain only conditional estimates. Specifying `.cluster` does not change
+#' the supplied weights, propensity score model, or outcome model.
 #'
 #' A random-effects propensity score model, a `glmerMod` from [lme4::glmer()]
 #' or an `lmerMod` from [lme4::lmer()], is refused with an error of class
@@ -2016,8 +2051,8 @@
 #'   \item{class `ipw_clustered`}{Placed ahead of `ipw`, so that
 #'     [stats::df.residual()] reports the number of clusters less one,
 #'     [stats::confint()], `as.data.frame()`, and [`tidy()`][tidy.ipw()] use
-#'     the same t distribution for a marginal interval at another level, and
-#'     `print()` reports the number of clusters; see
+#'     the same t distribution for every interval and p-value, marginal or
+#'     conditional, and `print()` reports the number of clusters; see
 #'     [`df.residual()`][df.residual.ipw_clustered()].}
 #' }
 #'
@@ -2226,6 +2261,25 @@ ipw.glm <- function(
   # a separated fit, through the saturation guard below, and it never sees the
   # additive part of a `gamm()` fit, which carries the `gam` class without
   # `glm` and is refused by the default method.
+  #
+  # A factor level at which every unit has one exposure separates an additive
+  # fit as it does a `glm`, and the reading below would refuse the fit for the
+  # saturated probabilities or the score gap that follow from it. The refusal
+  # of that level names the cause, so an additive fit meets it first. The
+  # clusters are read here from the frame the fit or `.data` gives, so that the
+  # levels can still be called clusters; where they cannot be read yet, the
+  # refusal calls them levels.
+  if (inherits(wt_mod, "gam") && !identical(se_method, "robust")) {
+    check_ipw_single_exposure_levels(
+      wt_mod,
+      single_exposure_early_cluster(.cluster, wt_mod, .data),
+      estimand = tryCatch(
+        check_estimand(extract_weights(outcome_mod), estimand),
+        error = function(e) NULL
+      ),
+      data = .data
+    )
+  }
   ps_gam <- if (!identical(se_method, "robust")) {
     ipw_binary_gam_model(
       wt_mod,
@@ -2271,6 +2325,12 @@ ipw.glm <- function(
       .by = .by,
       .cluster = .cluster,
       ps_gam = ps_gam
+    )
+    check_ipw_single_exposure_levels(
+      wt_mod,
+      spec$cluster,
+      estimand = spec$estimand,
+      data = .data
     )
     fit <- ipw_mestimation(spec, conf_level = conf_level)
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
@@ -2372,6 +2432,21 @@ ipw.glm <- function(
       model_name = "the propensity score model"
     )
   }
+
+  # A factor level at which every unit has the same exposure gives scores that
+  # pass every guard below. The clusters are known by now, so the refusal can
+  # name the levels as clusters when the term groups the units as they do. The
+  # estimand is resolved further down, with its own refusals, so it is read
+  # here only to say what it does to those units, and left out when it cannot
+  # be resolved.
+  check_ipw_single_exposure_levels(
+    wt_mod,
+    cluster,
+    estimand = tryCatch(check_estimand(wts, estimand), error = function(e) {
+      NULL
+    }),
+    data = model_data
+  )
 
   # Convert a factor or logical response to its 0/1 coding so the influence
   # values compute Y - mu on numeric values rather than factor level codes.
@@ -2779,14 +2854,6 @@ ipw_continuous_estimate <- function(
   fit <- ipw_mestimation(spec, conf_level = conf_level, call = call)
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
-  # The conditional reading is referred to the standard normal on every route,
-  # clustered or not, so a fit whose only reading it is stores its table on the
-  # same reference as the one every surface of the result reports.
-  estimates <- fit$estimates
-  if (dose_basis && !is.null(spec$cluster)) {
-    estimates <- ipw_estimates_on_normal(estimates)
-  }
-
   # A dose-basis fit declares the one reading it has, so the result class
   # refuses the other wherever it is asked for and this package adds no methods
   # of its own to carry that refusal.
@@ -2794,7 +2861,7 @@ ipw_continuous_estimate <- function(
     estimand = spec$estimand,
     wt_mod = components$wt_mod,
     outcome_mod = components$outcome_mod,
-    estimates = estimates,
+    estimates = fit$estimates,
     se_method = "mestimation",
     fit = fit$fit,
     effects = effects,

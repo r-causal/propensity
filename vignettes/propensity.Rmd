@@ -541,8 +541,8 @@ patient's contribution to the estimating functions is summed within the
 hospital before the sandwich variance is computed. The variance takes the CR1
 small-sample correction, `G / (G - 1) * (n - 1) / (n - p)` for `G` clusters,
 `n` observations, and `p` parameters of the stacked estimating equations, and
-the marginal intervals and p-values use the t distribution with `G - 1 = 29`
-degrees of freedom. The point estimates are those `ipw()` gives without
+the intervals and p-values use the t distribution with `G - 1 = 29` degrees of
+freedom. The point estimates are those `ipw()` gives without
 `.cluster`. Here, the standard errors that treat the patients as independent
 are smaller:
 
@@ -606,18 +606,22 @@ bias.
 A few cautions apply:
 
 - A hospital in which every patient is treated, or none is, offers no
-  comparison within it. Its fixed effect has no finite estimate, so the fitted
-  propensity scores of its patients approach the treatment they all received:
-  1 in a hospital where all are treated, and 0 in one where none is. Their ATE
-  weights approach 1 rather than becoming extreme. The problem is overlap,
-  since those patients have no counterpart in the other arm within their
-  hospital, and `ipw()` warns that the estimating equations have no unique
-  root. Overlap weights, from `wt_ato()`, give those patients a weight near 0,
-  which in effect restricts the analysis to the hospitals where both
-  treatments occur. For a standard error from `ipw()`, fit the model to those
-  hospitals alone and report the estimate as describing them, or use the
-  cluster-mean model, which estimates no coefficient per hospital but relies
-  on the means to capture the hospital-level confounding.
+  comparison within it. Its fixed effect has no finite estimate, though
+  `glm()` converges without a warning, and the fitted propensity scores of its
+  patients are within rounding of the treatment they all received: 1 in a
+  hospital where all are treated, and 0 in one where none is. Their ATE
+  weights are then near 1 rather than extreme, so inspecting the weights alone
+  may not reveal the lack of overlap: those patients have no counterpart in
+  the other arm within their hospital, and they can bias the estimate. `wt_ate()` and the other weight functions warn about such a model,
+  and `ipw()` refuses it with an error that names the hospitals. Overlap
+  weights, from `wt_ato()`, give those patients a weight near 0, which in
+  effect restricts the analysis to the hospitals where both treatments occur,
+  but `ipw()` refuses the model for them as well, since its fixed effects still
+  have no finite estimate. To use `ipw()`, fit the model to
+  the hospitals where both treatments occur and report the estimate as
+  describing them, or use the cluster-mean model, which estimates no
+  coefficient per hospital but relies on the means to capture the
+  hospital-level confounding.
 - The cluster-robust variance is consistent only as the number of clusters
   grows. With few clusters, the standard errors can be too small and the
   intervals too narrow, even with the CR1 correction and the t reference,

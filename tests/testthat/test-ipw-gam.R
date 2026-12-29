@@ -2168,23 +2168,19 @@ test_that("a binomial gam with a level held by few unexposed units is read", {
   for (k in c(1, 8)) {
     dat <- sim_gam_binary(n = 700)
     cell <- which(dat$z == 0)[seq_len(k)]
-    others <- rep(c("a", "b"), length.out = 700)
-    dat$site <- factor(
-      ifelse(seq_len(700) %in% cell, "rare", others),
-      levels = c("a", "b", "rare")
-    )
+    dat <- rare_site_columns(dat, seq_len(700) %in% cell)
     for (fn in c("gam", "bam")) {
       label <- paste(fn, "with", k, "units in the level")
       ps_mod <- if (fn == "gam") {
         mgcv::gam(
-          z ~ s(x1) + s(x2) + x3 + site,
+          z ~ s(x1) + s(x2) + x3 + siteb + siterare,
           data = dat,
           family = binomial(),
           method = "REML"
         )
       } else {
         mgcv::bam(
-          z ~ s(x1) + s(x2) + x3 + site,
+          z ~ s(x1) + s(x2) + x3 + siteb + siterare,
           data = dat,
           family = binomial()
         )
@@ -2241,13 +2237,10 @@ test_that("a default logit bam with a single unexposed unit in a level is refuse
   n <- 1000
   dat <- sim_gam_binary(n = n)
   cell <- which(dat$z == 0)[1]
-  dat$site <- factor(
-    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
-    levels = c("a", "b", "rare")
-  )
+  dat <- rare_site_columns(dat, seq_len(n) == cell)
   fit_bam <- function(epsilon) {
     mgcv::bam(
-      z ~ s(x1) + s(x2) + x3 + site,
+      z ~ s(x1) + s(x2) + x3 + siteb + siterare,
       data = dat,
       family = binomial(),
       control = mgcv::gam.control(epsilon = epsilon)
@@ -2298,12 +2291,9 @@ test_that("linearization reads a quasi-separated bam far from the machine epsilo
   n <- 1000
   dat <- sim_gam_binary(n = n)
   cell <- which(dat$z == 0)[1]
-  dat$site <- factor(
-    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
-    levels = c("a", "b", "rare")
-  )
+  dat <- rare_site_columns(dat, seq_len(n) == cell)
   ps_mod <- mgcv::bam(
-    z ~ s(x1) + s(x2) + x3 + site,
+    z ~ s(x1) + s(x2) + x3 + siteb + siterare,
     data = dat,
     family = binomial(),
     control = mgcv::gam.control(epsilon = 1e-12)
@@ -2337,12 +2327,9 @@ test_that("linearization reads a bam that a fixed smoothing parameter keeps sing
   n <- 1000
   dat <- sim_gam_binary(n = n)
   cell <- which(dat$z == 0)[1]
-  dat$site <- factor(
-    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
-    levels = c("a", "b", "rare")
-  )
+  dat <- rare_site_columns(dat, seq_len(n) == cell)
   ps_mod <- mgcv::bam(
-    z ~ s(x1, sp = 1e15) + s(x2) + x3 + site,
+    z ~ s(x1, sp = 1e15) + s(x2) + x3 + siteb + siterare,
     data = dat,
     family = binomial(),
     control = mgcv::gam.control(epsilon = 1e-10)
@@ -2398,13 +2385,10 @@ test_that("linearization reads a quasi-separated gam beside a calendar year as s
   yc <- 1 + z + 0.5 * x1^2 - 0.3 * x2 + rnorm(n)
   dat <- data.frame(x1, x2, x3, year, z, yc)
   cell <- which(dat$z == 0)[1]
-  dat$site <- factor(
-    ifelse(seq_len(n) == cell, "rare", rep(c("a", "b"), length.out = n)),
-    levels = c("a", "b", "rare")
-  )
+  dat <- rare_site_columns(dat, seq_len(n) == cell)
 
   ps_mod <- mgcv::gam(
-    z ~ s(x1) + s(x2) + x3 + year + site,
+    z ~ s(x1) + s(x2) + x3 + year + siteb + siterare,
     data = dat,
     family = binomial(),
     method = "REML"

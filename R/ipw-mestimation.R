@@ -3525,8 +3525,13 @@ ipw_mestimation <- function(
   # recombines the rows, reads the same clustered system as the direct one.
   # deli applies the CR1 correction to the meat of the summed equations on
   # either solve, so the variance the fit carries is already corrected.
+  #
+  # A propensity model with a fixed effect per cluster carries the sums of its
+  # equations as well, taken from the structure of its design, which is what
+  # keeps a fit with many clusters fast; see `ipw_fixed_effect_summed()`.
   build_psi <- function() {
-    ipw_cluster_psi(build_ipw_psi(spec, layout, call = call), spec$cluster)
+    psi <- build_ipw_psi(spec, layout, call = call)
+    ipw_attach_summed(ipw_cluster_psi(psi, spec$cluster), psi, spec$cluster)
   }
 
   if (!is.null(spec$outcome$weights)) {
@@ -3644,7 +3649,15 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
 # (see `ipw_solve_variance()`), and `NULL` names every one of them.
 ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
   solve_directly <- function() {
-    ipw_solve(deli::MEstimator(stacked_equations = build_psi(), init = init))
+    psi <- build_psi()
+    solved <- ipw_solve(deli::MEstimator(
+      stacked_equations = psi,
+      init = init,
+      summed_equations = attr(psi, "ipw_summed", exact = TRUE),
+      check_summed_equations = FALSE
+    ))
+    solved$fit <- ipw_drop_summed(solved$fit)
+    solved
   }
 
   # The attempt in balanced coordinates evaluates the equations at points the
@@ -3652,22 +3665,54 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
   # points. They are held until the attempt is kept, and dropped with it
   # otherwise. The equations report each undefined contrast once, so the direct
   # solve gets equations of its own, and reports what it always reported.
-  held <- new.env(parent = emptyenv())
-  held$warnings <- list()
-  attempt <- withCallingHandlers(
-    ipw_solve_balanced(build_psi(), init, resolve = resolve),
-    warning = function(cnd) {
-      held$warnings[[length(held$warnings) + 1L]] <- cnd
-      rlang::cnd_muffle(cnd)
+  #
+  # A fixed-effect system whose derivatives its structure gives is solved with
+  # those derivatives first (see `ipw_solve_structured()`), on the same terms:
+  # its reports are held, and an attempt that cannot stand in for the others
+  # is dropped with them, and the solve in balanced coordinates gets equations
+  # of its own.
+  hold <- function(code) {
+    held <- new.env(parent = emptyenv())
+    held$warnings <- list()
+    value <- withCallingHandlers(
+      code,
+      warning = function(cnd) {
+        held$warnings[[length(held$warnings) + 1L]] <- cnd
+        rlang::cnd_muffle(cnd)
+      }
+    )
+    list(value = value, warnings = held$warnings)
+  }
+  replay <- function(attempt) {
+    for (cnd in attempt$warnings) {
+      warning(cnd)
     }
-  )
-  if (is.null(attempt)) {
+    attempt$value
+  }
+
+  psi <- NULL
+  built <- hold({
+    psi <- build_psi()
+    if (!is.null(attr(psi, "ipw_jacobian", exact = TRUE))) {
+      ipw_solve_structured(psi, init, resolve = resolve)
+    }
+  })
+  if (!is.null(built$value)) {
+    return(replay(built))
+  }
+  if (!is.null(attr(psi, "ipw_jacobian", exact = TRUE))) {
+    built <- hold({
+      psi <- build_psi()
+      NULL
+    })
+  }
+
+  attempt <- hold(ipw_solve_balanced(psi, init, resolve = resolve))
+  if (is.null(attempt$value)) {
     return(solve_directly())
   }
-  for (cnd in held$warnings) {
-    warning(cnd)
-  }
-  attempt
+  attempt$warnings <- c(built$warnings, attempt$warnings)
+  replay(attempt)
 }
 
 # The solve in balanced coordinates, or `NULL` where it cannot stand in for the
@@ -3677,32 +3722,53 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
 # which the direct solve diagnoses and reports in the terms the user reads.
 ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   p <- length(init)
-  jacobian <- ipw_summed_jacobian(psi, init)
+  # The sums of the equations over the units, which are all the solver and the
+  # derivatives read. A system with structure to exploit carries its own; see
+  # `ipw_attach_summed()`. Any other is summed in full, as deli sums it.
+  structured <- attr(psi, "ipw_summed", exact = TRUE)
+  summed <- structured
+  if (is.null(summed)) {
+    summed <- ipw_dense_sums(psi)
+  }
+  jacobian <- ipw_summed_jacobian(summed, init)
   base <- unname(init)
   coordinates <- ipw_solve_coordinates(jacobian)
   if (!coordinates$inverted) {
     return(NULL)
   }
   coordinates <- ipw_solve_steps(coordinates, base)
-  R <- coordinates$R
+  row_scale <- coordinates$row_scale
   Tm <- coordinates$T
 
-  # The product keeps none of the attributes of the equations it rescales, and
+  # The scaling keeps none of the attributes of the equations it rescales, and
   # the one `deli::aggregate_efuncs()` leaves on clustered equations is what
   # tells deli to apply the CR1 correction, so it is carried across. The meat
   # deli builds here is then corrected exactly as the direct solve's is, by a
   # scalar the change of coordinates passes through, and every variance read
   # off this fit below, deli's own or one rebuilt from its meat with longer
   # steps, is corrected once and alike.
+  #
+  # The solver and the bread read only the sums of the equations, scaled by
+  # row as here. Where the system carries structured sums, deli is handed them
+  # and evaluates the equations themselves only where it needs them unit by
+  # unit: at the initial values and at the root. The sums agree with the row
+  # sums of `psi_phi` to the last bit, so deli's own comparison of the two is
+  # not repeated.
   psi_phi <- function(phi) {
     value <- psi(base + drop(Tm %*% phi))
-    out <- R %*% value
+    out <- ipw_scale_rows(value, row_scale)
     attr(out, "deli_n_units") <- attr(value, "deli_n_units", exact = TRUE)
     out
   }
+  summed_phi <- function(phi) summed(base + drop(Tm %*% phi), row_scale)
   phi_init <- stats::setNames(rep(0, p), names(init))
 
-  m <- deli::MEstimator(stacked_equations = psi_phi, init = phi_init)
+  m <- deli::MEstimator(
+    stacked_equations = psi_phi,
+    init = phi_init,
+    summed_equations = if (!is.null(structured)) summed_phi,
+    check_summed_equations = FALSE
+  )
   solved <- ipw_solve(m)
   if (
     solved$no_variance ||
@@ -3715,7 +3781,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 
   fit <- solved$fit
   resolved <- ipw_solve_variance(
-    psi_phi,
+    summed_phi,
     fit,
     Tm,
     theta = base + drop(Tm %*% fit@theta),
@@ -3728,7 +3794,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   theta <- base + drop(Tm %*% fit@theta)
   names(theta) <- names(init)
   dims <- list(names(init), names(init))
-  R_inv <- diag(1 / diag(R), nrow = p)
+  row_unscale <- 1 / row_scale
   T_inv <- coordinates$T_inv
   transform_variance <- function(v) {
     if (is.null(v)) {
@@ -3738,8 +3804,8 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
     dimnames(out) <- dims
     out
   }
-  bread <- R_inv %*% resolved$bread %*% T_inv
-  meat <- R_inv %*% fit@meat %*% t(R_inv)
+  bread <- ipw_scale_rows(resolved$bread, row_unscale) %*% T_inv
+  meat <- ipw_scale_cols(ipw_scale_rows(fit@meat, row_unscale), row_unscale)
   dimnames(bread) <- dims
   dimnames(meat) <- dims
   asymptotic_variance <- transform_variance(resolved$asymptotic_variance)
@@ -3760,6 +3826,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 
   # The fit is handed on in the coordinates the equations were written in, so
   # that everything downstream reads it as it would a direct solve.
+  fit <- ipw_drop_summed(fit)
   fit@stacked_equations <- psi
   fit@init <- init
   fit@theta <- theta
@@ -3771,11 +3838,173 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   solved
 }
 
+# The solve of a fixed-effect system with the derivatives its structure gives,
+# or `NULL` where it cannot stand in for the solve in balanced coordinates.
+#
+# `psi` carries the sums of its equations, `ipw_structured_sums`, and a
+# function that returns their Jacobian as an arrow, `ipw_jacobian` (see
+# `ipw_fixed_effect_jacobian()`). With exact derivatives, Newton's method
+# needs no change of coordinates: each step solves `J(theta) step = f(theta)`
+# through the arrow, at a cost in proportion to the number of levels, and is
+# the same step in any coordinates, so the scaling the balanced solve applies
+# to keep its differences resolved has nothing to do here. The iteration
+# stops when a step is within a few units in the last place of the largest
+# parameter or stops shrinking, which is where rounding takes over, and is
+# kept only when that step is below `1e-10` of the largest parameter.
+#
+# The fit is then built from the structure at that root, without forming the
+# full matrix of equations: the bread `B = -J / n` from the arrow, the meat
+# `M` from each cluster's sums (see `ipw_fixed_effect_meat()`), and the
+# sandwich `n^2 J^-1 M J^-T`, solved through the arrow, with `n` the number of
+# clusters for clustered equations and of units otherwise, as deli counts
+# them. deli has no argument for a caller's derivatives, bread, or meat, and
+# `deli::estimate()` would form the full matrix, its meat, and several dense
+# products and factorizations of the bread, each of a cost that grows with
+# the cube of the number of parameters. The checks deli makes there are made
+# here in the terms of the structure: the solve must converge, and the arrow
+# must factor, which it does not where a direction of the equations is
+# undetermined. A system that fails either is left to the solve in balanced
+# coordinates, where deli diagnoses it.
+#
+# `resolve` names the parameters whose variance is read as is, as the
+# balanced solve reads it (see `ipw_solve_variance()`); the others can have a
+# variance of zero, which the sandwich leaves as rounding of either sign, and
+# are settled as there (see `ipw_settle_unresolved()`). The rounding of a
+# diagonal entry of `n^2 J^-1 M J^-T` is measured against the size of the
+# terms it sums, `n^2 sum_jk |J^-1_ij| |M_jk| |J^-1_ik|`, which is at most
+# `(n sum_j |J^-1_ij| sqrt(M_jj))^2` since `M` is positive semi-definite. That
+# bound is the scale used.
+ipw_solve_structured <- function(psi, init, resolve = NULL) {
+  jacobian <- attr(psi, "ipw_jacobian", exact = TRUE)
+  summed <- attr(psi, "ipw_structured_sums", exact = TRUE)
+  if (is.null(jacobian) || is.null(summed)) {
+    return(NULL)
+  }
+  p <- length(init)
+  theta <- unname(as.vector(init))
+
+  previous <- Inf
+  converged <- FALSE
+  for (iteration in seq_len(50L)) {
+    value <- summed(theta)
+    arrow <- jacobian(theta)
+    if (is.null(arrow) || !all(is.finite(value))) {
+      return(NULL)
+    }
+    factored <- ipw_arrow_factor(arrow)
+    if (is.null(factored)) {
+      return(NULL)
+    }
+    step <- ipw_arrow_solve(factored, value)
+    if (is.null(step)) {
+      return(NULL)
+    }
+    step <- drop(step)
+    if (!all(is.finite(step))) {
+      return(NULL)
+    }
+    theta <- theta - step
+    size <- max(abs(step))
+    scale <- max(abs(theta))
+    if (size <= 4 * .Machine$double.eps * scale) {
+      converged <- TRUE
+      break
+    }
+    if (iteration > 1L && size >= previous / 2) {
+      converged <- size <= 1e-10 * scale
+      break
+    }
+    previous <- size
+  }
+  if (!converged || !all(is.finite(theta))) {
+    return(NULL)
+  }
+
+  arrow <- jacobian(theta)
+  if (is.null(arrow)) {
+    return(NULL)
+  }
+  factored <- ipw_arrow_factor(arrow)
+  if (is.null(factored)) {
+    return(NULL)
+  }
+
+  # The meat, the sum over clusters (or units) of the outer products of their
+  # sums of the equations, from the structure (see `ipw_fixed_effect_meat()`),
+  # over the number of columns of the clustered equations, with the CR1
+  # correction deli applies to clustered equations unless it is switched off,
+  # `G / (G - 1)` times `(N - 1) / (N - p)` for `G` clusters of `N` units in
+  # all. A system the correction is not defined for is left to the other
+  # solves, where deli reports it.
+  sums <- attr(psi, "ipw_meat", exact = TRUE)(theta)
+  if (is.null(sums)) {
+    return(NULL)
+  }
+  n <- sums$n_obs
+  meat <- sums$meat / n
+  if (!is.null(sums$correction)) {
+    if (n < 2 || sums$n_units <= p) {
+      return(NULL)
+    }
+    meat <- meat * (n / (n - 1)) * ((sums$n_units - 1) / (sums$n_units - p))
+  }
+  if (!all(is.finite(meat))) {
+    return(NULL)
+  }
+
+  left <- ipw_arrow_solve(factored, meat)
+  right <- if (!is.null(left)) ipw_arrow_solve(factored, t(left))
+  if (is.null(right)) {
+    return(NULL)
+  }
+  asymptotic_variance <- n^2 * right
+  asymptotic_variance <- (asymptotic_variance + t(asymptotic_variance)) / 2
+  if (!all(is.finite(asymptotic_variance))) {
+    return(NULL)
+  }
+  if (!is.null(resolve)) {
+    inverse <- ipw_arrow_solve(factored, diag(p))
+    if (is.null(inverse)) {
+      return(NULL)
+    }
+    rounding_scale <- drop((n * abs(inverse)) %*% sqrt(pmax(diag(meat), 0)))^2
+    asymptotic_variance <- ipw_settle_unresolved(
+      asymptotic_variance,
+      others = setdiff(seq_len(p), resolve),
+      scale = rounding_scale
+    )$variance
+  }
+  # A variance that comes out negative is one the solve did not resolve, and
+  # the balanced solve is left to measure and report it.
+  if (any(diag(asymptotic_variance) < 0, na.rm = TRUE)) {
+    return(NULL)
+  }
+
+  dims <- list(names(init), names(init))
+  bread <- -ipw_arrow_dense(arrow) / n
+  dimnames(bread) <- dims
+  dimnames(meat) <- dims
+  dimnames(asymptotic_variance) <- dims
+
+  # The fit is handed on as the other solves hand theirs on: a deli fit of
+  # the stacked equations, holding what `deli::estimate()` would record.
+  fit <- deli::MEstimator(stacked_equations = psi, init = init)
+  fit@theta <- stats::setNames(theta, names(init))
+  fit@n_obs <- as.integer(n)
+  fit@applied_correction <- sums$correction
+  fit@bread <- bread
+  fit@meat <- meat
+  fit@asymptotic_variance <- asymptotic_variance
+  fit@variance <- asymptotic_variance / n
+  list(fit = fit, unsolved = FALSE, no_variance = FALSE)
+}
+
 # The derivatives of the summed estimating equations at `theta`, by central
 # differences, with the step deli takes by default: never smaller than ten
-# thousand units in the last place of the parameter it moves.
+# thousand units in the last place of the parameter it moves. `summed` returns
+# the sums of the equations over the units at a value of the parameters.
 ipw_summed_jacobian <- function(
-  psi,
+  summed,
   theta,
   step = pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
 ) {
@@ -3786,9 +4015,70 @@ ipw_summed_jacobian <- function(
     upper[[j]] <- upper[[j]] + step[[j]]
     lower <- theta
     lower[[j]] <- lower[[j]] - step[[j]]
-    (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step[[j]])
+    (summed(upper) - summed(lower)) / (2 * step[[j]])
   })
   matrix(unlist(columns), nrow = p, ncol = p)
+}
+
+# The sums over the units of the stacked equations `psi`, each row first scaled
+# by `row_scale` where one is given, as the solve in balanced coordinates
+# scales them. This is the reduction deli takes of a stacked system it is
+# handed no sums for, and the one every structured sum has to reproduce.
+ipw_dense_sums <- function(psi) {
+  function(theta, row_scale = NULL) {
+    value <- psi(theta)
+    if (!is.null(row_scale)) {
+      value <- ipw_scale_rows(value, row_scale)
+    }
+    unname(rowSums(value))
+  }
+}
+
+# A fit handed on with the sums it was solved through left off, so that it
+# reads as one deli built from its stacked equations alone. The sums the solve
+# in balanced coordinates reads are in its own coordinates, not those of the
+# fit, and the two solves differ only in how fast they are taken.
+ipw_drop_summed <- function(fit) {
+  fit@summed_equations <- NULL
+  fit@check_summed_equations <- TRUE
+  fit
+}
+
+# The products `diag(scale) %*% x` and `x %*% diag(scale)`, taken as a scaling
+# of the rows or columns of `x` rather than as a product with a matrix that is
+# zero off its diagonal. Each entry of the product is then one multiplication
+# instead of a sum over the whole row, which is what the matrix product costs,
+# and since every term of that sum but one is zero, the two agree to the last
+# bit for finite values. They differ where a value is not finite: the matrix
+# product multiplies it by the zeros off the diagonal, which spreads NaN
+# through its column of `diag(scale) %*% x` or its row of `x %*% diag(scale)`,
+# and the solver and the bread read an evaluation as undefined for that
+# reason. Input with such a value therefore takes the matrix product. The
+# result carries the dimnames the matrix product gives and no other attribute.
+ipw_scale_rows <- function(x, scale) {
+  if (!all(is.finite(scale)) || !all(is.finite(x))) {
+    return(diag(scale, nrow = length(scale)) %*% x)
+  }
+  ipw_scaled_product(scale * x, x, list(NULL, colnames(x)))
+}
+
+ipw_scale_cols <- function(x, scale) {
+  if (!all(is.finite(scale)) || !all(is.finite(x))) {
+    return(x %*% diag(scale, nrow = length(scale)))
+  }
+  ipw_scaled_product(
+    x * rep(scale, each = nrow(x)),
+    x,
+    list(rownames(x), NULL)
+  )
+}
+
+ipw_scaled_product <- function(out, x, dimnames) {
+  attributes(out) <- list(dim = dim(x))
+  if (!is.null(dimnames[[1]]) || !is.null(dimnames[[2]])) {
+    dimnames(out) <- dimnames
+  }
+  out
 }
 
 # The derivatives and variance of a solve in balanced coordinates, checked
@@ -3817,7 +4107,7 @@ ipw_summed_jacobian <- function(
 # comparison would read as a disagreement or a negative variance. The variance
 # of the parameters left out is still read off the step the ladder settles on.
 ipw_solve_variance <- function(
-  psi_phi,
+  summed_phi,
   fit,
   Tm,
   theta,
@@ -3866,7 +4156,7 @@ ipw_solve_variance <- function(
       v <- fit@asymptotic_variance
       return(list(bread = fit@bread, asymptotic_variance = v, se = se(v)))
     }
-    bread <- -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) /
+    bread <- -ipw_summed_jacobian(summed_phi, phi, stretch * own_step) /
       fit@n_obs
     v <- sandwich(bread)
     list(bread = bread, asymptotic_variance = v, se = se(v))
@@ -3956,9 +4246,9 @@ ipw_solve_coordinates <- function(jacobian, iterations = 20L) {
   }
 
   list(
-    R = diag(row_scale, nrow = p),
+    row_scale = row_scale,
     T = col_scale * inverse,
-    T_inv = balanced %*% diag(1 / col_scale, nrow = p),
+    T_inv = ipw_scale_cols(balanced, 1 / col_scale),
     inverted = TRUE
   )
 }
@@ -3982,9 +4272,8 @@ ipw_solve_steps <- function(coordinates, theta, dx = 1e-9) {
   reach[!is.finite(reach) | reach == 0] <- 1
   step <- pmax(dx / reach, 1e4 * .Machine$double.eps * noise)
   stretch <- step / dx
-  p <- length(stretch)
-  coordinates$T <- coordinates$T %*% diag(stretch, nrow = p)
-  coordinates$T_inv <- diag(1 / stretch, nrow = p) %*% coordinates$T_inv
+  coordinates$T <- ipw_scale_cols(coordinates$T, stretch)
+  coordinates$T_inv <- ipw_scale_rows(coordinates$T_inv, 1 / stretch)
   coordinates
 }
 

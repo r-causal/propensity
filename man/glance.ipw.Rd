@@ -25,7 +25,7 @@ estimating equations, \code{nobs} less the number of parameters the system
 solves for. Without \code{.cluster}, \code{NA} under linearization and the robust
 diagnostic, which record no parameter count. A result estimated with
 \code{.cluster} reports the number of clusters less one under every method,
-the degrees of freedom of its marginal intervals and p-values. Reported
+the degrees of freedom of its intervals and p-values. Reported
 by \code{\link[stats:df.residual]{stats::df.residual()}}.}
 \item{\code{n_clusters}}{The number of clusters in the cluster-robust
 variance. Present only for a result estimated with \code{.cluster}; see
@@ -50,7 +50,7 @@ them.
 
 A result estimated with \code{.cluster} reports the number of clusters in
 \code{n_clusters}, and the number of clusters less one in \code{df.residual} under
-every method, the degrees of freedom of its marginal intervals and p-values.
+every method, the degrees of freedom of its intervals and p-values.
 Under M-estimation the estimating functions are summed within each cluster,
 but \code{nobs} still counts the observations. Subtracting the parameters from
 the clusters would give a negative count whenever the parameters outnumber

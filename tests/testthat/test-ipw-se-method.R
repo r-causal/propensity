@@ -3721,16 +3721,13 @@ test_that("linearization reads a separated fit beside a calendar year and its sq
   dat$z <- rbinom(n, 1, plogis(-0.3 + 0.04 * (dat$year - 2008) + 0.4 * dat$x2))
   dat$y <- 1 + dat$z + rnorm(n)
   cell <- which(dat$z == 0)[1:3]
-  dat$site <- factor(
-    ifelse(seq_len(n) %in% cell, "rare", "a"),
-    levels = c("a", "rare")
-  )
+  dat <- rare_site_columns(dat, seq_len(n) %in% cell, b = FALSE)
   fit_year <- function(formula, control = glm.control()) {
     glm(formula, data = dat, family = binomial(), control = control)
   }
 
-  ps_mod <- fit_year(z ~ year + I(year^2) + x2 + site)
-  centered <- fit_year(z ~ I(year - 2008) + I((year - 2008)^2) + x2 + site)
+  ps_mod <- fit_year(z ~ year + I(year^2) + x2 + siterare)
+  centered <- fit_year(z ~ I(year - 2008) + I((year - 2008)^2) + x2 + siterare)
   expect_true(ps_mod$converged)
   expect_equal(
     as.double(fitted(centered)),
@@ -3761,9 +3758,9 @@ test_that("linearization reads a separated fit beside a calendar year and its sq
   # where both fits read as imprecise, and down to about 0.01 times it at
   # `1e-15`, where the probabilities reach the floor `glm()` puts on them.
   control <- glm.control(epsilon = 1e-14, maxit = 100)
-  tight <- fit_year(z ~ year + I(year^2) + x2 + site, control = control)
+  tight <- fit_year(z ~ year + I(year^2) + x2 + siterare, control = control)
   tight_centered <- fit_year(
-    z ~ I(year - 2008) + I((year - 2008)^2) + x2 + site,
+    z ~ I(year - 2008) + I((year - 2008)^2) + x2 + siterare,
     control = control
   )
   expect_true(tight$converged)
@@ -3812,14 +3809,11 @@ test_that("linearization reads a fit beside a date in days that rescaling resolv
   )
   dat$y <- 1 + dat$z + rnorm(n)
   cell <- which(dat$z == 0)[1:3]
-  dat$site <- factor(
-    ifelse(seq_len(n) %in% cell, "rare", "a"),
-    levels = c("a", "rare")
-  )
+  dat <- rare_site_columns(dat, seq_len(n) %in% cell, b = FALSE)
 
-  ps_mod <- glm(z ~ date + x2 + site, data = dat, family = binomial())
+  ps_mod <- glm(z ~ date + x2 + siterare, data = dat, family = binomial())
   centered <- glm(
-    z ~ I((date - 17897) / 365.25) + x2 + site,
+    z ~ I((date - 17897) / 365.25) + x2 + siterare,
     data = dat,
     family = binomial()
   )
@@ -3850,7 +3844,7 @@ test_that("linearization reads a fit beside a date in days that rescaling resolv
   # about 3e-3. It is the three units that make it singular, so the fit is
   # separated.
   tight <- suppressWarnings(glm(
-    z ~ I((date - 17897) / 365.25) + x2 + site,
+    z ~ I((date - 17897) / 365.25) + x2 + siterare,
     data = dat,
     family = binomial(),
     control = glm.control(epsilon = 1e-15, maxit = 200)

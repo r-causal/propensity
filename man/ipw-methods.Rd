@@ -245,12 +245,14 @@ than the outcome model's.
 
 The cluster must have no missing values on the observations the models
 were fit to and must identify at least two clusters. Every standard error
-method supports it and applies the CR1 small-sample correction. Marginal
-intervals and p-values use the t distribution with one fewer degree of
-freedom than there are clusters. Conditional ones, which causalgenerics
-builds from the outcome model's coefficients, as with
-\code{effects = "conditional"} or a dose basis, use the standard normal; see
-\strong{Clustered data}.}
+method supports it and applies the CR1 small-sample correction.
+Intervals and p-values, for marginal and conditional estimates alike, use
+the t distribution with one fewer degree of freedom than there are
+clusters; see \strong{Clustered data}.
+
+A propensity score model with a fixed effect for a cluster in which every
+unit has the same exposure is refused whether or not \code{.cluster} is
+supplied; see \strong{Clustered data}.}
 
 \item{estimand}{A character string specifying the causal estimand: one of
 \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. The available
@@ -385,8 +387,8 @@ as an integer. Absent from a result estimated without \code{.cluster}.}
 \item{class \code{ipw_clustered}}{Placed ahead of \code{ipw}, so that
 \code{\link[stats:df.residual]{stats::df.residual()}} reports the number of clusters less one,
 \code{\link[stats:confint]{stats::confint()}}, \code{as.data.frame()}, and \code{\link[=tidy.ipw]{tidy()}} use
-the same t distribution for a marginal interval at another level, and
-\code{print()} reports the number of clusters; see
+the same t distribution for every interval and p-value, marginal or
+conditional, and \code{print()} reports the number of clusters; see
 \code{\link[=df.residual.ipw_clustered]{df.residual()}}.}
 }
 
@@ -1863,10 +1865,12 @@ Every clustered variance takes the CR1 small-sample correction. With G
 clusters, n observations, and p parameters, the sandwich is multiplied by
 \eqn{G / (G - 1) \times (n - 1) / (n - p)}, the variance correction used by
 \code{sandwich::vcovCL(type = "HC1")} and by the \code{regress} command in Stata with
-clustered standard errors. Marginal confidence intervals and p-values use the
+clustered standard errors. Confidence intervals and p-values use the
 t distribution with \eqn{G - 1} degrees of freedom rather than the standard
-normal. The \code{z} column still holds the estimate divided by its standard
-error. What p counts depends on the method:
+normal. That holds for the marginal estimates and for the conditional
+estimates, the outcome model's coefficients. The \code{z}
+column still holds the estimate divided by its standard error. What p counts
+depends on the method:
 \itemize{
 \item Under M-estimation, p counts every parameter of the stacked system: the
 propensity score model's coefficients, the outcome model's, the
@@ -1887,6 +1891,37 @@ HC1 rescaling of the variance computed without \code{.cluster}. The correction i
 defined whenever there are at least two clusters and more observations than
 parameters, so a propensity score model with a fixed effect per cluster is
 supported, including one with more coefficients than there are clusters.
+The degrees of freedom are \eqn{G - 1} for such a model too: each fixed
+effect belongs to one cluster, and the CR1 correction already accounts for
+the number of parameters, so \code{\link[=ipw]{ipw()}} does not subtract that count from the
+number of clusters.
+
+A fixed effect for a cluster in which every unit is treated, or none is, is
+refused with an error of class \code{propensity_ipw_single_exposure_cluster_error}
+that names the first five such clusters and counts the rest. So is a
+multinomial model with a fixed effect for a cluster that lacks one of the
+exposure levels. In either case, the model has no finite maximum likelihood
+estimate. For a binary exposure, \code{\link[stats:glm]{stats::glm()}} can converge without a
+warning even when the fitted propensity scores of the cluster's units are
+nearly 0 or 1. For a multinomial exposure, the fitted probability of each
+missing exposure level is nearly 0. The weights of those units pass every
+check on the scores, and under the ATE they are near 1 rather than extreme,
+but those units have no counterpart under the other exposure within their
+cluster, so they can bias the estimate. The ATM, ATO, and binary entropy
+weights of those units are near 0 instead, but the model is refused under
+every estimand, since it has no finite maximum likelihood estimate. The
+check reads every main-effect factor, character, and logical term of the
+model over the rows it was fit to, so a level of any such term
+is refused in the same way. It applies whether or not \code{.cluster} is
+supplied, because the problem is in the model rather than in the standard
+errors, and the error calls the levels clusters when the term groups the
+units as \code{.cluster} does. To keep a fixed effect per cluster, fit the model
+to the other clusters and report the estimate as describing them, or merge
+each such cluster with another in the model. A Mundlak model uses the cluster
+means of the covariates in place of the fixed effects and avoids this
+problem. When a factor level lacks an exposure level, the weight functions
+issue a warning of class \code{propensity_wt_single_exposure_cluster_warning} and
+still return the weights.
 
 A parameter whose influence sums to zero within every cluster is supported
 too, and its clustered variance is 0. One example is the coefficient on a
@@ -1907,20 +1942,20 @@ that \code{vcov()} reports for \code{wt_mod} and for the fit. If it is negative 
 than rounding, it is not a variance, and its row and column are stored as
 \code{NA}.
 
-The correction and the t reference make the marginal intervals wider than
-the uncorrected sandwich and the standard normal would, but cluster-robust
+The correction and the t reference make the intervals wider than the
+uncorrected sandwich and the standard normal would, but cluster-robust
 inference still relies on having enough clusters. With few clusters, the
 standard errors can still be too small and the intervals too narrow,
 especially when the clusters differ in size; 30 to 50 clusters is a common
 rough guideline. A clustered result reports \eqn{G - 1} from
 \code{\link[stats:df.residual]{stats::df.residual()}}, which \code{\link[=pool_ipw]{pool_ipw()}} and \code{mice::pool()} use as the
 complete-data degrees of freedom, and \code{\link[=tidy.ipw]{tidy()}} and
-\code{\link[stats:confint]{stats::confint()}} use the same t distribution for a marginal interval at
-another level; see \code{\link[=df.residual.ipw_clustered]{df.residual()}}. The
-conditional estimates of the outcome model's coefficients have intervals and
-p-values on the standard normal, as does a dose-basis result, which reports
-only conditional estimates. The clusters leave the weights, the propensity
-score model, and the outcome model as they were supplied.
+\code{\link[stats:confint]{stats::confint()}} use the same t distribution for an interval at another
+level, in either reading; see
+\code{\link[=df.residual.ipw_clustered]{df.residual()}}. The same distribution
+applies when you model a continuous exposure with a basis such as \code{poly()}
+and obtain only conditional estimates. Specifying \code{.cluster} does not change
+the supplied weights, propensity score model, or outcome model.
 
 A random-effects propensity score model, a \code{glmerMod} from \code{\link[lme4:glmer]{lme4::glmer()}}
 or an \code{lmerMod} from \code{\link[lme4:lmer]{lme4::lmer()}}, is refused with an error of class
