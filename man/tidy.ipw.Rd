@@ -119,11 +119,12 @@ The conditional reading returns those columns in that order, holding one row
 per coefficient of the outcome model: \code{term} is the coefficient's name,
 \code{estimate} is the coefficient, \code{std.error} is the square root of the diagonal
 of the corrected covariance, \code{statistic} is the estimate over that standard
-error, and \code{p.value} is the two-sided normal p-value of the statistic. There
-is no \code{contrast} column, whatever the exposure, because a coefficient names
-neither an exposure level nor a pair of them, and the bounds are built at the
-level \code{conf.level} asks for, the stored ones belonging to the effects the
-marginal reading reports.
+error, and \code{p.value} is the two-sided p-value of the statistic, from the
+standard normal or, for a result estimated with \code{.cluster}, from the t
+distribution described above. There is no \code{contrast} column, whatever the
+exposure, because a coefficient names neither an exposure level nor a pair of
+them, and the bounds are built at the level \code{conf.level} asks for, the stored
+ones belonging to the effects the marginal reading reports.
 }
 \description{
 \code{tidy()} returns the estimates of an \code{\link[=ipw]{ipw()}} result as a tibble using the

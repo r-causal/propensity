@@ -1372,7 +1372,7 @@
 #' clustered standard errors. Confidence intervals and p-values use the
 #' t distribution with \eqn{G - 1} degrees of freedom rather than the standard
 #' normal. That holds for the marginal estimates and for the conditional
-#' estimates, the outcome model's coefficients, under either `effects`. The `z`
+#' estimates, the outcome model's coefficients. The `z`
 #' column still holds the estimate divided by its standard error. What p counts
 #' depends on the method:
 #'
@@ -1394,9 +1394,10 @@
 #' defined whenever there are at least two clusters and more observations than
 #' parameters, so a propensity score model with a fixed effect per cluster is
 #' supported, including one with more coefficients than there are clusters.
-#' The degrees of freedom are \eqn{G - 1} for such a model too. The cluster
-#' indicators are nested in the clusters, and the parameters are counted in the
-#' correction, not subtracted from the clusters.
+#' The degrees of freedom are \eqn{G - 1} for such a model too: each fixed
+#' effect belongs to one cluster, and the CR1 correction already accounts for
+#' the number of parameters, so they are not subtracted from the number of
+#' clusters.
 #'
 #' A parameter whose influence sums to zero within every cluster is supported
 #' too, and its clustered variance is 0. One example is the coefficient on a

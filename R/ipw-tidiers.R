@@ -148,11 +148,12 @@
 #' per coefficient of the outcome model: `term` is the coefficient's name,
 #' `estimate` is the coefficient, `std.error` is the square root of the diagonal
 #' of the corrected covariance, `statistic` is the estimate over that standard
-#' error, and `p.value` is the two-sided normal p-value of the statistic. There
-#' is no `contrast` column, whatever the exposure, because a coefficient names
-#' neither an exposure level nor a pair of them, and the bounds are built at the
-#' level `conf.level` asks for, the stored ones belonging to the effects the
-#' marginal reading reports.
+#' error, and `p.value` is the two-sided p-value of the statistic, from the
+#' standard normal or, for a result estimated with `.cluster`, from the t
+#' distribution described above. There is no `contrast` column, whatever the
+#' exposure, because a coefficient names neither an exposure level nor a pair of
+#' them, and the bounds are built at the level `conf.level` asks for, the stored
+#' ones belonging to the effects the marginal reading reports.
 #'
 #' @examples
 #' set.seed(123)
