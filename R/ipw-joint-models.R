@@ -79,7 +79,8 @@
 #' prior case weights is refused by the name it was recorded under in
 #' [joint_wt_models()]. A treatment model, or a numerator model a component was
 #' stabilized on, that was fit short of the root of its own equations is
-#' reported with a `propensity_ipw_convergence_warning` naming the treatment;
+#' reported with a `propensity_ipw_convergence_warning` naming the treatment
+#' when the solve also moved the estimates or the outcome model's coefficients;
 #' see **Variance estimation**.
 #'
 #' This is the second of the two routes to a joint intervention. The other

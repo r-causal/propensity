@@ -8,23 +8,24 @@
 # weights the system rebuilds from it move with it, and the outcome rows are
 # then solved under weights the caller did not hold. The rows `ipw()` reports
 # are right, and they are those of the M-estimator, but they differ from the
-# coefficients of the weighted outcome model the caller fit, and without a
-# report nothing says why. The weight preflight cannot see this: it compares the
-# weights rebuilt at the seed with the caller's, and those agree however far the
-# fit is from its root.
+# coefficients of the weighted outcome model the caller fit, and from the means
+# and effects computed from it, and without a report nothing says why. The
+# weight preflight cannot see this: it compares the weights rebuilt at the seed
+# with the caller's, and those agree however far the fit is from its root.
 #
 # The distance is measured at the seed, before the solve, and the report is
 # raised after it, when the solve has given values and a variance to read. Two
 # conditions have to hold. A model has to be further from its own root than the
-# tolerance, and the solve has to have moved the outcome model's coefficients
-# by more than the same tolerance of their standard errors. The second is the
-# claim the report makes, and it is what keeps a model with no finite root out
-# of it. A sparse level whose units all took one treatment leaves its fitting
-# routine stopped at a large coefficient, the score rows of those units small
-# and of one sign, and the distance near the square root of their number
-# however tight the tolerance; moving that coefficient further changes no
-# weight, so the outcome model's coefficients do not move either. A solve that
-# ends in an error raises no report, and the error stands alone.
+# tolerance, and the solve has to have moved the outcome model's coefficients,
+# or the means and effects `ipw()` reports, by more than the same tolerance of
+# their standard errors. The second is the claim the report makes, and it is
+# what keeps a model with no finite root out of it. A sparse level whose units
+# all took one treatment leaves its fitting routine stopped at a large
+# coefficient, the score rows of those units small and of one sign, and the
+# distance near the square root of their number however tight the tolerance;
+# moving that coefficient further changes no weight, so nothing the outcome
+# model gives moves either. A solve that ends in an error raises no report, and
+# the error stands alone.
 
 # The distance from the coefficients a set of score rows is evaluated at to the
 # root of those rows, in sandwich standard errors.
@@ -95,14 +96,14 @@ ipw_score_gap <- function(rows) {
 # does not shrink while the standard error does, so at a few hundred thousand
 # observations they reach it, and that is then the true statement about them.
 # The same tolerance is read against how far the solve moved the outcome
-# model's coefficients, in their own standard errors, since that move is what
-# the report claims.
+# model's coefficients and the estimates `ipw()` reports, in their own standard
+# errors, since that move is what the report claims.
 ipw_score_gap_tolerance <- 1e-2
 
 # The models whose coefficients are further from the root of their own
 # equations than `ipw_score_gap_tolerance`, with their distances, or `NULL`
 # where there are none. Nothing is raised here: whether to report them is
-# decided after the solve, from how far it moved the outcome model.
+# decided after the solve, from how far it moved what the outcome model gives.
 #
 # The rows are evaluated on the system the solve is about to use: the
 # standardized copy where `ipw_standardize_spec()` returns one, the system as
@@ -147,26 +148,48 @@ ipw_score_gaps <- function(
   )
 }
 
-# How far the solve moved the outcome model's coefficients from the ones it
-# was seeded at, as the largest move in units of the coefficient's standard
-# error. A coefficient whose standard error is missing or collapsed is not
-# read, and a fit with none to read has not moved.
+# How far the solve moved what the outcome model gives from where it was
+# seeded, as the largest move of one row in units of that row's standard error.
+# The rows read are the outcome model's coefficients and the means and effects
+# `ipw()` reports, the rows of the marginal means and of the contrasts over
+# them, wherever a route has those. Every one of them is seeded at what the
+# caller's outcome model gives: a mean or a contrast at its plug-in value from
+# the outcome model's coefficients, which is the exact root of its own row.
+#
+# The coefficients alone are not enough. A reported effect is a combination of
+# them, and the largest move of a coefficient does not bound the move of a
+# combination: with the treatment interacted with a covariate measured far from
+# zero, such as an age in years, every coefficient can move by a fraction of
+# what the difference in means does, and centering the covariate, which
+# changes none of the estimates, brings the coefficients' move up to it.
+#
+# A row whose standard error is missing or collapsed is not read, judged among
+# the rows of its own kind, since the coefficients and the reported estimates
+# are on scales of their own; a fit with no row to read has not moved.
 ipw_outcome_move <- function(fit, layout) {
-  out <- layout$idx$out
-  theta <- unname(fit@theta)[out]
-  std.err <- sqrt(pmax(diag(fit@variance)[out], 0))
-  moved <- abs(theta - unname(layout$init)[out])
-  read <- is.finite(moved) &
-    is.finite(std.err) &
-    !ipw_degenerate_se(theta, std.err)
-  if (!any(read)) {
-    return(0)
+  idx <- layout$idx
+  theta <- unname(fit@theta)
+  std.err <- sqrt(pmax(diag(fit@variance), 0))
+  moved <- abs(theta - unname(layout$init))
+
+  largest_move <- function(rows) {
+    read <- is.finite(moved[rows]) &
+      is.finite(std.err[rows]) &
+      !ipw_degenerate_se(theta[rows], std.err[rows])
+    if (!any(read)) {
+      return(0)
+    }
+    rows <- rows[read]
+    max(moved[rows] / std.err[rows])
   }
-  max(moved[read] / std.err[read])
+
+  reported <- c(idx$mu, idx$contrast, idx$by_mu, idx$by_contrast)
+  max(largest_move(idx$out), largest_move(reported))
 }
 
 # Report the models `ipw_score_gaps()` found short of their root, in one
-# warning, beside how far the solve moved the outcome model's coefficients.
+# warning, beside how far the solve moved the estimates and the outcome model's
+# coefficients from what the caller's outcome model gives.
 warn_ipw_score_gap <- function(short, move, call = rlang::caller_env()) {
   models <- short$models
   gaps <- short$gaps
@@ -199,8 +222,9 @@ warn_ipw_score_gap <- function(short, move, call = rlang::caller_env()) {
       "{labels} {?was/were} fit short of the solution to \\
       {?its/their} own estimating equations.",
       found,
-      x = "{.fun ipw}'s estimates differ from the coefficients of \\
-      {.arg outcome_mod} by up to {found_move} standard errors.",
+      x = "{.fun ipw}'s estimates and outcome model coefficients differ from \\
+      the ones {.arg outcome_mod} gives by up to {found_move} standard \\
+      errors.",
       i = "{.fun ipw} solves the propensity score model, the outcome model, \\
       and the effects as one system and reports that solution, which is the \\
       M-estimator.",
