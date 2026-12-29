@@ -780,3 +780,107 @@ test_that("fits without a fixed effect never reach the structured solve", {
   )
   expect_s3_class(plain, "ipw")
 })
+
+test_that("the structured meat matches the meat of the full matrix", {
+  dat <- sim_fixed_effects()
+  fits <- fit_fixed_effects(dat)
+  spec_of <- function(cluster) {
+    if (is.null(cluster)) {
+      ipw_spec_binary(fits$ps_mod, fits$outcome_mod)
+    } else {
+      ipw_spec_binary(
+        fits$ps_mod,
+        fits$outcome_mod,
+        .data = dat,
+        .cluster = cluster
+      )
+    }
+  }
+  for (cluster in list(NULL, rlang::quo(g), rlang::quo(region))) {
+    spec <- spec_of(cluster)
+    layout <- ipw_theta_layout(spec)
+    psi <- build_ipw_psi(spec, layout)
+    stacked <- ipw_attach_summed(
+      ipw_cluster_psi(psi, spec$cluster),
+      psi,
+      spec$cluster
+    )
+    theta <- layout$init
+    sums <- attr(stacked, "ipw_meat")(theta)
+    full <- stacked(theta)
+    expect_identical(sums$n_obs, ncol(full))
+    expect_equal(sums$meat, tcrossprod(unname(full)), tolerance = 1e-12)
+  }
+
+  skip_if_not_installed("nnet")
+  dat <- sim_fixed_effects_categorical()
+  fits <- fit_fixed_effects_categorical(dat)
+  for (cluster in c(FALSE, TRUE)) {
+    system <- fixed_effect_system(
+      fits,
+      dat,
+      cluster = cluster,
+      spec_fn = ipw_spec_categorical
+    )
+    stacked <- ipw_attach_summed(
+      system$stacked,
+      system$psi,
+      system$spec$cluster
+    )
+    theta <- system$layout$init
+    expect_equal(
+      attr(stacked, "ipw_meat")(theta)$meat,
+      tcrossprod(unname(system$stacked(theta))),
+      tolerance = 1e-12
+    )
+  }
+})
+
+test_that("a fit solved from the structure carries what deli records", {
+  dat <- sim_fixed_effects()
+  fits <- fit_fixed_effects(dat)
+  for (clustered in c(FALSE, TRUE)) {
+    call_ipw <- function() {
+      if (clustered) {
+        ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
+      } else {
+        ipw(fits$ps_mod, fits$outcome_mod)
+      }
+    }
+    new <- call_ipw()$fit
+    old <- without_structured_solve(call_ipw())$fit
+    for (prop in c("n_obs", "applied_correction", "init", "subset")) {
+      expect_identical(S7::prop(new, prop), S7::prop(old, prop))
+    }
+    expect_identical(dimnames(new@meat), dimnames(old@meat))
+    expect_identical(dimnames(new@variance), dimnames(old@variance))
+    expect_equal(new@meat, old@meat, tolerance = 1e-8)
+  }
+})
+
+test_that("a probit fixed-effect model takes its score derivatives by differences", {
+  dat <- sim_fixed_effects()
+  ps_mod <- glm(
+    a ~ x1 + x2 + factor(g),
+    data = dat,
+    family = binomial(link = "probit")
+  )
+  fits <- list(
+    ps_mod = ps_mod,
+    outcome_mod = lm(y ~ a, data = dat, weights = wt_ate(ps_mod))
+  )
+  system <- fixed_effect_system(fits, dat)
+  jacobian <- attr(
+    ipw_attach_summed(system$stacked, system$psi, NULL),
+    "ipw_jacobian"
+  )
+  theta <- system$layout$init
+  expect_lte(
+    jacobian_difference(
+      ipw_arrow_dense(jacobian(theta)),
+      reference_jacobian(system$stacked, theta)
+    ),
+    1e-9
+  )
+  expect_structured_fit(function() ipw(fits$ps_mod, fits$outcome_mod))
+})
