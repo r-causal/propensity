@@ -1792,7 +1792,17 @@ cluster_route_results <- function(dat) {
   )
 }
 
+test_that("conditional intervals and p-values are on t(G - 1) on the binary route", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  result <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  expect_conditional_on_t(as_conditional(result))
+  expect_conditional_on_t(result, effects = "conditional")
+})
+
 test_that("conditional intervals and p-values are on t(G - 1) on every route", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_cluster()
 
@@ -2113,6 +2123,17 @@ test_that("printing a clustered result names the clusters and the reference", {
   # An unclustered result prints no such line.
   plain <- utils::capture.output(print(ipw(fits$ps_mod, fits$outcome_mod)))
   expect_false(any(grepl("Clustered", plain)))
+})
+
+test_that("printing the conditional table of a marginal reading is an internal error", {
+  dat <- sim_cluster()
+  fits <- fit_cluster_binary(dat)
+  marginal <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+
+  expect_error(
+    utils::capture.output(print_ipw_clustered_conditional(marginal)),
+    class = "propensity_internal_error"
+  )
 })
 
 # ---- the residual degrees of freedom ----------------------------------------
