@@ -42,7 +42,7 @@
     Condition <propensity_ipw_convergence_warning>
       Warning in `ipw()`:
       The coefficients of `wt_mod` do not solve the estimating equations that model was fit by.
-      x `wt_mod`, a <rlm> fit, is about <gap> standard errors from the coefficients that do.
+      x `wt_mod`, an <rlm> fit, is about <gap> standard errors from the coefficients that do.
       i `ipw()` solves the propensity score model, the outcome model, and the effects as one system and reports that solution, which is the M-estimator. Its estimates can differ from the coefficients of the weighted outcome model.
       i Refit an <rlm> model with a tighter tolerance and more iterations, for example `MASS::rlm(..., acc = 1e-10, maxit = 200)`.
       i Then rebuild the weights and refit the outcome model.

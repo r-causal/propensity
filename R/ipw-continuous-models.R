@@ -1027,6 +1027,7 @@ ipw_numerator_model_block <- function(
     psi_k = entry$psi_k,
     penalty = entry$penalty,
     coefs = stats::coef(numerator_model),
+    class = ipw_model_fitter(numerator_model),
     # The spread the numerator's density was read at, taken the way
     # `numerator_model_moments()` takes it: the estimator the family asks for,
     # read on the fit's own response-scale residuals, over the fit's own rows.

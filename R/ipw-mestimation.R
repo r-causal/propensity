@@ -519,7 +519,11 @@ ipw_spec_binary <- function(
         X = ps_X,
         link = ps_link,
         coefs = stats::coef(ps_mod),
-        k = 2L
+        k = 2L,
+        # The class of the model, which names the routine that fit it, so that
+        # a warning about a model short of its own root can say how to refit
+        # it.
+        class = ipw_model_fitter(ps_mod)
       ),
       stab = list(
         stabilized = is_stabilized(wts),
@@ -663,7 +667,8 @@ ipw_binary_numerator_block <- function(
   list(
     X = numerator_design,
     link = link,
-    coefs = stats::coef(numerator_model)
+    coefs = stats::coef(numerator_model),
+    class = ipw_model_fitter(numerator_model)
   )
 }
 
@@ -754,7 +759,8 @@ ipw_categorical_numerator_block <- function(
   list(
     X = numerator_design,
     coefs = as.vector(t(stats::coef(numerator_model))),
-    k = length(numerator_model$lev)
+    k = length(numerator_model$lev),
+    class = ipw_model_fitter(numerator_model)
   )
 }
 
@@ -2671,7 +2677,8 @@ ipw_spec_categorical <- function(
         X = ps_X,
         link = NULL,
         coefs = ps_coefs,
-        k = k
+        k = k,
+        class = ipw_model_fitter(ps_mod)
       ),
       stab = list(
         stabilized = is_stabilized(wts),
@@ -2958,7 +2965,8 @@ ipw_spec_continuous <- function(
         fit_exposure = ps_fit_exposure,
         fit_residuals = ps_fit_residuals,
         fit_X = ps_fit_X,
-        k = NULL
+        k = NULL,
+        class = ipw_model_fitter(ps_mod)
       ),
       stab = list(
         stabilized = is_stabilized(wts),
@@ -3468,6 +3476,11 @@ ipw_mestimation <- function(
   # are solved on standardized data and read back exactly (see
   # `ipw_standardize_spec()`); every other system is solved as it is written.
   standardized <- ipw_standardize_spec(spec, layout)
+  # Measured after the row checks, since a `.data` that keeps fewer rows than a
+  # model was fit to leaves its score away from zero for a reason that has
+  # nothing to do with how it was fit, and before the solve, which need not
+  # succeed for the measure to mean what it says.
+  warn_ipw_score_gap(spec, layout, standardized, call = call)
   solved <- if (is.null(standardized)) {
     ipw_solve_scaled(build_psi, layout$init)
   } else {

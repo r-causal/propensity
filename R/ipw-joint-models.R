@@ -77,7 +77,9 @@
 #'
 #' Every score this route stacks is unweighted, so a treatment model fit with
 #' prior case weights is refused by the name it was recorded under in
-#' [joint_wt_models()].
+#' [joint_wt_models()]. A treatment model fit short of the root of its own
+#' equations is reported with a `propensity_ipw_convergence_warning` naming that
+#' treatment; see **Variance estimation**.
 #'
 #' This is the second of the two routes to a joint intervention. The other
 #' declares the crossing with [causalgenerics::joint_exposure()] and weights it
@@ -629,6 +631,10 @@ ipw_spec_joint_models <- function(
       coefs = coefs,
       widths = widths,
       types = types,
+      # The class of each treatment model, which names the routine that fit
+      # it, so that a warning about a model short of its own root can say how
+      # to refit it.
+      classes = vapply(fits, ipw_model_fitter, character(1)),
       # The registry entry the dose's block is written from, which the psi and
       # the preflight both rebuild that block out of rather than reaching back
       # for the model itself.

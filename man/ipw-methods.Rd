@@ -400,7 +400,9 @@ fixed, contributing no block, as it is for a single treatment.
 
 Every score this route stacks is unweighted, so a treatment model fit with
 prior case weights is refused by the name it was recorded under in
-\code{\link[=joint_wt_models]{joint_wt_models()}}.
+\code{\link[=joint_wt_models]{joint_wt_models()}}. A treatment model fit short of the root of its own
+equations is reported with a \code{propensity_ipw_convergence_warning} naming that
+treatment; see \strong{Variance estimation}.
 
 This is the second of the two routes to a joint intervention. The other
 declares the crossing with \code{\link[causalgenerics:joint_exposure]{causalgenerics::joint_exposure()}} and weights it
@@ -1268,6 +1270,22 @@ report standard errors wrong in their leading digits. Centering or rescaling
 such a covariate, and centering such an outcome or offset, before fitting
 both models leaves the weights unchanged and resolves the equations.
 
+M-estimation solves every model's estimating equations to their root, so its
+estimates are those of propensity score and numerator models fit exactly. A
+model whose fitting routine stopped short of that root gives weights, and a
+weighted outcome model, that differ from what \code{ipw()} reports. \code{ipw()}
+measures how far the coefficients of each propensity score model and
+numerator model are from the root of that model's own equations, in standard
+errors, and warns with class \code{propensity_ipw_convergence_warning} when that
+is more than a hundredth of one. The measure does not depend on the units of
+the data. The estimates \code{ipw()} reports are unaffected; refit the model the
+warning names with a tighter tolerance, then rebuild the weights and refit
+the outcome model, for the two sets of results to match. \code{\link[nnet:multinom]{nnet::multinom()}}
+is the usual cause: at its default \code{reltol} it can stop well short of the
+root when a covariate is far from zero relative to its spread, and for a
+covariate far enough away no tolerance reaches it, so center and scale such a
+covariate before fitting.
+
 M-estimation standard errors for a categorical exposure allocate memory
 roughly linearly in the number of observations, on the order of 70 to 90
 kilobytes per observation for a single fit, so a sample of 10,000
@@ -1377,6 +1395,11 @@ does not write, so none of its sampling variability is propagated, and the
 standard errors are those of a psi score read at a scale treated as fixed.
 The scale of the conditional density is a separate quantity, and comes from
 the estimator its family asks for, there as for every other class.
+M-estimation solves the robust regression's estimating equation to its root,
+so fit the model with a tight tolerance, for example
+\code{MASS::rlm(acc = 1e-10, maxit = 200)}, for the results to match the fitted
+coefficients. At the default \code{acc} the two differ by a few parts in a
+million.
 
 \code{\link[MASS:psi.bisquare]{MASS::psi.bisquare()}} and \code{\link[MASS:psi.hampel]{MASS::psi.hampel()}} redescend, and that is worth
 knowing about the standard errors they get. A redescending psi's estimating
