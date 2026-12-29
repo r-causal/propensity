@@ -126,8 +126,17 @@ ipw_numeric_content <- function(res) {
   )
 }
 
+# Run `code` with the solve that takes the derivatives from the structure left
+# out, so that the system is solved in balanced coordinates by differences of
+# its sums, as it is wherever the structure gives no derivatives.
+without_structured_solve <- function(code) {
+  with_mocked_bindings(code, ipw_solve_structured = function(...) NULL)
+}
+
+# The structured sums give, bit for bit, the fit the full sums give, on the
+# solves that difference them.
 expect_same_as_dense <- function(call_ipw) {
-  structured <- call_ipw()
+  structured <- without_structured_solve(call_ipw())
   dense <- with_dense_sums(call_ipw())
   expect_identical(
     ipw_numeric_content(structured),
@@ -268,11 +277,13 @@ test_that("the solver reads the structured sums", {
   for (clustered in c(FALSE, TRUE)) {
     seen$calls <- 0L
     with_mocked_bindings(
-      if (clustered) {
-        ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
-      } else {
-        ipw(fits$ps_mod, fits$outcome_mod)
-      },
+      without_structured_solve(
+        if (clustered) {
+          ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
+        } else {
+          ipw(fits$ps_mod, fits$outcome_mod)
+        }
+      ),
       ipw_fixed_effect_summed = function(...) {
         f <- summed(...)
         function(theta, row_scale = NULL) {
@@ -469,9 +480,303 @@ test_that("a fit solved directly is the one the full sums give", {
   dat <- sim_fixed_effects()
   fits <- fit_fixed_effects(dat)
   direct <- function(code) {
-    with_mocked_bindings(code, ipw_solve_balanced = function(...) NULL)
+    with_mocked_bindings(
+      code,
+      ipw_solve_balanced = function(...) NULL,
+      ipw_solve_structured = function(...) NULL
+    )
   }
   expect_same_as_dense(function() {
     direct(ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g))
   })
+})
+
+# ---- derivatives from the structure ------------------------------------------
+
+# The Jacobian of the summed equations `rowSums(psi(theta))`, by central
+# differences along each parameter refined by two rounds of Richardson
+# extrapolation, which leaves an error in the sixth power of the step. It
+# differences the full matrix, not the structure, along the parameters
+# themselves, not the units' linear predictors, so it shares no step and no
+# code with the derivatives under test.
+reference_jacobian <- function(psi, theta) {
+  theta <- unname(theta)
+  columns <- lapply(seq_along(theta), function(j) {
+    h <- 2^-5 * max(abs(theta[[j]]), 2^-3)
+    at <- function(d) {
+      moved <- theta
+      moved[[j]] <- moved[[j]] + d
+      unname(rowSums(psi(moved)))
+    }
+    central <- lapply(c(1, 1 / 2, 1 / 4), function(k) {
+      (at(k * h) - at(-k * h)) / (2 * k * h)
+    })
+    first <- (4 * central[[2]] - central[[1]]) / 3
+    second <- (4 * central[[3]] - central[[2]]) / 3
+    (16 * second - first) / 15
+  })
+  matrix(unlist(columns), nrow = length(theta))
+}
+
+# The largest difference between two Jacobians, each entry measured against
+# the geometric mean of the largest entries of its row and its column in the
+# reference, so that rows and columns on very different scales are each held
+# to their own.
+jacobian_difference <- function(jacobian, reference) {
+  rows <- apply(abs(reference), 1, max)
+  cols <- apply(abs(reference), 2, max)
+  max(abs(jacobian - reference) / sqrt(outer(rows, cols)))
+}
+
+# The standard errors a sandwich built on `jacobian` gives at the fit's root,
+# with the fit's own meat.
+sandwich_se <- function(fit, jacobian) {
+  n <- fit@n_obs
+  inverse <- solve(jacobian)
+  sqrt(diag(n^2 * inverse %*% fit@meat %*% t(inverse)) / n)
+}
+
+# Run `code` and report whether the solve that takes the derivatives from the
+# structure was the one kept.
+structured_solve_kept <- function(code) {
+  solve <- ipw_solve_structured
+  seen <- new.env(parent = emptyenv())
+  seen$kept <- FALSE
+  value <- with_mocked_bindings(
+    code,
+    ipw_solve_structured = function(...) {
+      out <- solve(...)
+      seen$kept <- !is.null(out)
+      out
+    }
+  )
+  list(value = value, kept = seen$kept)
+}
+
+# A fit solved with the derivatives from the structure, against the same fit
+# solved by differences in balanced coordinates and against a sandwich built
+# on the reference Jacobian. The estimates agree with the differenced solve to
+# 1e-10, the standard errors with the reference to 1e-9 and with the
+# differenced solve to 1e-6, the precision of its own differences. `reported`
+# holds the positions of the parameters compared.
+expect_structured_fit <- function(call_ipw, reported = NULL) {
+  run <- structured_solve_kept(call_ipw())
+  expect_true(run$kept)
+  new <- run$value
+  old <- without_structured_solve(call_ipw())
+
+  theta_new <- new$fit@theta
+  theta_old <- old$fit@theta
+  expect_lte(
+    max(abs(theta_new - theta_old) / pmax(abs(theta_old), 1)),
+    1e-10
+  )
+
+  if (is.null(reported)) {
+    reported <- seq_along(theta_new)
+  }
+  se_new <- sqrt(diag(new$fit@variance))[reported]
+  se_old <- sqrt(diag(old$fit@variance))[reported]
+  reference <- reference_jacobian(new$fit@stacked_equations, theta_new)
+  se_reference <- sandwich_se(new$fit, reference)[reported]
+  expect_lte(max(abs(se_new - se_reference) / se_reference), 1e-9)
+  expect_lte(max(abs(se_new - se_old) / se_old), 1e-6)
+
+  table_new <- as.data.frame(new$estimates)
+  table_old <- as.data.frame(old$estimates)
+  expect_lte(
+    max(abs(table_new$std.err - table_old$std.err) / table_old$std.err),
+    1e-6
+  )
+  expect_lte(
+    max(
+      abs(table_new$estimate - table_old$estimate) /
+        pmax(abs(table_old$estimate), 1)
+    ),
+    1e-10
+  )
+  invisible(new)
+}
+
+# The positions of the parameters a clustered fit reports.
+reported_positions <- function(fits, dat) {
+  spec <- ipw_spec_binary(fits$ps_mod, fits$outcome_mod)
+  idx <- ipw_theta_layout(spec)$idx
+  unlist(idx[c("out", "mu", "contrast")], use.names = FALSE)
+}
+
+test_that("the structured Jacobian matches a Richardson reference", {
+  dat <- sim_fixed_effects()
+  withr::local_seed(3)
+  cases <- list(
+    ate = fit_fixed_effects(dat),
+    att = fit_fixed_effects(dat, wt_fn = wt_att),
+    stabilized = fit_fixed_effects(dat, stabilize = TRUE),
+    binary_outcome = fit_fixed_effects(dat, outcome = "binary"),
+    leading_factor = fit_fixed_effects(dat, ps_formula = a ~ factor(g) + x1)
+  )
+  for (fits in cases) {
+    for (cluster in c(FALSE, TRUE)) {
+      system <- fixed_effect_system(fits, dat, cluster = cluster)
+      jacobian <- attr(
+        ipw_attach_summed(system$stacked, system$psi, system$spec$cluster),
+        "ipw_jacobian"
+      )
+      expect_true(is.function(jacobian))
+      init <- system$layout$init
+      for (theta in list(init, init + rnorm(length(init), sd = 0.05))) {
+        arrow <- jacobian(theta)
+        expect_lte(
+          jacobian_difference(
+            ipw_arrow_dense(arrow),
+            reference_jacobian(system$stacked, theta)
+          ),
+          1e-9
+        )
+      }
+    }
+  }
+})
+
+test_that("the structured Jacobian of a multinomial model matches a Richardson reference", {
+  skip_if_not_installed("nnet")
+  dat <- sim_fixed_effects_categorical()
+  fits <- fit_fixed_effects_categorical(dat)
+  withr::local_seed(4)
+  for (cluster in c(FALSE, TRUE)) {
+    system <- fixed_effect_system(
+      fits,
+      dat,
+      cluster = cluster,
+      spec_fn = ipw_spec_categorical
+    )
+    jacobian <- attr(
+      ipw_attach_summed(system$stacked, system$psi, system$spec$cluster),
+      "ipw_jacobian"
+    )
+    init <- system$layout$init
+    for (theta in list(init, init + rnorm(length(init), sd = 0.05))) {
+      expect_lte(
+        jacobian_difference(
+          ipw_arrow_dense(jacobian(theta)),
+          reference_jacobian(system$stacked, theta)
+        ),
+        1e-9
+      )
+    }
+  }
+})
+
+test_that("solves through the arrow match dense solves", {
+  dat <- sim_fixed_effects()
+  fits <- fit_fixed_effects(dat)
+  system <- fixed_effect_system(fits, dat)
+  jacobian <- attr(
+    ipw_attach_summed(system$stacked, system$psi, NULL),
+    "ipw_jacobian"
+  )
+  arrow <- jacobian(system$layout$init)
+  dense <- ipw_arrow_dense(arrow)
+  withr::local_seed(5)
+  rhs <- matrix(rnorm(nrow(dense) * 3), ncol = 3)
+  expect_equal(
+    ipw_arrow_solve(ipw_arrow_factor(arrow), rhs),
+    solve(dense, rhs),
+    tolerance = 1e-10
+  )
+  expect_equal(ipw_arrow_multiply(arrow, rhs), dense %*% rhs, tolerance = 1e-12)
+})
+
+test_that("a fixed-effect fit solved from the structure meets the accuracy rule", {
+  dat <- sim_fixed_effects(n_clusters = 20, size = 10)
+  fits <- fit_fixed_effects(dat)
+  expect_structured_fit(function() ipw(fits$ps_mod, fits$outcome_mod))
+  expect_structured_fit(
+    function() ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g),
+    reported = reported_positions(fits, dat)
+  )
+})
+
+test_that("fixed-effect fits on every binary route solved from the structure meet the accuracy rule", {
+  skip_on_cran()
+  dat <- sim_fixed_effects(n_clusters = 20, size = 10)
+  cases <- list(
+    att = fit_fixed_effects(dat, wt_fn = wt_att),
+    ato = fit_fixed_effects(dat, wt_fn = wt_ato),
+    stabilized = fit_fixed_effects(dat, stabilize = TRUE),
+    binary_outcome = fit_fixed_effects(dat, outcome = "binary"),
+    leading_factor = fit_fixed_effects(dat, ps_formula = a ~ factor(g) + x1)
+  )
+  for (fits in cases) {
+    expect_structured_fit(function() ipw(fits$ps_mod, fits$outcome_mod))
+    expect_structured_fit(
+      function() ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g),
+      reported = reported_positions(fits, dat)
+    )
+  }
+
+  # Effects within the levels of a modifier, and clusters coarser than the
+  # fixed effect.
+  dat$modifier <- factor(dat$v, labels = c("low", "high"))
+  ps_by <- glm(a ~ x1 + modifier + factor(g), data = dat, family = binomial())
+  out_by <- lm(y ~ a * modifier, data = dat, weights = wt_ate(ps_by))
+  expect_structured_fit(function() {
+    ipw(ps_by, out_by, .data = dat, .by = modifier)
+  })
+  fits <- fit_fixed_effects(dat)
+  expect_structured_fit(
+    function() {
+      ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = region)
+    },
+    reported = reported_positions(fits, dat)
+  )
+})
+
+test_that("a multinomial fixed-effect fit solved from the structure meets the accuracy rule", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- sim_fixed_effects_categorical(n_clusters = 15)
+  fits <- fit_fixed_effects_categorical(dat)
+  expect_structured_fit(function() ipw(fits$ps_mod, fits$outcome_mod))
+  spec <- ipw_spec_categorical(fits$ps_mod, fits$outcome_mod)
+  idx <- ipw_theta_layout(spec)$idx
+  expect_structured_fit(
+    function() ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g),
+    reported = unlist(idx[c("out", "mu", "contrast")], use.names = FALSE)
+  )
+})
+
+test_that("designs the structure gives no derivatives for are solved as before", {
+  dat <- sim_fixed_effects()
+  two_factors <- fit_fixed_effects(
+    dat,
+    ps_formula = a ~ x1 + factor(k) + factor(g)
+  )
+  matching <- fit_fixed_effects(dat, wt_fn = wt_atm)
+  for (fits in list(two_factors, matching)) {
+    system <- fixed_effect_system(fits, dat)
+    expect_null(attr(
+      ipw_attach_summed(system$stacked, system$psi, NULL),
+      "ipw_jacobian"
+    ))
+    run <- structured_solve_kept(ipw(fits$ps_mod, fits$outcome_mod))
+    expect_false(run$kept)
+    expect_identical(
+      ipw_numeric_content(run$value),
+      ipw_numeric_content(
+        without_structured_solve(ipw(fits$ps_mod, fits$outcome_mod))
+      )
+    )
+  }
+})
+
+test_that("fits without a fixed effect never reach the structured solve", {
+  dat <- sim_fixed_effects()
+  fits <- fit_fixed_effects(dat, ps_formula = a ~ x1 + x2)
+  unreachable <- function(...) stop("the structured solve was reached")
+  plain <- with_mocked_bindings(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g),
+    ipw_solve_structured = unreachable
+  )
+  expect_s3_class(plain, "ipw")
 })
