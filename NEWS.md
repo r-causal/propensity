@@ -13,13 +13,15 @@
 
 * `ipw()` now warns, with class `propensity_ipw_convergence_warning`, when a
   propensity score model or a numerator model was fit short of the root of its
-  own estimating equations. M-estimation solves those equations to their root,
-  so its estimates then differ from the coefficients of the weighted outcome
-  model. `nnet::multinom()` at its default tolerance is the usual cause: with a
-  covariate near 10,000 that varies by 1, the two differed by more than a
-  standard error. The warning gives the distance in standard errors and the
-  arguments to refit with. The estimates `ipw()` reports are unchanged. In
-  0.2.0, `ipw()` raised no condition.
+  own estimating equations and `ipw()`'s estimates differ from the weighted
+  outcome model's coefficients as a result. M-estimation solves those equations
+  to their root, so the weights it uses are not the ones the outcome model was
+  fit with. `nnet::multinom()` at its default tolerance is the usual cause:
+  with a covariate near 10,000 that varies by 1, the two differed by more than
+  a standard error. The warning says, in standard errors, how far the model is
+  from its root and how far the estimates are from the outcome model's
+  coefficients, and gives the arguments to refit with. The estimates `ipw()`
+  reports are unchanged. In 0.2.0, `ipw()` raised no condition.
 
 # propensity 0.2.0
 

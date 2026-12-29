@@ -6,18 +6,25 @@
 # caller fit and solves it to its root. A model fit to the root of its own score
 # does not move. One whose fitting routine stopped short moves to its root, the
 # weights the system rebuilds from it move with it, and the outcome rows are
-# then solved under weights the caller never held. The rows `ipw()` reports are
-# right, and they are those of the M-estimator, but they differ from the
+# then solved under weights the caller did not hold. The rows `ipw()` reports
+# are right, and they are those of the M-estimator, but they differ from the
 # coefficients of the weighted outcome model the caller fit, and without a
 # report nothing says why. The weight preflight cannot see this: it compares the
 # weights rebuilt at the seed with the caller's, and those agree however far the
 # fit is from its root.
 #
-# The distance is measured at the seed, before the solve, so that it is read
-# where the solve itself fails as well as where it succeeds. A covariate far
-# enough from zero leaves `nnet::multinom()` short of its root at any tolerance,
-# and is also what can leave the solve with nothing to report, so that is the
-# case that most needs the report to arrive first.
+# The distance is measured at the seed, before the solve, and the report is
+# raised after it, when the solve has given values and a variance to read. Two
+# conditions have to hold. A model has to be further from its own root than the
+# tolerance, and the solve has to have moved the outcome model's coefficients
+# by more than the same tolerance of their standard errors. The second is the
+# claim the report makes, and it is what keeps a model with no finite root out
+# of it. A sparse level whose units all took one treatment leaves its fitting
+# routine stopped at a large coefficient, the score rows of those units small
+# and of one sign, and the distance near the square root of their number
+# however tight the tolerance; moving that coefficient further changes no
+# weight, so the outcome model's coefficients do not move either. A solve that
+# ends in an error raises no report, and the error stands alone.
 
 # The distance from the coefficients a set of score rows is evaluated at to the
 # root of those rows, in sandwich standard errors.
@@ -64,7 +71,12 @@ ipw_score_gap <- function(rows) {
   }
   a <- centered[keep, , drop = FALSE] / spread[keep]
   g <- total[keep] / spread[keep]
-  s <- svd(a, nv = 0)
+  # A decomposition that fails leaves the distance unknown, and the call goes on
+  # without the check rather than ending on it.
+  s <- tryCatch(svd(a, nv = 0), error = function(cnd) NULL)
+  if (is.null(s)) {
+    return(NA_real_)
+  }
   resolved <- s$d > 1e-10 * s$d[[1]]
   centered_stat <- sum(
     (drop(crossprod(s$u[, resolved, drop = FALSE], g)) / s$d[resolved])^2
@@ -82,10 +94,15 @@ ipw_score_gap <- function(rows) {
 # relative change in its objective leaves an error in its coefficients that
 # does not shrink while the standard error does, so at a few hundred thousand
 # observations they reach it, and that is then the true statement about them.
+# The same tolerance is read against how far the solve moved the outcome
+# model's coefficients, in their own standard errors, since that move is what
+# the report claims.
 ipw_score_gap_tolerance <- 1e-2
 
-# Report the models whose coefficients are further from the root of their own
-# equations than `ipw_score_gap_tolerance`, in one warning.
+# The models whose coefficients are further from the root of their own
+# equations than `ipw_score_gap_tolerance`, with their distances, or `NULL`
+# where there are none. Nothing is raised here: whether to report them is
+# decided after the solve, from how far it moved the outcome model.
 #
 # The rows are evaluated on the system the solve is about to use: the
 # standardized copy where `ipw_standardize_spec()` returns one, the system as
@@ -96,7 +113,7 @@ ipw_score_gap_tolerance <- 1e-2
 # muffled for that reason. An evaluation that fails, or that leaves a model's
 # rows with values that are not finite, is left for the solve to report in its
 # own terms, and nothing is measured.
-warn_ipw_score_gap <- function(
+ipw_score_gaps <- function(
   spec,
   layout,
   standardized = NULL,
@@ -104,13 +121,13 @@ warn_ipw_score_gap <- function(
 ) {
   models <- ipw_score_models(spec, layout)
   if (!length(models)) {
-    return(invisible(NULL))
+    return(NULL)
   }
 
   rows <- ipw_score_gap_rows(spec, layout, standardized, call = call)
   positions <- unlist(lapply(models, `[[`, "rows"))
   if (is.null(rows) || !all(is.finite(rows[positions, , drop = FALSE]))) {
-    return(invisible(NULL))
+    return(NULL)
   }
 
   gaps <- vapply(
@@ -118,18 +135,50 @@ warn_ipw_score_gap <- function(
     function(model) ipw_score_gap(rows[model$rows, , drop = FALSE]),
     numeric(1)
   )
-  over <- gaps > ipw_score_gap_tolerance
+  over <- !is.na(gaps) & gaps > ipw_score_gap_tolerance
   if (!any(over)) {
-    return(invisible(NULL))
+    return(NULL)
   }
 
   models <- models[over]
-  gaps <- stats::setNames(gaps[over], vapply(models, `[[`, "", "name"))
-  labels <- vapply(models, `[[`, "", "label")
+  list(
+    models = models,
+    gaps = stats::setNames(gaps[over], vapply(models, `[[`, "", "name"))
+  )
+}
+
+# How far the solve moved the outcome model's coefficients from the ones it
+# was seeded at, as the largest move in units of the coefficient's standard
+# error. A coefficient whose standard error is missing or collapsed is not
+# read, and a fit with none to read has not moved.
+ipw_outcome_move <- function(fit, layout) {
+  out <- layout$idx$out
+  theta <- unname(fit@theta)[out]
+  std.err <- sqrt(pmax(diag(fit@variance)[out], 0))
+  moved <- abs(theta - unname(layout$init)[out])
+  read <- is.finite(moved) &
+    is.finite(std.err) &
+    !ipw_degenerate_se(theta, std.err)
+  if (!any(read)) {
+    return(0)
+  }
+  max(moved[read] / std.err[read])
+}
+
+# Report the models `ipw_score_gaps()` found short of their root, in one
+# warning, beside how far the solve moved the outcome model's coefficients.
+warn_ipw_score_gap <- function(short, move, call = rlang::caller_env()) {
+  models <- short$models
+  gaps <- short$gaps
   found_labels <- vapply(models, `[[`, "", "label_start")
+  # The headline opens on the first model's label, so that one takes the form
+  # that starts a sentence.
+  labels <- vapply(models, `[[`, "", "label")
+  labels[[1]] <- found_labels[[1]]
   found_classes <- vapply(models, `[[`, "", "class")
   found_articles <- ipw_fitter_article(found_classes)
   found_gaps <- vapply(gaps, function(gap) format(signif(gap, 2)), "")
+  found_move <- format(signif(move, 2))
   fitters <- unique(found_classes)
 
   # One line per model and one remedy per fitting routine, each written as a
@@ -138,7 +187,7 @@ warn_ipw_score_gap <- function(
   found <- sprintf(
     "{found_labels[[%1$d]]}, {found_articles[[%1$d]]} \\
     {.cls {found_classes[[%1$d]]}} fit, is about \\
-    {found_gaps[[%1$d]]} standard errors from the coefficients that do.",
+    {found_gaps[[%1$d]]} standard errors short of solving them.",
     seq_along(models)
   )
   names(found) <- rep("x", length(found))
@@ -147,18 +196,20 @@ warn_ipw_score_gap <- function(
 
   warn(
     c(
-      "The coefficients of {labels} do not solve the estimating equations \\
-      {?that model was/those models were} fit by.",
+      "{labels} {?was/were} fit short of the solution to \\
+      {?its/their} own estimating equations.",
       found,
+      x = "{.fun ipw}'s estimates differ from the coefficients of \\
+      {.arg outcome_mod} by up to {found_move} standard errors.",
       i = "{.fun ipw} solves the propensity score model, the outcome model, \\
       and the effects as one system and reports that solution, which is the \\
-      M-estimator. Its estimates can differ from the coefficients of the \\
-      weighted outcome model.",
+      M-estimator.",
       remedies,
       i = "Then rebuild the weights and refit the outcome model."
     ),
     warning_class = "propensity_ipw_convergence_warning",
     gap = gaps,
+    move = move,
     call = call
   )
 }
@@ -187,10 +238,10 @@ ipw_score_gap_rows <- function(
 }
 
 # The refit to suggest for one fitting routine, as a template that reads the
-# routine's class from `fitters[[i]]`. The values for `nnet::multinom()` reach
-# the root wherever a covariate's mean is within about a hundred spreads of
-# zero; beyond that no tolerance does, and centering and scaling the covariate
-# is what reaches it.
+# routine's class from `fitters[[i]]`. With the values given for
+# `nnet::multinom()`, the routine reaches the root wherever a covariate's mean
+# is within about a hundred spreads of zero. Beyond that it does not reach the
+# root at any tolerance, and it does once the covariate is centered and scaled.
 ipw_score_gap_remedy <- function(i, fitters) {
   switch(
     fitters[[i]],

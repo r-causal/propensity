@@ -3478,9 +3478,9 @@ ipw_mestimation <- function(
   standardized <- ipw_standardize_spec(spec, layout)
   # Measured after the row checks, since a `.data` that keeps fewer rows than a
   # model was fit to leaves its score away from zero for a reason that has
-  # nothing to do with how it was fit, and before the solve, which need not
-  # succeed for the measure to mean what it says.
-  warn_ipw_score_gap(spec, layout, standardized, call = call)
+  # nothing to do with how it was fit, and at the seed, before the solve moves
+  # it. Reported after the solve, below, if the solve moved the outcome model.
+  short <- ipw_score_gaps(spec, layout, standardized, call = call)
   solved <- if (is.null(standardized)) {
     ipw_solve_scaled(build_psi, layout$init)
   } else {
@@ -3495,6 +3495,17 @@ ipw_mestimation <- function(
   }
   if (isTRUE(solved$imprecise)) {
     abort_ipw_imprecise(call = call)
+  }
+
+  # A model short of its own root is reported only where the solve moved the
+  # outcome model's coefficients by more than the tolerance the distance is
+  # read against: that move is what the report claims. A model with no finite
+  # root moves without changing the weights, and is not reported.
+  if (!is.null(short)) {
+    move <- ipw_outcome_move(solved$fit, layout)
+    if (move > ipw_score_gap_tolerance) {
+      warn_ipw_score_gap(short, move, call = call)
+    }
   }
 
   estimates <- ipw_mestimation_estimates(

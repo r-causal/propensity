@@ -993,14 +993,19 @@
 #' weighted outcome model, that differ from what `ipw()` reports. `ipw()`
 #' measures how far the coefficients of each propensity score model and
 #' numerator model are from the root of that model's own equations, in standard
-#' errors, and warns with class `propensity_ipw_convergence_warning` when that
-#' is more than a hundredth of one. The measure does not depend on the units of
-#' the data. The estimates `ipw()` reports are unaffected; refit the model the
-#' warning names with a tighter tolerance, then rebuild the weights and refit
-#' the outcome model, for the two sets of results to match. [nnet::multinom()]
-#' is the usual cause: at its default `reltol` it can stop well short of the
-#' root when a covariate is far from zero relative to its spread, and for a
-#' covariate far enough away no tolerance reaches it, so center and scale such a
+#' errors. It warns with class `propensity_ipw_convergence_warning` when that
+#' distance is more than a hundredth of a standard error and its own estimates
+#' differ from the weighted outcome model's coefficients by more than a
+#' hundredth of a standard error. A model with no finite root, such as one with
+#' a sparse level whose units all took the same treatment, is not reported:
+#' moving its coefficients toward that root does not change the weights. The
+#' measure does not depend on the units of the data. The estimates `ipw()`
+#' reports are unaffected; refit the model the warning names with a tighter
+#' tolerance, then rebuild the weights and refit the outcome model, for the two
+#' sets of results to match. [nnet::multinom()] is the usual cause: at its
+#' default `reltol` it can stop well short of the root when a covariate is far
+#' from zero relative to its spread, and for a covariate far enough away it
+#' does not reach the root at any tolerance, so center and scale such a
 #' covariate before fitting.
 #'
 #' M-estimation standard errors for a categorical exposure allocate memory
