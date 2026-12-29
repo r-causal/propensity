@@ -433,6 +433,19 @@ test_that("the outcome move also reads the means and effects ipw() reports", {
   variance[idx$mu[[1]], idx$mu[[1]]] <- (1e-13 * scale)^2
   negligible@variance <- variance
   expect_equal(ipw_outcome_move(negligible, layout), 0.5, tolerance = 1e-12)
+
+  # The coefficients and the reported rows are each judged on their own scale.
+  # A coefficient on a covariate measured in tiny units can be many orders of
+  # magnitude above the means, whose standard errors are not negligible for it.
+  wide <- fit
+  wide@theta[idx$out[[3]]] <- 1e12
+  variance <- wide@variance
+  variance[idx$out[[3]], idx$out[[3]]] <- 1e22
+  wide@variance <- variance
+  layout$init <- wide@theta
+  layout$init[idx$contrast] <- wide@theta[idx$contrast] -
+    3 * std.err[idx$contrast]
+  expect_equal(ipw_outcome_move(wide, layout), 3, tolerance = 1e-12)
 })
 
 test_that("measuring the score gap raises nothing the psi reports", {
