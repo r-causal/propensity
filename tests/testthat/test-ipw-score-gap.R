@@ -6,7 +6,8 @@
 # the weights the system rebuilds move with it, and the rows `ipw()` reports
 # then differ from the coefficients of the weighted outcome model. These tests
 # pin the measure of that distance, in standard errors, and the warning `ipw()`
-# raises when it is more than a hundredth of one.
+# raises when it is more than a hundredth of a standard error and the solve
+# moved the outcome model's coefficients by more than a hundredth of theirs.
 
 # A binary treatment `a`, a three-level one `g`, a dose `e`, a positive dose
 # `ep` for a log link, a four-level factor `f` for a random-effect smooth, and
@@ -46,6 +47,51 @@ score_gap_data <- function(seed = 7501, n = 300) {
   d
 }
 
+# A binary treatment `a` and a three-level one `g` beside a covariate `r` that
+# marks `k` units, all of them treated with `a` and none of them at the level
+# `hi` of `g`. A propensity score model given `r` then has no finite root: its
+# fitting routine stops at a large coefficient on `r`, and moving that
+# coefficient further changes no weight.
+score_gap_sparse_data <- function(k, seed = 21, n = 400) {
+  withr::local_seed(seed)
+  d <- data.frame(x1 = rnorm(n))
+  d$a <- rbinom(n, 1, plogis(0.3 * d$x1))
+  u <- stats::runif(n)
+  d$g <- factor(
+    c("lo", "mid", "hi")[1L + (u > 0.35) + (u > 0.7)],
+    levels = c("lo", "mid", "hi")
+  )
+  d$y <- 1 + 0.7 * d$a + 0.3 * (d$g == "hi") + 0.4 * d$x1 + rnorm(n)
+  d$r <- 0L
+  marked <- sample(n, k)
+  d$r[marked] <- 1L
+  d$a[marked] <- 1L
+  d$g[marked] <- sample(c("lo", "mid"), k, replace = TRUE)
+  d
+}
+
+# The dose of `score_gap_data()` with a tenth of its units moved well away from
+# the rest. `MASS::rlm()` at a loose `acc` then stops short of its root by
+# enough to move the outcome model.
+score_gap_contaminate <- function(d) {
+  marked <- withr::with_seed(3, sample(nrow(d), 30))
+  d$e[marked] <- d$e[marked] + 6 + 2 * d$x1[marked]
+  d
+}
+
+# The models a spec seeds from that are short of their own root, read at the
+# seed as `ipw()` reads them.
+score_gaps_at_seed <- function(spec) {
+  layout <- ipw_theta_layout(spec)
+  ipw_score_gaps(spec, layout, ipw_standardize_spec(spec, layout))
+}
+
+# How far `ipw()`'s solve moved the outcome model of a spec, read from its
+# result.
+score_gap_move <- function(res, spec) {
+  ipw_outcome_move(res$fit, ipw_theta_layout(spec))
+}
+
 # A binomial model fit for one iteration, which stops well short of its root.
 # `glm()` says so, and that report is beside the point here.
 score_gap_short_glm <- function(formula, data) {
@@ -64,12 +110,17 @@ score_gap_short_glm <- function(formula, data) {
   )
 }
 
-# The printed distance depends on the arithmetic of the platform the fit ran
-# on, so the snapshots keep the sentence around it and not its digits.
+# The printed distances depend on the arithmetic of the platform the fit ran
+# on, so the snapshots keep the sentences around them and not their digits.
 mask_score_gap <- function(lines) {
-  gsub(
+  lines <- gsub(
     "about [0-9.e+-]+ standard errors",
     "about <gap> standard errors",
+    lines
+  )
+  gsub(
+    "by up to [0-9.e+-]+ standard errors",
+    "by up to <move> standard errors",
     lines
   )
 }
@@ -197,6 +248,69 @@ test_that("linearly dependent rows give the score gap of the rows they repeat", 
   expect_equal(ipw_score_gap(duplicated), ipw_score_gap(rows), tolerance = 1e-8)
 })
 
+test_that("a row that repeats another up to rounding adds nothing to the score gap", {
+  d <- score_gap_data()
+  fit <- score_gap_short_glm(a ~ x1 + x2, d)
+  rows <- deli::ee_glm(
+    coef(fit),
+    X = model.matrix(~ x1 + x2, data = d),
+    y = d$a,
+    distribution = "binomial",
+    link = "logit"
+  )
+  # Differences near a trillionth of the row are what rounding leaves in rows
+  # evaluated beside a covariate far from zero, and they resolve no direction.
+  noise <- withr::with_seed(5, rnorm(ncol(rows)))
+  near <- rbind(rows, rows[2, ] + 1e-12 * noise)
+
+  expect_equal(ipw_score_gap(near), ipw_score_gap(rows), tolerance = 1e-8)
+})
+
+test_that("the score gap is the robust score statistic's square root", {
+  # Rows whose sums are far from zero beside their spread, so that the
+  # statistic is large beside the number of observations and centering the
+  # rows changes it by much more than rounding.
+  rows <- withr::with_seed(9, matrix(rnorm(3 * 40, mean = 0.2), 3, 40))
+  total <- rowSums(rows)
+  direct <- sqrt(drop(total %*% solve(tcrossprod(rows), total)))
+
+  expect_gt(direct, 1)
+  expect_equal(ipw_score_gap(rows), direct, tolerance = 1e-10)
+})
+
+test_that("the score gap of a covariate near 1e8 is the gap near zero", {
+  d <- score_gap_data()
+  fit <- score_gap_short_glm(a ~ x1 + x2, d)
+  beta <- unname(coef(fit))
+  x <- model.matrix(~ x1 + x2, data = d)
+  rows <- deli::ee_glm(
+    beta,
+    X = x,
+    y = d$a,
+    distribution = "binomial",
+    link = "logit"
+  )
+
+  # The covariate becomes `1e8 + x1`, and the intercept moves so that every
+  # linear predictor is the one the fit gave. The intercept and the covariate
+  # are then nearly the same column, and the direction that separates them is
+  # small beside the others but carries a real part of the gap.
+  moved <- x
+  moved[, "x1"] <- 1e8 + x[, "x1"]
+  beta_moved <- c(beta[[1]] - beta[[2]] * 1e8, beta[[2]], beta[[3]])
+  rows_moved <- deli::ee_glm(
+    beta_moved,
+    X = moved,
+    y = d$a,
+    distribution = "binomial",
+    link = "logit"
+  )
+
+  gap <- ipw_score_gap(rows)
+  expect_gt(gap, 0.5)
+  expect_equal(ipw_score_gap(rows_moved), gap, tolerance = 1e-6)
+})
+
 test_that("the score gap is the distance the solve moves a model, in standard errors", {
   skip_on_cran()
   skip_if_not_installed("MASS")
@@ -220,6 +334,203 @@ test_that("the score gap is the distance the solve moves a model, in standard er
   expect_equal(distance, gap, tolerance = 0.01)
 })
 
+test_that("the outcome move is the largest move of an outcome coefficient, in standard errors", {
+  skip_on_cran()
+  d <- score_gap_data()
+  ps <- glm(a ~ x1 + x2, data = d, family = binomial())
+  d$w <- wt_ate(ps)
+  om <- lm(y ~ a + x1, data = d, weights = w)
+  spec <- ipw_spec_binary(ps, om)
+  layout <- ipw_theta_layout(spec)
+  fit <- ipw(ps, om)$fit
+  out <- layout$idx$out
+  std.err <- sqrt(diag(fit@variance)[out])
+
+  layout$init <- fit@theta
+  expect_identical(ipw_outcome_move(fit, layout), 0)
+
+  layout$init[out] <- fit@theta[out] - c(0.5, 2, -0.25) * std.err
+  expect_equal(ipw_outcome_move(fit, layout), 2, tolerance = 1e-12)
+
+  # A coefficient whose standard error has collapsed or is missing is not read.
+  collapsed <- fit
+  variance <- collapsed@variance
+  variance[out[[2]], out[[2]]] <- 0
+  collapsed@variance <- variance
+  expect_equal(ipw_outcome_move(collapsed, layout), 0.5, tolerance = 1e-12)
+
+  missing <- fit
+  variance <- missing@variance
+  variance[out[[2]], out[[2]]] <- NA
+  missing@variance <- variance
+  expect_equal(ipw_outcome_move(missing, layout), 0.5, tolerance = 1e-12)
+
+  variance <- fit@variance
+  variance[out, out] <- 0
+  none <- fit
+  none@variance <- variance
+  expect_identical(ipw_outcome_move(none, layout), 0)
+})
+
+test_that("measuring the score gap raises nothing the psi reports", {
+  skip_on_cran()
+  withr::local_seed(11)
+  n <- 300
+  d <- data.frame(x1 = rnorm(n))
+  d$a <- rbinom(n, 1, plogis(0.3 * d$x1))
+  d$y <- ifelse(d$a == 1, 1L, rbinom(n, 1, 0.4))
+  ps <- score_gap_short_glm(a ~ x1, d)
+  d$w <- wt_ate(ps)
+  om <- glm(
+    y ~ a,
+    data = d,
+    family = quasibinomial(),
+    weights = w,
+    control = glm.control(epsilon = 1e-15, maxit = 200)
+  )
+  # An outcome coefficient this large puts the treated arm's mean at one, and
+  # a contrast is then undefined at the seed. The psi reports that once, and
+  # the solve has to be the call that does.
+  spec <- ipw_spec_binary(ps, om)
+  spec$outcome$coefs[["a"]] <- 60
+  layout <- ipw_theta_layout(spec)
+  expect_warning(
+    build_ipw_psi(spec, layout)(unname(layout$init)),
+    class = "propensity_ipw_contrast_warning"
+  )
+
+  expect_no_condition(short <- ipw_score_gaps(spec, layout))
+  expect_named(short$gaps, "wt_mod")
+})
+
+# ---- the models measured -----------------------------------------------------
+
+test_that("a categorical numerator model is measured on its own rows", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  d <- score_gap_data()
+  ps <- nnet::multinom(g ~ x1 + x2, data = d, trace = FALSE)
+  numerator <- nnet::multinom(g ~ x2, data = d, trace = FALSE, maxit = 3)
+  d$w <- wt_ate(ps, stabilize = numerator)
+  om <- lm(y ~ g + x2, data = d, weights = w)
+
+  cnd <- expect_warning(
+    ipw(ps, om),
+    class = "propensity_ipw_convergence_warning"
+  )
+  expect_named(cnd$gap, "stabilize")
+  expect_gt(cnd$move, 0.01)
+
+  # The same fit given as the propensity score model solves the same equations.
+  d$w_own <- wt_ate(numerator)
+  own <- score_gaps_at_seed(
+    ipw_spec_categorical(numerator, lm(y ~ g, data = d, weights = w_own))
+  )
+  expect_gt(own$gaps[["wt_mod"]], 1)
+  expect_equal(cnd$gap[["stabilize"]], own$gaps[["wt_mod"]], tolerance = 1e-6)
+})
+
+test_that("a continuous numerator model is measured on its coefficients' rows alone", {
+  skip_on_cran()
+  skip_if_not_installed("MASS")
+  d <- score_gap_contaminate(score_gap_data())
+  ps <- lm(e ~ x1 + x2, data = d)
+  numerator <- MASS::rlm(e ~ x2, data = d, acc = 0.5)
+  expect_true(numerator$converged)
+  d$w <- wt_ate(ps, stabilize = numerator)
+  om <- lm(y ~ e + x2, data = d, weights = w)
+
+  cnd <- expect_warning(
+    ipw(ps, om),
+    class = "propensity_ipw_convergence_warning"
+  )
+  expect_named(cnd$gap, "stabilize")
+  expect_gt(cnd$move, 0.01)
+
+  # The numerator's block also carries the spread of its density, seeded at
+  # its exact root, which belongs to no fit. Its coefficients' rows are those
+  # of the same fit given as the propensity score model.
+  d$w_own <- wt_ate(numerator, stabilize = TRUE)
+  own <- score_gaps_at_seed(
+    ipw_spec_continuous(numerator, lm(y ~ e, data = d, weights = w_own))
+  )
+  expect_gt(own$gaps[["wt_mod"]], 0.1)
+  expect_equal(cnd$gap[["stabilize"]], own$gaps[["wt_mod"]], tolerance = 1e-6)
+})
+
+test_that("ipw() names the second component of a joint treatment when only it stopped short", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  skip_if_not_installed("MASS")
+  d <- score_gap_contaminate(score_gap_data())
+  ps_g <- nnet::multinom(
+    g ~ x1 + x2,
+    data = d,
+    trace = FALSE,
+    reltol = 1e-12,
+    maxit = 1000
+  )
+  ps_e <- MASS::rlm(e ~ g + x1 + x2, data = d, acc = 0.5)
+  expect_true(ps_e$converged)
+  d$w <- wt_joint(
+    wt_ate(ps_g),
+    wt_ate(ps_e, stabilize = TRUE),
+    exposure_type = c("categorical", "continuous")
+  )
+  om <- lm(y ~ g + e + x1, data = d, weights = w)
+  models <- joint_wt_models(g = ps_g, e = ps_e)
+
+  cnd <- expect_warning(
+    ipw(models, om),
+    class = "propensity_ipw_convergence_warning"
+  )
+  expect_named(cnd$gap, "e")
+  expect_gt(cnd$move, 0.01)
+})
+
+test_that("ipw() names a joint component's numerator model that stopped short", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  d <- score_gap_data()
+  ps_g <- nnet::multinom(
+    g ~ x1 + x2,
+    data = d,
+    trace = FALSE,
+    reltol = 1e-12,
+    maxit = 1000
+  )
+  ps_e <- lm(e ~ g + x1 + x2, data = d)
+  numerator <- nnet::multinom(g ~ x2, data = d, trace = FALSE, maxit = 3)
+  probabilities <- unname(stats::predict(ps_g, type = "probs"))
+  colnames(probabilities) <- ps_g$lev
+  d$w <- wt_joint(
+    wt_ate(
+      probabilities,
+      d$g,
+      exposure_type = "categorical",
+      stabilize = numerator
+    ),
+    wt_ate(ps_e, stabilize = TRUE),
+    exposure_type = c("categorical", "continuous")
+  )
+  om <- lm(y ~ g + e + x1 + x2, data = d, weights = w)
+  models <- joint_wt_models(g = ps_g, e = ps_e)
+
+  cnd <- expect_warning(
+    ipw(models, om),
+    class = "propensity_ipw_convergence_warning"
+  )
+  expect_named(cnd$gap, "the numerator model of g")
+  expect_gt(cnd$move, 0.01)
+  message <- cli::ansi_strip(conditionMessage(cnd))
+  expect_match(
+    message,
+    "The numerator model of `g`, a <multinom> fit",
+    fixed = TRUE
+  )
+  expect_score_gap_snapshot(ipw(models, om))
+})
+
 # ---- fits the warning names --------------------------------------------------
 
 test_that("ipw() warns when a multinomial propensity score model stopped short", {
@@ -236,6 +547,7 @@ test_that("ipw() warns when a multinomial propensity score model stopped short",
   )
   expect_named(cnd$gap, "wt_mod")
   expect_gt(cnd$gap[["wt_mod"]], 1)
+  expect_gt(cnd$move, 0.01)
 })
 
 test_that("ipw() warns for a multinomial fit at its defaults with a covariate far from zero", {
@@ -253,6 +565,7 @@ test_that("ipw() warns for a multinomial fit at its defaults with a covariate fa
   )
   expect_named(cnd$gap, "wt_mod")
   expect_gt(cnd$gap[["wt_mod"]], 1)
+  expect_gt(cnd$move, 0.01)
   expect_score_gap_snapshot(ipw(ps, om))
 })
 
@@ -276,6 +589,7 @@ test_that("ipw() names the component of a joint treatment that stopped short", {
   )
   expect_named(cnd$gap, "g")
   expect_gt(cnd$gap[["g"]], 1)
+  expect_gt(cnd$move, 0.01)
   expect_no_match(conditionMessage(cnd), "wt_mod", fixed = TRUE)
   expect_score_gap_snapshot(ipw(models, om))
 })
@@ -293,14 +607,15 @@ test_that("ipw() warns when a binomial propensity score model stopped short", {
   )
   expect_named(cnd$gap, "wt_mod")
   expect_gt(cnd$gap[["wt_mod"]], 0.1)
+  expect_gt(cnd$move, 0.01)
 })
 
 test_that("ipw() names a numerator model that stopped short and not the propensity score model", {
   skip_on_cran()
   d <- score_gap_data()
   ps <- glm(a ~ x1 + x2, data = d, family = binomial())
-  d$w <- wt_ate(ps, stabilize = score_gap_short_glm(a ~ x2, d))
-  om <- lm(y ~ a + x2, data = d, weights = w)
+  d$w <- wt_ate(ps, stabilize = score_gap_short_glm(a ~ x1, d))
+  om <- lm(y ~ a + x1 + x2, data = d, weights = w)
 
   cnd <- expect_warning(
     ipw(ps, om),
@@ -308,6 +623,7 @@ test_that("ipw() names a numerator model that stopped short and not the propensi
   )
   expect_named(cnd$gap, "stabilize")
   expect_gt(cnd$gap[["stabilize"]], 0.1)
+  expect_gt(cnd$move, 0.01)
 })
 
 test_that("ipw() names every model that stopped short in one warning", {
@@ -321,6 +637,7 @@ test_that("ipw() names every model that stopped short in one warning", {
   expect_length(caught$warnings, 1L)
   cnd <- caught$warnings[[1]]
   expect_named(cnd$gap, c("wt_mod", "stabilize"))
+  expect_gt(cnd$move, 0.01)
 
   # One line for each model, and one remedy for the one class they share.
   message <- cli::ansi_strip(conditionMessage(cnd))
@@ -332,7 +649,7 @@ test_that("ipw() names every model that stopped short in one warning", {
 test_that("ipw() warns when a robust dose model stopped short", {
   skip_on_cran()
   skip_if_not_installed("MASS")
-  d <- score_gap_data()
+  d <- score_gap_contaminate(score_gap_data())
   ps <- MASS::rlm(e ~ x1 + x2, data = d, acc = 0.5)
   expect_true(ps$converged)
   d$w <- wt_ate(ps, stabilize = TRUE)
@@ -343,8 +660,25 @@ test_that("ipw() warns when a robust dose model stopped short", {
     class = "propensity_ipw_convergence_warning"
   )
   expect_named(cnd$gap, "wt_mod")
-  expect_gt(cnd$gap[["wt_mod"]], 0.02)
+  expect_gt(cnd$gap[["wt_mod"]], 0.1)
+  expect_gt(cnd$move, 0.01)
   expect_score_gap_snapshot(ipw(ps, om))
+})
+
+test_that("ipw() warns when the outcome model moved just over a hundredth of a standard error", {
+  skip_on_cran()
+  d <- score_gap_data()
+  ps <- glm(a ~ x1 + x2, data = d, family = binomial())
+  d$w <- wt_ate(ps, stabilize = score_gap_short_glm(a ~ x2, d))
+  om <- lm(y ~ a + x2, data = d, weights = w)
+
+  cnd <- expect_warning(
+    ipw(ps, om),
+    class = "propensity_ipw_convergence_warning"
+  )
+  expect_named(cnd$gap, "stabilize")
+  expect_gt(cnd$move, 0.01)
+  expect_lt(cnd$move, 0.02)
 })
 
 test_that("the warning changes nothing ipw() reports", {
@@ -449,6 +783,94 @@ test_that("ipw() does not warn for a robust dose model at its default tolerance"
     om <- lm(y ~ e, data = d, weights = w)
     expect_no_warning(ipw(ps, om))
   }
+})
+
+test_that("ipw() does not warn when the outcome model moved just under a hundredth of a standard error", {
+  skip_on_cran()
+  skip_if_not_installed("MASS")
+  d <- score_gap_data()
+  ps <- MASS::rlm(e ~ x1 + x2, data = d, acc = 0.5, psi = MASS::psi.bisquare)
+  expect_true(ps$converged)
+  d$w <- wt_ate(ps, stabilize = TRUE)
+  om <- lm(y ~ e, data = d, weights = w)
+  spec <- ipw_spec_continuous(ps, om)
+
+  # The model is short of its root by more than the tolerance, so the move of
+  # the outcome model is what decides.
+  short <- score_gaps_at_seed(spec)
+  expect_named(short$gaps, "wt_mod")
+  expect_gt(short$gaps[["wt_mod"]], 0.01)
+
+  res <- expect_no_warning(ipw(ps, om))
+  move <- score_gap_move(res, spec)
+  expect_lt(move, 0.01)
+  expect_gt(move, 0.005)
+})
+
+test_that("ipw() does not warn for a binomial model with no finite root", {
+  skip_on_cran()
+  d <- score_gap_sparse_data(30)
+  controls <- list(
+    defaults = glm.control(),
+    tight = glm.control(epsilon = 1e-12, maxit = 100)
+  )
+  for (control in names(controls)) {
+    ps <- glm(
+      a ~ x1 + r,
+      data = d,
+      family = binomial(),
+      control = controls[[control]]
+    )
+    d$w <- wt_ate(ps)
+    om <- lm(y ~ a, data = d, weights = w)
+
+    res <- expect_no_warning(ipw(ps, om))
+    diff <- res$estimates$estimate[res$estimates$effect == "diff"]
+    expect_equal(diff, coef(om)[["a"]], tolerance = 1e-7, ignore_attr = TRUE)
+  }
+})
+
+test_that("a binomial model with no finite root reads short of it however tightly it is fit", {
+  skip_on_cran()
+  d <- score_gap_sparse_data(30)
+  ps <- glm(
+    a ~ x1 + r,
+    data = d,
+    family = binomial(),
+    control = glm.control(epsilon = 1e-12, maxit = 100)
+  )
+  d$w <- wt_ate(ps)
+  om <- lm(y ~ a, data = d, weights = w)
+
+  # The gap is the same; the outcome model's move is what keeps the warning
+  # back.
+  short <- score_gaps_at_seed(ipw_spec_binary(ps, om))
+  expect_named(short$gaps, "wt_mod")
+  expect_gt(short$gaps[["wt_mod"]], 4)
+})
+
+test_that("ipw() does not warn for a multinomial model with no finite root", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  d <- score_gap_sparse_data(10)
+  ps <- nnet::multinom(g ~ x1 + r, data = d, trace = FALSE)
+  d$w <- wt_ate(ps)
+  om <- lm(y ~ g, data = d, weights = w)
+
+  # A model this close to separation can leave the solve with other things to
+  # report, which are beside the point here.
+  seen <- new.env(parent = emptyenv())
+  seen$warned <- FALSE
+  withCallingHandlers(
+    tryCatch(ipw(ps, om), propensity_error = function(cnd) NULL),
+    warning = function(cnd) {
+      if (inherits(cnd, "propensity_ipw_convergence_warning")) {
+        seen$warned <- TRUE
+      }
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_false(seen$warned)
 })
 
 test_that("ipw() does not warn for glm, lm, and gam fits at their defaults", {
