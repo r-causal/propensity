@@ -3658,8 +3658,9 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   p <- length(init)
   # The sums of the equations over the units, which are all the solver and the
   # derivatives read. A system with structure to exploit carries its own; see
-  # `ipw_attach_summed()`.
-  summed <- attr(psi, "ipw_summed", exact = TRUE)
+  # `ipw_attach_summed()`. Any other is summed in full, as deli sums it.
+  structured <- attr(psi, "ipw_summed", exact = TRUE)
+  summed <- structured
   if (is.null(summed)) {
     summed <- ipw_dense_sums(psi)
   }
@@ -3682,10 +3683,11 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   # steps, is corrected once and alike.
   #
   # The solver and the bread read only the sums of the equations, scaled by
-  # row as here, so deli is handed those sums as well and evaluates the
-  # equations themselves only where it needs them unit by unit: at the initial
-  # values and at the root. The sums agree with the row sums of `psi_phi` to
-  # the last bit, so deli's own comparison of the two is not repeated.
+  # row as here. Where the system carries structured sums, deli is handed them
+  # and evaluates the equations themselves only where it needs them unit by
+  # unit: at the initial values and at the root. The sums agree with the row
+  # sums of `psi_phi` to the last bit, so deli's own comparison of the two is
+  # not repeated.
   psi_phi <- function(phi) {
     value <- psi(base + drop(Tm %*% phi))
     out <- ipw_scale_rows(value, row_scale)
@@ -3698,7 +3700,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   m <- deli::MEstimator(
     stacked_equations = psi_phi,
     init = phi_init,
-    summed_equations = summed_phi,
+    summed_equations = if (!is.null(structured)) summed_phi,
     check_summed_equations = FALSE
   )
   solved <- ipw_solve(m)
@@ -3820,13 +3822,12 @@ ipw_drop_summed <- function(fit) {
 # zero off its diagonal. Each entry of the product is then one multiplication
 # instead of a sum over the whole row, which is what the matrix product costs,
 # and since every term of that sum but one is zero, the two agree to the last
-# bit for finite values. A value that is not finite is where they part: the
-# matrix product multiplies it by the zeros off the diagonal, which gives NaN
-# throughout its column of `diag(scale) %*% x` or its row of
-# `x %*% diag(scale)`, and the evaluations the solver reads as undefined are
-# undefined there for that reason. Input with such a value takes the matrix
-# product, so that it stays so. The result carries the dimnames the matrix
-# product gives and no other attribute.
+# bit for finite values. They differ where a value is not finite: the matrix
+# product multiplies it by the zeros off the diagonal, which spreads NaN
+# through its column of `diag(scale) %*% x` or its row of `x %*% diag(scale)`,
+# and the solver and the bread read an evaluation as undefined for that
+# reason. Input with such a value therefore takes the matrix product. The
+# result carries the dimnames the matrix product gives and no other attribute.
 ipw_scale_rows <- function(x, scale) {
   if (!all(is.finite(scale)) || !all(is.finite(x))) {
     return(diag(scale, nrow = length(scale)) %*% x)
