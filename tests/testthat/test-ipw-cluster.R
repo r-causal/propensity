@@ -2125,6 +2125,64 @@ test_that("printing a clustered result names the clusters and the reference", {
   expect_false(any(grepl("Clustered", plain)))
 })
 
+# The conditional print of a clustered result reports t statistics and their
+# p-values, and above its table prints what the same result without `.cluster`
+# prints.
+expect_conditional_print_on_t <- function(clustered, plain) {
+  out <- utils::capture.output(print(as_conditional(clustered)))
+  expect_true(any(grepl("t value", out, fixed = TRUE)))
+  expect_true(any(grepl("Pr(>|t|)", out, fixed = TRUE)))
+  expect_false(any(grepl("z value", out, fixed = TRUE)))
+
+  heading <- "Conditional estimates (outcome model):"
+  plain_out <- utils::capture.output(print(as_conditional(plain)))
+  expect_true(heading %in% out)
+  expect_identical(
+    out[seq_len(match(heading, out))],
+    plain_out[seq_len(match(heading, plain_out))]
+  )
+}
+
+test_that("the conditional print of a clustered categorical result uses t", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- sim_cluster()
+  ps_cat <- nnet::multinom(a_cat ~ x1, data = dat, trace = FALSE)
+  outcome_mod <- glm(
+    y_cat ~ a_cat,
+    data = dat,
+    family = quasibinomial(),
+    weights = wt_ate(ps_cat)
+  )
+
+  expect_conditional_print_on_t(
+    ipw(ps_cat, outcome_mod, .data = dat, .cluster = cl),
+    ipw(ps_cat, outcome_mod, .data = dat)
+  )
+})
+
+test_that("the conditional print of a clustered joint result uses t", {
+  skip_on_cran()
+  dat <- sim_cluster()
+  ps_a <- glm(z ~ x1, data = dat, family = binomial())
+  ps_e <- glm(e ~ x1 * z, data = dat, family = binomial())
+  outcome_mod <- lm(
+    y_joint ~ z * e,
+    data = dat,
+    weights = wt_joint(
+      wt_ate(ps_a),
+      wt_ate(ps_e),
+      exposure_type = c("binary", "binary")
+    )
+  )
+  models <- joint_wt_models(z = ps_a, e = ps_e)
+
+  expect_conditional_print_on_t(
+    ipw(models, outcome_mod, .data = dat, .cluster = cl),
+    ipw(models, outcome_mod, .data = dat)
+  )
+})
+
 test_that("printing the conditional table of a marginal reading is an internal error", {
   dat <- sim_cluster()
   fits <- fit_cluster_binary(dat)
