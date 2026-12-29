@@ -3898,10 +3898,10 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
   # The meat, the sum over clusters (or units) of the outer products of their
   # sums of the equations, from the structure (see `ipw_fixed_effect_meat()`),
   # over the number of columns of the clustered equations, with the CR1
-  # correction deli applies to clustered equations unless it is switched off, `G / (G - 1)` times
-  # `(N - 1) / (N - p)` for `G` clusters of `N` units in all. A system the
-  # correction is not defined for is left to the other solves, where deli
-  # reports it.
+  # correction deli applies to clustered equations unless it is switched off,
+  # `G / (G - 1)` times `(N - 1) / (N - p)` for `G` clusters of `N` units in
+  # all. A system the correction is not defined for is left to the other
+  # solves, where deli reports it.
   sums <- attr(psi, "ipw_meat", exact = TRUE)(theta)
   if (is.null(sums)) {
     return(NULL)
