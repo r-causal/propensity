@@ -425,9 +425,10 @@ test_that("standardization is left out where it does not apply", {
 
   # A design with at least as many columns as rows, and an unpenalized design
   # that is rank deficient, have no unique fit for a standardized one to
-  # reproduce.
+  # reproduce. A square design is the boundary, and it is left out too.
   withr::local_seed(3)
   expect_null(ipw_standardize_design(matrix(rnorm(6), 2, 3)))
+  expect_null(ipw_standardize_design(matrix(rnorm(9), 3, 3)))
   x <- rnorm(50)
   expect_null(ipw_standardize_design(cbind(1, x, 2 * x)))
 })
