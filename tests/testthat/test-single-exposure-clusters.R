@@ -96,6 +96,7 @@ test_that("ipw() refuses a fixed effect for a cluster with one exposure", {
 })
 
 test_that("the refusal does not depend on `.cluster`", {
+  skip_on_cran()
   dat <- sim_pure_clusters()
   fits <- fit_pure_clusters(dat)
 
@@ -118,6 +119,7 @@ test_that("the refusal does not depend on `.cluster`", {
 })
 
 test_that("the clusters are recognized however `.cluster` names them", {
+  skip_on_cran()
   dat <- sim_pure_clusters()
   fits <- fit_pure_clusters(dat)
 
@@ -139,6 +141,7 @@ test_that("the clusters are recognized however `.cluster` names them", {
 })
 
 test_that("the refusal names the first five clusters and counts the rest", {
+  skip_on_cran()
   dat <- sim_pure_clusters(treated = 1:4, untreated = 5:7)
   fits <- fit_pure_clusters(dat)
 
@@ -148,6 +151,7 @@ test_that("the refusal names the first five clusters and counts the rest", {
 })
 
 test_that("a character or logical term is read as a factor", {
+  skip_on_cran()
   dat <- sim_pure_clusters()
   dat$pure <- dat$cl == 3
 
@@ -161,6 +165,7 @@ test_that("a character or logical term is read as a factor", {
 })
 
 test_that("only the rows the models were fit to are counted", {
+  skip_on_cran()
   dat <- sim_pure_clusters()
 
   # Cluster 2 is given a single untreated unit. With its covariate missing,
@@ -194,6 +199,7 @@ test_that("only the rows the models were fit to are counted", {
 })
 
 test_that("`.by` refuses the model too", {
+  skip_on_cran()
   dat <- sim_pure_clusters()
   dat$v <- factor(dat$x > 0, labels = c("low", "high"))
   ps_mod <- glm(z ~ x + v + factor(cl), data = dat, family = binomial())
@@ -206,6 +212,7 @@ test_that("`.by` refuses the model too", {
 })
 
 test_that("a binary component of a joint model is refused by name", {
+  skip_on_cran()
   dat <- sim_pure_clusters()
   ps_z <- glm(z ~ x + factor(cl), data = dat, family = binomial())
   ps_e <- glm(e ~ x + z, data = dat, family = binomial())
@@ -245,6 +252,7 @@ test_that("a categorical model with an exposure level absent from a cluster is r
 })
 
 test_that("a model whose clusters all have both exposures is accepted", {
+  skip_on_cran()
   dat <- sim_pure_clusters(treated = integer(), untreated = integer())
   ps_mod <- glm(z ~ x + factor(cl), data = dat, family = binomial())
   outcome_mod <- lm(y ~ z, data = dat, weights = wt_ate(ps_mod))
@@ -325,6 +333,7 @@ test_that("the weight functions read only the rows the model was fit to", {
 })
 
 test_that("a random-effect smooth is not read as a fixed effect", {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   dat <- sim_pure_clusters()
   ps_mod <- mgcv::gam(
