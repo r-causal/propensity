@@ -1030,6 +1030,7 @@ ipw_psi_binary <- function(
   if (!is.null(fixed_effects)) {
     attr(psi, "ipw_partial") <- list(
       design = fixed_effects,
+      n_blocks = 1L,
       evaluate = function(theta) evaluate(theta, partial = TRUE)
     )
   }
@@ -1044,13 +1045,21 @@ ipw_psi_binary <- function(
 # about 709 overflows exp() to Inf and the row normalizes to NaN, which the
 # solver can reach on its own while iterating toward the root.
 ipw_categorical_ps <- function(x, theta, k) {
-  n <- nrow(x)
   b <- ncol(x)
+  etas <- lapply(seq_len(k - 1), function(j) {
+    as.vector(x %*% theta[((j - 1) * b + 1):(j * b)])
+  })
+  ipw_categorical_softmax(etas, k)
+}
+
+# The softmax `ipw_categorical_ps()` takes, from the linear predictors of the
+# k - 1 levels beyond the reference.
+ipw_categorical_softmax <- function(etas, k) {
+  n <- length(etas[[1]])
   eta <- matrix(0, nrow = n, ncol = k)
   shift <- rep(0, n)
   for (j in seq_len(k - 1)) {
-    idx <- ((j - 1) * b + 1):(j * b)
-    eta[, j + 1] <- as.vector(x %*% theta[idx])
+    eta[, j + 1] <- etas[[j]]
     shift <- pmax(shift, eta[, j + 1])
   }
   ps <- exp(eta - shift)
@@ -1123,16 +1132,46 @@ ipw_psi_categorical <- function(
   by_reporters <- ipw_by_reporters(by, contrast_labels)
   joint <- spec$joint
   joint_reporters <- ipw_joint_reporters(joint)
+  # A propensity design with a fixed effect per cluster, whose equations are
+  # summed from their structure; see `ipw_fixed_effect_summed()`. The design
+  # is shared by every level's coefficients, and the first level's are the
+  # ones it is checked at.
+  b <- ncol(x_ps)
+  fixed_effects <- ipw_fixed_effect_design(
+    x_ps,
+    layout$init[idx$ps][seq_len(b)]
+  )
 
-  function(theta) {
+  # `partial = TRUE` evaluates every equation but the indicator rows of the
+  # propensity block, as the binary route does (see `ipw_psi_binary()`), with
+  # one column of the shared factor per level beyond the reference.
+  evaluate <- function(theta, partial = FALSE) {
     th_ps <- theta[idx$ps]
     th_stab <- theta[idx$stab]
     th_out <- theta[idx$out]
     th_mu <- theta[idx$mu]
     th_con <- theta[idx$contrast]
 
-    ps_rows <- deli::ee_mlogit(th_ps, X = x_ps, y = z_ind)
-    ps_mat <- ipw_categorical_ps(x_ps, th_ps, k)
+    if (partial) {
+      etas <- lapply(seq_len(k - 1), function(j) {
+        ipw_fixed_effect_eta(fixed_effects, th_ps[((j - 1) * b + 1):(j * b)])
+      })
+      if (any(vapply(etas, is.null, logical(1)))) {
+        return(NULL)
+      }
+      scores <- ipw_fixed_effect_mlogit_scores(etas, z_ind)
+      x_dense <- fixed_effects$X_dense
+      ps_rows <- if (ncol(x_dense)) {
+        do.call(
+          rbind,
+          lapply(seq_len(k - 1), function(j) t(x_dense * scores[, j]))
+        )
+      }
+      ps_mat <- ipw_categorical_softmax(etas, k)
+    } else {
+      ps_rows <- deli::ee_mlogit(th_ps, X = x_ps, y = z_ind)
+      ps_mat <- ipw_categorical_ps(x_ps, th_ps, k)
+    }
 
     stab_probs <- ipw_categorical_stab_probs(stab, th_stab, k)
     # Evaluated once and handed to both the weights and the marginal-mean rows.
@@ -1237,7 +1276,7 @@ ipw_psi_categorical <- function(
       by_con_rows <- by_rows$contrast
     }
 
-    ipw_stack(list(
+    rows <- ipw_stack(list(
       ps_rows,
       stab_rows,
       out_rows,
@@ -1246,7 +1285,18 @@ ipw_psi_categorical <- function(
       by_mu_rows,
       by_con_rows
     ))
+    if (partial) list(rows = rows, scores = scores) else rows
   }
+
+  psi <- function(theta) evaluate(theta)
+  if (!is.null(fixed_effects)) {
+    attr(psi, "ipw_partial") <- list(
+      design = fixed_effects,
+      n_blocks = k - 1L,
+      evaluate = function(theta) evaluate(theta, partial = TRUE)
+    )
+  }
+  psi
 }
 
 ipw_psi_continuous <- function(

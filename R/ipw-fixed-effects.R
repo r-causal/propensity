@@ -101,6 +101,7 @@ ipw_fixed_effect_design <- function(X, coefs) {
   )
   design <- list(
     n = n,
+    width = ncol(X),
     pieces = pieces,
     dummy_cols = dummy_cols,
     dummy_units = dummy_units,
@@ -178,6 +179,19 @@ ipw_fixed_effect_scores <- function(eta, z, link) {
   )[2L, ]
 }
 
+# The same factor for a multinomial propensity model, one column per level
+# beyond the reference, at the linear predictors `etas` of those levels. It is
+# read from deli's multinomial score, at a design whose columns carry the
+# linear predictors themselves and then a column of ones, with each level's
+# coefficients picking out its own predictor.
+ipw_fixed_effect_mlogit_scores <- function(etas, z) {
+  m <- length(etas)
+  X <- cbind(do.call(cbind, etas), 1)
+  picks <- as.vector(diag(1, m + 1L)[, seq_len(m), drop = FALSE])
+  rows <- deli::ee_mlogit(picks, X = X, y = z)
+  t(rows[seq_len(m) * (m + 1L), , drop = FALSE])
+}
+
 # ---- the sums ----------------------------------------------------------------
 
 # `stacked` with the sums of its equations attached, as the attribute
@@ -200,8 +214,8 @@ ipw_attach_summed <- function(stacked, psi, cluster) {
 # The sums over the units, or over the clusters, of the stacked equations
 # `stacked`, taken from the structure `partial` describes. `partial$evaluate`
 # evaluates every equation but the indicator rows, and returns those rows
-# along with the factor the indicator rows share (see
-# `ipw_fixed_effect_scores()`).
+# along with the factor the indicator rows share, a column of it for each set
+# of propensity equations (see `ipw_fixed_effect_scores()`).
 #
 # The result is a function of the parameters and of an optional scale for each
 # row, the row scaling of the solve in balanced coordinates, and it returns
@@ -227,15 +241,27 @@ ipw_attach_summed <- function(stacked, psi, cluster) {
 # `ipw_scale_rows()`). The full matrix is summed at such a value instead.
 ipw_fixed_effect_summed <- function(partial, stacked, cluster) {
   dense_sums <- ipw_dense_sums(stacked)
-  dummy <- partial$design$dummy_cols
-  units <- partial$design$dummy_units
+  design <- partial$design
+  n <- design$n
+
+  # The propensity block holds one set of equations per column of the shared
+  # factor, `n_blocks` of them, each a row per column of the design: one for a
+  # binary exposure and one per level beyond the reference for a categorical
+  # one. The indicator rows of each set are laid out one after another, and
+  # each term of their sums is read from its own set's column of the factor.
+  n_blocks <- partial$n_blocks
+  shift <- (seq_len(n_blocks) - 1L) * design$width
+  dummy <- as.vector(outer(design$dummy_cols, shift, `+`))
+  units <- rep(design$dummy_units, n_blocks)
   entry_unit <- unlist(units, use.names = FALSE)
+  entry_score <- entry_unit +
+    rep((seq_len(n_blocks) - 1L) * n, each = length(entry_unit) / n_blocks)
   entry_col <- rep.int(seq_along(units), lengths(units))
 
   if (is.null(cluster)) {
     sum_col <- entry_col
     groups <- ipw_ragged_groups(lengths(units))
-    gather <- function(scores) scores[entry_unit]
+    gather <- function(scores) scores[entry_score]
     aggregate <- function(rows) rows
   } else {
     id <- cluster$id
@@ -247,9 +273,12 @@ ipw_fixed_effect_summed <- function(partial, stacked, cluster) {
     sum_col <- as.integer((keys - 1) %/% n_codes + 1)
     groups <- ipw_ragged_groups(tabulate(sum_col, nbins = length(units)))
     gather <- function(scores) {
-      as.vector(rowsum(matrix(scores[entry_unit]), pair, reorder = TRUE))
+      as.vector(rowsum(matrix(scores[entry_score]), pair, reorder = TRUE))
     }
-    aggregate <- function(rows) deli::aggregate_efuncs(rows, id)
+    # The cluster sums `deli::aggregate_efuncs()` takes, by the same
+    # `rowsum()` over the same cluster codes, without recoding the clusters at
+    # every evaluation.
+    aggregate <- function(rows) t(rowsum(t(rows), code, reorder = TRUE))
   }
 
   reduce <- function(part, row_scale) {
