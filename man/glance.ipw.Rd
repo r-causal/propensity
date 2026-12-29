@@ -14,7 +14,10 @@
 \value{
 A one-row \link[tibble:tibble]{tibble} with the columns:
 \describe{
-\item{\code{estimand}}{The estimand the weights target, such as \code{"ate"}.}
+\item{\code{estimand}}{The estimand the weights target, such as \code{"ate"}. For
+weights labeled \code{"<estimand>, uncensored"} and for a \code{\link[=wt_models]{wt_models()}}
+record with censoring models, it is the whole label, such as
+\code{"ate, uncensored"}.}
 \item{\code{nobs}}{The number of observations the outcome model was fit on,
 which is also what the stacked estimating equations are solved on under
 M-estimation, except for weights labeled \code{"<estimand>, uncensored"}, as

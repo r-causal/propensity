@@ -349,7 +349,10 @@ and its \code{as.data.frame()} method are documented at
 three of them take propensity-specific values:
 \describe{
 \item{\code{estimand}}{One of \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or
-\code{"entropy"}.}
+\code{"entropy"}. For weights labeled \code{"<estimand>, uncensored"} and for a
+\code{\link[=wt_models]{wt_models()}} record with censoring models, it is the whole label, such
+as \code{"ate, uncensored"}, which \code{\link[=glance.ipw]{glance()}} reports in its
+\code{estimand} column.}
 \item{\code{se_method}}{One of \code{"mestimation"}, \code{"linearization"}, or
 \code{"robust"}.}
 \item{\code{fit}}{The fitted M-estimator object when \code{se_method} is
@@ -538,8 +541,8 @@ the \code{att} or \code{atu} estimand is read from the weights or given as
 \code{propensity_focal_level_error} on a record of any other treatment. A
 continuous treatment's numerator, whether its marginal density, a numerator
 model, or \code{numerator = "integrated"}, is stacked as \code{ipw()} stacks it for an
-\code{lm()} treatment model, and the \code{lm} method's refusals apply: \code{.by} is
-refused with an error of class \code{propensity_ipw_by_exposure_error}, and an
+\code{lm()} treatment model, and \code{ipw()} refuses what it refuses for such a model:
+\code{.by} with an error of class \code{propensity_ipw_by_exposure_error}, and an
 estimand other than \code{"ate"} with an error of class
 \code{propensity_ipw_estimand_error}.
 
@@ -555,7 +558,9 @@ Refit such a model as a \code{\link[stats:glm]{stats::glm()}} with the cluster a
 or with the cluster means of its covariates (a Mundlak model), or use a
 cluster bootstrap. A censoring model fit with an offset is refused with an
 error of class \code{propensity_ipw_offset_error}, since the stacked system does
-not carry the offset into the censoring model's score. Every column the
+not carry the offset into the censoring model's score, and an outcome model
+fit with an offset is refused with the same class, as on every other route.
+Every column the
 outcome model reads must be in the record's data, or the call is refused with
 an error of class \code{propensity_columns_exist_error}.
 
@@ -563,13 +568,22 @@ A record built without \code{.sampling_weights} is stacked with no sampling
 weights. A model in it fit with case weights that vary is refused with an
 error of class \code{propensity_sampling_weights_model_error}: build the record
 with those weights as \code{.sampling_weights}, and fit every model with them.
-Case weights that are the same for every row change no coefficient. On a
-record with censoring models, \code{ipw()} sets them aside. On a record with no
-censoring models, \code{ipw()} is called on the treatment model, which reads its
-case weights as sampling weights. If those case weights are the same for
-every row but not 1, outcome weights built from the record, such as
-\code{wt_ate(mods)}, differ from the ones \code{ipw()} rebuilds, and are refused with
-an error of class \code{propensity_ipw_weights_mismatch_error}.
+Case weights that are the same for every row change no coefficient, and on a
+record with censoring models, \code{ipw()} sets them aside.
+
+On a record with no censoring models, \code{ipw()} is called on the treatment
+model, which reads that model's case weights as the sampling weights,
+whatever sampling weights the record holds. Outcome weights built from the
+record, such as \code{wt_ate(mods)}, then match the ones \code{ipw()} rebuilds only
+when the record's sampling weights equal those case weights, or when the
+record has none and the model was fit without case weights. Otherwise the
+call is refused with an error of class
+\code{propensity_ipw_weights_mismatch_error}. This happens for case weights that
+are the same for every row but not 1 on a record without sampling weights,
+for sampling weights that are a constant multiple of the case weights, and
+for sampling weights that are the same for every row but not 1 with a
+treatment model fit without case weights. A record with censoring models
+accepts all three.
 
 The outcome model must be fit to the uncensored units, in one of three
 ways: to the record's data with the outcome missing for the censored units,

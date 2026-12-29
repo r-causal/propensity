@@ -383,7 +383,10 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'
 #' @return A one-row [tibble][tibble::tibble] with the columns:
 #' \describe{
-#'   \item{`estimand`}{The estimand the weights target, such as `"ate"`.}
+#'   \item{`estimand`}{The estimand the weights target, such as `"ate"`. For
+#'     weights labeled `"<estimand>, uncensored"` and for a [wt_models()]
+#'     record with censoring models, it is the whole label, such as
+#'     `"ate, uncensored"`.}
 #'   \item{`nobs`}{The number of observations the outcome model was fit on,
 #'     which is also what the stacked estimating equations are solved on under
 #'     M-estimation, except for weights labeled `"<estimand>, uncensored"`, as

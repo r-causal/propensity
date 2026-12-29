@@ -1897,7 +1897,10 @@
 #'   three of them take propensity-specific values:
 #' \describe{
 #'   \item{`estimand`}{One of `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or
-#'     `"entropy"`.}
+#'     `"entropy"`. For weights labeled `"<estimand>, uncensored"` and for a
+#'     [wt_models()] record with censoring models, it is the whole label, such
+#'     as `"ate, uncensored"`, which [`glance()`][glance.ipw()] reports in its
+#'     `estimand` column.}
 #'   \item{`se_method`}{One of `"mestimation"`, `"linearization"`, or
 #'     `"robust"`.}
 #'   \item{`fit`}{The fitted M-estimator object when `se_method` is
