@@ -53,15 +53,20 @@
   one exposure level only can produce such a fit; a penalty may keep a
   penalized fit's coefficients finite while its fitted probabilities still
   reach the boundary in double precision. If the information matrix is
-  singular for another reason, as can happen when a model includes both
-  calendar year and its square, `ipw()` raises `propensity_ipw_precision_error`,
-  the class M-estimation raises for a fit it cannot resolve, and suggests
-  centering or rescaling the covariate. The two are told apart by how far the
-  information's reciprocal condition number rises when the units with fitted
-  probabilities near 0 or 1 carry as much information as any other unit: a
-  separated fit's rises by a factor of at least 1000, to at least the machine
-  epsilon. Version 0.2.0 raised base R's error about a computationally
-  singular system in both cases.
+  singular for another reason, as can happen when a model includes a covariate
+  far from zero beside its spread, such as a calendar year or a date counted
+  in days, `ipw()` raises `propensity_ipw_precision_error`, the class
+  M-estimation raises for a fit it cannot resolve, and suggests centering or
+  rescaling the covariate. The two are told apart in two steps. If the
+  information of the same fit with every column centered and scaled to unit
+  size has a reciprocal condition number of at least 1000 times the machine
+  epsilon, rescaling resolves the singularity, and the fit is refused for its
+  columns. Otherwise the fit is separated if that standardized information's
+  reciprocal condition number rises by a factor of at least 1000, to at least
+  the machine epsilon, when the units with fitted probabilities near 0 or 1
+  carry as much information as any other unit, and it is refused for its
+  precision if not. Version 0.2.0 raised base R's error about a
+  computationally singular system in both cases.
 
 * `ipw()` now accepts a gaussian `mgcv::gam()` dose model whose coefficients
   solve its penalized score up to rounding error, even when a covariate or the

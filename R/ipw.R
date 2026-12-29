@@ -1097,6 +1097,7 @@
 #' If the information matrix is singular for reasons other than the units near 0
 #' or 1, linearization raises `propensity_ipw_precision_error` instead. This can
 #' occur when a smoothing parameter is fixed far above the value the data
+#' support or the basis dimension `k` of a smooth is far larger than the data
 #' support. See **Model requirements**.
 #'
 #' The additive part of an [mgcv::gamm()] fit has only the `gam` class. Every
@@ -1722,39 +1723,43 @@
 #' double precision. A covariate pattern holding units of one exposure level
 #' only can produce such a fit. For a penalized fit, the penalty may keep the
 #' coefficients finite while the fitted probabilities still reach the boundary
-#' in double precision. Linearization attributes a singular information matrix
-#' to separation when the units with fitted probabilities near 0 or 1 are what
-#' make it singular. It rebuilds the matrix with each unit whose share of the
-#' information is below `1e-4` of the largest share given that largest share
-#' instead. The fit is separated if at least one unit was given it and the
-#' rebuilt matrix has a reciprocal condition number that is at least the
-#' machine epsilon and at least `1000` times the original matrix's. The rule
-#' reads how far the rebuilding lifts the matrix rather than where it lands,
-#' since how well conditioned the rest of the matrix is depends on the model:
-#' a separated fit beside a calendar year or a date counted in days can rebuild
-#' to a reciprocal condition number below `1e-12`. In the fits checked,
-#' separated ones were lifted by a factor of at least about `2e4`, and badly
-#' scaled ones that separate nothing by at most about `21`. How close to 0 or 1
-#' a separated fit comes before its information is singular depends on the
-#' model as well. In the fits checked, it was within about `1e-12` for a
-#' [stats::glm()] with well scaled columns, within about `3e-8` for an
-#' [mgcv::bam()], and within about `3e-7` for a [stats::glm()] beside a date
-#' counted in days. A fit that falls short of the rule
-#' errors with class `propensity_ipw_precision_error`, the class M-estimation
-#' raises for a fit it cannot resolve, whatever its fitted probabilities. A
-#' common cause is columns on scales double precision cannot hold together,
-#' such as a calendar year entered with its square. A fit with such columns
-#' that also separates the exposure can be reported for its columns first;
-#' once they are rescaled, it is reported as separated if its information is
-#' still singular. Centering or rescaling such a covariate is a common remedy,
-#' and for an unpenalized parametric term it leaves the fitted probabilities and
-#' the weights unchanged. M-estimation counts saturation
-#' alone. For a categorical exposure, which runs on the
-#' M-estimation path alone, the threshold is narrower: only a probability of
-#' exactly zero at the level a unit was actually assigned is rejected, since that
-#' alone leaves the unit's own weight undefined, and a softmax column for a level
-#' the unit was not assigned may reach zero without the fit being refused. A
-#' continuous exposure has no saturating inverse link and is not checked.
+#' in double precision. A singular information matrix is not always
+#' separation: columns far from zero beside their spread, such as a calendar
+#' year, a date counted in days, or an income in dollars, can make it singular
+#' with nothing separated, even in a fit with fitted probabilities at the floor
+#' [stats::glm()] puts on them. Linearization tells the two apart in two steps,
+#' and tests rescaling first. It forms the information matrix of the same fit
+#' with every column that varies centered and divided by its largest absolute
+#' value, which is the same model in other coefficients, with the same fitted
+#' probabilities. If that matrix has a reciprocal condition number of at least
+#' `1000` times the machine epsilon, rescaling resolves the singularity, and the
+#' fit errors with class `propensity_ipw_precision_error`, the class
+#' M-estimation raises for a fit it cannot resolve. Otherwise, linearization
+#' rebuilds that matrix with each unit whose share of the information is below
+#' `1e-4` of the largest share given that largest share instead. The fit is
+#' separated if at least one unit was given it and the rebuilt matrix has a
+#' reciprocal condition number that is at least the machine epsilon and at
+#' least `1000` times the standardized matrix's; if not, it errors with
+#' `propensity_ipw_precision_error`, as it does when a smoothing parameter is
+#' fixed far above the value the data support or the basis dimension `k` of a
+#' smooth is far larger than the data support. In the fits checked, the
+#' standardized matrix of fits singular for the scales of their columns alone
+#' had a reciprocal condition number of at least about `2e7` times the machine
+#' epsilon, and that of separated fits with well scaled columns at most about
+#' `4` times it. A separated fit beside a badly scaled column can fall on either
+#' side. One whose fitted probabilities stop near `1e-7`, as a [stats::glm()]
+#' beside a date counted in days can at its default control, is reported for
+#' its columns, and once they are rescaled it reads as any other fit. Most of
+#' those whose fitted probabilities reached `1e-10` or below were reported as
+#' separated. Centering or rescaling such a covariate is a common remedy, and
+#' for an unpenalized parametric term it leaves the fitted probabilities and
+#' the weights unchanged. M-estimation counts saturation alone. For a
+#' categorical exposure, which runs on the M-estimation path alone, the
+#' threshold is narrower: only a probability of exactly zero at the level a
+#' unit was actually assigned is rejected, since that alone leaves the unit's
+#' own weight undefined, and a softmax column for a level the unit was not
+#' assigned may reach zero without the fit being refused. A continuous exposure
+#' has no saturating inverse link and is not checked.
 #'
 #' The weight functions apply a stricter rule to the propensity scores they are
 #' handed: a categorical matrix holding an exact 0 or 1 anywhere is refused,
@@ -4780,54 +4785,64 @@ linearize_variables_for_ps <- function(
 # coefficient, and that is refused when the coefficients are read.
 #
 # A singular information is not always separation. Columns far from zero beside
-# their spread, such as a calendar year entered with its square, or a smoothing
-# parameter fixed many orders of magnitude above what the data support, leave
-# the information singular in double precision with every probability well
-# inside (0, 1). No cut on the probabilities tells the two apart. How close to
-# the boundary a separated cell has to come before the information is singular
-# depends on how well conditioned the rest of the information is: a glm's
-# cell reaches it within about 1e-12 of 0 or 1, while a `bam()` whose smooths
-# leave its information far worse conditioned reaches it within 3e-8, and a glm
-# beside a date counted in days within 3e-7. And a fit with a strong covariate
-# and badly scaled columns can have probabilities within 1e-8 of the boundary
-# and no separation at all, its information singular for its columns alone. So
-# the information itself is asked. Each unit whose information per unit of
-# case weight is below 1e-4 of the largest any unit carries is given that
-# largest share, and the information is rebuilt. The fit is separated if some
-# unit was replaced and the rebuilt information has a reciprocal condition
-# number that both clears the machine epsilon and is at least 1000 times the
-# original's. Otherwise the columns are what made it singular, and the fit
-# needs them rescaled whatever its probabilities. Only the units the fit was
-# made with count, so a row carrying a case weight of zero says nothing either
-# way, and a small case weight does not by itself put a unit near the boundary.
+# their spread, such as a calendar year, a date counted in days, or an income in
+# dollars, leave the information singular in double precision with nothing
+# separated, as do a smoothing parameter fixed many orders of magnitude above
+# what the data support and a basis far larger than the data support. A fit
+# with such columns can have probabilities at the floor `glm()` puts on them,
+# with a few units in the tail of a strong covariate carrying most of the
+# information about a spline's tail, and still have a finite maximum
+# likelihood estimate. No cut on the probabilities tells the two apart, and
+# neither does how far giving those units more of the information lifts it:
+# the lift barely depends on the columns' scales, and in such fits it reached
+# about 2e5, more than some separated fits are lifted. So the information is
+# asked in two steps, and rescaling is tested first.
 #
-# The rule reads how far the rebuilding lifts the information rather than
-# where it lands, because how well conditioned the rest of the information is
-# depends on the model and not on the separation. Beside a calendar year or a
-# date counted in days, or in a `bam()` with large bases, a separated fit's
-# rebuilt information can have a reciprocal condition number below 1e-12, as
-# low as 4e-14 in the fits checked, and still sit many orders of magnitude
-# above the original. In the fits checked, the separated ones were lifted by a
-# factor of at least 1.9e4, and those with well scaled columns by at least
-# 9.8e6. Giving the units near the
-# boundary more of the information lifts a badly scaled one a little too: with
-# a covariate multiplied by about 10^7 to 10^8 beside a strong one, between
-# 169 and 3649 units were replaced and the lift was 6.3 to 21.3. Of the other
-# fits singular for their columns alone, those with every probability well
-# inside (0, 1) had no unit replaced, and those with a calendar year and its
-# square beside a strong covariate had up to 773 replaced and a lift of at
-# most 1.04. A factor of 1000 stands about 47 times above the largest of those
-# lifts and about 19 times below the smallest lift of a separated fit.
+# First, the information is rebuilt for the same fit with its columns
+# standardized. Each column that varies among the units the fit was made with is
+# centered against the intercept and divided by its largest absolute value, so
+# the standardized information is `T' I T`, penalty included, for the matrix `T`
+# that maps the standardized design onto the original: the information of the
+# same fit in other coefficients, with the same probabilities. If its reciprocal
+# condition number is at least 1000 times the machine epsilon, rescaling
+# resolves the singularity, and the fit is refused for its columns. The columns
+# are divided by their largest absolute value and not by their standard
+# deviation because the indicator of a rare level, which is what usually holds a
+# separated cell, has a standard deviation far below its size: divided by that,
+# its column grows by the square root of the number of units over the number in
+# the level, the information with it, and in the fits checked that alone took
+# the standardized information of separated fits with well scaled columns as
+# high as 1.6e4 times the machine epsilon. The margin of 1000 is the one the
+# second step asks a rebuilt information to be lifted by, and it leaves room for
+# a rescaling that differs from this one by a factor of up to about 30 in a
+# column's size, since the reciprocal condition number moves with its square. In
+# the fits checked, those singular for the scales of their columns alone had a
+# standardized reciprocal condition number of at least 2.2e7 times the machine
+# epsilon, and separated fits with well scaled columns one of at most 4.1 times
+# it. A separated fit beside a badly scaled column can sit on either side: those
+# whose probabilities stopped near 1e-7, as a glm beside a date counted in days
+# does at its default control, had one of at least 1.2e7 times the machine
+# epsilon and read as any other fit once their columns are rescaled, and those
+# whose probabilities reached 1e-10 or below had one between 19 and 2e4 times
+# it, so most are reported as separated.
 #
-# The machine epsilon is asked as well because a fit whose badly scaled
-# columns sit beside a separated cell is lifted a long way, by up to about 1e7
-# in the fits checked, while its rebuilt information stays below 2e-18: the
-# columns keep it singular whatever the cell carries. It is reported for its
-# columns, and once they are rescaled it is reported as separated if its
-# information is still singular and read as any other fit if not. A separated
-# fit whose information is only just singular, and whose rebuilt information
-# is below 1000 times the machine epsilon, can fall short of the factor and be
-# reported for its columns as well.
+# Second, if the standardized information is singular or nearly so, the units
+# near the boundary are given more of it. Each unit whose information per unit
+# of case weight is below 1e-4 of the largest any unit carries is given that
+# largest share, and the standardized information is rebuilt. The fit is
+# separated if some unit was replaced and the rebuilt information has a
+# reciprocal condition number that both clears the machine epsilon and is at
+# least 1000 times the standardized one. Otherwise something other than the
+# columns' scales and the units near the boundary keeps it singular, such as a
+# fixed smoothing parameter or an over-large basis, and the fit is refused for
+# its precision. In the fits checked, the separated fits that reached this step
+# were lifted by a factor of at least 2.2e6, to at least 5.5 times the machine
+# epsilon; of the others, those with units replaced, all with a smoothing
+# parameter fixed at 1e15 beside a separated cell, stayed below 0.03 times the
+# machine epsilon, and the rest had no unit replaced. Only the units the fit
+# was made with count, so a row carrying a case weight of zero says nothing
+# either way, and a small case weight does not by itself put a unit near the
+# boundary.
 compute_ps_correction_matrix_inv <- function(
   weight_matrix,
   ps,
@@ -4863,33 +4878,115 @@ compute_ps_correction_matrix_inv <- function(
     all(is.finite(correction_mat)) &&
       rcond(correction_mat) < .Machine$double.eps
   ) {
-    unit_info <- 1 / (ps * (1 - ps) * (deriv_link_f(ps)^2))
-    kept <- prior_weights > 0
-    largest <- max(unit_info[kept])
-    near_boundary <- kept & unit_info < 1e-4 * largest
-    unit_info[near_boundary] <- largest
-    rebuilt <- matrix(
-      colSums(crossprods * prior_weights * unit_info) / n,
-      ncol(weight_matrix),
-      ncol(weight_matrix)
+    cause <- ps_singular_information_cause(
+      weight_matrix = weight_matrix,
+      ps = ps,
+      ps_link = ps_link,
+      n = n,
+      prior_weights = prior_weights,
+      penalty = penalty
     )
-    if (!is.null(penalty)) {
-      rebuilt <- rebuilt + penalty / n
-    }
-    original_rcond <- rcond(correction_mat)
-    rebuilt_rcond <- rcond(rebuilt)
-    lift <- if (original_rcond > 0) rebuilt_rcond / original_rcond else Inf
-    if (
-      any(near_boundary) &&
-        rebuilt_rcond >= .Machine$double.eps &&
-        lift >= 1e3
-    ) {
+    if (identical(cause$cause, "separation")) {
       abort_ipw_ps_singular_information(call = call)
     }
     abort_ipw_ps_imprecise_information(call = call)
   }
 
   solve(correction_mat)
+}
+
+# Why the information of a propensity score fit is singular: "precision" when
+# its columns are what make it singular, "separation" when the units with
+# fitted probabilities near 0 or 1 are, by the two steps described above
+# `compute_ps_correction_matrix_inv()`. The diagnostics are returned alongside
+# the cause. The standardized information is built from the standardized
+# design, with the penalty carried over as `T' S T`. That is `T' I T` in exact
+# arithmetic, and building it so keeps the centering of a column far from zero
+# out of the rounding the original information already carries.
+ps_singular_information_cause <- function(
+  weight_matrix,
+  ps,
+  ps_link,
+  n,
+  prior_weights = rep(1, length(ps)),
+  penalty = NULL
+) {
+  deriv_link_f <- derive_link(ps_link)
+  kept <- prior_weights > 0
+  unit_info <- 1 / (ps * (1 - ps) * (deriv_link_f(ps)^2))
+
+  transform <- ps_design_standardizer(weight_matrix, prior_weights)
+  standardized <- weight_matrix %*% transform
+  standardized_penalty <- if (!is.null(penalty)) {
+    crossprod(transform, penalty %*% transform)
+  }
+  information <- function(unit_info) {
+    unit_weight <- ifelse(kept, prior_weights * unit_info, 0)
+    out <- crossprod(standardized, standardized * unit_weight) / n
+    if (!is.null(standardized_penalty)) {
+      out <- out + standardized_penalty / n
+    }
+    out
+  }
+
+  standardized_rcond <- rcond(information(unit_info))
+
+  largest <- max(unit_info[kept])
+  near_boundary <- kept & unit_info < 1e-4 * largest
+  rebuilt_info <- unit_info
+  rebuilt_info[near_boundary] <- largest
+  rebuilt_rcond <- rcond(information(rebuilt_info))
+  lift <- if (standardized_rcond > 0) {
+    rebuilt_rcond / standardized_rcond
+  } else {
+    Inf
+  }
+
+  separated <- standardized_rcond < 1e3 * .Machine$double.eps &&
+    any(near_boundary) &&
+    rebuilt_rcond >= .Machine$double.eps &&
+    lift >= 1e3
+
+  list(
+    cause = if (separated) "separation" else "precision",
+    standardized_rcond = standardized_rcond,
+    rebuilt_rcond = rebuilt_rcond,
+    lift = lift,
+    replaced = sum(near_boundary)
+  )
+}
+
+# The matrix `T` that takes the coefficients of a design to those of the same
+# design with its columns standardized: `X %*% T` has every column that varies
+# among the units the fit was made with centered and divided by its largest
+# absolute value, so `T' I T` is the information of the same fit in those
+# coefficients, with the same fitted probabilities. A column is centered by
+# subtracting a multiple of the intercept, so it is centered only when the
+# design has one, a column that is constant and not zero; without one, a
+# column is divided by its largest absolute value as it is. Constant columns
+# are left as they are. The means are weighted by the case weights the fit was
+# made with.
+ps_design_standardizer <- function(design, prior_weights) {
+  kept <- prior_weights > 0
+  x <- design[kept, , drop = FALSE]
+  w <- prior_weights[kept] / sum(prior_weights[kept])
+  p <- ncol(x)
+  constant <- vapply(
+    seq_len(p),
+    function(j) all(x[, j] == x[1, j]),
+    logical(1)
+  )
+  intercept <- match(TRUE, constant & x[1, ] != 0)
+  transform <- diag(p)
+  for (j in which(!constant)) {
+    center <- if (is.na(intercept)) 0 else sum(w * x[, j])
+    size <- max(abs(x[, j] - center))
+    transform[j, j] <- 1 / size
+    if (!is.na(intercept)) {
+      transform[intercept, j] <- -center / (size * x[1, intercept])
+    }
+  }
+  transform
 }
 
 # The refusal of a propensity score fit whose information is singular because
@@ -4919,34 +5016,38 @@ abort_ipw_ps_singular_information <- function(call = rlang::caller_env()) {
   )
 }
 
-# The refusal of a propensity score fit whose information is singular whatever
-# the units near the boundary carry. The columns the information is built from
-# are on scales double precision cannot hold together. That is the condition
-# M-estimation reports when it cannot resolve a fit, so this carries its class
-# and its remedy. M-estimation solves its equations on a balanced scale and
-# reads some of these fits, such as a covariate multiplied by a large constant,
-# so it is named as well.
+# The refusal of a propensity score fit whose information is singular for
+# reasons other than the units near the boundary: centering and rescaling its
+# columns resolves it, or something other than those units, such as a fixed
+# smoothing parameter or an over-large basis, keeps it singular. That is the
+# condition M-estimation reports when it cannot resolve a fit, so this carries
+# its class and its remedy. M-estimation solves its equations on a balanced
+# scale and reads some of these fits, such as a covariate multiplied by a large
+# constant, so it is named as well.
 abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
   abort(
     c(
       "Can't compute standard errors for this fit in double precision.",
       x = "The information matrix for {.arg wt_mod} is singular in double \\
-      precision at the fitted coefficients, and it would stay singular or \\
-      nearly so, with a reciprocal condition number below 1000 times the \\
-      machine epsilon, even if the units with fitted probabilities nearest 0 \\
-      or 1 carried as much information as any other unit. The correction for \\
-      estimating the propensity scores cannot be computed.",
+      precision at the fitted coefficients, and the units with fitted \\
+      probabilities nearest 0 or 1 are not what make it singular: either \\
+      centering and rescaling the columns of the model would resolve it, or \\
+      giving those units as much information as any other unit would leave \\
+      it singular or barely change it. The correction for estimating the \\
+      propensity scores cannot be computed.",
       i = "A common cause is a covariate with a large mean relative to its \\
-      spread, such as calendar year in a model that also includes its \\
-      square. Other causes include multiplying a covariate by a large \\
-      constant or fixing a smoothing parameter far above the value the data \\
-      support.",
+      spread, such as a calendar year, a date counted in days, or an income \\
+      in dollars, or a covariate multiplied by a large constant. Other causes \\
+      include fixing a smoothing parameter far above the value the data \\
+      support and giving a smooth a basis dimension {.code k} far larger \\
+      than the data support.",
       i = "Centering or rescaling such a covariate before fitting \\
       {.arg wt_mod} is a common remedy; for an unpenalized parametric term \\
       it leaves the fitted probabilities and the weights unchanged. For a \\
       fixed smoothing parameter, let the fit choose its smoothing \\
-      parameters. {.code se_method = \"mestimation\"}, which solves on a \\
-      balanced scale, reads some such fits as they are."
+      parameters, and for an over-large basis, reduce {.code k}. \\
+      {.code se_method = \"mestimation\"}, which solves on a balanced scale, \\
+      reads some such fits as they are."
     ),
     error_class = "propensity_ipw_precision_error",
     call = call
