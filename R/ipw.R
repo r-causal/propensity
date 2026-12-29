@@ -175,6 +175,10 @@
 #'   Intervals and p-values, for marginal and conditional estimates alike, use
 #'   the t distribution with one fewer degree of freedom than there are
 #'   clusters; see **Clustered data**.
+#'
+#'   A propensity score model with a fixed effect for a cluster in which every
+#'   unit has the same exposure is refused whether or not `.cluster` is
+#'   supplied; see **Clustered data**.
 #' @param estimand A character string specifying the causal estimand: one of
 #'   `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. The available
 #'   estimands depend on the exposure type: a binary or categorical exposure
@@ -1399,6 +1403,30 @@
 #' the number of parameters, so they are not subtracted from the number of
 #' clusters.
 #'
+#' A fixed effect for a cluster in which every unit is treated, or none is, is
+#' refused with an error of class `propensity_ipw_single_exposure_cluster_error`
+#' that names the first five such clusters and counts the rest. So is a
+#' multinomial model with a fixed effect for a cluster that lacks one of the
+#' exposure levels. Such a model has no finite maximum likelihood estimate, yet
+#' [stats::glm()] converges without a warning, and the fitted propensity scores
+#' of the cluster's units are within rounding of the exposure they all had.
+#' Their weights pass every check on the scores, and under the ATE they are
+#' near 1 rather than extreme, but those units have no counterpart under the
+#' other exposure within their cluster, so they can bias the estimate. The
+#' check reads every main-effect factor, character, and logical term of the
+#' model over the rows it was fit to, so a level of any such term is refused on
+#' the same terms. It applies whether or not `.cluster` is supplied, because
+#' the bias is in the estimate rather than in its standard error, and the
+#' error calls the levels clusters when the term groups the units as `.cluster`
+#' does. To keep a fixed effect per cluster, fit the model to the other
+#' clusters and report the estimate as describing them, or merge each such
+#' cluster with another in the model. A model with the cluster means of the
+#' covariates in place of the fixed effects (a Mundlak model) estimates no
+#' coefficient per cluster and has no such problem. The weight
+#' functions warn about such a model, with a warning of class
+#' `propensity_wt_single_exposure_cluster_warning`, and still return its
+#' weights.
+#'
 #' A parameter whose influence sums to zero within every cluster is supported
 #' too, and its clustered variance is 0. One example is the coefficient on a
 #' unit covariate beside its own cluster mean when every unit in a cluster
@@ -2046,6 +2074,7 @@ ipw.glm <- function(
       .by = .by,
       .cluster = .cluster
     )
+    check_ipw_single_exposure_levels(wt_mod, spec$cluster, data = .data)
     fit <- ipw_mestimation(spec, conf_level = conf_level)
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
     result <- new_ipw(
@@ -2145,6 +2174,12 @@ ipw.glm <- function(
       model_name = "the propensity score model"
     )
   }
+
+  # A factor level at which every unit has the same exposure gives scores that
+  # pass every guard below and weights near 1 that bias the estimate. The
+  # clusters are known by now, so the refusal can name the levels as clusters
+  # when the term groups the units as they do.
+  check_ipw_single_exposure_levels(wt_mod, cluster, data = model_data)
 
   # Convert a factor or logical response to its 0/1 coding so the influence
   # values compute Y - mu on numeric values rather than factor level codes.

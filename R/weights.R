@@ -300,6 +300,31 @@
 #' `upper` explicitly instead. Refitting the propensity score model so that it
 #' does not separate remains the alternative.
 #'
+#' ## Factor levels with one exposure
+#'
+#' When `.propensity` is a fitted model of a binary or categorical exposure,
+#' the weight functions read its main-effect factor, character, and logical
+#' terms over the rows it was fit to. A level at which an exposure level never
+#' occurs gives a warning of class
+#' `propensity_wt_single_exposure_cluster_warning` that names the first five
+#' such levels and counts the rest. The common case is a fixed effect per
+#' cluster, as in `glm(a ~ x + factor(cluster), family = binomial())`, with a
+#' cluster in which every unit is treated or none is. Such a model has no
+#' finite maximum likelihood estimate, yet [glm()] converges without a warning,
+#' and the propensity scores of the cluster's units are within rounding of the
+#' exposure they all had. Their ATE weights are then near 1 rather than
+#' extreme, and since those units have no counterpart under the other exposure
+#' within their cluster, they can bias an estimate built from the weights.
+#' Overlap weights from `wt_ato()` give them a weight near 0 instead. A
+#' multinomial fit with a cluster that lacks one exposure level is the same
+#' problem for that level.
+#'
+#' The weights are returned with the warning, and [ipw()] refuses such a
+#' model; see **Clustered data** in [ipw()] for the remedies. Scores supplied
+#' as a vector, a matrix, or a data frame carry no model to read and are not
+#' checked. `wt_cens()` does not check its model, since a cluster in which no
+#' unit is censored is fit correctly, with weights of 1.
+#'
 #' ## Weight formulas
 #'
 #' ### Binary exposures

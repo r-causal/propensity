@@ -56,7 +56,12 @@
   as `poisson()`), an outcome model that omits the exposure or has no baseline
   at some level (such as `y ~ z - 1`), a propensity score model that separates
   the exposure or, under `se_method = "mestimation"`, one fit with case
-  weights, and a `.data` whose row count disagrees with the models.
+  weights, and a `.data` whose row count disagrees with the models. A
+  propensity score model with a factor level at which an exposure level never
+  occurs, such as a fixed effect for a cluster in which every unit is treated
+  or none is, separates the exposure even when `glm()` converges without a
+  warning, and is refused with `propensity_ipw_single_exposure_cluster_error`,
+  which names the first five such levels and counts the rest.
 
 * `ipw()` now rebuilds the weights from `wt_mod` and refuses outcome weights
   that differ from them, such as `w * 2`, `w / mean(w)`, or numeric weights
@@ -144,6 +149,14 @@
   `density_meta()`, `numerator_model()`, and `stabilization_score()` read the
   records, and `psw()` and `new_psw()` gain `stabilization_score` and
   `wt_truncated`.
+
+* `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atm()`, `wt_ato()`, and
+  `wt_entropy()` warn, with `propensity_wt_single_exposure_cluster_warning`,
+  when a fitted propensity score model has a factor level at which an exposure
+  level never occurs, such as a fixed effect for a cluster in which every unit
+  is treated or none is. The scores of those units are within rounding of 0 or
+  1, and their ATE weights are near 1, so the units can bias an estimate. The
+  weights are still returned.
 
 * `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atm()`, `wt_ato()`, `wt_entropy()`,
   and `wt_cens()` accept a binomial `lme4::glmer()` propensity score model of a

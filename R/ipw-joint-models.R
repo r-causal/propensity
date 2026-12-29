@@ -149,6 +149,22 @@ ipw.joint_wt_models <- function(
     .cluster = .cluster,
     estimand = estimand
   )
+
+  # Each discrete component is read as the single-treatment routes read their
+  # model, and is named by its treatment. A dose model has no exposure level to
+  # be missing from a cluster.
+  types <- ipw_joint_models_component_types(wt_mod)
+  for (i in seq_along(wt_mod$models)) {
+    if (types[[i]] %in% c("binary", "categorical")) {
+      check_ipw_single_exposure_levels(
+        wt_mod$models[[i]],
+        spec$cluster,
+        data = .data,
+        model_name = wt_mod$names[[i]]
+      )
+    }
+  }
+
   fit <- ipw_mestimation(spec, conf_level = conf_level)
 
   result <- new_ipw(

@@ -248,7 +248,11 @@ were fit to and must identify at least two clusters. Every standard error
 method supports it and applies the CR1 small-sample correction.
 Intervals and p-values, for marginal and conditional estimates alike, use
 the t distribution with one fewer degree of freedom than there are
-clusters; see \strong{Clustered data}.}
+clusters; see \strong{Clustered data}.
+
+A propensity score model with a fixed effect for a cluster in which every
+unit has the same exposure is refused whether or not \code{.cluster} is
+supplied; see \strong{Clustered data}.}
 
 \item{estimand}{A character string specifying the causal estimand: one of
 \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. The available
@@ -1719,6 +1723,30 @@ The degrees of freedom are \eqn{G - 1} for such a model too: each fixed
 effect belongs to one cluster, and the CR1 correction already accounts for
 the number of parameters, so they are not subtracted from the number of
 clusters.
+
+A fixed effect for a cluster in which every unit is treated, or none is, is
+refused with an error of class \code{propensity_ipw_single_exposure_cluster_error}
+that names the first five such clusters and counts the rest. So is a
+multinomial model with a fixed effect for a cluster that lacks one of the
+exposure levels. Such a model has no finite maximum likelihood estimate, yet
+\code{\link[stats:glm]{stats::glm()}} converges without a warning, and the fitted propensity scores
+of the cluster's units are within rounding of the exposure they all had.
+Their weights pass every check on the scores, and under the ATE they are
+near 1 rather than extreme, but those units have no counterpart under the
+other exposure within their cluster, so they can bias the estimate. The
+check reads every main-effect factor, character, and logical term of the
+model over the rows it was fit to, so a level of any such term is refused on
+the same terms. It applies whether or not \code{.cluster} is supplied, because
+the bias is in the estimate rather than in its standard error, and the
+error calls the levels clusters when the term groups the units as \code{.cluster}
+does. To keep a fixed effect per cluster, fit the model to the other
+clusters and report the estimate as describing them, or merge each such
+cluster with another in the model. A model with the cluster means of the
+covariates in place of the fixed effects (a Mundlak model) estimates no
+coefficient per cluster and has no such problem. The weight
+functions warn about such a model, with a warning of class
+\code{propensity_wt_single_exposure_cluster_warning}, and still return its
+weights.
 
 A parameter whose influence sums to zero within every cluster is supported
 too, and its clustered variance is 0. One example is the coefficient on a
