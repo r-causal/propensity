@@ -1724,14 +1724,15 @@
 #' only can produce such a fit. For a penalized fit, the penalty may keep the
 #' coefficients finite while the fitted probabilities still reach the boundary
 #' in double precision. A singular information matrix is not always
-#' separation: columns far from zero beside their spread, such as a calendar
-#' year, a date counted in days, or an income in dollars, can make it singular
-#' with nothing separated, even in a fit with fitted probabilities at the floor
-#' [stats::glm()] puts on them. Linearization tells the two apart in two steps,
-#' and tests rescaling first. It forms the information matrix of the same fit
-#' with every column that varies centered and divided by its largest absolute
-#' value, which is the same model in other coefficients, with the same fitted
-#' probabilities. If that matrix has a reciprocal condition number of at least
+#' separation: a column in large units, such as an income in dollars, or one far
+#' from zero beside its spread, such as a calendar year or a date counted in
+#' days, can make it singular with nothing separated, even in a fit with fitted
+#' probabilities at the floor [stats::glm()] puts on them. Linearization tells
+#' the two apart in two steps, and tests rescaling first. It forms the
+#' information matrix of the same fit with every column that varies divided by
+#' its largest absolute value, and first centered when the model has an
+#' intercept, which is the same model in other coefficients, with the same
+#' fitted probabilities. If that matrix has a reciprocal condition number of at least
 #' `1000` times the machine epsilon, rescaling resolves the singularity, and the
 #' fit errors with class `propensity_ipw_precision_error`, the class
 #' M-estimation raises for a fit it cannot resolve. Otherwise, linearization
@@ -1744,9 +1745,14 @@
 #' fixed far above the value the data support or the basis dimension `k` of a
 #' smooth is far larger than the data support. In the fits checked, the
 #' standardized matrix of fits singular for the scales of their columns alone
-#' had a reciprocal condition number of at least about `2e7` times the machine
-#' epsilon, and that of separated fits with well scaled columns at most about
-#' `4` times it. A separated fit beside a badly scaled column can fall on either
+#' had a reciprocal condition number of at least about `4e5` times the machine
+#' epsilon, and most of them one of at least about `2e7` times it, while that of
+#' separated fits with well scaled columns was at most about `4` times it. Raw
+#' powers of a calendar year are the exception: centered and scaled one by one,
+#' they stay nearly linearly dependent, and a raw cubic in a year spanning a
+#' decade had a standardized matrix with a reciprocal condition number of about
+#' `70` times the machine epsilon. Such a fit is reported for its precision unless the
+#' units near 0 or 1 are what make it singular. A separated fit beside a badly scaled column can fall on either
 #' side. One whose fitted probabilities stop near `1e-7`, as a [stats::glm()]
 #' beside a date counted in days can at its default control, is reported for
 #' its columns, and once they are rescaled it reads as any other fit. Most of
@@ -4817,14 +4823,21 @@ linearize_variables_for_ps <- function(
 # a rescaling that differs from this one by a factor of up to about 30 in a
 # column's size, since the reciprocal condition number moves with its square. In
 # the fits checked, those singular for the scales of their columns alone had a
-# standardized reciprocal condition number of at least 2.2e7 times the machine
-# epsilon, and separated fits with well scaled columns one of at most 4.1 times
-# it. A separated fit beside a badly scaled column can sit on either side: those
-# whose probabilities stopped near 1e-7, as a glm beside a date counted in days
-# does at its default control, had one of at least 1.2e7 times the machine
-# epsilon and read as any other fit once their columns are rescaled, and those
-# whose probabilities reached 1e-10 or below had one between 19 and 2e4 times
-# it, so most are reported as separated.
+# standardized reciprocal condition number of at least 4.4e5 times the machine
+# epsilon, most of them one of at least 2e7 times it, and separated fits with
+# well scaled columns one of at most 4.1 times it. Raw powers of a calendar year
+# are the exception to the first: centering and scaling each power on its own
+# leaves them nearly linearly dependent, and a raw cubic in a year spanning a
+# decade had one of about 70 times the machine epsilon. Such a fit goes on to the second
+# step, which reads it as imprecise unless the units near the boundary are what
+# make it singular. A separated fit beside a badly scaled column can sit on
+# either side: those whose probabilities stopped near 1e-7, as a glm beside a
+# date counted in days does at its default control, had one of at least 1.2e7
+# times the machine epsilon and read as any other fit once their columns are
+# rescaled. The glm fits whose probabilities reached 1e-10 or below had one
+# between 19 and 2e4 times it, so most are reported as separated, and the gam
+# and bam fits beside a calendar year, whose probabilities stopped between 6e-8
+# and 2e-16, had one between 1.9e-7 and 8.2 times it, so all are.
 #
 # Second, if the standardized information is singular or nearly so, the units
 # near the boundary are given more of it. Each unit whose information per unit
@@ -5035,12 +5048,12 @@ abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
       giving those units as much information as any other unit would leave \\
       it singular or barely change it. The correction for estimating the \\
       propensity scores cannot be computed.",
-      i = "A common cause is a covariate with a large mean relative to its \\
-      spread, such as a calendar year, a date counted in days, or an income \\
-      in dollars, or a covariate multiplied by a large constant. Other causes \\
-      include fixing a smoothing parameter far above the value the data \\
-      support and giving a smooth a basis dimension {.code k} far larger \\
-      than the data support.",
+      i = "A common cause is a covariate in large units, such as an income in \\
+      dollars or a covariate multiplied by a large constant, or one with a \\
+      large mean relative to its spread, such as a calendar year or a date \\
+      counted in days. Other causes include fixing a smoothing parameter \\
+      far above the value the data support and giving a smooth a basis \\
+      dimension {.code k} far larger than the data support.",
       i = "Centering or rescaling such a covariate before fitting \\
       {.arg wt_mod} is a common remedy; for an unpenalized parametric term \\
       it leaves the fitted probabilities and the weights unchanged. For a \\

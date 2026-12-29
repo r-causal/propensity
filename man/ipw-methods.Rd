@@ -2010,14 +2010,15 @@ double precision. A covariate pattern holding units of one exposure level
 only can produce such a fit. For a penalized fit, the penalty may keep the
 coefficients finite while the fitted probabilities still reach the boundary
 in double precision. A singular information matrix is not always
-separation: columns far from zero beside their spread, such as a calendar
-year, a date counted in days, or an income in dollars, can make it singular
-with nothing separated, even in a fit with fitted probabilities at the floor
-\code{\link[stats:glm]{stats::glm()}} puts on them. Linearization tells the two apart in two steps,
-and tests rescaling first. It forms the information matrix of the same fit
-with every column that varies centered and divided by its largest absolute
-value, which is the same model in other coefficients, with the same fitted
-probabilities. If that matrix has a reciprocal condition number of at least
+separation: a column in large units, such as an income in dollars, or one far
+from zero beside its spread, such as a calendar year or a date counted in
+days, can make it singular with nothing separated, even in a fit with fitted
+probabilities at the floor \code{\link[stats:glm]{stats::glm()}} puts on them. Linearization tells
+the two apart in two steps, and tests rescaling first. It forms the
+information matrix of the same fit with every column that varies divided by
+its largest absolute value, and first centered when the model has an
+intercept, which is the same model in other coefficients, with the same
+fitted probabilities. If that matrix has a reciprocal condition number of at least
 \code{1000} times the machine epsilon, rescaling resolves the singularity, and the
 fit errors with class \code{propensity_ipw_precision_error}, the class
 M-estimation raises for a fit it cannot resolve. Otherwise, linearization
@@ -2030,9 +2031,14 @@ least \code{1000} times the standardized matrix's; if not, it errors with
 fixed far above the value the data support or the basis dimension \code{k} of a
 smooth is far larger than the data support. In the fits checked, the
 standardized matrix of fits singular for the scales of their columns alone
-had a reciprocal condition number of at least about \code{2e7} times the machine
-epsilon, and that of separated fits with well scaled columns at most about
-\code{4} times it. A separated fit beside a badly scaled column can fall on either
+had a reciprocal condition number of at least about \code{4e5} times the machine
+epsilon, and most of them one of at least about \code{2e7} times it, while that of
+separated fits with well scaled columns was at most about \code{4} times it. Raw
+powers of a calendar year are the exception: centered and scaled one by one,
+they stay nearly linearly dependent, and a raw cubic in a year spanning a
+decade had a standardized matrix with a reciprocal condition number of about
+\code{70} times the machine epsilon. Such a fit is reported for its precision unless the
+units near 0 or 1 are what make it singular. A separated fit beside a badly scaled column can fall on either
 side. One whose fitted probabilities stop near \code{1e-7}, as a \code{\link[stats:glm]{stats::glm()}}
 beside a date counted in days can at its default control, is reported for
 its columns, and once they are rescaled it reads as any other fit. Most of

@@ -2380,10 +2380,10 @@ test_that("linearization reads a quasi-separated gam beside a calendar year as s
   # the site, the iterations run that unit's probability down near the machine
   # epsilon, and the information is singular. With every column centered and
   # scaled to unit size it is still singular, its reciprocal condition number
-  # about 2e-21, so rescaling the year would not resolve it. Giving that unit
-  # the largest share lifts that by about twelve orders of magnitude, to about
-  # 2e-8. It is that one unit that makes the information singular, so the fit
-  # is separated.
+  # about 2.0e-23, so rescaling the year would not resolve it. Giving that unit
+  # the largest share lifts that by a factor of about 8.5e14, some fifteen
+  # orders of magnitude, to about 1.7e-8. It is that one unit that makes the
+  # information singular, so the fit is separated.
   withr::local_seed(12)
   n <- 500
   x1 <- runif(n, -2, 2)

@@ -3676,8 +3676,8 @@ test_that("linearization reads a badly scaled fit that its extreme units barely 
   # condition number about half the machine epsilon, and giving the units near
   # the boundary the largest share lifts that only about seven times. With
   # every column centered and scaled to unit size, the information has a
-  # reciprocal condition number of about 0.09, so the fit is imprecise, and the
-  # remedy is the rescaling.
+  # reciprocal condition number of about 5.2e-3, some 2.4e13 times the machine
+  # epsilon, so the fit is imprecise, and the remedy is the rescaling.
   withr::local_seed(21)
   n <- 5000
   dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
@@ -3748,13 +3748,18 @@ test_that("linearization reads a separated fit beside a calendar year and its sq
   res <- ipw(centered, outcome_mod, se_method = "linearization")
   expect_true(all(is.finite(res$estimates$std.err)))
 
-  # Fit to a tight `epsilon`, the iterations take those units' probabilities
-  # down to about 1e-12. The standardized information then has a reciprocal
-  # condition number of about 60 times the machine epsilon, below the 1000
-  # times it a resolvable fit needs, so rescaling does not reliably resolve it.
-  # Giving those units the largest share lifts it by a factor of at least 3e7,
-  # so it is the three units that make it singular, and the fit is separated
-  # whether or not the year is centered.
+  # Fit to an `epsilon` of `1e-14`, the iterations take those units'
+  # probabilities down to about 1e-12. The standardized information then has
+  # a reciprocal condition number of about 60 times the machine epsilon, below
+  # the 1000 times it a resolvable fit needs, so rescaling does not reliably
+  # resolve it. Giving those units the largest share lifts it by a factor of at
+  # least 3e7, so it is the three units that make it singular, and the fit is
+  # separated whether or not the year is centered. The control is chosen for
+  # that: 60 sits more than 15 times below the margin and 60 times above the
+  # machine epsilon, so the fit checks both. It moves with `epsilon`, to about 440 times the
+  # machine epsilon at `1e-13` and about 3300 times it at `1e-12`, where both
+  # fits read as imprecise, and down to about 0.01 times it at `1e-15`, where
+  # the probabilities reach the floor `glm()` puts on them.
   control <- glm.control(epsilon = 1e-14, maxit = 100)
   tight <- fit_year(z ~ year + I(year^2) + x2 + site, control = control)
   tight_centered <- fit_year(
@@ -3866,15 +3871,15 @@ test_that("linearization reads a badly scaled spline fit whose tail units sit ne
 
   # Income in dollars beside a natural spline of a strong, skewed dose. Nothing
   # is separated: the fit converges, and run to a tight `epsilon` its
-  # coefficients move by less than 1e-10. A few units in the dose's upper tail
-  # have probabilities at the floor `glm()` puts on them and carry most of the
-  # information about the tail of the spline, so giving the units near the
-  # boundary the largest share lifts the reciprocal condition number of the
-  # information by about 1.3e4, as far as it lifts a separated fit's. With
-  # every column centered and scaled to unit size, though, the information has
-  # a reciprocal condition number of about 1e-7, so the income's scale is what
-  # makes it singular. The same model with income in units of 1e4 has the same
-  # probabilities and reads as any other.
+  # coefficients move by less than 1e-10 of their size. A few units in the
+  # dose's upper tail have probabilities at the floor `glm()` puts on them and
+  # carry most of the information about the tail of the spline, so giving the
+  # units near the boundary the largest share lifts the reciprocal condition
+  # number of the information by about 1.3e4, as far as it lifts a separated
+  # fit's. With every column centered and scaled to unit size, though, the
+  # information has a reciprocal condition number of about 1e-7, so the
+  # income's scale is what makes it singular. The same model with income in
+  # units of 1e4 has the same probabilities and reads as any other.
   withr::local_seed(4)
   n <- 2000
   year <- sample(2018:2020, n, replace = TRUE)
