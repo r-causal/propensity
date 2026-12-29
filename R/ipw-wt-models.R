@@ -960,6 +960,13 @@ check_ipw_censoring_exposure <- function(
 #' Every column the outcome model reads must be in the record's data, or the
 #' call is refused with an error of class `propensity_columns_exist_error`.
 #'
+#' The standard errors, like a bootstrap's, can be optimistic when the product
+#' of the treatment, censoring, and sampling weights has a heavy tail, even with
+#' several thousand units, though the shortfall shrinks as the sample grows.
+#' Check the effective sample size of the weights, for example with
+#' `halfmoon::check_ess()` on `wt_ate(mods)`, before relying on the standard
+#' errors.
+#'
 #' A record built without `.sampling_weights` is stacked with no sampling
 #' weights. A model in it fit with case weights that vary is refused with an
 #' error of class `propensity_sampling_weights_model_error`: build the record
