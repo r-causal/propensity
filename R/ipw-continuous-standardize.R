@@ -5,7 +5,7 @@
 #
 # The system holds two designs that set an intercept beside a column that can
 # sit far from zero: the dose model's `(1, x, ...)` and the marginal structural
-# model's `(1, a, ...)`. Their score rows differentiate into `X'X`-shaped
+# model's `(1, a, ...)`. The derivatives of their score rows are `X'X`-shaped
 # blocks, whose condition number is about the square of the column's mean over
 # its spread, so a dose near 1e6 that varies by 1 puts it near 1e12. Balancing
 # rows and columns, which is what `ipw_solve_scaled()` does, removes
@@ -42,21 +42,31 @@
 # link, `X alpha = Xs (Ginv alpha)`, and the inverse map is
 # `G = sqrt(n) P R^-1`. This one step centers and scales every column, and
 # handles factors, interactions, polynomials, splines, and designs with no
-# intercept alike, because it never asks which column is which.
+# intercept alike, because no column is treated differently from another.
+#
+# A penalized design can be rank deficient on its own, as an additive model
+# with a random effect beside its intercept is, and the penalty is what then
+# pins its coefficients down. With rank `r < p` and `X P = Q [R11 R12]` over the
+# first `r` columns of `Q`, the map is
+# `G = P [sqrt(n) R11^-1, -R11^-1 R12; 0, I]` and `Xs = X G = [sqrt(n) Q1, 0]`:
+# the first `r` coordinates carry the column space, the last `p - r` move only
+# along directions the design does not see, and the penalty `G' S G` settles
+# them. An unpenalized design that is rank deficient has no such penalty and
+# no unique fit, and the result is `NULL`.
 #
 # `Xs` is read from the decomposition rather than computed as `X G`, which would
 # subtract the large numbers this exists to avoid, and `Ginv` is read from `R`
-# directly. `G` is the inverse of a triangular matrix, computed by back
-# substitution. Nothing here inverts a general matrix: where the design is
+# directly. `G` is built from the inverse of a triangular matrix, computed by
+# back substitution. Nothing here inverts a general matrix: where the design is
 # close to collinear, which is the case this is for, a general inversion is the
 # step that fails.
 #
-# `e` holds the coordinates of the constant column in the standardized basis,
-# `Xs e = 1`, and is `NULL` when the design does not span the constant. A
-# design that is not finite, or that holds a column the decomposition finds to
-# be rounding beside the columns before it, has no basis to stand on, and the
+# `constant` holds the coefficients that reproduce the constant column,
+# `X constant = 1`, and `e = Ginv constant` the same in the standardized basis;
+# both are `NULL` when the design does not span the constant. A design that is
+# not finite, or that has more columns than rows, is not standardized, and the
 # result is `NULL`.
-ipw_standardize_design <- function(X) {
+ipw_standardize_design <- function(X, penalized = FALSE) {
   if (!is.matrix(X) || !all(is.finite(X))) {
     return(NULL)
   }
@@ -70,43 +80,89 @@ ipw_standardize_design <- function(X) {
   # sine of the angle between that column and the ones pivoted before it, which
   # is what separates a column that is rounding beside the others from one
   # measured in larger units. A ratio against the largest pivot would refuse a
-  # covariate near 1e9 beside an intercept for its units alone.
+  # covariate near 1e9 beside an intercept for its units alone. The columns
+  # kept have to come first, which pivoting on the largest remaining column
+  # gives whenever the columns left over are rounding.
   decomposition <- qr(X, LAPACK = TRUE)
   R <- qr.R(decomposition)
-  pivot <- decomposition$pivot
-  pivots <- abs(diag(R))
-  lengths <- sqrt(colSums(X^2))[pivot]
-  if (
-    !all(is.finite(pivots)) ||
-      any(pivots <= n * .Machine$double.eps * lengths)
-  ) {
+  if (!all(is.finite(R))) {
     return(NULL)
   }
+  pivot <- decomposition$pivot
+  lengths <- sqrt(colSums(X^2))[pivot]
+  kept <- abs(diag(R)) > n * .Machine$double.eps * lengths
+  rank <- sum(kept)
+  if (rank == 0L || !all(kept[seq_len(rank)])) {
+    return(NULL)
+  }
+  if (rank < p && !penalized) {
+    return(NULL)
+  }
+  lead <- seq_len(rank)
+  rest <- setdiff(seq_len(p), lead)
 
   root_n <- sqrt(n)
-  Xs <- qr.Q(decomposition) * root_n
+  R11 <- R[lead, lead, drop = FALSE]
+  R12 <- R[lead, rest, drop = FALSE]
+  Xs <- matrix(0, n, p)
+  Xs[, lead] <- qr.Q(decomposition)[, lead, drop = FALSE] * root_n
   dimnames(Xs) <- dimnames(X)
 
+  # Both maps are written in the pivoted order and then placed: `Ginv` maps
+  # original coefficients to standardized ones, so its columns follow the
+  # pivot, and `G` maps back, so its rows do.
+  Ginv_pivoted <- matrix(0, p, p)
+  Ginv_pivoted[lead, ] <- R[lead, , drop = FALSE] / root_n
+  Ginv_pivoted[rest, rest] <- diag(p - rank)
   Ginv <- matrix(0, p, p)
-  Ginv[, pivot] <- R / root_n
+  Ginv[, pivot] <- Ginv_pivoted
+
+  G_pivoted <- matrix(0, p, p)
+  G_pivoted[lead, lead] <- backsolve(R11, diag(rank)) * root_n
+  G_pivoted[lead, rest] <- -backsolve(R11, R12)
+  G_pivoted[rest, rest] <- diag(p - rank)
   G <- matrix(0, p, p)
-  G[pivot, ] <- backsolve(R, diag(p)) * root_n
+  G[pivot, ] <- G_pivoted
 
-  # The projection of the constant onto the basis is exact up to rounding of
-  # the orthonormal columns, whatever the conditioning of `X`, so a design that
-  # spans the constant reproduces it to about machine precision.
-  e <- drop(crossprod(Xs, rep(1, n))) / n
-  spans_constant <- max(abs(drop(Xs %*% e) - 1)) <= sqrt(.Machine$double.eps)
-
-  list(
+  design <- list(
     X = Xs,
     G = G,
     Ginv = Ginv,
-    R = R,
+    R11 = R11,
+    R12 = R12,
+    lead = lead,
+    rest = rest,
     pivot = pivot,
-    root_n = root_n,
-    e = if (spans_constant) e
+    root_n = root_n
   )
+
+  # A column of one repeated value gives the constant exactly: one over that
+  # value in its own place and zero elsewhere, which a penalty that leaves the
+  # intercept alone multiplies to exactly zero. Without one, the constant is
+  # projected onto the basis, and a design spans it only where the projection
+  # reproduces it to rounding. A design that comes close without spanning it,
+  # such as a covariate near 1e9 in a model with no intercept, is not centered:
+  # centering it would move every residual by the mean of the dose times what
+  # the projection misses.
+  literal <- which(vapply(
+    seq_len(p),
+    function(j) X[[1L, j]] != 0 && all(X[, j] == X[[1L, j]]),
+    logical(1)
+  ))
+  if (length(literal)) {
+    constant <- numeric(p)
+    constant[[literal[[1L]]]] <- 1 / X[[1L, literal[[1L]]]]
+    design$constant <- constant
+    design$e <- drop(Ginv %*% constant)
+  } else {
+    e <- drop(crossprod(Xs, rep(1, n))) / n
+    if (max(abs(drop(Xs %*% e) - 1)) <= n * .Machine$double.eps) {
+      design$e <- e
+      design$constant <- ipw_design_apply_g(design, e)
+    }
+  }
+
+  design
 }
 
 # `G v`, as one triangular solve. Reading coefficients back this way adds the
@@ -114,36 +170,45 @@ ipw_standardize_design <- function(X) {
 # that is the difference of two large numbers is formed once rather than as
 # the sum of two products that each carry the large numbers' rounding.
 ipw_design_apply_g <- function(design, v) {
+  lead <- design$lead
+  rest <- design$rest
+  right <- design$root_n * v[lead]
+  if (length(rest)) {
+    right <- right - drop(design$R12 %*% v[rest])
+  }
   out <- numeric(length(v))
-  out[design$pivot] <- design$root_n * backsolve(design$R, v)
+  out[design$pivot] <- c(backsolve(design$R11, right), v[rest])
   out
 }
 
 # Another set of rows of the same model in the standardized basis, `X2 G`, by a
-# triangular solve against `R` rather than a product with `G`.
+# triangular solve against `R11` rather than a product with `G`.
 ipw_design_rows <- function(design, X2) {
-  solved <- backsolve(
-    design$R,
-    t(X2[, design$pivot, drop = FALSE]),
-    transpose = TRUE
-  )
-  out <- design$root_n * t(solved)
+  pivoted <- X2[, design$pivot, drop = FALSE]
+  lead <- pivoted[, design$lead, drop = FALSE]
+  scaled <- t(backsolve(design$R11, t(lead), transpose = TRUE))
+  out <- matrix(0, nrow(X2), ncol(X2))
+  out[, design$lead] <- design$root_n * scaled
+  if (length(design$rest)) {
+    out[, design$rest] <- pivoted[, design$rest, drop = FALSE] -
+      scaled %*% design$R12
+  }
   dimnames(out) <- dimnames(X2)
   out
 }
 
-# Whether a penalty leaves the constant alone, so that centering the dose is a
-# change of coefficients the penalized score is indifferent to. With the
-# intercept unpenalized and every smooth centered, as mgcv builds them, `S G e`
-# is zero up to the rounding of `G e`; it is checked on each fit rather than
-# assumed.
+# Whether a penalty leaves the constant alone, so that centering the dose
+# changes the coefficients without changing the penalized score. mgcv leaves
+# the intercept unpenalized and centers every smooth, so for its fits
+# `S constant` is exactly zero; it is checked on each fit rather than assumed,
+# and anything beyond rounding leaves the dose uncentered.
 ipw_penalty_spares_constant <- function(penalty, design) {
   if (is.null(penalty)) {
     return(TRUE)
   }
-  constant <- ipw_design_apply_g(design, design$e)
+  constant <- design$constant
   size <- max(abs(penalty)) * max(abs(constant))
-  max(abs(penalty %*% constant)) <= sqrt(.Machine$double.eps) * size
+  max(abs(penalty %*% constant)) <= nrow(design$X) * .Machine$double.eps * size
 }
 
 # The factor the row that estimates a squared scale picks up when the dose is
@@ -158,8 +223,9 @@ ipw_scale_row_factor <- function(density, s) {
 }
 
 # The standardized copy of a continuous spec and the map back, or `NULL` where
-# the system is solved as it is: any other exposure type, and any design or
-# value that leaves the standardization without a basis to stand on.
+# the system is solved as it is: any other exposure type, a dose or outcome
+# that is not finite, and any design `ipw_standardize_design()` does not
+# standardize.
 #
 # The fields of the result are `spec`, the standardized copy, which every
 # builder reads as it reads the original; `shift` and `T`, which move its
@@ -186,8 +252,13 @@ ipw_continuous_standardize <- function(spec, layout) {
     density <- dens_normal()
   }
 
-  ps <- ipw_standardize_design(spec$ps$X)
-  num <- if (has_model) ipw_standardize_design(model$X)
+  ps <- ipw_standardize_design(
+    spec$ps$X,
+    penalized = !is.null(spec$ps$penalty)
+  )
+  num <- if (has_model) {
+    ipw_standardize_design(model$X, penalized = !is.null(model$penalty))
+  }
   out_design <- ipw_standardize_design(spec$outcome$X)
   if (is.null(ps) || is.null(out_design) || (has_model && is.null(num))) {
     return(NULL)
@@ -196,14 +267,19 @@ ipw_continuous_standardize <- function(spec, layout) {
     return(NULL)
   }
 
-  # Dividing the dose by its spread is a change of coefficients only where the
-  # mean of every model of it is linear in them, which is the identity link.
-  # Moving it by its mean asks more: every design that models the dose has to
-  # span the constant, so that the shift can be absorbed by the coefficients,
-  # and every penalty has to leave the constant alone. Under a log link neither
-  # holds, since `exp(X alpha)` is not a shift of anything, and the dose is
-  # left as it is; the designs are still standardized, which is what a
-  # covariate far from zero needs.
+  # Under the identity link, dividing the dose by its spread divides every
+  # coefficient by it. Subtracting its mean needs more: every design that
+  # models the dose has to span the constant, so that the coefficients can
+  # absorb the shift, and every penalty has to leave the constant alone.
+  #
+  # Under a log link the dose is left as it is. Subtracting its mean is not
+  # possible, since `exp(X alpha) - m` is not of the form `exp(X beta)`.
+  # Dividing it by its spread would be, `a / s = exp(X alpha - log s)` where the
+  # design spans the constant, but the dose's size is then only a difference
+  # of scale between the dose block and the others, which the balanced solve
+  # already removes, while the score of a log-link model picks up a factor that
+  # depends on how its equation weighs the residuals. The designs are still
+  # standardized, which is what a covariate far from zero needs.
   identity_ps <- identical(spec$ps$link, "identity")
   identity_num <- !has_model || identical(model$link, "identity")
   can_scale <- identity_ps && identity_num
