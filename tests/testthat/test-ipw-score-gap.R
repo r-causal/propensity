@@ -473,14 +473,17 @@ test_that("the outcome move also reads the by-group means and effects", {
   layout$init <- fit@theta
   expect_identical(ipw_outcome_move(fit, layout), 0)
 
-  row <- idx$by_mu[[2]]
-  layout$init[row] <- fit@theta[row] - 2 * std.err[row]
-  expect_equal(ipw_outcome_move(fit, layout), 2, tolerance = 1e-12)
+  for (row in idx$by_mu) {
+    layout$init <- fit@theta
+    layout$init[row] <- fit@theta[row] - 2 * std.err[row]
+    expect_equal(ipw_outcome_move(fit, layout), 2, tolerance = 1e-12)
+  }
 
-  layout$init <- fit@theta
-  row <- idx$by_contrast[[2]]
-  layout$init[row] <- fit@theta[row] - 3 * std.err[row]
-  expect_equal(ipw_outcome_move(fit, layout), 3, tolerance = 1e-12)
+  for (row in idx$by_contrast) {
+    layout$init <- fit@theta
+    layout$init[row] <- fit@theta[row] - 3 * std.err[row]
+    expect_equal(ipw_outcome_move(fit, layout), 3, tolerance = 1e-12)
+  }
 })
 
 test_that("measuring the score gap raises nothing the psi reports", {
