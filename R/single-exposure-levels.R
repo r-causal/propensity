@@ -274,8 +274,7 @@ single_exposure_consequence <- function(estimand, found, unit, estimate) {
   paste0(
     "Some of the ",
     unit,
-    "'s units may keep weights of about 1 or more, though none has a ",
-    "counterpart under the absent exposure, and they can bias ",
+    "'s units may keep weights of about 1 or more, and they can bias ",
     estimate,
     "."
   )
@@ -283,7 +282,7 @@ single_exposure_consequence <- function(estimand, found, unit, estimate) {
 
 # The reason a model with such a level has no answer, which holds under every
 # estimand.
-single_exposure_reason <- function(unit, stacked = FALSE) {
+single_exposure_reason <- function(unit) {
   paste0(
     "There is no comparison within such a ",
     unit,
@@ -291,12 +290,7 @@ single_exposure_reason <- function(unit, stacked = FALSE) {
     "fit converges without a warning. The propensity score of the exposure ",
     "the ",
     unit,
-    " lacks is within rounding of 0 there",
-    if (stacked) {
-      ", and the stacked estimating equations have no finite solution."
-    } else {
-      "."
-    }
+    " lacks is within rounding of 0 there."
   )
 }
 
@@ -369,7 +363,7 @@ check_ipw_single_exposure_levels <- function(
     c(
       header,
       named$bullets,
-      i = single_exposure_reason(unit, stacked = TRUE),
+      i = single_exposure_reason(unit),
       if (!is.null(bias)) c(i = bias),
       i = remedy
     ),

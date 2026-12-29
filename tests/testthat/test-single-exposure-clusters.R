@@ -430,7 +430,12 @@ test_that("the warning and the refusal describe what the estimand does to those 
     ipw(ps_mod, outcome_ato, .data = dat, .cluster = cl),
     class = "propensity_ipw_single_exposure_cluster_error"
   )
-  expect_match(conditionMessage(err), "no finite solution", fixed = TRUE)
+  expect_match(
+    conditionMessage(err),
+    "no finite maximum likelihood estimate",
+    fixed = TRUE
+  )
+  expect_no_match(conditionMessage(err), "stacked", fixed = TRUE)
   expect_no_match(conditionMessage(err), "bias", fixed = TRUE)
   expect_propensity_error(ipw(ps_mod, outcome_ato, .data = dat, .cluster = cl))
 

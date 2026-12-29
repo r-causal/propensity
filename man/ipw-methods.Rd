@@ -1733,20 +1733,20 @@ exposure levels. Such a model has no finite maximum likelihood estimate, yet
 of the cluster's units are within rounding of the exposure they all had.
 Their weights pass every check on the scores, and under the ATE they are
 near 1 rather than extreme, but those units have no counterpart under the
-other exposure within their cluster, so they can bias the estimate. The
-ATM, ATO, and binary entropy weights of those units are near 0 instead, but
-the model is refused under every estimand, since its stacked estimating
-equations have no finite solution. The check reads every main-effect
-factor, character, and logical term of the model over the rows it was fit
-to, so a level of any such term is refused in the same way. It applies
-whether or not \code{.cluster} is supplied, because the problem is in the model
-rather than in the standard errors, and the error calls the levels clusters
-when the term groups the units as \code{.cluster} does. To keep a fixed effect per cluster, fit the model to the other
-clusters and report the estimate as describing them, or merge each such
-cluster with another in the model. A model with the cluster means of the
-covariates in place of the fixed effects (a Mundlak model) estimates no
-coefficient per cluster and has no such problem. The weight
-functions warn about such a model, with a warning of class
+other exposure within their cluster, so they can bias the estimate. The ATM,
+ATO, and binary entropy weights of those units are near 0 instead, but the
+model is refused under every estimand, since it has no finite maximum
+likelihood estimate. The check reads every main-effect factor, character, and logical
+term of the model over the rows it was fit to, so a level of any such term
+is refused in the same way. It applies whether or not \code{.cluster} is
+supplied, because the problem is in the model rather than in the standard
+errors, and the error calls the levels clusters when the term groups the
+units as \code{.cluster} does. To keep a fixed effect per cluster, fit the model
+to the other clusters and report the estimate as describing them, or merge
+each such cluster with another in the model. A model with the cluster means
+of the covariates in place of the fixed effects (a Mundlak model) estimates
+no coefficient per cluster and has no such problem. The weight functions warn
+about such a model, with a warning of class
 \code{propensity_wt_single_exposure_cluster_warning}, and still return its
 weights.
 
