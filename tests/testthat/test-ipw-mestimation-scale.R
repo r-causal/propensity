@@ -128,7 +128,16 @@ test_that("M-estimation inference is unchanged by a covariate shifted by 1e4", {
   for (spec in names(scale_specs)) {
     s <- scale_specs[[spec]]
     reference <- as.data.frame(s$fit(d)$estimates)
-    out <- expect_no_warning(s$fit(shifted))
+    # `nnet::multinom()` stops well short of the root of its own score with a
+    # covariate this far from zero, and `ipw()` says so, once. The rows it
+    # reports are the stacked system's root, which is where they are compared.
+    if (identical(spec, "categorical")) {
+      caught <- expect_no_warning(muffle_convergence_warning(s$fit(shifted)))
+      expect_length(caught$warnings, 1L)
+      out <- caught$value
+    } else {
+      out <- expect_no_warning(s$fit(shifted))
+    }
     expect_equal(
       as.data.frame(out$estimates)$std.err,
       reference$std.err,

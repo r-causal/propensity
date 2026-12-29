@@ -45,3 +45,23 @@ muffle_coverage_warning <- function(expr) {
     }
   )
 }
+
+# Runs `expr` with the report of a model short of its root muffled, and returns
+# its value beside the reports it raised. A multinomial fit to a covariate far
+# from zero stops short of the root of its own score at any tolerance, and a
+# test written over such a fit to pin something else still needs to count the
+# report, since one fit raises it once. Only that class is muffled: anything
+# else the call raises still reaches the test run.
+muffle_convergence_warning <- function(expr) {
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
+  value <- withCallingHandlers(
+    expr,
+    propensity_ipw_convergence_warning = function(cnd) {
+      seen$warnings[[length(seen$warnings) + 1L]] <- cnd
+      invokeRestart("muffleWarning")
+    }
+  )
+
+  list(value = value, warnings = seen$warnings)
+}

@@ -196,6 +196,12 @@ joint_scale_ratio <- function(d) {
 # different coordinates, and deli differentiates by central differences with
 # steps near 1e-9, so standard errors agree to about 1e-8 and no better. The
 # tolerance leaves room above that for another linear algebra library.
+#
+# `convergence` says whether `ipw()` may report the first treatment's model as
+# short of the root of its own score: `"none"` holds the call to no warning at
+# all, `"allowed"` lets that one report through and no other, and `"required"`
+# also requires it, once. A multinomial fit to a covariate far from zero is
+# such a model, and the same fit near zero is not.
 expect_joint_scale_cell <- function(
   make_models,
   base,
@@ -203,8 +209,10 @@ expect_joint_scale_cell <- function(
   label,
   powers = c(0, 1),
   own = c("a", "e"),
-  tolerance = 1e-7
+  tolerance = 1e-7,
+  convergence = c("none", "allowed", "required")
 ) {
+  convergence <- rlang::arg_match(convergence)
   moved <- do.call(joint_move, c(list(base), moves))
   back <- do.call(joint_move_back, c(list(moved), moves))
   ratio <- joint_scale_ratio(moved)
@@ -240,7 +248,17 @@ expect_joint_scale_cell <- function(
     return(invisible())
   }
 
-  got <- expect_no_warning(joint_scale_ipw(models))
+  if (identical(convergence, "none")) {
+    got <- expect_no_warning(joint_scale_ipw(models))
+  } else {
+    caught <- expect_no_warning(
+      muffle_convergence_warning(joint_scale_ipw(models))
+    )
+    if (identical(convergence, "required")) {
+      expect_length(caught$warnings, 1L)
+    }
+    got <- caught$value
+  }
   # The weighted outcome model sits at the root of its own score, and the
   # weights `ipw()` rebuilds are the ones it was fit with, so the rows `ipw()`
   # reports are that model's own coefficients. This holds whatever the fit on
@@ -565,7 +583,8 @@ test_that("glm and gam dose models and a categorical treatment give the same inf
   # little on data near zero and by much more with a covariate far from it, so
   # the outcome model is fit under weights from a model the stacked system then
   # solves further. Its coefficients are not what `ipw()` reports there, and
-  # the fit on the data moved back is the only reference.
+  # the fit on the data moved back is the only reference. Where the fit is far
+  # enough short of that root, `ipw()` now says so.
   own <- list(
     glm = c("a", "e"),
     gam = c("a", "e"),
@@ -576,6 +595,11 @@ test_that("glm and gam dose models and a categorical treatment give the same inf
     gam = c(0, 1),
     "categorical treatment" = c(0, 0, 1)
   )
+  convergence <- list(
+    glm = "none",
+    gam = "none",
+    "categorical treatment" = "allowed"
+  )
   for (setup in names(setups)) {
     for (moves in joint_scale_grid("all")) {
       expect_joint_scale_cell(
@@ -584,7 +608,8 @@ test_that("glm and gam dose models and a categorical treatment give the same inf
         moves,
         joint_scale_label(setup, "all", moves),
         powers = powers[[setup]],
-        own = own[[setup]]
+        own = own[[setup]],
+        convergence = convergence[[setup]]
       )
     }
   }
@@ -663,7 +688,8 @@ test_that("every weight and model the joint route stacks gives the same inferenc
     )
   )
   # A multinomial's own fit is not at the root of its score (see the grid
-  # above), so its outcome model's coefficients are not compared.
+  # above), so its outcome model's coefficients are not compared. This far from
+  # zero `ipw()` says so, once.
   categorical <- "categorical treatment, numerator models"
   for (variant in names(variants)) {
     expect_joint_scale_cell(
@@ -672,7 +698,8 @@ test_that("every weight and model the joint route stacks gives the same inferenc
       far,
       variant,
       powers = if (identical(variant, categorical)) c(0, 0, 1) else c(0, 1),
-      own = if (identical(variant, categorical)) NULL else c("a", "e")
+      own = if (identical(variant, categorical)) NULL else c("a", "e"),
+      convergence = if (identical(variant, categorical)) "required" else "none"
     )
   }
 
