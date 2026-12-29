@@ -80,8 +80,8 @@
 #' [joint_wt_models()]. A treatment model, or a numerator model a component was
 #' stabilized on, that was fit short of the root of its own equations is
 #' reported with a `propensity_ipw_convergence_warning` naming the treatment
-#' when the solve also moved the estimates or the outcome model's coefficients;
-#' see **Variance estimation**.
+#' when solving the stacked estimating equations also moved the estimates or the
+#' outcome model's coefficients; see **Variance estimation**.
 #'
 #' This is the second of the two routes to a joint intervention. The other
 #' declares the crossing with [causalgenerics::joint_exposure()] and weights it

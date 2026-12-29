@@ -403,8 +403,8 @@ prior case weights is refused by the name it was recorded under in
 \code{\link[=joint_wt_models]{joint_wt_models()}}. A treatment model, or a numerator model a component was
 stabilized on, that was fit short of the root of its own equations is
 reported with a \code{propensity_ipw_convergence_warning} naming the treatment
-when the solve also moved the estimates or the outcome model's coefficients;
-see \strong{Variance estimation}.
+when solving the stacked estimating equations also moved the estimates or the
+outcome model's coefficients; see \strong{Variance estimation}.
 
 This is the second of the two routes to a joint intervention. The other
 declares the crossing with \code{\link[causalgenerics:joint_exposure]{causalgenerics::joint_exposure()}} and weights it
@@ -1279,21 +1279,22 @@ weighted outcome model, that differ from what \code{ipw()} reports. \code{ipw()}
 measures how far the coefficients of each propensity score model and
 numerator model are from the root of that model's own equations, in standard
 errors. It warns with class \code{propensity_ipw_convergence_warning} when that
-distance is more than a hundredth of a standard error and the solve also
-moved \code{ipw()}'s estimates, or its coefficients for the outcome model, by
-more than a hundredth of a standard error from the values the weighted
-outcome model gives. Each mean and effect is compared with the same quantity
-computed from the outcome model's coefficients. A model with no finite root,
-such as one with a sparse level whose units all took the same treatment, is
-not reported: moving its coefficients toward that root does not change the
-weights. The measure does not depend on the units of the data. The estimates
-\code{ipw()} reports are unaffected; refit the model the warning names with a
-tighter tolerance, then rebuild the weights and refit the outcome model, for
-the two sets of results to match. \code{\link[nnet:multinom]{nnet::multinom()}} is the usual cause: at
-its default \code{reltol} it can stop well short of the root when a covariate is
-far from zero relative to its spread, and for a covariate far enough away it
-does not reach the root at any tolerance, so center and scale such a
-covariate before fitting.
+distance is more than a hundredth of a standard error and solving the stacked
+estimating equations also moved \code{ipw()}'s estimates, or its coefficients for
+the outcome model, by more than a hundredth of a standard error from the
+values the weighted outcome model gives. Each mean and effect is compared
+with the same quantity computed from the outcome model's coefficients and,
+for estimands other than the ATE, the fitted propensity scores. A model with
+no finite root, such as one with a sparse level whose units all took the same
+treatment, is not reported: moving its coefficients toward that root does not
+change the weights. The measure does not depend on the units of the data. The
+estimates \code{ipw()} reports are unaffected; refit the model the warning names
+with a tighter tolerance, then rebuild the weights and refit the outcome
+model, for the two sets of results to match. \code{\link[nnet:multinom]{nnet::multinom()}} is the usual
+cause: at its default \code{reltol} it can stop well short of the root when a
+covariate is far from zero relative to its spread, and for a covariate far
+enough away it does not reach the root at any tolerance, so center and scale
+such a covariate before fitting.
 
 M-estimation standard errors for a categorical exposure allocate memory
 roughly linearly in the number of observations, on the order of 70 to 90

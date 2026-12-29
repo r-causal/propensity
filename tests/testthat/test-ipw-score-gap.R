@@ -4,10 +4,12 @@
 # caller fit and solves it to its root. A propensity score or numerator model
 # whose fitting routine stopped short of the root of its own score moves there,
 # the weights the system rebuilds move with it, and the rows `ipw()` reports
-# then differ from the coefficients of the weighted outcome model. These tests
-# pin the measure of that distance, in standard errors, and the warning `ipw()`
-# raises when it is more than a hundredth of a standard error and the solve
-# moved the outcome model's coefficients by more than a hundredth of theirs.
+# then differ from the coefficients of the weighted outcome model and from the
+# means and effects computed from them. These tests pin the measure of that
+# distance, in standard errors, and the warning `ipw()` raises when it is more
+# than a hundredth of a standard error and the solve moved the outcome model's
+# coefficients, or the means and effects `ipw()` reports, by more than a
+# hundredth of their standard errors.
 
 # A binary treatment `a`, a three-level one `g`, a dose `e`, a positive dose
 # `ep` for a log link, a four-level factor `f` for a random-effect smooth, and

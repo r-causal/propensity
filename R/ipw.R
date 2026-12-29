@@ -994,21 +994,22 @@
 #' measures how far the coefficients of each propensity score model and
 #' numerator model are from the root of that model's own equations, in standard
 #' errors. It warns with class `propensity_ipw_convergence_warning` when that
-#' distance is more than a hundredth of a standard error and the solve also
-#' moved `ipw()`'s estimates, or its coefficients for the outcome model, by
-#' more than a hundredth of a standard error from the values the weighted
-#' outcome model gives. Each mean and effect is compared with the same quantity
-#' computed from the outcome model's coefficients. A model with no finite root,
-#' such as one with a sparse level whose units all took the same treatment, is
-#' not reported: moving its coefficients toward that root does not change the
-#' weights. The measure does not depend on the units of the data. The estimates
-#' `ipw()` reports are unaffected; refit the model the warning names with a
-#' tighter tolerance, then rebuild the weights and refit the outcome model, for
-#' the two sets of results to match. [nnet::multinom()] is the usual cause: at
-#' its default `reltol` it can stop well short of the root when a covariate is
-#' far from zero relative to its spread, and for a covariate far enough away it
-#' does not reach the root at any tolerance, so center and scale such a
-#' covariate before fitting.
+#' distance is more than a hundredth of a standard error and solving the stacked
+#' estimating equations also moved `ipw()`'s estimates, or its coefficients for
+#' the outcome model, by more than a hundredth of a standard error from the
+#' values the weighted outcome model gives. Each mean and effect is compared
+#' with the same quantity computed from the outcome model's coefficients and,
+#' for estimands other than the ATE, the fitted propensity scores. A model with
+#' no finite root, such as one with a sparse level whose units all took the same
+#' treatment, is not reported: moving its coefficients toward that root does not
+#' change the weights. The measure does not depend on the units of the data. The
+#' estimates `ipw()` reports are unaffected; refit the model the warning names
+#' with a tighter tolerance, then rebuild the weights and refit the outcome
+#' model, for the two sets of results to match. [nnet::multinom()] is the usual
+#' cause: at its default `reltol` it can stop well short of the root when a
+#' covariate is far from zero relative to its spread, and for a covariate far
+#' enough away it does not reach the root at any tolerance, so center and scale
+#' such a covariate before fitting.
 #'
 #' M-estimation standard errors for a categorical exposure allocate memory
 #' roughly linearly in the number of observations, on the order of 70 to 90

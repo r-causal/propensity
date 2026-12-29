@@ -20,9 +20,10 @@
   covariate near 10,000 that varies by 1, `ipw()`'s estimates and the outcome
   model's coefficients differed by more than a standard error. The warning says,
   in standard errors, how far the model is from its root and how far `ipw()`'s
-  estimates and outcome model coefficients are from the outcome model's, and it
-  gives the arguments to refit with. The estimates `ipw()` reports are
-  unchanged. In 0.2.0, `ipw()` raised no condition.
+  estimates, and its coefficients for the outcome model, are from what the
+  weighted outcome model gives. It also gives the arguments to refit with. The
+  estimates `ipw()` reports are unchanged. In 0.2.0, `ipw()` raised no
+  condition.
 
 # propensity 0.2.0
 
