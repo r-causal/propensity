@@ -56,13 +56,16 @@ continuous_scale_weights <- function(...) {
 # REML, the fit on a covariate and dose scaled by 1e-3 settles on a smoothing
 # parameter of 1138 where the fit at the original scale settles on 3076, and
 # the two are then different models of the dose rather than one model solved
-# twice.
+# twice. The robust fit is iterated to a far tighter tolerance than its default,
+# so that its coefficients are the root of the score `ipw()` stacks rather than
+# the point the iteration stopped at, and the estimate is the outcome model's
+# own coefficient.
 continuous_scale_ps <- function(d, kind = "lm") {
   switch(
     kind,
     lm = lm(a ~ x + v, data = d),
     glm = glm(a ~ x + v, data = d),
-    rlm = MASS::rlm(a ~ x + v, data = d),
+    rlm = MASS::rlm(a ~ x + v, data = d, acc = 1e-10, maxit = 200),
     gam = mgcv::gam(a ~ s(x) + v, data = d, sp = 10)
   )
 }
@@ -143,6 +146,7 @@ expect_continuous_scale_cell <- function(
   }
 
   got <- expect_no_warning(continuous_scale_ipw(models))
+  expect_continuous_scale_own_coefficients(got, models$outcome_mod, label)
   want <- continuous_scale_ipw(make_models(back))
   unit <- (if (is.null(moves$sa)) 1 else moves$sa)^power
 
@@ -168,6 +172,22 @@ expect_continuous_scale_cell <- function(
     label = paste(label, "symmetric variance")
   )
   invisible(got)
+}
+
+# The weighted outcome model sits at the root of its own score, and the
+# weights `ipw()` rebuilds are the ones it was fit with, so the estimates
+# `ipw()` reports are that model's own coefficients of the dose. This holds
+# whatever the reference fit on the data moved back says, so it catches a
+# standardization that changes the model as well as one that solves it badly.
+expect_continuous_scale_own_coefficients <- function(fit, outcome_mod, label) {
+  own <- stats::coef(outcome_mod)
+  own <- own[intersect(c("a", "I(a^2)"), names(own))]
+  expect_equal(
+    fit$estimates$estimate,
+    unname(own),
+    tolerance = 1e-7,
+    label = paste(label, "estimate against the outcome model")
+  )
 }
 
 # The moves of the grid: offsets from 0 to 1e8 by spreads from 1e-3 to 1e3, on
@@ -209,7 +229,13 @@ continuous_scale_label <- function(kind, target, moves) {
 # values away from the root, on data near zero where the original equations
 # are trustworthy, this pins every block of the map without trusting a solve.
 expect_continuous_scale_map <- function(wt_mod, outcome_mod, label) {
-  spec <- ipw_spec_continuous(wt_mod, outcome_mod)
+  expect_continuous_scale_spec_map(
+    ipw_spec_continuous(wt_mod, outcome_mod),
+    label
+  )
+}
+
+expect_continuous_scale_spec_map <- function(spec, label) {
   layout <- ipw_theta_layout(spec)
   psi <- build_ipw_psi(spec, layout)
   std <- ipw_continuous_standardize(spec, layout)
@@ -246,6 +272,7 @@ expect_continuous_scale_map <- function(wt_mod, outcome_mod, label) {
   rows <- std$R %*% psi(std$shift + drop(std$T %*% phi))
   gap <- max(abs(rows_s - rows) / (abs(rows) + 1e-8 * max(abs(rows))))
   expect_lt(gap, 1e-8, label = paste(label, "rows"))
+  invisible(std)
 }
 
 continuous_map_data <- function() {
@@ -362,6 +389,14 @@ test_that("the map holds for every numerator, density, and dose model the route 
       a ~ s(x) + v,
       data = d,
       family = gaussian("log")
+    ),
+    # Two designs that are rank deficient without their penalty: the random
+    # effect's columns sum to the intercept, and so do the factor smooth's.
+    "gam, random effect" = mgcv::gam(a ~ s(f, bs = "re") + x, data = d, sp = 5),
+    "gam, factor smooth" = mgcv::gam(
+      a ~ s(x, f, bs = "fs", k = 4),
+      data = d,
+      method = "REML"
     )
   )
   for (case in names(dose_models)) {
@@ -378,8 +413,8 @@ test_that("the map holds for every numerator, density, and dose model the route 
 test_that("standardization is left out where it does not apply", {
   expect_null(ipw_continuous_standardize(list(exposure_type = "binary"), NULL))
 
-  # A design holding a value that is not finite has no decomposition to stand
-  # on, and is solved as it is.
+  # A design holding a value that is not finite cannot be decomposed, and the
+  # system is solved as it is.
   d <- continuous_map_data()
   ps <- lm(a ~ x + v, data = d)
   d$w <- continuous_scale_weights(ps)
@@ -387,6 +422,130 @@ test_that("standardization is left out where it does not apply", {
   layout <- ipw_theta_layout(spec)
   spec$outcome$X[1, 2] <- Inf
   expect_null(ipw_continuous_standardize(spec, layout))
+
+  # A design with more columns than rows, and an unpenalized design that is
+  # rank deficient, have no unique fit for a standardized one to reproduce.
+  withr::local_seed(3)
+  expect_null(ipw_standardize_design(matrix(rnorm(6), 2, 3)))
+  x <- rnorm(50)
+  expect_null(ipw_standardize_design(cbind(1, x, 2 * x)))
+})
+
+test_that("a penalized design that is rank deficient is standardized over its rank", {
+  withr::local_seed(3)
+  n <- 50
+  x <- rnorm(n)
+  f <- factor(sample(c("p", "q", "r"), n, replace = TRUE))
+  X <- cbind(1, stats::model.matrix(~ 0 + f), x)
+  design <- ipw_standardize_design(X, penalized = TRUE)
+  expect_false(is.null(design))
+  p <- ncol(X)
+
+  # One direction of the coefficients is invisible to the design, and the
+  # basis carries the column space in the others.
+  empty <- colSums(design$X^2) == 0
+  expect_equal(sum(empty), 1)
+  expect_equal(
+    crossprod(design$X),
+    diag(ifelse(empty, 0, n)),
+    tolerance = 1e-10,
+    ignore_attr = TRUE
+  )
+  expect_equal(X %*% design$G, design$X, tolerance = 1e-10, ignore_attr = TRUE)
+  expect_equal(design$G %*% design$Ginv, diag(p), tolerance = 1e-10)
+  expect_equal(design$Ginv %*% design$G, diag(p), tolerance = 1e-10)
+
+  # The triangular solves agree with the matrices they stand in for.
+  v <- rnorm(p)
+  expect_equal(ipw_design_apply_g(design, v), drop(design$G %*% v))
+  X2 <- X[1:7, ]
+  expect_equal(
+    ipw_design_rows(design, X2),
+    X2 %*% design$G,
+    tolerance = 1e-10,
+    ignore_attr = TRUE
+  )
+
+  # The constant is the intercept column's, exactly, so a penalty on the
+  # factor's columns alone leaves it untouched.
+  expect_equal(design$constant, c(1, rep(0, p - 1)))
+  expect_equal(
+    drop(design$X %*% design$e),
+    rep(1, n),
+    tolerance = 1e-12,
+    ignore_attr = TRUE
+  )
+  expect_true(ipw_penalty_spares_constant(diag(c(0, 1, 1, 1, 0)), design))
+  expect_false(ipw_penalty_spares_constant(diag(p), design))
+})
+
+test_that("the dose is not centered where a design only nearly spans the constant", {
+  # A covariate near 1e9 that varies by 1, in a dose model with no intercept,
+  # nearly plays the intercept's part. Centering the dose there would move
+  # every residual by the dose's mean times what the covariate misses of the
+  # constant, which at a dose near 1e6 moved the estimate in its fourth digit.
+  d <- continuous_scale_data()
+  d$x <- d$x + 1e9
+  design <- ipw_standardize_design(stats::model.matrix(~ 0 + x + v, d))
+  expect_null(design$e)
+  expect_null(design$constant)
+
+  skip_on_cran()
+  for (offset in c(1e3, 1e6)) {
+    moved <- d
+    moved$a <- moved$a + offset
+    ps <- lm(a ~ 0 + x + v, data = moved)
+    moved$w <- continuous_scale_weights(ps)
+    outcome_mod <- lm(yc ~ a, data = moved, weights = w)
+    fit <- expect_no_warning(ipw(ps, outcome_mod))
+    expect_continuous_scale_own_coefficients(
+      fit,
+      outcome_mod,
+      paste("dose plus", offset)
+    )
+  }
+})
+
+test_that("a penalty that does not spare the constant leaves the dose uncentered", {
+  skip_if_not_installed("mgcv")
+  d <- continuous_map_data()
+  ps <- mgcv::gam(a ~ s(x) + v, data = d, sp = 10)
+  d$w <- continuous_scale_weights(ps)
+  spec <- ipw_spec_continuous(ps, lm(yc ~ a, data = d, weights = w))
+
+  # Penalizing the intercept makes a shift of the dose a different model, so
+  # the dose is scaled but not centered, and the map still holds.
+  spec$ps$penalty[1, 1] <- 1
+  std <- expect_continuous_scale_spec_map(spec, "penalized intercept")
+  expect_equal(std$spec$exposure, spec$exposure / stats::sd(spec$exposure))
+})
+
+test_that("the component covariances match the direct solve on data near zero", {
+  d <- continuous_map_data()
+  ps <- lm(a ~ x + v, data = d)
+  d$w <- continuous_scale_weights(ps)
+  outcome_mod <- lm(yc ~ a + v, data = d, weights = w)
+  fit <- ipw(ps, outcome_mod)
+
+  spec <- ipw_spec_continuous(ps, outcome_mod)
+  layout <- ipw_theta_layout(spec)
+  direct <- ipw_solve_scaled(
+    function() build_ipw_psi(spec, layout),
+    layout$init
+  )
+  vc <- stats::vcov(direct$fit)
+  expect_equal(
+    stats::vcov(fit$wt_mod),
+    ipw_component_vcov(vc, layout, "ps"),
+    tolerance = 1e-6,
+    ignore_attr = TRUE
+  )
+  expect_equal(
+    stats::vcov(fit$outcome_mod),
+    ipw_component_vcov(vc, layout, "out"),
+    tolerance = 1e-6,
+    ignore_attr = TRUE
+  )
 })
 
 # ---- the grid ---------------------------------------------------------------
@@ -422,6 +581,36 @@ test_that("glm, rlm, and gam dose models give the same inference wherever the da
         base,
         moves,
         continuous_scale_label(kind, "all", moves)
+      )
+    }
+  }
+})
+
+test_that("additive dose models that need their penalty to be identified give the same inference far from zero", {
+  skip_on_cran()
+  skip_if_not_installed("mgcv")
+  base <- continuous_scale_data()
+  # A shift of the dose is absorbed by the unpenalized intercept, so REML
+  # settles on the same smoothing parameters for the data moved and moved
+  # back, and the two are the same model.
+  dose_models <- list(
+    "gam, random effect, fixed sp" = function(d) {
+      mgcv::gam(a ~ s(f, bs = "re") + x, data = d, sp = 5)
+    },
+    "gam, random effect, REML" = function(d) {
+      mgcv::gam(a ~ s(f, bs = "re") + x, data = d, method = "REML")
+    },
+    "gam, factor smooth" = function(d) {
+      mgcv::gam(a ~ s(x, f, bs = "fs", k = 4), data = d, method = "REML")
+    }
+  )
+  for (case in names(dose_models)) {
+    for (offset in c(1e4, 1e6)) {
+      expect_continuous_scale_cell(
+        continuous_scale_models(ps = dose_models[[case]]),
+        base,
+        list(ma = offset),
+        paste(case, "dose plus", offset)
       )
     }
   }
@@ -509,7 +698,13 @@ test_that("every weight and model the route stacks gives the same inference far 
     ),
     "rlm, bisquare" = continuous_scale_models(
       ps = function(d) {
-        MASS::rlm(a ~ x + v, data = d, psi = MASS::psi.bisquare)
+        MASS::rlm(
+          a ~ x + v,
+          data = d,
+          psi = MASS::psi.bisquare,
+          acc = 1e-10,
+          maxit = 200
+        )
       }
     ),
     "gam, two smooths" = continuous_scale_models(
