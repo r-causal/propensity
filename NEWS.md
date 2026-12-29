@@ -57,8 +57,8 @@
   at some level (such as `y ~ z - 1`), a propensity score model that separates
   the exposure or, under `se_method = "mestimation"`, one fit with case
   weights, and a `.data` whose row count disagrees with the models. A
-  propensity score model with a factor level at which an exposure level never
-  occurs, such as a fixed effect for a cluster in which every unit is treated
+  propensity score model with a factor level at which an exposure level does
+  not occur, such as a fixed effect for a cluster in which every unit is treated
   or none is, separates the exposure even when `glm()` converges without a
   warning, and is refused with `propensity_ipw_single_exposure_cluster_error`,
   which names the first five such levels and counts the rest.
@@ -153,9 +153,11 @@
 * `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atm()`, `wt_ato()`, and
   `wt_entropy()` warn, with `propensity_wt_single_exposure_cluster_warning`,
   when a fitted propensity score model has a factor level at which an exposure
-  level never occurs, such as a fixed effect for a cluster in which every unit
-  is treated or none is. The scores of those units are within rounding of 0 or
-  1, and their ATE weights are near 1, so the units can bias an estimate. The
+  level does not occur, such as a fixed effect for a cluster in which every
+  unit is treated or none is. The scores of those units are within rounding of
+  0 or 1. Their ATE, ATT, and ATU weights can be near 1, so the units can bias
+  an estimate, while their ATM, ATO, and binary entropy weights are near 0, so
+  the weights describe only the clusters in which both exposures occur. The
   weights are still returned.
 
 * `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atm()`, `wt_ato()`, `wt_entropy()`,

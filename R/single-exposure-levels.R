@@ -1,5 +1,5 @@
 # Levels of a factor in a propensity score model at which an exposure level
-# never occurs.
+# does not occur.
 #
 # A fixed effect for a cluster in which every unit is treated, or none is, has no
 # finite maximum likelihood estimate: the likelihood keeps rising as the
@@ -7,7 +7,7 @@
 # which happens long before the coefficient is large enough for the separation
 # guards to see, so the fit reports convergence with no warning, the fitted
 # probabilities of the cluster's units are within rounding of the exposure they
-# all had (1e-8 or so), and their weights are near 1. Those units have no
+# all had (1e-8 or so), and their ATE weights are near 1. Those units have no
 # counterpart under the other exposure within their cluster, and they carry the
 # bias of the cluster-level confounding the fixed effect was meant to absorb. A
 # multinomial fit with a cluster that lacks one exposure level is the same thing
@@ -15,14 +15,14 @@
 #
 # Nothing the scores or the weights show tells this apart from a good fit, so
 # the condition is read off the data the model was fit to: a main-effect factor
-# term with a level at which some exposure level never occurs. That is a level
+# term with a level at which some exposure level does not occur. That is a level
 # the model cannot fit, however close to the boundary the optimizer happened to
 # stop. `ipw()` refuses such a model and the weight functions warn about it, and
 # both read the levels through `single_exposure_levels()`, so the two cannot
 # disagree about which models they describe.
 
 # The main-effect factor terms of `model` that have a level at which some
-# exposure level never occurs, as a list with one entry per such term: the term
+# exposure level does not occur, as a list with one entry per such term: the term
 # label, the levels, the term's values over the rows of the model frame (so a
 # caller can compare the grouping with another), and whether the exposure is
 # binary.
@@ -230,17 +230,90 @@ single_exposure_condition <- function(found) {
   }
 }
 
+# Whether an estimand gives the units at such a level weights near 0. The
+# tilting functions of ATM and ATO weights go to 0 with the smallest propensity
+# score, so those units drop out and the weights describe only the levels at
+# which every exposure occurs. The entropy tilt goes to 0 only when every score
+# but one does, which is the binary case alone. Under the other estimands some
+# of those units keep weights of about 1 or more, and they are what biases the
+# estimate.
+single_exposure_shrinks <- function(estimand, binary) {
+  estimand %in% c("atm", "ato") || (identical(estimand, "entropy") && binary)
+}
+
+single_exposure_binary <- function(found) {
+  all(vapply(found, function(entry) entry$binary, logical(1)))
+}
+
+# What the estimand does to the weights of the units at such a level, or `NULL`
+# when the estimand is not known. `unit` is "cluster" or "level", and `estimate`
+# names the estimate the weights would go into.
+single_exposure_consequence <- function(estimand, found, unit, estimate) {
+  if (is.null(estimand)) {
+    return(NULL)
+  }
+
+  binary <- single_exposure_binary(found)
+  if (single_exposure_shrinks(estimand, binary)) {
+    every <- if (binary) {
+      "both exposures occur"
+    } else {
+      "every exposure level occurs"
+    }
+    return(paste0(
+      "The ",
+      unit,
+      "'s units get weights near 0, so these weights describe only the ",
+      unit,
+      "s at which ",
+      every,
+      "."
+    ))
+  }
+
+  paste0(
+    "Some of the ",
+    unit,
+    "'s units may keep weights of about 1 or more, though none has a ",
+    "counterpart under the absent exposure, and they can bias ",
+    estimate,
+    "."
+  )
+}
+
+# The reason a model with such a level has no answer, which holds under every
+# estimand.
+single_exposure_reason <- function(unit, stacked = FALSE) {
+  paste0(
+    "There is no comparison within such a ",
+    unit,
+    ", so the model has no finite maximum likelihood estimate, even when the ",
+    "fit converges without a warning. The propensity score of the exposure ",
+    "the ",
+    unit,
+    " lacks is within rounding of 0 there",
+    if (stacked) {
+      ", and the stacked estimating equations have no finite solution."
+    } else {
+      "."
+    }
+  )
+}
+
 # Refuse a propensity score model with a level of a factor at which an exposure
-# level never occurs. `cluster` is the resolved `.cluster` record, or `NULL`,
-# and decides only whether the levels are called clusters: the bias is in the
-# point estimate, so the refusal stands whether or not the standard errors are
-# clustered. `data` is the frame the analysis reads, used only when the fit
-# cannot rebuild its own model frame. `model_name` names the model: the argument
-# it arrived in, or on the joint route the name its treatment was given, since
-# `wt_mod` there is the container rather than a model a reader could refit.
+# level does not occur. `cluster` is the resolved `.cluster` record, or `NULL`,
+# and decides only whether the levels are called clusters: the refusal stands
+# whether or not the standard errors are clustered, since the model itself has
+# no finite estimate. `estimand` is the resolved estimand where the route knows
+# it, and adds the bias the estimand leads to where it leads to one. `data` is
+# the frame the analysis reads, used only when the fit cannot rebuild its own
+# model frame. `model_name` names the model: the argument it arrived in, or on
+# the joint route the name its treatment was given, since `wt_mod` there is the
+# container rather than a model a reader could refit.
 check_ipw_single_exposure_levels <- function(
   model,
   cluster = NULL,
+  estimand = NULL,
   data = NULL,
   model_name = "wt_mod",
   call = rlang::caller_env()
@@ -260,17 +333,11 @@ check_ipw_single_exposure_levels <- function(
   condition <- single_exposure_condition(found)
 
   if (all(is_cluster)) {
+    unit <- "cluster"
     header <- paste0(
       "{.arg {model_name}} must not have a cluster in which ",
       condition,
       "."
-    )
-    reason <- paste(
-      "There is no comparison within such a cluster, so the model has no",
-      "finite maximum likelihood estimate, even when the fit converges",
-      "without a warning. The propensity score of the exposure the cluster",
-      "lacks is within rounding of 0 there, and its units can bias the",
-      "estimate."
     )
     remedy <- paste(
       "Fit the model to the other clusters and report the estimate as",
@@ -279,30 +346,36 @@ check_ipw_single_exposure_levels <- function(
       "cluster means of the covariates (a Mundlak model)."
     )
   } else {
+    unit <- "level"
     header <- paste0(
       "{.arg {model_name}} must not have a factor level at which ",
       condition,
       "."
     )
-    reason <- single_exposure_level_reason("the estimate")
     remedy <- single_exposure_level_remedy()
   }
 
+  # Only the bias is worth adding here: under an estimand that gives those
+  # units weights near 0, the reason above is the whole of the refusal.
+  bias <- NULL
+  if (
+    !is.null(estimand) &&
+      !single_exposure_shrinks(estimand, single_exposure_binary(found))
+  ) {
+    bias <- single_exposure_consequence(estimand, found, unit, "the estimate")
+  }
+
   abort(
-    c(header, named$bullets, i = reason, i = remedy),
+    c(
+      header,
+      named$bullets,
+      i = single_exposure_reason(unit, stacked = TRUE),
+      if (!is.null(bias)) c(i = bias),
+      i = remedy
+    ),
     error_class = "propensity_ipw_single_exposure_cluster_error",
     call = call,
     .envir = named$env
-  )
-}
-
-single_exposure_level_reason <- function(estimate) {
-  paste(
-    "There is no comparison within such a level, so the model has no finite",
-    "maximum likelihood estimate, even when the fit converges without a",
-    "warning. The propensity score of the exposure the level lacks is within",
-    "rounding of 0 there, and its units can bias",
-    paste0(estimate, ".")
   )
 }
 
@@ -316,11 +389,16 @@ single_exposure_level_remedy <- function() {
 }
 
 # Warn that a fitted propensity score model has a level of a factor at which an
-# exposure level never occurs. The weight functions have no clusters to compare
-# the term with, so the levels are named as levels of the term. The weights are
-# still returned: the scores are what the model fitted, and the warning says why
-# they should not be used.
-warn_wt_single_exposure_levels <- function(model, call = rlang::caller_env()) {
+# exposure level does not occur. The weight functions have no clusters to
+# compare the term with, so the levels are named as levels of the term. The
+# weights are still returned: the scores are what the model fitted, and the
+# warning says what the estimand does with them. `estimand` is the one the
+# weight function computes.
+warn_wt_single_exposure_levels <- function(
+  model,
+  estimand,
+  call = rlang::caller_env()
+) {
   found <- single_exposure_levels(model)
   if (length(found) == 0) {
     return(invisible(FALSE))
@@ -337,7 +415,13 @@ warn_wt_single_exposure_levels <- function(model, call = rlang::caller_env()) {
         "."
       ),
       named$bullets,
-      i = single_exposure_level_reason("an estimate from these weights"),
+      i = single_exposure_reason("level"),
+      i = single_exposure_consequence(
+        estimand,
+        found,
+        "level",
+        "an estimate from these weights"
+      ),
       i = paste(
         "{.fun ipw} refuses such a model.",
         single_exposure_level_remedy()

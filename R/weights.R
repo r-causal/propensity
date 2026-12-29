@@ -304,8 +304,8 @@
 #'
 #' When `.propensity` is a fitted model of a binary or categorical exposure,
 #' the weight functions read its main-effect factor, character, and logical
-#' terms over the rows it was fit to. A level at which an exposure level never
-#' occurs gives a warning of class
+#' terms over the rows it was fit to. A level at which an exposure level does
+#' not occur gives a warning of class
 #' `propensity_wt_single_exposure_cluster_warning` that names the first five
 #' such levels and counts the rest. The common case is a fixed effect per
 #' cluster, as in `glm(a ~ x + factor(cluster), family = binomial())`, with a
@@ -314,8 +314,11 @@
 #' and the propensity scores of the cluster's units are within rounding of the
 #' exposure they all had. Their ATE weights are then near 1 rather than
 #' extreme, and since those units have no counterpart under the other exposure
-#' within their cluster, they can bias an estimate built from the weights.
-#' Overlap weights from `wt_ato()` give them a weight near 0 instead. A
+#' within their cluster, they can bias an estimate built from the weights, as
+#' they can under `wt_att()` and `wt_atu()`. `wt_atm()`, `wt_ato()`, and, for a
+#' binary exposure, `wt_entropy()` give them weights near 0 instead, so those
+#' weights describe only the clusters in which both exposures occur. The
+#' warning says which of the two applies to the weights being built. A
 #' multinomial fit with a cluster that lacks one exposure level is the same
 #' problem for that level.
 #'
@@ -323,7 +326,7 @@
 #' model; see **Clustered data** in [ipw()] for the remedies. Scores supplied
 #' as a vector, a matrix, or a data frame carry no model to read and are not
 #' checked. `wt_cens()` does not check its model, since a cluster in which no
-#' unit is censored is fit correctly, with weights of 1.
+#' unit is censored gives its units the correct weights of 1.
 #'
 #' ## Weight formulas
 #'

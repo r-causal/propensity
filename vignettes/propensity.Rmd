@@ -618,7 +618,7 @@ A few cautions apply:
   weights, from `wt_ato()`, give those patients a weight near 0, which in
   effect restricts the analysis to the hospitals where both treatments occur,
   but `ipw()` refuses the model for them as well, since its fixed effects still
-  have no finite estimate. For a standard error from `ipw()`, fit the model to
+  have no finite estimate. To use `ipw()`, fit the model to
   the hospitals where both treatments occur and report the estimate as
   describing them, or use the cluster-mean model, which estimates no
   coefficient per hospital but relies on the means to capture the

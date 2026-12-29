@@ -159,6 +159,7 @@ ipw.joint_wt_models <- function(
       check_ipw_single_exposure_levels(
         wt_mod$models[[i]],
         spec$cluster,
+        estimand = spec$estimand,
         data = .data,
         model_name = wt_mod$names[[i]]
       )

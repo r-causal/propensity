@@ -2272,17 +2272,21 @@ prepare_model_weight_args <- function(
     call = call
   )
 
-  # A factor level at which an exposure never occurs leaves scores within
+  # A factor level at which an exposure does not occur leaves scores within
   # rounding of 0 or 1 that nothing about the weights reveals, so the model is
   # read for one. A censoring model is the exception: a cluster in which no
-  # unit is censored is fit correctly, with weights of 1, and is no failure of
-  # overlap.
+  # unit is censored gives its units the correct weights of 1, and is no
+  # failure of overlap.
   if (
     exposure_type %in%
       c("binary", "categorical") &&
       !identical(fn_name, "wt_cens")
   ) {
-    warn_wt_single_exposure_levels(model, call = call)
+    warn_wt_single_exposure_levels(
+      model,
+      estimand = sub("^wt_", "", fn_name),
+      call = call
+    )
   }
 
   invert <- identical(exposure_type, "binary") &&

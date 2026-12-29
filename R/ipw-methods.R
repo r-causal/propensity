@@ -90,7 +90,12 @@ ipw.multinom <- function(
     .by = .by,
     .cluster = .cluster
   )
-  check_ipw_single_exposure_levels(wt_mod, spec$cluster, data = .data)
+  check_ipw_single_exposure_levels(
+    wt_mod,
+    spec$cluster,
+    estimand = spec$estimand,
+    data = .data
+  )
   fit <- ipw_mestimation(spec, conf_level = conf_level)
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 

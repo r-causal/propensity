@@ -1413,12 +1413,14 @@
 #' Their weights pass every check on the scores, and under the ATE they are
 #' near 1 rather than extreme, but those units have no counterpart under the
 #' other exposure within their cluster, so they can bias the estimate. The
-#' check reads every main-effect factor, character, and logical term of the
-#' model over the rows it was fit to, so a level of any such term is refused on
-#' the same terms. It applies whether or not `.cluster` is supplied, because
-#' the bias is in the estimate rather than in its standard error, and the
-#' error calls the levels clusters when the term groups the units as `.cluster`
-#' does. To keep a fixed effect per cluster, fit the model to the other
+#' ATM, ATO, and binary entropy weights of those units are near 0 instead, but
+#' the model is refused under every estimand, since its stacked estimating
+#' equations have no finite solution. The check reads every main-effect
+#' factor, character, and logical term of the model over the rows it was fit
+#' to, so a level of any such term is refused in the same way. It applies
+#' whether or not `.cluster` is supplied, because the problem is in the model
+#' rather than in the standard errors, and the error calls the levels clusters
+#' when the term groups the units as `.cluster` does. To keep a fixed effect per cluster, fit the model to the other
 #' clusters and report the estimate as describing them, or merge each such
 #' cluster with another in the model. A model with the cluster means of the
 #' covariates in place of the fixed effects (a Mundlak model) estimates no
@@ -2074,7 +2076,12 @@ ipw.glm <- function(
       .by = .by,
       .cluster = .cluster
     )
-    check_ipw_single_exposure_levels(wt_mod, spec$cluster, data = .data)
+    check_ipw_single_exposure_levels(
+      wt_mod,
+      spec$cluster,
+      estimand = spec$estimand,
+      data = .data
+    )
     fit <- ipw_mestimation(spec, conf_level = conf_level)
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
     result <- new_ipw(
@@ -2176,10 +2183,19 @@ ipw.glm <- function(
   }
 
   # A factor level at which every unit has the same exposure gives scores that
-  # pass every guard below and weights near 1 that bias the estimate. The
-  # clusters are known by now, so the refusal can name the levels as clusters
-  # when the term groups the units as they do.
-  check_ipw_single_exposure_levels(wt_mod, cluster, data = model_data)
+  # pass every guard below. The clusters are known by now, so the refusal can
+  # name the levels as clusters when the term groups the units as they do. The
+  # estimand is resolved further down, with its own refusals, so it is read
+  # here only to say what it does to those units, and left out when it cannot
+  # be resolved.
+  check_ipw_single_exposure_levels(
+    wt_mod,
+    cluster,
+    estimand = tryCatch(check_estimand(wts, estimand), error = function(e) {
+      NULL
+    }),
+    data = model_data
+  )
 
   # Convert a factor or logical response to its 0/1 coding so the influence
   # values compute Y - mu on numeric values rather than factor level codes.
