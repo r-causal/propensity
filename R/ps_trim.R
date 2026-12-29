@@ -3426,8 +3426,9 @@ is_refit.ps_trim <- function(x) {
 #' Additional method-specific elements (e.g. `cutoff`, `delta`, `lambda`) may
 #' also be present.
 #'
-#' `keep_idx`, `trimmed_idx`, and `n_obs` are absent after an operation through
-#' vctrs other than `[`, such as `dplyr::arrange()`; see [ps_trim()].
+#' `keep_idx`, `trimmed_idx`, and `n_obs` are absent after an operation that
+#' rebuilds the scores through vctrs, such as `vctrs::vec_slice()` or
+#' `dplyr::arrange()`; see [ps_trim()].
 #'
 #' @seealso [ps_trim()] for trimming propensity scores, [is_ps_trimmed()] and
 #'   [is_unit_trimmed()] for predicate queries.

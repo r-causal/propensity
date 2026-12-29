@@ -152,7 +152,7 @@
       x `a:e` in `outcome_mod` contributes one column per level of "a".
       i The reported rows name the coefficients of a model in which "a" enters as 0 for "no" and 1 for "yes", "e" enters as itself, and their interaction is the product of the two.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and enters the treatments as themselves, so the formula has to change.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and uses the treatments untransformed, so the formula has to change.
 
 # a coding and an expansion together render both remedies
 
@@ -166,7 +166,7 @@
       i A contrast coding other than treatment contrasts rescales or recenters those columns without changing what the formula says. An ordered factor carries polynomial contrasts, and `options(contrasts = )` sets a coding for every factor in the session.
       i Refit `outcome_mod` with "a" as an unordered factor under treatment contrasts. A treatment with two levels also has a numeric coding whose bare term contributes that column, 0 for "no" and 1 for "yes".
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and enters the treatments as themselves, so the formula has to change.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and uses the treatments untransformed, so the formula has to change.
 
 # a moved dose and an expansion together render both remedies
 
@@ -181,7 +181,7 @@
       i A dose rescaled or recentered in the data after those models were fit leaves them and `outcome_mod` describing different variables, and the weights `outcome_mod` carries were built for the dose the treatment models hold.
       i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports one row per coefficient.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and enters the treatments as themselves, so the formula has to change.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and uses the treatments untransformed, so the formula has to change.
 
 # an interaction-only crossing names the expansion
 
@@ -193,7 +193,7 @@
       x `a:e` in `outcome_mod` contributes one column per level of "a".
       i The reported rows name the coefficients of a model in which "a" enters as 0 for "no" and 1 for "yes", "e" enters as itself, and their interaction is the product of the two.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "no" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and enters the treatments as themselves, so the formula has to change.
+      i Cross the two in `outcome_mod`, as `a * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and uses the treatments untransformed, so the formula has to change.
 
 # ipw() refuses .by on a joint continuous fit
 

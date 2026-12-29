@@ -231,8 +231,8 @@
   `outcome_mod` carry their block of the joint sandwich.
 
 * `pool_ipw()` is re-exported for multiple imputation and pools the marginal
-  and conditional effects of `ipw()` results, or only the marginal effects of
-  linearization and robust fits. `mice::pool()` also
+  and conditional effects of M-estimation results, and only the marginal
+  effects of linearization and robust fits. `mice::pool()` also
   pools `ipw()` results through `tidy()`, using the effects each result was
   computed with; for a `.by` or joint result, `tidy()` repeats the
   `group` column as `component`, which `mice::pool()` keys rows on, so each
@@ -245,8 +245,9 @@
   solver's path, and reports a variance that cannot be built. M-estimation
   solves the estimating equations in rescaled coordinates, so the standard
   errors do not collapse toward zero for an outcome in large units or a
-  covariate far from zero relative to its spread. It refuses standard errors
-  that double precision cannot resolve, with `propensity_ipw_precision_error`.
+  covariate or outcome far from zero relative to its spread. It refuses
+  standard errors that double precision cannot resolve, with
+  `propensity_ipw_precision_error`.
 
 ### Tidiers
 

@@ -64,8 +64,9 @@ order, was dropped by an operation through vctrs other than \code{[}, such as
 \code{stabilization_score} slot, which
 is the slot a component stabilized on anything else has, so a component
 marked \code{TRUE} here was stabilized on a score that is gone rather than on
-a numerator an estimator can rebuild. If \code{score_dropped} is absent, no
-component's stabilization score was dropped.}
+a numerator an estimator can rebuild. If \code{score_dropped} is absent,
+either no such operation has dropped a score, or arithmetic has left the
+result unstabilized, which removes the scores and the marks together.}
 }
 
 The record names the components rather than the observations, so it survives

@@ -430,7 +430,8 @@ glance.ipw <- function(x, ...) {
 #'
 #' `tidy()` returns the table the pooled result's own `as.data.frame()` method
 #' reports, as a tibble, rather than assembling a second one. The covariance of
-#' the effects the frame attaches is the one thing that does not travel: it is an attribute rather than a column, and a
+#' the effects the frame attaches is the one
+#' thing that does not travel: it is an attribute rather than a column, and a
 #' tidied table is its columns.
 #'
 #' The pooling has already happened by the time this method sees the result.
@@ -441,8 +442,8 @@ glance.ipw <- function(x, ...) {
 #'
 #' A pooled result reports its effects in one of two readings, and `tidy()`
 #' returns the one the result records unless `effects` names the other for the
-#' call. [pool_ipw()] pools both readings of the results it is given, or only the
-#' marginal reading for linearization and robust fits, so naming
+#' call. [pool_ipw()] pools both readings of the results it is given, or only
+#' the marginal reading for linearization and robust fits, so naming
 #' one here reports a table the pooling already built rather than pooling again.
 #' The marginal reading is the table of pooled causal contrasts described above.
 #' The conditional reading is the outcome models' coefficient surface, pooled

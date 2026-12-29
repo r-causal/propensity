@@ -1439,7 +1439,7 @@ check_ipw_joint_dose_coding <- function(
       i = "Cross the two in {.arg outcome_mod}, as \\
       {.code {first} * {second}}, which gives {.val {second}} a term of its \\
       own. {.fun ipw} needs that term whenever the model has an intercept and \\
-      enters the treatments as themselves, so the formula has to change."
+      uses the treatments untransformed, so the formula has to change."
     )
   }
 

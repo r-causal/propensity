@@ -1149,7 +1149,8 @@ treatment. A numerator may condition on any variable the marginal structural
 model already reads, such as a modifier \code{V}: when that model is correctly
 specified in the treatments and \code{V}, \eqn{P(Z | V)} for a discrete treatment
 and \eqn{f(A | V)} for a dose leave the estimator consistent for the same
-effects and typically only reduce the variability of the weights. A numerator conditioning on a
+effects and typically only reduce the variability of the weights. A
+numerator conditioning on a
 variable the reported model does not read changes what is estimated rather
 than the precision, because the pseudo-population it builds is one in which
 that variable still predicts the treatment, and the estimates are then read
@@ -1263,8 +1264,9 @@ columns of a \code{\link[stats:glm]{stats::glm()}} formula, or bootstrap the who
 additive dose model is stacked at its penalized score instead, as described
 under \strong{Continuous propensity score models}.
 
-An outcome measured in large units, or a covariate far from zero relative to
-its spread, such as one near a million that varies by a few units, puts the
+An outcome measured in large units, or a covariate or outcome far from zero
+relative to its spread, such as a covariate near a million that varies by a
+few units, puts the
 stacked equations on very different scales, and M-estimation solves them on
 a balanced scale so that its standard errors are in the units of the data. Where
 double precision still cannot resolve the derivatives the sandwich is built
@@ -1683,8 +1685,7 @@ To pool the conditional reading, record it inside the same expression with
 coefficients rather than the causal contrasts.
 
 Recording the reading beforehand is one route to it rather than the only one.
-\code{\link[=pool_ipw]{pool_ipw()}} pools both readings of the results it is given, or only the
-marginal reading for linearization and robust fits, storing the one
+\code{\link[=pool_ipw]{pool_ipw()}} pools both readings of the results it is given, storing the one
 they record and keeping the other beside it, so \code{\link[=as_marginal]{as_marginal()}} and
 \code{\link[=as_conditional]{as_conditional()}} move a pooled result between them after the pooling and
 report a table the pooling already built rather than pooling a second time.

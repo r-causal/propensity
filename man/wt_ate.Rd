@@ -622,7 +622,8 @@ the estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. By
 \code{stabilization_score} or numerator model, that estimate is the share of units
 at the level each unit took for a binary or categorical exposure, and for a
 continuous exposure the marginal density in the family \code{.density} names,
-evaluated at the sample mean of \code{.exposure} over the rows the propensity model kept and at
+evaluated at
+the sample mean of \code{.exposure} over the rows the propensity model kept and at
 the scale the same estimator gives for it. Stabilization is supported for ATE
 and censoring weights (\code{wt_ate()} and \code{wt_cens()}) alone.
 

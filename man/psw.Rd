@@ -175,7 +175,8 @@ attributes describing a categorical exposure, and the exposure records, are
 carried by agreement: the result keeps an attribute that only one operand
 records or that both record with the same value. An attribute they record
 differently is dropped, since neither value describes the result, and a
-warning of class \code{propensity_metadata_conflict_warning} names it, once for each attribute
+warning of class
+\code{propensity_metadata_conflict_warning} names it, once for each attribute
 dropped that way and whatever order the inputs were given in. The rule is
 applied per operation, so an attribute one operation drops for a
 disagreement can be carried again by a later operation whose operands agree.

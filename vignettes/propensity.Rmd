@@ -235,8 +235,8 @@ wts_truncated <- wt_ate(ps_truncated, dat$z)
 summary(wts_truncated)
 ```
 
-No score in this sample falls below 0.05 or above 0.95, so nothing is clipped and
-these weights match `wts_ate`.
+No score in this sample falls below 0.05 or above 0.95, so nothing is clipped
+and these weights match `wts_ate`.
 
 `method = "adaptive"` chooses the bounds from the sample size alone: it bounds
 the scores at `[1/c, 1 - 1/c]` with `c = sqrt(n) * log(n) / 5` (Gruber et al.,

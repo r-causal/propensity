@@ -35,5 +35,5 @@
       i A dose rescaled or recentered in the data after those models were fit leaves them and `outcome_mod` describing different variables, and the weights `outcome_mod` carries were built for the dose the treatment models hold.
       i Working on a rescaled dose is supported. Rescale it before fitting every model, the treatment models, any numerator model, and `outcome_mod`, or write the transformation into the formula of `outcome_mod`, as `I(e / 10)` or `scale(e)`, which reports one row per coefficient.
       i A factor crossed with the dose is coded with one indicator per level, rather than with the contrasts it carries, wherever the dose has no term of its own. "e" has no term of its own in `outcome_mod`, so the design gains a column for "lo" that no reported row names and each column after it holds the level before it.
-      i Cross the two in `outcome_mod`, as `z * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and enters the treatments as themselves, so the formula has to change.
+      i Cross the two in `outcome_mod`, as `z * e`, which gives "e" a term of its own. `ipw()` needs that term whenever the model has an intercept and uses the treatments untransformed, so the formula has to change.
 

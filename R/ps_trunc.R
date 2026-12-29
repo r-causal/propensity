@@ -1373,8 +1373,9 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
 #'     threshold under `method = "ps"` is `lower_bound`, with `upper_bound`
 #'     `NA`
 #'
-#'   `truncated_idx` and `n_obs` are absent after an operation through vctrs
-#'   other than `[`, such as `dplyr::arrange()`; see [ps_trunc()].
+#'   `truncated_idx` and `n_obs` are absent after an operation that rebuilds the
+#'   scores through vctrs, such as `vctrs::vec_slice()` or `dplyr::arrange()`;
+#'   see [ps_trunc()].
 #'
 #' @seealso [ps_trunc()], [is_ps_truncated()], [is_unit_truncated()]
 #'
