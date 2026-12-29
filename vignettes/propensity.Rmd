@@ -541,8 +541,8 @@ patient's contribution to the estimating functions is summed within the
 hospital before the sandwich variance is computed. The variance takes the CR1
 small-sample correction, `G / (G - 1) * (n - 1) / (n - p)` for `G` clusters,
 `n` observations, and `p` parameters of the stacked estimating equations, and
-the marginal intervals and p-values use the t distribution with `G - 1 = 29`
-degrees of freedom. The point estimates are those `ipw()` gives without
+the intervals and p-values use the t distribution with `G - 1 = 29` degrees of
+freedom. The point estimates are those `ipw()` gives without
 `.cluster`. Here, the standard errors that treat the patients as independent
 are smaller:
 

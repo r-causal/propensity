@@ -59,10 +59,10 @@
 #'   rather than the level `x` was fit at. When the two differ, the bounds are
 #'   recomputed as the normal approximation
 #'   `estimate +/- qnorm(1 - (1 - conf.level) / 2) * std.error`, which is the
-#'   interval [ipw()] itself reports. For the marginal estimates of a result
-#'   estimated with `.cluster`, the quantile of the t distribution with one
-#'   fewer degree of freedom than there are clusters replaces the normal one,
-#'   as in the interval such a result reports. Not used when `conf.int` is
+#'   interval [ipw()] itself reports. For a result estimated with `.cluster`,
+#'   the quantile of the t distribution with one fewer degree of freedom than
+#'   there are clusters replaces the normal one in either reading, as in the
+#'   interval such a result reports. Not used when `conf.int` is
 #'   `FALSE`, though it must still be a valid level.
 #' @param exponentiate Logical. Should the estimate and its bounds be
 #'   exponentiated on the rows reported on the log scale? Defaults to `FALSE`.
@@ -134,11 +134,12 @@
 #'     [mice::pool()] keys rows on. Present only where `group` is.}
 #'   \item{`estimate`}{The estimated effect.}
 #'   \item{`std.error`}{The standard error of the estimate.}
-#'   \item{`statistic`}{The z statistic, the estimate over its standard error.}
+#'   \item{`statistic`}{The test statistic, the estimate over its standard
+#'     error.}
 #'   \item{`p.value`}{The two-sided p-value of that statistic, from the
-#'     standard normal, or, for the marginal estimates of a result estimated
-#'     with `.cluster`, from the t distribution with one fewer degree of
-#'     freedom than there are clusters.}
+#'     standard normal, or, for a result estimated with `.cluster`, from the
+#'     t distribution with one fewer degree of freedom than there are
+#'     clusters.}
 #'   \item{`conf.low`, `conf.high`}{The interval bounds. Present only when
 #'     `conf.int` is `TRUE`.}
 #' }
@@ -376,7 +377,7 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'
 #' A result estimated with `.cluster` reports the number of clusters in
 #' `n_clusters`, and the number of clusters less one in `df.residual` under
-#' every method, the degrees of freedom of its marginal intervals and p-values.
+#' every method, the degrees of freedom of its intervals and p-values.
 #' Under M-estimation the estimating functions are summed within each cluster,
 #' but `nobs` still counts the observations. Subtracting the parameters from
 #' the clusters would give a negative count whenever the parameters outnumber
@@ -403,7 +404,7 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'     solves for. Without `.cluster`, `NA` under linearization and the robust
 #'     diagnostic, which record no parameter count. A result estimated with
 #'     `.cluster` reports the number of clusters less one under every method,
-#'     the degrees of freedom of its marginal intervals and p-values. Reported
+#'     the degrees of freedom of its intervals and p-values. Reported
 #'     by [stats::df.residual()].}
 #'   \item{`n_clusters`}{The number of clusters in the cluster-robust
 #'     variance. Present only for a result estimated with `.cluster`; see

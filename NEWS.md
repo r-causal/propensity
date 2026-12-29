@@ -230,8 +230,10 @@
   to and gives cluster-robust standard errors under every `se_method`, with an
   independence working correlation and the CR1 small-sample correction,
   `G / (G - 1) * (n - 1) / (n - p)` for `G` clusters, `n` observations, and
-  `p` parameters. Marginal confidence intervals and p-values use the t
-  distribution with `G - 1` degrees of freedom. A clustered result reports
+  `p` parameters. Confidence intervals and p-values use the t distribution
+  with `G - 1` degrees of freedom, for marginal and conditional estimates
+  alike and for a propensity score model with a fixed effect per cluster. A
+  clustered result reports
   `G - 1` from `df.residual()`, which `pool_ipw()` and `mice::pool()` use as
   the complete-data degrees of freedom, and `glance()` reports `n_clusters`.
   The correction under M-estimation requires deli 0.1.0.9000 or later. In a

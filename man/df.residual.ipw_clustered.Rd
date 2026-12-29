@@ -19,7 +19,9 @@
 \item{object, x}{An \code{ipw} result estimated with \code{.cluster}.}
 
 \item{...}{Passed to the next method. \code{as.data.frame()} reads \code{conf.level}
-from them as the confidence level of the interval.}
+from them as the confidence level of the interval, and \code{conf.int},
+\code{exponentiate}, and \code{effects} as the next method does. \code{confint()} reads
+\code{effects} from them as the reading to report.}
 
 \item{parm, level}{Passed to the next method. \code{level} is the confidence level
 of the interval.}
@@ -29,12 +31,12 @@ of the interval.}
 \value{
 \code{df.residual()} returns the number of clusters less one, as an
 integer. \code{confint()} and \code{as.data.frame()} return the same structures as
-for any \code{\link[=ipw]{ipw()}} result, with the marginal intervals on the t distribution.
+for any \code{\link[=ipw]{ipw()}} result, with the intervals on the t distribution.
 \code{print()} returns \code{x}, invisibly.
 }
 \description{
 A result of \code{\link[=ipw]{ipw()}} estimated with \code{.cluster} takes the CR1 small-sample
-correction, and its marginal confidence intervals and p-values use the
+correction, and its confidence intervals and p-values use the
 t distribution with \eqn{G - 1} degrees of freedom, where G is the number of
 clusters; see \strong{Clustered data} in \code{\link[=ipw]{ipw()}}. Such a result carries the class
 \code{ipw_clustered} ahead of \code{ipw}, and these methods keep the intervals,
@@ -42,7 +44,7 @@ p-values, and degrees of freedom they report on that distribution. In every
 other respect, the result reports what any \code{\link[=ipw]{ipw()}} result reports.
 }
 \details{
-\code{df.residual()} reports \eqn{G - 1}, the degrees of freedom of the marginal
+\code{df.residual()} reports \eqn{G - 1}, the degrees of freedom of the
 intervals and p-values, rather than the number of observations less the
 number of parameters. Under M-estimation the stacked estimating functions
 are summed into one column per cluster, so subtracting the parameters would
@@ -52,17 +54,18 @@ negative for a propensity score model with a fixed effect per cluster.
 of freedom.
 
 \code{confint()} and \code{as.data.frame()}, and through it \code{\link[=tidy.ipw]{tidy()}},
-use the same t distribution for a marginal interval at a level other than
-the one the result was fit at. The conditional estimates, the outcome
-model's coefficients, come from causalgenerics, and their intervals and
-p-values use the standard normal. So do those of a result that reports only
-conditional estimates, such as one whose continuous exposure enters the
-outcome model through a basis like \code{poly()}.
+use the same t distribution in both readings: for a marginal interval at a
+level other than the one the result was fit at, and for the intervals and
+p-values of the conditional estimates, the outcome model's coefficients. A
+result that reports only conditional estimates, such as one whose
+continuous exposure enters the outcome model through a basis like \code{poly()},
+uses it too.
 
 \code{print()} prints what it prints for any \code{\link[=ipw]{ipw()}} result, then one line giving
-the number of clusters, the correction, and the reference distribution:
-t on \eqn{G - 1} degrees of freedom for marginal estimates, and the standard
-normal for conditional ones. Conditional estimates with no standard errors,
+the number of clusters, the correction, and the reference distribution,
+t on \eqn{G - 1} degrees of freedom. In the conditional reading, the
+coefficient table is headed \verb{t value} and \verb{Pr(>|t|)} and holds p-values from
+that distribution. Conditional estimates with no standard errors,
 as under \code{se_method = "linearization"} or \code{"robust"}, get no such line.
 }
 \examples{
@@ -83,6 +86,9 @@ result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = cl)
 result
 df.residual(result)
 confint(result, level = 0.9)
+
+# The outcome model's coefficients, on the same t distribution
+as_conditional(result)
 
 }
 \seealso{

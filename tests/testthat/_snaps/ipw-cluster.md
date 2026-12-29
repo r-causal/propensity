@@ -124,6 +124,30 @@
       
       Clustered standard errors: 40 clusters, CR1 correction; intervals and p-values use t(39)
 
+---
+
+    Code
+      print(conditional)
+    Output
+      Inverse Probability Weight Estimator
+      Estimand: ATE 
+      Effects: conditional (outcome model) 
+      
+      Weight Estimator:
+        Call: glm(formula = z ~ x1, family = binomial(), data = dat) 
+      
+      Outcome Model:
+        Call: glm(formula = y ~ z, family = quasibinomial(), data = dat, weights = wts) 
+      
+      Conditional estimates (outcome model):
+                  Estimate Std. Error t value  Pr(>|t|)    
+      (Intercept) -0.36224    0.18106 -2.0006   0.05243 .  
+      z            1.12057    0.22292  5.0268 1.151e-05 ***
+      ---
+      Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+      
+      Clustered standard errors: 40 clusters, CR1 correction; intervals and p-values use t(39)
+
 # a refusal that points to a bootstrap says to resample whole clusters
 
     Code
