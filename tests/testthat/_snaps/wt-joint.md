@@ -38,7 +38,7 @@
       Error in `wt_joint()`:
       ! `wt_joint()` requires a continuous component to be stabilized.
       x `w_e` weights a continuous exposure and is not stabilized.
-      i The unstabilized density ratio has a heavy right tail on its own, and multiplying it by a second weight inherits that tail, leaving the product with no usable variance.
+      i The unstabilized density ratio has a heavy right tail on its own, and a product with a second weight keeps that tail, so the product can have an infinite variance.
       i Rebuild it with `stabilize = TRUE`. A binary or categorical component needs no stabilization.
 
 # wt_joint() refuses components of different lengths
@@ -48,7 +48,7 @@
     Condition <propensity_wt_joint_length_error>
       Error in `wt_joint()`:
       ! `wt_joint()` requires its two components to be the same length.
-      x `w_a` is length 400; `w_e` is length 10.
+      x `w_a` has length 400; `w_e` has length 10.
       i The product is elementwise, so each unit needs one weight from each component.
       i Build both components from the same observations.
 
@@ -104,7 +104,7 @@
       Error in `joint_wt_models()`:
       ! `joint_wt_models()` requires a sequential factorization, and each of these models conditions on the other's treatment.
       x `a` reads "e", and `e` reads "a".
-      i A sequential factorization has a first factor that is marginal in the second treatment, so such a pair are not the two factors of any factorization, in either order.
+      i A sequential factorization has a first factor that is marginal in the second treatment, so two models that each read the other's treatment are not the two factors of any factorization, in either order.
       i Refit the first treatment's model without "e".
 
 # the factorization refusal offers the swapped order when the pair is one reversed

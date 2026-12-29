@@ -25,8 +25,9 @@ scores are one minus the probability the fitted model reports, which
 Additional method-specific elements (e.g. \code{cutoff}, \code{delta}, \code{lambda}) may
 also be present.
 
-\code{keep_idx}, \code{trimmed_idx}, and \code{n_obs} are absent when an operation that
-changed the number of observations dropped the record; see \code{\link[=ps_trim]{ps_trim()}}.
+\code{keep_idx}, \code{trimmed_idx}, and \code{n_obs} are absent when an operation through
+vctrs other than \code{[}, such as \code{dplyr::arrange()}, dropped the record; see
+\code{\link[=ps_trim]{ps_trim()}}.
 }
 \description{
 \code{ps_trim_meta()} returns the metadata list attached to a

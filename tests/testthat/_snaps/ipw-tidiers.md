@@ -4,7 +4,7 @@
       expr
     Condition <propensity_augment_column_error>
       Error in `augment()`:
-      ! `augment()` adds a column the frame carrying it already holds.
+      ! `augment()` would add a column that the frame already holds.
       x The frame already holds ".fitted".
       i Rename or drop it in `data`, or leave `data` as `NULL` to carry the fit's columns on the outcome model's own frame.
 
@@ -14,7 +14,7 @@
       expr
     Condition <propensity_augment_column_error>
       Error in `augment()`:
-      ! `augment()` adds columns the frame carrying them already holds.
+      ! `augment()` would add columns that the frame already holds.
       x The frame already holds ".propensity", ".weights", and ".fitted".
       i Rename or drop them in `data`, or leave `data` as `NULL` to carry the fit's columns on the outcome model's own frame.
 
@@ -24,7 +24,7 @@
       expr
     Condition <propensity_augment_column_error>
       Error in `augment()`:
-      ! `augment()` adds a column the frame carrying it already holds.
+      ! `augment()` would add a column that the frame already holds.
       x The frame already holds ".propensity_b".
       i Rename or drop it in `data`, or leave `data` as `NULL` to carry the fit's columns on the outcome model's own frame.
 
@@ -37,7 +37,7 @@
       ! `x` must hold two models fit to the same rows.
       x The propensity score model produced 599 propensity scores.
       x The outcome model was fit to 600 observations.
-      i Two models of the same data most often part this way over missing values, each dropping the rows a variable of its own is missing on.
+      i This usually happens when each model drops the rows where one of its own variables is missing.
       i Refit both models on the rows that are complete on every variable either model uses.
 
 # augment() rejects a result whose models saw different rows
@@ -48,7 +48,7 @@
       Error in `augment()`:
       ! `x` must hold two models fit to the same rows.
       x Both models were fit to 599 observations, and the "z" values in the two model frames disagree.
-      i Two models of the same data most often part this way over missing values, each dropping the rows a variable of its own is missing on.
+      i This usually happens when each model drops the rows where one of its own variables is missing.
       i Refit both models on the rows that are complete on every variable either model uses.
 
 # augment() rejects a result whose outcome model has no weights

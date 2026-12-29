@@ -28,7 +28,8 @@ though it must still be a valid level.}
 
 \item{exponentiate}{Logical. Should the estimate and its bounds be
 exponentiated on the rows reported on the log scale? Defaults to \code{FALSE}.
-This behaves exactly as it does on the pooled result's own coercion surface:
+This behaves exactly as it does on the pooled result's own
+\code{as.data.frame()} method:
 in the marginal reading the \code{log(rr)} and \code{log(or)} rows have their estimate
 and bounds exponentiated and their \code{term} relabeled to \code{rr} and \code{or}, and in
 the conditional reading the outcome model's link settles the scale for every
@@ -50,7 +51,8 @@ readings for good rather than for a call.
 A reading the pooling could not compute is refused rather than reported
 under the other one's name. The conditional reading needs the covariance
 the joint estimation of the weights and the outcome implies, and a
-linearization fit stacks no such system and records no such block, so a set
+linearization or robust fit stacks no such system and records no such
+block, so a set
 of those fits pools the marginal reading alone. A result pooled before both
 readings were kept holds only the one it was pooled in, and asking it for
 the other is refused the same way.
@@ -76,6 +78,9 @@ surface whose rows are named after their coefficients. Present only in
 the marginal reading, and there only where a row reports one: the
 conditional reading names each coefficient in \code{term} and returns no
 \code{contrast} column.}
+\item{\code{group}}{The subgroup the row belongs to, as in
+\code{\link[=tidy.ipw]{tidy()}}. Present only in the marginal reading of a \code{.by}
+or joint pool.}
 \item{\code{estimate}}{The pooled point estimate.}
 \item{\code{std.error}}{The pooled standard error.}
 \item{\code{statistic}}{The test statistic, the estimate over its standard
@@ -96,8 +101,9 @@ under the term \code{"mean"}, and then one row per effect measure per contrast o
 levels; for a continuous exposure one row per reported coefficient. The rows
 arrive in the order the pooled result stores them and nothing is dropped.
 
-Those columns are the ones the pooled result's own coercion surface reports,
-so this method is that surface read as a tibble rather than a second assembly
+Those columns are the ones the pooled result's own \code{as.data.frame()} method
+reports, so this method is that table read as a tibble rather than a second
+assembly
 of the same table. The covariance of the effects the frame attaches is the one
 thing that does not travel: it is an attribute rather than a column, and a
 tidied table is its columns.
@@ -116,11 +122,13 @@ The marginal reading is the table of pooled causal contrasts described above.
 The conditional reading is the outcome models' coefficient surface, pooled
 the same way: one row per coefficient, from the block of the joint estimation
 that carries the uncertainty of having estimated the weights from the same
-data. The two readings return the same columns in the same order, with one
-exception: the \code{contrast} column belongs to the marginal reading. A binary
-and a categorical pool both carry it there, naming the exposure level each
-mean row belongs to and the pair of levels each effect measure compares, and
-the conditional reading of either returns the same table one column narrower.
+data. The two readings return the same columns in the same order, with two
+exceptions, both of which belong to the marginal reading: \code{contrast}, and the
+\code{group} column of a \code{.by} or joint pool. A binary
+and a categorical pool both carry \code{contrast} there, naming the exposure
+level each mean row belongs to and the pair of levels each effect measure
+compares, and the conditional reading of either returns the same table
+without \code{contrast} or \code{group}.
 }
 \examples{
 \dontshow{if (requireNamespace("mice", quietly = TRUE)) withAutoprint(\{ # examplesIf}

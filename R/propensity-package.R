@@ -22,6 +22,11 @@
 #' * [wt_entropy()]: Entropy weights for the entropy-tilted population
 #' * [wt_cens()]: Censoring weights, for a binary or continuous variable
 #' * [wt_trunc()]: Truncate extreme weights after they are calculated
+#' * [wt_trunc_sensitivity()]: Tabulate truncated weights over a grid of bounds
+#' * [wt_joint()], [joint_wt_models()]: Product weights for a joint
+#'   intervention on two treatments, and the record of the two treatment models
+#'   they are built from
+#' * [ps_tilt()]: The tilting function that is the numerator of each weight
 #'
 #' @section Propensity score modifications:
 #' Modify propensity scores before calculating weights:
@@ -43,6 +48,7 @@
 #' @section Estimation:
 #' * [ipw()]: Inverse probability weighted estimator with variance estimation
 #'   that accounts for propensity score estimation uncertainty
+#' * [pool_ipw()]: Pool [ipw()] results across multiply imputed datasets
 #'
 #' @section PSW class:
 #' The [psw()] class represents propensity score weights with metadata about

@@ -746,7 +746,7 @@ test_that("an unknown estimand is rejected when the weights record one", {
   expect_match(msg, "\"entropy\"", fixed = TRUE)
   # not the mismatch redirect, which described a disagreement between two
   # estimands when only one of the two exists
-  expect_false(grepl("Estimand in weights different", msg, fixed = TRUE))
+  expect_false(grepl("but the weights were built for", msg, fixed = TRUE))
 })
 
 test_that("an unknown estimand is rejected when the weights record none", {
@@ -991,8 +991,12 @@ test_that("a known estimand that disagrees with the weights still redirects", {
     class = "propensity_ipw_estimand_error"
   )
   msg <- gsub("[[:space:]]+", " ", conditionMessage(err))
-  expect_match(msg, "Estimand in weights different", fixed = TRUE)
-  expect_match(msg, "\"ate\" vs. \"att\"", fixed = TRUE)
+  expect_match(msg, "but the weights were built for", fixed = TRUE)
+  expect_match(
+    msg,
+    "is \"att\", but the weights were built for \"ate\"",
+    fixed = TRUE
+  )
 })
 
 test_that("the undeterminable estimand error carries the estimand class", {

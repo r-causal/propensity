@@ -228,7 +228,7 @@ prefix. A frame holding a \code{.pred_class} column, which the same models
 return when no prediction type is named, carries predicted levels rather
 than probabilities and is refused with an error of class
 \code{propensity_df_class_column_error}.
-\item A fitted \strong{propensity score model} -- fitted values are extracted
+\item A fitted \strong{propensity score model}, whose fitted values are extracted
 automatically. For a binary exposure that is a \code{\link[=glm]{glm()}} fit with
 \code{\link[=binomial]{binomial()}} or \code{quasibinomial()}. For a continuous exposure, which
 only \code{wt_ate()} and \code{wt_cens()} accept, it is a
@@ -303,10 +303,10 @@ exposure type, one missing for every observation, and one holding a \code{NaN}
 or a value at or below zero or without a bound are refused with an error of
 class \code{propensity_sigma_error}. It is the third argument, so a value meant
 for \code{exposure_type} and supplied without a name arrives here: name
-\code{exposure_type} when you supply it. A \code{.sigma} together with a density
-built with \code{sigma_method = "mle"}, which estimates the scale from the
-residuals, are two instructions about the same quantity and are refused
-with an error of class \code{propensity_density_error}.}
+\code{exposure_type} when you supply it. A \code{.sigma} and a density built with
+\code{sigma_method = "mle"}, which estimates the scale from the residuals, are
+two instructions about the same quantity, and the pair is refused with an
+error of class \code{propensity_density_error}.}
 
 \item{exposure_type}{The exposure type: \code{"auto"} (the default),
 \code{"binary"}, \code{"categorical"}, or \code{"continuous"}. With \code{"auto"} the type is
@@ -369,21 +369,22 @@ back, and \code{\link[=ipw]{ipw()}} estimates it alongside everything else so th
 standard errors account for it having been fitted, whichever type the
 exposure is: a categorical exposure's multinomial score is stacked there
 the way a binary exposure's binomial one is. Conditioning the numerator
-on \eqn{V} changes what is estimated unless the model the estimates are
-read from also reads \eqn{V}; see \strong{Stabilization} in Details.
+on \eqn{V} changes what is estimated unless the outcome model also
+includes \eqn{V}; see \strong{Stabilization} in Details.
 
 Any \code{\link[=lm]{lm()}}, or anything built on one, is read this way, as is an
 \code{\link[nnet:multinom]{nnet::multinom()}}. The model is held to the exposure: a fit whose spread
 changes with its fitted values, or a model of a conditional mean where a
-probability is needed, is refused with \code{propensity_model_family_error},
-which is also what a model of a dose handed to a binary exposure, a
-\code{\link[=binomial]{binomial()}} model handed to a dose, a multinomial fit handed either of
-them, and a fit reporting some other set of levels than the exposure's
-are refused with. A model supplied together with \code{stabilization_score}
-or \code{numerator = "integrated"} is \code{propensity_numerator_error}. So is a
-model fit with case \code{weights}, which estimates the numerator in a
-reweighted sample rather than in the one the weights are being built
-for. A model with a fitted value for some other set of observations is
+probability is needed, is refused with an error of class
+\code{propensity_model_family_error}, and so are a model of a dose handed to
+a binary exposure, a \code{\link[=binomial]{binomial()}} model handed to a dose, a multinomial
+fit handed either of them, and a fit reporting some other set of levels
+than the exposure's. A model supplied together with \code{stabilization_score}
+or \code{numerator = "integrated"} is refused with an error of class
+\code{propensity_numerator_error}, as is a model fit with case \code{weights},
+which estimates the numerator in a reweighted sample rather than in the
+one the weights are being built for. A model with a fitted value for some
+other set of observations is refused with an error of class
 \code{propensity_length_error}. That check counts the fitted values rather
 than reading which rows they came from, so a model fit to another dataset
 of the same length passes it: fit the numerator model on the data the
@@ -398,9 +399,9 @@ would move the population they target rather than their variance. See
 \strong{Stabilization} in Details.}
 
 \item{stabilization_score}{Optional stabilization multiplier to use instead
-of the default described under \strong{Stabilization}: the marginal mean of
-\code{.exposure}, or for a continuous exposure its marginal density in the
-family \code{.density} names.
+of the default described under \strong{Stabilization}: the share of units at
+the level each unit took, or for a continuous exposure its marginal
+density in the family \code{.density} names.
 Either a single value
 applied to every weight or a numeric vector holding one value per
 observation, which is multiplied into the weights observation by
@@ -408,8 +409,8 @@ observation. Every value must be positive and finite, and any other length
 or value is refused with an error of class
 \code{propensity_stabilization_score_error}. A per-observation score is recorded
 on the result in the order of the units: subsetting with \code{[} subsets it
-with the weights, elementwise arithmetic keeps it, and any other operation
-that changes the length of the weights drops it with a warning, since the
+with the weights, elementwise arithmetic keeps it, and other operations
+through vctrs, such as \code{dplyr::arrange()}, drop it with a warning, since the
 score may no longer line up with them; see \link{psw}. Ignored when
 stabilization is off, whether because \code{stabilize} is \code{FALSE} or because
 the exposure type resolves the default that way.}
@@ -528,18 +529,18 @@ record.
 Compute inverse probability weights for causal inference under different
 estimands. Each function targets a different population:
 \itemize{
-\item \code{wt_ate()}: \strong{Average Treatment Effect} -- the full population.
-\item \code{wt_att()}: \strong{Average Treatment Effect on the Treated} -- the treated
-(focal) group.
-\item \code{wt_atu()}: \strong{Average Treatment Effect on the Untreated} -- the
+\item \code{wt_ate()}: the \strong{Average Treatment Effect}, for the full population.
+\item \code{wt_att()}: the \strong{Average Treatment Effect on the Treated}, for the
+treated (focal) group.
+\item \code{wt_atu()}: the \strong{Average Treatment Effect on the Untreated}, for the
 untreated (reference) group. \code{wt_atc()} is an alias.
-\item \code{wt_atm()}: \strong{Average Treatment Effect for the Evenly Matchable} --
-units with the most overlap.
-\item \code{wt_ato()}: \strong{Average Treatment Effect for the Overlap Population} --
-weights proportional to overlap.
-\item \code{wt_entropy()}: \strong{Entropy-weighted Average Treatment Effect} --
+\item \code{wt_atm()}: the \strong{Average Treatment Effect for the Evenly Matchable}, for
+the units with the most overlap.
+\item \code{wt_ato()}: the \strong{Average Treatment Effect for the Overlap Population},
+for a population weighted in proportion to overlap.
+\item \code{wt_entropy()}: the \strong{Entropy-weighted Average Treatment Effect}, for
 the entropy-tilted population.
-\item \code{wt_cens()}: \strong{Inverse probability of censoring weights} -- labels the
+\item \code{wt_cens()}: \strong{Inverse probability of censoring weights}, which label the
 estimand \code{"uncensored"}. The indicator is coded 1 for a censored unit and
 0 for one that remained uncensored, and a numeric \code{.propensity} is each
 unit's estimated probability of being censored, which is what
@@ -573,7 +574,7 @@ per-level probabilities, a fitted propensity score model, or a modified
 propensity score created by \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}}, \code{\link[=ps_refit]{ps_refit()}}, or
 \code{\link[=ps_calibrate]{ps_calibrate()}}.
 
-All functions return a \code{\link{psw}} object -- a numeric vector that tracks the
+All functions return a \code{\link{psw}} object, a numeric vector that tracks the
 estimand, stabilization status, and any trimming or truncation applied.
 }
 \details{
@@ -581,8 +582,8 @@ estimand, stabilization status, and any trimming or truncation applied.
 
 All weight functions support binary exposures. \code{wt_ate()} and \code{wt_cens()}
 also support continuous exposures. All except \code{wt_cens()} support
-categorical exposures; naming a categorical exposure to \code{wt_cens()}, or
-handing it one detection reads as categorical, is an error of class
+categorical exposures; passing \code{wt_cens()} a categorical exposure, whether
+named with \code{exposure_type} or detected, is an error of class
 \code{causalgenerics_unsupported_exposure_type}.
 \itemize{
 \item \strong{Binary}: \code{.exposure} is a two-level vector (e.g., 0/1, logical, or a
@@ -618,10 +619,11 @@ on variables \eqn{V} that a model of the exposure reads, such as
 \eqn{f_{A|V}(A \mid V)}. Stabilization typically makes the weights less
 variable. Whether it also makes an effect estimate more precise depends on
 the estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. When no
-\code{stabilization_score} is supplied, that estimate is the marginal mean of
-\code{.exposure} for a binary or categorical exposure, and for a continuous
-exposure the marginal density in the family \code{.density} names, evaluated at
-the sample mean of \code{.exposure} over the rows the propensity model kept and at
+\code{stabilization_score} is supplied, that estimate is the share of units at
+the level each unit took for a binary or categorical exposure, and for a
+continuous exposure the marginal density in the family \code{.density} names,
+evaluated at the sample mean of \code{.exposure} over the rows the propensity
+model kept and at
 the scale the same estimator gives for it. Stabilization is supported for ATE
 and censoring weights (\code{wt_ate()} and \code{wt_cens()}) alone.
 
@@ -669,8 +671,8 @@ rather than turned into a negative weight.
 
 The default numerator conditions on nothing, and \code{stabilization_score}
 replaces it with one of your own, which leaves \code{numerator} nothing to
-choose: the two cannot be supplied together. A numerator conditioning on a
-variable the model the estimates are read from also reads, such as an
+choose: the two cannot be supplied together. A numerator that conditions on
+a variable the outcome model also includes, such as an
 effect modifier, typically makes the weights less variable than the default
 does. Fit that numerator and evaluate it at
 the exposure each unit actually took, which is the shape the default already
@@ -727,15 +729,15 @@ coefficients positionally. Fitting a multinomial model of the exposure on the
 stabilization terms is what the ipw package (van der Wal & Geskus, 2011) does
 for a multi-valued exposure as well.
 
-The same contract governs all three, and it is a statement about the model
-the estimates will be read from rather than about the weights. A numerator
+The same contract governs all three, and it is a statement about the
+outcome model rather than about the weights. A numerator
 conditioning on \code{V} builds a pseudo-population in which \code{V} still predicts
 the exposure, so confounding by \code{V} remains there and what is estimated is
 the effect conditional on \code{V} rather than the marginal one. The outcome
 model, or the marginal structural model, must therefore include \code{V} (Robins
-et al., 2000; Cole & Hernán, 2008; Hernán & Robins, 2020, Chapter 12). The
-limiting case says it from the other end: with \code{V} the whole set of
-confounders the numerator is the denominator, the weights collapse toward 1,
+et al., 2000; Cole & Hernán, 2008; Hernán & Robins, 2020, Chapter 12). In
+the limiting case, with \code{V} the whole set of
+confounders, the numerator is the denominator, the weights collapse toward 1,
 and the weighting has nothing left to do that the model is not already doing.
 The useful case is a numerator conditioning on an effect modifier the
 reported model reads anyway, which typically makes the weights less variable
@@ -745,7 +747,7 @@ Handing the model over rather than the numbers it evaluates to is what lets
 \code{\link[=ipw]{ipw()}} estimate it: the model's own estimating equations join the stacked
 system, so the standard errors account for the numerator having been fitted,
 where a \code{stabilization_score} is carried as a known constant. That accounting
-has something to say only where the reported model is not saturated in the
+matters only where the reported model is not saturated in the
 variables the numerator reads. A numerator of a binary or categorical
 exposure on an effect modifier is constant within each cell of the modifier
 and the exposure, so a model saturated in those cells fits the same
@@ -936,8 +938,8 @@ A family whose spread changes with its fitted values, such as \code{\link[=poiss
 \code{quasi(variance = "mu")}, describes a different density for every unit, which
 a single spread cannot stand in for, and is refused with an error of class
 \code{propensity_model_family_error}. \code{quasi(variance = "constant")} is the
-gaussian variance under another name and is accepted. A model of a binary
-exposure is held to the same rule from the other side: only \code{\link[=binomial]{binomial()}} and
+gaussian variance under another name and is accepted. The rule also applies
+in reverse to a model of a binary exposure: only \code{\link[=binomial]{binomial()}} and
 \code{quasibinomial()} fit the probability those weights divide by, so a model of
 a conditional mean is refused there whatever its fitted values happen to fall
 on, a linear probability model included.
@@ -968,8 +970,9 @@ held fixed as a known constant, and reads \code{.sigma = fit$s} as a fixed scale
 in the same way, propagating the uncertainty of neither.
 
 \code{\link[=ipw]{ipw()}} models the conditional density with a single conditional scale,
-estimated jointly with the rest of the parameter vector, by the moment the
-pooled root mean square is the root of or, for a density built with
+estimated jointly with the rest of the parameter vector: by the moment
+condition whose root is the pooled root mean square or, for a density built
+with
 \code{sigma_method = "mle"}, by the score of the family it names. A single
 \code{.sigma} is taken instead as a known constant: the weights are rebuilt at the
 number that was supplied, and the stacked system carries none of that
@@ -1213,8 +1216,8 @@ version 2.0.0)
 \item \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}}, \code{\link[=ps_refit]{ps_refit()}}, and \code{\link[=ps_calibrate]{ps_calibrate()}} for
 modifying propensity scores before weighting.
 \item \code{\link[=ipw]{ipw()}} for inverse-probability-weighted estimation of causal effects.
-\item \code{\link[=ps_tilt]{ps_tilt()}} for the tilting function each weight divides by the propensity
-score of the received exposure level, which also standardizes a
-g-computation estimate to the same target population.
+\item \code{\link[=ps_tilt]{ps_tilt()}} for the tilting function: each weight is the tilt divided by
+the propensity score of the level received, and the same tilt standardizes
+a g-computation estimate to the same target population.
 }
 }

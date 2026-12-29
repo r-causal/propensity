@@ -41,7 +41,7 @@ built from, in the order the joint density factorizes: the first treatment's
 model, then the second treatment's model, which conditions on the first.
 \code{is_joint_wt_models()} reports whether an object is such a record.
 
-The container exists to refuse. It checks that the pair describes a
+The container exists to check that the pair describes a
 sequential factorization at all, which is the one thing about a joint weight
 that cannot be detected from the weight vector afterwards.
 }
@@ -67,8 +67,8 @@ reason to believe it is additive.
 
 Neither may the two models condition on each other. A sequential
 factorization has a first factor that is marginal in the second treatment, so
-a pair that each read the other's treatment are not the two factors of any
-factorization, in either order.
+two models that each read the other's treatment are not the two factors of
+any factorization, in either order.
 }
 
 \examples{

@@ -109,8 +109,8 @@ joint_wt_response <- function(model) {
 #'
 #' A continuous component must be stabilized. The unstabilized weight
 #' \eqn{1 / f(A | L)}, the reciprocal of the generalized propensity score, has
-#' a heavy right tail on its own, and multiplying it by a second weight
-#' inherits that tail, leaving the product with no usable variance. A
+#' a heavy right tail on its own, and a product with a second weight keeps that
+#' tail, so the product can have an infinite variance. A
 #' continuous component is stabilized unless it was built with
 #' `stabilize = FALSE`, so the requirement is met by default. A binary or
 #' categorical component needs no stabilization and is accepted either way.
@@ -138,8 +138,8 @@ joint_wt_response <- function(model) {
 #' by unstabilized weights, reduces the numerator side of the record it carries:
 #' the components read as unstabilized, their numerator models and stabilization
 #' scores are dropped, and each density record's numerator fields read as the
-#' record of no numerator. Such a result was divided by no numerator, so a
-#' record naming one would describe a different vector. What each component's
+#' record of no numerator. Such a result carries no numerator, so a record
+#' naming one would describe a different vector. What each component's
 #' weights divide by stays, and so does the component structure.
 #'
 #' @param w_a,w_e The two component weight vectors, as [psw()] objects. Both
@@ -186,8 +186,9 @@ joint_wt_response <- function(model) {
 #'     written before this element existed holds none at all, which says the
 #'     same thing as a record whose components each record no score.}
 #'   \item{`score_dropped`}{Whether each component's stabilization score was
-#'     dropped by an operation that changed the length of the weights, in
-#'     order. A drop empties the component's `stabilization_score` slot, which
+#'     dropped by an operation through vctrs other than `[`, such as
+#'     `dplyr::arrange()`, in order. A drop empties the component's
+#'     `stabilization_score` slot, which
 #'     is the slot a component stabilized on anything else has, so a component
 #'     marked `TRUE` here was stabilized on a score that is gone rather than on
 #'     a numerator an estimator can rebuild. A record holding no such element,
@@ -523,7 +524,7 @@ check_wt_joint_length <- function(w_a, w_e, call = rlang::caller_env()) {
   abort(
     c(
       "{.fun wt_joint} requires its two components to be the same length.",
-      x = "{.arg w_a} is length {length(w_a)}; {.arg w_e} is length \\
+      x = "{.arg w_a} has length {length(w_a)}; {.arg w_e} has length \\
       {length(w_e)}.",
       i = "The product is elementwise, so each unit needs one weight from each \\
       component.",
@@ -583,8 +584,8 @@ check_wt_joint_stabilize <- function(
       x = "{.arg {bad}} weight{?s/} a continuous exposure and {?is/are} not \\
       stabilized.",
       i = "The unstabilized density ratio has a heavy right tail on its own, \\
-      and multiplying it by a second weight inherits that tail, leaving the \\
-      product with no usable variance.",
+      and a product with a second weight keeps that tail, so the product can \\
+      have an infinite variance.",
       i = "Rebuild {cli::qty(bad)}{?it/them} with {.code stabilize = TRUE}. A \\
       binary or categorical component needs no stabilization."
     ),
@@ -603,7 +604,7 @@ check_wt_joint_stabilize <- function(
 #' model, then the second treatment's model, which conditions on the first.
 #' `is_joint_wt_models()` reports whether an object is such a record.
 #'
-#' The container exists to refuse. It checks that the pair describes a
+#' The container exists to check that the pair describes a
 #' sequential factorization at all, which is the one thing about a joint weight
 #' that cannot be detected from the weight vector afterwards.
 #'
@@ -631,8 +632,8 @@ check_wt_joint_stabilize <- function(
 #'
 #' Neither may the two models condition on each other. A sequential
 #' factorization has a first factor that is marginal in the second treatment, so
-#' a pair that each read the other's treatment are not the two factors of any
-#' factorization, in either order.
+#' two models that each read the other's treatment are not the two factors of
+#' any factorization, in either order.
 #'
 #' @param ... Exactly two fitted treatment models, each named for the treatment
 #'   it fits. The order is the factorization's order. Supported models are a
@@ -865,8 +866,9 @@ check_joint_wt_models_factorization <- function(
         x = "{.arg {first}} reads {.val {second}}, and {.arg {second}} reads \\
         {.val {first}}.",
         i = "A sequential factorization has a first factor that is marginal \\
-        in the second treatment, so such a pair are not the two factors of \\
-        any factorization, in either order.",
+        in the second treatment, so two models that each read the other's \\
+        treatment are not the two factors of any factorization, in either \\
+        order.",
         i = "Refit the first treatment's model without {.val {second}}."
       ),
       error_class = "propensity_wt_joint_circular_error",

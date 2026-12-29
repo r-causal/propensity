@@ -123,8 +123,8 @@ attributes of a categorical exposure, and the records left by \code{\link[=ps_tr
 \code{\link[=ps_trunc]{ps_trunc()}}, or \code{\link[=ps_calibrate]{ps_calibrate()}}. It gains a \code{wt_truncated} flag, read by
 \code{\link[=is_wt_truncated]{is_wt_truncated()}}, and a record of the method, the bounds as given and as
 applied, and the positions of the weights moved, read by
-\code{\link[=is_unit_wt_truncated]{is_unit_wt_truncated()}}. The record is positional and is dropped by any
-operation that changes the length of the weights; see \link{psw}.
+\code{\link[=is_unit_wt_truncated]{is_unit_wt_truncated()}}. The record is positional: \code{[} re-indexes it, and
+other operations through vctrs drop its positions; see \link{psw}.
 
 The estimand gains the label \code{"; weights truncated"}, as in
 \code{"ate; weights truncated"}. A bound that moves weights generally changes the

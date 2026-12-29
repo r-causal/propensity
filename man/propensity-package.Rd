@@ -29,6 +29,11 @@ density-ratio weights for a continuous exposure
 \item \code{\link[=wt_entropy]{wt_entropy()}}: Entropy weights for the entropy-tilted population
 \item \code{\link[=wt_cens]{wt_cens()}}: Censoring weights, for a binary or continuous variable
 \item \code{\link[=wt_trunc]{wt_trunc()}}: Truncate extreme weights after they are calculated
+\item \code{\link[=wt_trunc_sensitivity]{wt_trunc_sensitivity()}}: Tabulate truncated weights over a grid of bounds
+\item \code{\link[=wt_joint]{wt_joint()}}, \code{\link[=joint_wt_models]{joint_wt_models()}}: Product weights for a joint
+intervention on two treatments, and the record of the two treatment models
+they are built from
+\item \code{\link[=ps_tilt]{ps_tilt()}}: The tilting function that is the numerator of each weight
 }
 }
 
@@ -62,6 +67,7 @@ of weights was built from
 \itemize{
 \item \code{\link[=ipw]{ipw()}}: Inverse probability weighted estimator with variance estimation
 that accounts for propensity score estimation uncertainty
+\item \code{\link[=pool_ipw]{pool_ipw()}}: Pool \code{\link[=ipw]{ipw()}} results across multiply imputed datasets
 }
 }
 

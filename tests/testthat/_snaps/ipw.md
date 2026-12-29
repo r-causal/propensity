@@ -105,7 +105,7 @@
       expr
     Condition <propensity_ipw_estimand_error>
       Error in `ipw()`:
-      ! Estimand in weights different from `estimand`: "ate" vs. "att"
+      ! `estimand` is "att", but the weights were built for "ate".
 
 # ipw errors on a length mismatch and a transformed exposure formula
 

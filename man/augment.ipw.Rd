@@ -68,9 +68,9 @@ A column is an answer per observation only while the fit it is read from and
 the frame it is carried on describe the same observations, so three things are
 refused rather than reported. A result whose propensity score model and
 outcome model were fit to different rows is refused, because the propensity
-score of one observation would arrive beside the fitted value of another. Two
-models of the same data most often part this way over missing values, each
-dropping the rows a variable of its own is missing on. What is compared is the
+score of one observation would arrive beside the fitted value of another.
+This usually happens when each model drops the rows where one of its own
+variables is missing. What is compared is the
 number of observations each model produced an answer for and, when the outcome
 model's frame names the exposure, the exposure values of the two model frames
 position by position, reading a factor and the numbers its labels spell as one

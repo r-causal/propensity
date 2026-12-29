@@ -122,7 +122,7 @@ numeric supplied as a factor or a logical, errors. A row count or a column
 type that disagrees with the fitted models errors rather than rebuilding a
 design the models were not fit to.
 
-The levels a categorical column declares are its fit's to decide, so a
+\code{ipw()} uses the levels each fit recorded for a categorical column, so a
 column re-leveled after fitting is rebuilt in the fitted order, and one that
 declares a level no observation carries rebuilds the fitted design, since
 the fits drop unused levels themselves. A value the fit never saw has no
@@ -197,9 +197,10 @@ estimate another model than the one the weights came from; use
 linearization for a binary exposure under unstabilized \code{ate}, \code{att},
 \code{ato}, or \code{atm} weights, or refit the propensity score model on the rows
 the outcome model uses. It refuses a propensity score model fit to fewer
-rows than the outcome model the same way, as weights predicted for rows
-that model never read leave, and both refusals are made with or without
-\code{.data}. Linearization refuses that second pair as well, with the same
+rows than the outcome model the same way, since the weights for the extra
+rows would be predicted by a model that never read them. Both refusals are
+made with or without \code{.data}. Linearization refuses that second pair as
+well, with the same
 class, since it would read the propensity score equations over rows the
 model never read and report standard errors that are too small.
 Linearization and the robust diagnostic need \code{.data} to say which rows the
@@ -384,8 +385,9 @@ the cells of a crossing, with one level contrast per non-reference level of
 the first treatment and one dose slope at its reference level. The
 dose model is read through the same registry the single-treatment route
 reads, so an \code{\link[stats:lm]{stats::lm()}}, a gaussian \code{\link[stats:glm]{stats::glm()}} at an identity or a log
-link, and a \code{\link[MASS:rlm]{MASS::rlm()}} fit with one of the psi functions MASS supplies are
-stacked, and the dose component's weights may be any density ratio \code{\link[=wt_ate]{wt_ate()}}
+link, a \code{\link[MASS:rlm]{MASS::rlm()}} fit with one of the psi functions MASS supplies, and an
+\code{\link[mgcv:gam]{mgcv::gam()}} of a gaussian family are stacked, and the dose component's
+weights may be any density ratio \code{\link[=wt_ate]{wt_ate()}}
 builds. A dose model or a density the stacked system cannot differentiate is
 refused rather than resampled, since this route has no resampling method; see
 \strong{Joint exposures}.
@@ -415,7 +417,8 @@ over the cells is the natural specification.
 
 The factorization is validated when the container is built rather than here:
 \code{\link[=joint_wt_models]{joint_wt_models()}} refuses a second model that does not condition on the
-first treatment, and a pair that condition on each other. By the time a
+first treatment, and a pair of models that each condition on the other. By
+the time a
 container reaches \code{ipw()} those questions are settled.
 
 The \code{multinom} method estimates causal effects for a categorical exposure
@@ -424,8 +427,8 @@ outcome model. Standard errors are computed by M-estimation. Neither
 \code{se_method = "linearization"} nor \code{se_method = "robust"} is available for a
 categorical exposure, and both are refused with an error of class
 \code{propensity_method_error}: the stacked system has a sandwich for every fit
-this exposure type accepts, and the diagnostic sandwich describes two fitted
-cells that a categorical result does not report.
+this exposure type accepts, and the robust diagnostic is written for the two
+arms of a binary exposure.
 
 For a K-level exposure, the counterfactual mean at each level is reported
 first, under the effect label \code{"mean"}, and then the effects for each
@@ -467,7 +470,7 @@ Every term of the marginal structural model that reads the exposure must read
 the exposure and nothing else, and the reported effects are the coefficients
 those terms contribute, labeled \code{"log(or)"} for a logit-link outcome and
 \code{"log(rr)"} for a log-link one. A model with one
-exposure coefficient keeps the eight-column contract with no contrast column
+exposure coefficient reports one row with no \code{contrast} column
 and labels its row \code{"slope"} at an identity link; a dose-response curve such
 as \code{y ~ A + I(A^2)} reports one row per coefficient under \code{"coef"}, gaining a
 contrast column that names them.
@@ -512,7 +515,7 @@ risk ratio, and log odds ratio, and a continuous outcome returns the
 difference in means. A continuous exposure is supplied through an
 \code{\link[stats:lm]{stats::lm()}} or gaussian \code{\link[stats:glm]{stats::glm()}} propensity score model with a
 weighted marginal structural outcome model whose link is identity, logit, or
-log, and \code{ipw()} reports the single exposure coefficient of that model. A
+log, and \code{ipw()} reports the exposure coefficients of that model. A
 \code{\link[MASS:rlm]{MASS::rlm()}} fit with one of the psi functions MASS supplies and an
 \code{\link[mgcv:gam]{mgcv::gam()}} fit of a gaussian family are read as the equations their own
 coefficients solve; every other subclass errors.
@@ -774,7 +777,7 @@ A stabilized fit reporting effects within the strata of a modifier, and
 carrying the default numerator, warns with class
 \code{propensity_ipw_by_stabilizer_warning} and returns: the default numerator
 conditions on nothing, which is consistent for the same stratum effects but
-tightens the weights by nothing the modifier explains. A numerator model the
+does not use the modifier to tighten the weights. A numerator model the
 caller supplied is read
 the same way, since a fitted model carries the terms it read: one that never
 reads the modifier warns with the same class, naming the terms it was built
@@ -873,8 +876,8 @@ with the crossing rather than changing shape: a 2-by-3 crossing reports
 twenty-four rows for a binary outcome and fifteen for a continuous one, being
 the six cell means, each treatment's simple effects within each level of the
 other, and the first treatment's interaction against each non-reference level
-of the second. A categorical component needs no stabilization, and a caller
-who asks for it anyway is answered: the marginal proportions of its levels,
+of the second. A categorical component needs no stabilization, but it can
+be stabilized: the marginal proportions of its levels,
 a \code{stabilization_score}, and a fitted \code{\link[nnet:multinom]{nnet::multinom()}} numerator each get
 the block described under \strong{Stabilizing numerators, one per component}. A
 categorical treatment may also be paired with a dose, whose vocabulary names
@@ -894,8 +897,8 @@ is what you want to model directly, since each treatment then gets its own
 model and its own covariates. Prefer the declared crossing when one model over
 the cells is the natural specification. The factorization itself is validated
 when the container is built rather than here: \code{\link[=joint_wt_models]{joint_wt_models()}} refuses a
-second model that does not condition on the first treatment, and a pair that
-condition on each other.
+second model that does not condition on the first treatment, and a pair of
+models that each condition on the other.
 
 Both treatment models are stacked alongside the outcome model, so the weights
 entering the outcome score are rebuilt from both propensity score blocks on
@@ -916,8 +919,9 @@ model are exactly the weighted fit's coefficients.
 
 The first treatment may be binary or categorical. What the position settles
 is the dose: it is the second factor of the factorization, the treatment
-whose model conditions on the other, and nothing here carries the density of
-a first factor that is one, so a dose in the first slot and a pair of doses
+whose model conditions on the other, and the stacked system has no density
+block for a dose as the first factor, so a dose in the first slot and a pair
+of doses
 are both refused by type with an error of class
 \code{propensity_ipw_exposure_error}.
 
@@ -1452,7 +1456,8 @@ simulation found it for a correctly specified \code{\link[stats:glm]{stats::glm(
 data.
 }
 
-Every density \code{\link[=wt_ate]{wt_ate()}} builds weights from is stacked as it was built: the
+Every density \code{\link[=wt_ate]{wt_ate()}} builds weights from, other than the \code{"kernel"}
+density described below, is stacked as it was built: the
 normal, Laplace, and Student t families, and a density you wrote yourself,
 under either the marginal or the integrated numerator. \code{ipw()} reads the
 family, the numerator, and the scale off the record the weights carry and
@@ -1549,7 +1554,7 @@ an error of class \code{propensity_ipw_se_method_unavailable_error}. The influen
 functions read the stabilizer as a known constant, which is exact for the
 default stabilizer and for a \code{stabilization_score} the caller fixed and is
 not exact for a model fit to the same data, so the method is refused rather
-than a standard error reported for a numerator nobody fit.
+than reporting a standard error that treats an estimated numerator as known.
 \code{se_method = "mestimation"} estimates the numerator model alongside
 everything else. \code{se_method = "robust"} reads every weight as a known
 constant by design, that being what the diagnostic is, so it is not refused.
@@ -1718,7 +1723,7 @@ one.
 before weighting. The stacked estimating equations rebuild the weights from
 the propensity score model on every evaluation, so a weight that is no longer
 a deterministic function of that model breaks the sandwich variance. Supplying
-weights built from a modified score errors on either standard error method;
+weights built from a modified score errors on every standard error method;
 refit the weights from the unmodified propensity score model.
 Density-trimmed weights for a continuous exposure (\code{ps_trim()} with
 \code{method = "density"} or \code{method = "resid"}) carry the trim record and are
@@ -1738,20 +1743,20 @@ with the truncated weights and report a fixed-weight sandwich, stating that
 it conditions on the bound and ignores the estimation of the propensity
 score model, or bootstrap the whole analysis, truncation included.
 
-An outcome model fit without weights also errors on either method. The
-outcome model must not carry an offset term on either method, since neither
+An outcome model fit without weights also errors on every method. The
+outcome model must not carry an offset term on any method, since neither
 the stacked outcome score nor the linearization influence functions thread an
 offset; supplying one errors.
 
 For a binary or categorical exposure, the outcome model formula must contain
 the exposure. The counterfactual designs are built by setting the exposure to
 each level in turn, so a model fit on covariates alone gives one identical
-design per level; it errors on either standard error method.
+design per level; it errors on every standard error method.
 
 For those two exposure types, the outcome model must also be able to represent
 a baseline at every level, for example through an intercept or through a
 saturated factor coding of the exposure. A numeric no-intercept coding such as
-\code{y ~ z - 1} errors on both standard error methods, for different reasons. On
+\code{y ~ z - 1} errors on every standard error method, for different reasons. On
 the M-estimation path the counterfactual design at the zero-coded level is
 identically zero, so the marginal mean there is fixed by the outcome link
 (\code{0.5} under a logit or probit link, \code{0} for a linear model) rather than
@@ -1769,7 +1774,7 @@ model's own exposure coefficient, and is unaffected.
 
 Three further requirements apply to the weights and the propensity score
 model. The outcome model weights must match the values implied by the
-propensity score model; a mismatch errors, on both standard error methods.
+propensity score model; a mismatch errors on every standard error method.
 
 For a continuous exposure that requirement bears on the scale of the
 conditional density. \code{ipw()} stacks a single conditional scale alongside the
@@ -1817,15 +1822,15 @@ component's numerator and reports the answers together. The estimates are the
 ones the fit gives either way, so this is a warning and not a refusal: add
 the variables to \code{outcome_mod}, or refit the model given to \code{stabilize}
 without them. The default stabilizer, an intercept-only numerator model, and
-a \code{stabilization_score} all condition on nothing this can name and say
-nothing.
+a \code{stabilization_score} name no variable to compare, so they raise no
+warning.
 
 The propensity score model must not separate the exposure. A model whose
 covariates predict the exposure without error has no finite maximum likelihood
 estimate, and the propensity scores its coefficients imply reach exactly zero
 or one, leaving the corresponding weights undefined. For a binary exposure,
-whose propensity score model is a binomial \code{glm()}, both standard error
-methods reject such a fit at the same threshold: the fitted linear predictors,
+whose propensity score model is a binomial \code{glm()}, every standard error
+method rejects such a fit at the same threshold: the fitted linear predictors,
 put through the link's inverse, saturate for at least one observation. Nothing
 short of saturation is rejected. A fitted model's \code{predict()} cannot show this
 on its own, because the inverse link \code{glm} uses is bounded away from zero and
@@ -1860,8 +1865,9 @@ propensity score model's score and information. The correction reads the
 information at its expected value, which for the logit link is the
 derivative of the score, so for a logit model the standard errors are those
 of the stacked sandwich of the weighted fit, up to the factor
-\eqn{\sqrt{n / (n - 1)}} by which the linearization route rescales every
-variance. For any other link they use the expected information in place of
+\eqn{\sqrt{n / (n - 1)}} on the standard errors, from the \eqn{n / (n - 1)}
+by which the linearization route rescales every variance. For any other
+link they use the expected information in place of
 the observed. With \code{.data}, the case weights are read from its rows the way
 the fit read them from its own data, so a frame whose rows are sorted or
 shuffled is read correctly, and every column the fit's \code{weights} reads must

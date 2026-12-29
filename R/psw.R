@@ -28,7 +28,7 @@
 #'   were built from were.
 #' * `stabilization_score()` returns the user-supplied stabilization score, or
 #'   `NULL` when none was recorded or when a per-observation score was dropped
-#'   because an operation changed the length of the weights.
+#'   by an operation through vctrs other than `[`, such as `dplyr::arrange()`.
 #' * [numerator_model()] returns the fitted model supplied to `stabilize` that
 #'   estimated the numerator of the weights, or `NULL` when no model did.
 #'
@@ -87,8 +87,9 @@
 #' when either operand is. The remaining attributes, the
 #' `stabilization_score`, the records left by a modified propensity score, the
 #' attributes describing a categorical exposure, and the exposure records, are
-#' carried by agreement: one only a single operand records carries, and one
-#' both record with the same value carries. One they record differently is
+#' carried by agreement: an attribute that only one operand records is
+#' carried, and so is one that both record with the same value. One they
+#' record differently is
 #' dropped, since neither value describes the result, and a warning of class
 #' `propensity_metadata_conflict_warning` names it, once for each attribute
 #' dropped that way and whatever order the inputs were given in. The rule is
@@ -155,8 +156,9 @@
 #' modification, and accepts one with no record. A `[<-` of a value modified
 #' the same way that writes a missing weight leaves that unit listed as
 #' retained in the record, as `is.na<-` on a `psw` does; `is.na<-` on a
-#' `ps_trim` score instead removes the unit from its retained set. vctrs' own assignment, [vctrs::vec_assign()], reaches the same restore
-#' a slice does and cannot be told apart from one, so it drops the positions,
+#' `ps_trim` score instead removes the unit from its retained set. vctrs' own
+#' assignment, [vctrs::vec_assign()], rebuilds its result the same way a slice
+#' does and cannot be told apart from one, so it drops the positions,
 #' and so do the helpers built on it or on a combine, such as
 #' `tidyr::replace_na()`, `dplyr::coalesce()`, `dplyr::if_else()`, and
 #' `dplyr::case_when()`.
@@ -181,7 +183,7 @@
 #' model fit on them still carrying a record written for rows that are no
 #' longer there.
 #'
-#' Honesty therefore lives at query time. [is_unit_trimmed()],
+#' Positions are therefore checked when a record is queried. [is_unit_trimmed()],
 #' [is_unit_truncated()], and [is_unit_wt_truncated()] answer by position, so
 #' each checks that the record covers the vector it is given and raises an
 #' error of class `propensity_missing_meta_error` when it does not, or when
@@ -507,8 +509,7 @@ density_meta <- function(wt) {
 #' a warning of class `propensity_metadata_conflict_warning`. Weights stabilized
 #' without a model were multiplied by a numerator no model estimated, which is a
 #' different numerator again: combining those with weights stabilized on a model
-#' drops the model the same way, and the result is stabilized on nothing it can
-#' name.
+#' drops the model the same way, and the result records no numerator model.
 #'
 #' A `stabilization_score` is a numerator the caller computed rather than one a
 #' model estimated, so weights stabilized on a score record no model, and
@@ -948,7 +949,7 @@ is_unit_wt_truncated <- function(x) {
 #' @export
 is_unit_wt_truncated.default <- function(x) {
   abort(
-    "{.code is_unit_wt_truncated()} not supported for class {.val {class(x)}}",
+    "{.fun is_unit_wt_truncated} is not supported for class {.cls {class(x)}}.",
     error_class = "propensity_method_error"
   )
 }
@@ -1092,7 +1093,8 @@ check_psw_trunc_meta_covers <- function(x, fn, call = rlang::caller_env()) {
       "{.code {fn}} has no usable weight truncation record for these weights.",
       x = problem,
       i = "Call {.code {fn}} on the weights the truncation returned, before
-           subsetting or combining them."
+           reordering, slicing, or combining them through vctrs. Subsetting
+           with {.code [} keeps the record."
     ),
     error_class = "propensity_missing_meta_error",
     call = call

@@ -109,7 +109,7 @@ truncated, which is recorded apart from whether the propensity scores they
 were built from were.
 \item \code{stabilization_score()} returns the user-supplied stabilization score, or
 \code{NULL} when none was recorded or when a per-observation score was dropped
-because an operation changed the length of the weights.
+by an operation through vctrs other than \code{[}, such as \code{dplyr::arrange()}.
 \item \code{\link[=numerator_model]{numerator_model()}} returns the fitted model supplied to \code{stabilize} that
 estimated the numerator of the weights, or \code{NULL} when no model did.
 }
@@ -172,8 +172,9 @@ are, and it is marked as trimmed, truncated, calibrated, or weight-truncated
 when either operand is. The remaining attributes, the
 \code{stabilization_score}, the records left by a modified propensity score, the
 attributes describing a categorical exposure, and the exposure records, are
-carried by agreement: one only a single operand records carries, and one
-both record with the same value carries. One they record differently is
+carried by agreement: an attribute that only one operand records is
+carried, and so is one that both record with the same value. One they
+record differently is
 dropped, since neither value describes the result, and a warning of class
 \code{propensity_metadata_conflict_warning} names it, once for each attribute
 dropped that way and whatever order the inputs were given in. The rule is
@@ -240,8 +241,9 @@ whole; \verb{[<-} refuses a value whose records describe a different
 modification, and accepts one with no record. A \verb{[<-} of a value modified
 the same way that writes a missing weight leaves that unit listed as
 retained in the record, as \verb{is.na<-} on a \code{psw} does; \verb{is.na<-} on a
-\code{ps_trim} score instead removes the unit from its retained set. vctrs' own assignment, \code{\link[vctrs:vec_assign]{vctrs::vec_assign()}}, reaches the same restore
-a slice does and cannot be told apart from one, so it drops the positions,
+\code{ps_trim} score instead removes the unit from its retained set. vctrs' own
+assignment, \code{\link[vctrs:vec_assign]{vctrs::vec_assign()}}, rebuilds its result the same way a slice
+does and cannot be told apart from one, so it drops the positions,
 and so do the helpers built on it or on a combine, such as
 \code{tidyr::replace_na()}, \code{dplyr::coalesce()}, \code{dplyr::if_else()}, and
 \code{dplyr::case_when()}.
@@ -266,7 +268,7 @@ weights built on trimmed propensity scores come back out of every outcome
 model fit on them still carrying a record written for rows that are no
 longer there.
 
-Honesty therefore lives at query time. \code{\link[=is_unit_trimmed]{is_unit_trimmed()}},
+Positions are therefore checked when a record is queried. \code{\link[=is_unit_trimmed]{is_unit_trimmed()}},
 \code{\link[=is_unit_truncated]{is_unit_truncated()}}, and \code{\link[=is_unit_wt_truncated]{is_unit_wt_truncated()}} answer by position, so
 each checks that the record covers the vector it is given and raises an
 error of class \code{propensity_missing_meta_error} when it does not, or when

@@ -26,7 +26,7 @@ exposures, a matrix / data frame where each column gives the propensity
 score for one level of a categorical exposure, or a fitted model (see
 \strong{Fitted models} and \strong{Trimming a dose model} in Details). A data frame trimmed
 for a binary exposure is reduced to a single column: the second column of
-a two column data frame, which is the probability of the second level in
+a two-column data frame, which is the probability of the second level in
 the layout model predictions come in, and the first column otherwise. The
 column taken is announced; \code{options(propensity.quiet = TRUE)} silences the
 announcement. A matrix is held to the same open interval as a vector, so a

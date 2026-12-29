@@ -8,7 +8,8 @@
 #' there is one row per reported coefficient. The rows arrive in the order the
 #' result stores them and nothing is dropped.
 #'
-#' Those columns are the ones the result's own coercion surface reports, so
+#' Those columns are the ones the result's own `as.data.frame()` method
+#' reports, so
 #' either reading is [`as.data.frame()`][causalgenerics::new_ipw()] read as a
 #' tibble rather than a second assembly of the same table. The values are the
 #' ones the result already holds, nothing being re-estimated: the confidence
@@ -29,7 +30,8 @@
 #' gains no `component` column, so its tidied table is the frame as it stands.
 #'
 #' `conf.int`, `conf.level`, and `exponentiate` are the arguments this method
-#' shares with that surface, so the surface validates them, in both readings and
+#' shares with `as.data.frame()`, so `as.data.frame()` validates them, in both
+#' readings and
 #' before either is assembled. A value it refuses is reported under the
 #' causalgenerics condition naming the argument at fault, which is what keeps one
 #' argument of one method from being well formed in one reading of a result and
@@ -382,7 +384,8 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'     M-estimation. Reported by [stats::nobs()].}
 #'   \item{`df.residual`}{The residual degrees of freedom of the stacked
 #'     estimating equations, `nobs` less the number of parameters the system
-#'     solves for. `NA` under linearization, which records no parameter count.
+#'     solves for. `NA` under linearization and the robust diagnostic, which
+#'     record no parameter count.
 #'     Reported by [stats::df.residual()].}
 #' }
 #'
@@ -430,8 +433,9 @@ glance.ipw <- function(x, ...) {
 #' levels; for a continuous exposure one row per reported coefficient. The rows
 #' arrive in the order the pooled result stores them and nothing is dropped.
 #'
-#' Those columns are the ones the pooled result's own coercion surface reports,
-#' so this method is that surface read as a tibble rather than a second assembly
+#' Those columns are the ones the pooled result's own `as.data.frame()` method
+#' reports, so this method is that table read as a tibble rather than a second
+#' assembly
 #' of the same table. The covariance of the effects the frame attaches is the one
 #' thing that does not travel: it is an attribute rather than a column, and a
 #' tidied table is its columns.
@@ -450,11 +454,13 @@ glance.ipw <- function(x, ...) {
 #' The conditional reading is the outcome models' coefficient surface, pooled
 #' the same way: one row per coefficient, from the block of the joint estimation
 #' that carries the uncertainty of having estimated the weights from the same
-#' data. The two readings return the same columns in the same order, with one
-#' exception: the `contrast` column belongs to the marginal reading. A binary
-#' and a categorical pool both carry it there, naming the exposure level each
-#' mean row belongs to and the pair of levels each effect measure compares, and
-#' the conditional reading of either returns the same table one column narrower.
+#' data. The two readings return the same columns in the same order, with two
+#' exceptions, both of which belong to the marginal reading: `contrast`, and the
+#' `group` column of a `.by` or joint pool. A binary
+#' and a categorical pool both carry `contrast` there, naming the exposure
+#' level each mean row belongs to and the pair of levels each effect measure
+#' compares, and the conditional reading of either returns the same table
+#' without `contrast` or `group`.
 #'
 #' @param x An `ipw_pooled` object, as returned by [pool_ipw()].
 #' @param conf.int Logical. Should the confidence interval bounds be returned in
@@ -467,7 +473,8 @@ glance.ipw <- function(x, ...) {
 #'   though it must still be a valid level.
 #' @param exponentiate Logical. Should the estimate and its bounds be
 #'   exponentiated on the rows reported on the log scale? Defaults to `FALSE`.
-#'   This behaves exactly as it does on the pooled result's own coercion surface:
+#'   This behaves exactly as it does on the pooled result's own
+#'   `as.data.frame()` method:
 #'   in the marginal reading the `log(rr)` and `log(or)` rows have their estimate
 #'   and bounds exponentiated and their `term` relabeled to `rr` and `or`, and in
 #'   the conditional reading the outcome model's link settles the scale for every
@@ -487,7 +494,8 @@ glance.ipw <- function(x, ...) {
 #'   A reading the pooling could not compute is refused rather than reported
 #'   under the other one's name. The conditional reading needs the covariance
 #'   the joint estimation of the weights and the outcome implies, and a
-#'   linearization fit stacks no such system and records no such block, so a set
+#'   linearization or robust fit stacks no such system and records no such
+#'   block, so a set
 #'   of those fits pools the marginal reading alone. A result pooled before both
 #'   readings were kept holds only the one it was pooled in, and asking it for
 #'   the other is refused the same way.
@@ -512,6 +520,9 @@ glance.ipw <- function(x, ...) {
 #'     the marginal reading, and there only where a row reports one: the
 #'     conditional reading names each coefficient in `term` and returns no
 #'     `contrast` column.}
+#'   \item{`group`}{The subgroup the row belongs to, as in
+#'     [`tidy()`][tidy.ipw()]. Present only in the marginal reading of a `.by`
+#'     or joint pool.}
 #'   \item{`estimate`}{The pooled point estimate.}
 #'   \item{`std.error`}{The pooled standard error.}
 #'   \item{`statistic`}{The test statistic, the estimate over its standard
@@ -684,9 +695,9 @@ glance.ipw_pooled <- function(x, ...) {
 #' the frame it is carried on describe the same observations, so three things are
 #' refused rather than reported. A result whose propensity score model and
 #' outcome model were fit to different rows is refused, because the propensity
-#' score of one observation would arrive beside the fitted value of another. Two
-#' models of the same data most often part this way over missing values, each
-#' dropping the rows a variable of its own is missing on. What is compared is the
+#' score of one observation would arrive beside the fitted value of another.
+#' This usually happens when each model drops the rows where one of its own
+#' variables is missing. What is compared is the
 #' number of observations each model produced an answer for and, when the outcome
 #' model's frame names the exposure, the exposure values of the two model frames
 #' position by position, reading a factor and the numbers its labels spell as one
@@ -942,8 +953,8 @@ check_augment_alignment <- function(
     c(
       "{.arg x} must hold two models fit to the same rows.",
       problem,
-      i = "Two models of the same data most often part this way over missing \\
-      values, each dropping the rows a variable of its own is missing on.",
+      i = "This usually happens when each model drops the rows where one of \\
+      its own variables is missing.",
       i = "Refit both models on the rows that are complete on every variable \\
       either model uses."
     ),
@@ -1126,8 +1137,8 @@ check_augment_columns <- function(
 
   abort(
     c(
-      "{.fun augment} adds {cli::qty(clashing)}{?a column/columns} the frame \\
-      carrying {?it/them} already holds.",
+      "{.fun augment} would add {cli::qty(clashing)}{?a column/columns} that \\
+      the frame already holds.",
       x = "The frame already holds {.val {clashing}}.",
       i = remedy
     ),

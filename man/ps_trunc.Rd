@@ -22,8 +22,8 @@ ps_trunc(
 \item{.propensity}{A numeric vector of propensity scores in (0, 1) (binary
 exposures), or a matrix/data.frame where each column contains propensity
 scores for one level of a categorical exposure. A data frame truncated for
-a binary exposure is reduced to a single column: the second column of a two
-column data frame, which is the probability of the second level in the
+a binary exposure is reduced to a single column: the second column of a
+two-column data frame, which is the probability of the second level in the
 layout model predictions come in, and the first column otherwise. The
 column taken is announced; \code{options(propensity.quiet = TRUE)} silences the
 announcement. A vector is held to the open interval, so a score of exactly

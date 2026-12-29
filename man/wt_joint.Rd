@@ -59,8 +59,9 @@ anything other than a score the caller supplied is \code{NULL}. A record
 written before this element existed holds none at all, which says the
 same thing as a record whose components each record no score.}
 \item{\code{score_dropped}}{Whether each component's stabilization score was
-dropped by an operation that changed the length of the weights, in
-order. A drop empties the component's \code{stabilization_score} slot, which
+dropped by an operation through vctrs other than \code{[}, such as
+\code{dplyr::arrange()}, in order. A drop empties the component's
+\code{stabilization_score} slot, which
 is the slot a component stabilized on anything else has, so a component
 marked \code{TRUE} here was stabilized on a score that is gone rather than on
 a numerator an estimator can rebuild. A record holding no such element,
@@ -111,8 +112,8 @@ is equally invisible.
 \section{Stabilization}{
 A continuous component must be stabilized. The unstabilized weight
 \eqn{1 / f(A | L)}, the reciprocal of the generalized propensity score, has
-a heavy right tail on its own, and multiplying it by a second weight
-inherits that tail, leaving the product with no usable variance. A
+a heavy right tail on its own, and a product with a second weight keeps that
+tail, so the product can have an infinite variance. A
 continuous component is stabilized unless it was built with
 \code{stabilize = FALSE}, so the requirement is met by default. A binary or
 categorical component needs no stabilization and is accepted either way.
@@ -140,8 +141,8 @@ Arithmetic that leaves a result unstabilized, such as multiplying the product
 by unstabilized weights, reduces the numerator side of the record it carries:
 the components read as unstabilized, their numerator models and stabilization
 scores are dropped, and each density record's numerator fields read as the
-record of no numerator. Such a result was divided by no numerator, so a
-record naming one would describe a different vector. What each component's
+record of no numerator. Such a result carries no numerator, so a record
+naming one would describe a different vector. What each component's
 weights divide by stays, and so does the component structure.
 }
 

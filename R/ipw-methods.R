@@ -5,8 +5,8 @@
 #' `se_method = "linearization"` nor `se_method = "robust"` is available for a
 #' categorical exposure, and both are refused with an error of class
 #' `propensity_method_error`: the stacked system has a sandwich for every fit
-#' this exposure type accepts, and the diagnostic sandwich describes two fitted
-#' cells that a categorical result does not report.
+#' this exposure type accepts, and the robust diagnostic is written for the two
+#' arms of a binary exposure.
 #'
 #' For a K-level exposure, the counterfactual mean at each level is reported
 #' first, under the effect label `"mean"`, and then the effects for each
@@ -128,7 +128,7 @@ ipw.multinom <- function(
 #' the exposure and nothing else, and the reported effects are the coefficients
 #' those terms contribute, labeled `"log(or)"` for a logit-link outcome and
 #' `"log(rr)"` for a log-link one. A model with one
-#' exposure coefficient keeps the eight-column contract with no contrast column
+#' exposure coefficient reports one row with no `contrast` column
 #' and labels its row `"slope"` at an identity link; a dose-response curve such
 #' as `y ~ A + I(A^2)` reports one row per coefficient under `"coef"`, gaining a
 #' contrast column that names them.

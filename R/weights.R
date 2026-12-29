@@ -4,18 +4,18 @@
 #' Compute inverse probability weights for causal inference under different
 #' estimands. Each function targets a different population:
 #'
-#' - `wt_ate()`: **Average Treatment Effect** -- the full population.
-#' - `wt_att()`: **Average Treatment Effect on the Treated** -- the treated
-#'   (focal) group.
-#' - `wt_atu()`: **Average Treatment Effect on the Untreated** -- the
+#' - `wt_ate()`: the **Average Treatment Effect**, for the full population.
+#' - `wt_att()`: the **Average Treatment Effect on the Treated**, for the
+#'   treated (focal) group.
+#' - `wt_atu()`: the **Average Treatment Effect on the Untreated**, for the
 #'   untreated (reference) group. `wt_atc()` is an alias.
-#' - `wt_atm()`: **Average Treatment Effect for the Evenly Matchable** --
-#'   units with the most overlap.
-#' - `wt_ato()`: **Average Treatment Effect for the Overlap Population** --
-#'   weights proportional to overlap.
-#' - `wt_entropy()`: **Entropy-weighted Average Treatment Effect** --
+#' - `wt_atm()`: the **Average Treatment Effect for the Evenly Matchable**, for
+#'   the units with the most overlap.
+#' - `wt_ato()`: the **Average Treatment Effect for the Overlap Population**,
+#'   for a population weighted in proportion to overlap.
+#' - `wt_entropy()`: the **Entropy-weighted Average Treatment Effect**, for
 #'   the entropy-tilted population.
-#' - `wt_cens()`: **Inverse probability of censoring weights** -- labels the
+#' - `wt_cens()`: **Inverse probability of censoring weights**, which label the
 #'   estimand `"uncensored"`. The indicator is coded 1 for a censored unit and
 #'   0 for one that remained uncensored, and a numeric `.propensity` is each
 #'   unit's estimated probability of being censored, which is what
@@ -48,7 +48,7 @@
 #' propensity score created by [ps_trim()], [ps_trunc()], [ps_refit()], or
 #' [ps_calibrate()].
 #'
-#' All functions return a [`psw`] object -- a numeric vector that tracks the
+#' All functions return a [`psw`] object, a numeric vector that tracks the
 #' estimand, stabilization status, and any trimming or truncation applied.
 #'
 #' @details
@@ -56,8 +56,8 @@
 #'
 #' All weight functions support binary exposures. `wt_ate()` and `wt_cens()`
 #' also support continuous exposures. All except `wt_cens()` support
-#' categorical exposures; naming a categorical exposure to `wt_cens()`, or
-#' handing it one detection reads as categorical, is an error of class
+#' categorical exposures; passing `wt_cens()` a categorical exposure, whether
+#' named with `exposure_type` or detected, is an error of class
 #' `causalgenerics_unsupported_exposure_type`.
 #'
 #' - **Binary**: `.exposure` is a two-level vector (e.g., 0/1, logical, or a
@@ -91,10 +91,11 @@
 #' \eqn{f_{A|V}(A \mid V)}. Stabilization typically makes the weights less
 #' variable. Whether it also makes an effect estimate more precise depends on
 #' the estimator; see **Effect modification** in [ipw()]. When no
-#' `stabilization_score` is supplied, that estimate is the marginal mean of
-#' `.exposure` for a binary or categorical exposure, and for a continuous
-#' exposure the marginal density in the family `.density` names, evaluated at
-#' the sample mean of `.exposure` over the rows the propensity model kept and at
+#' `stabilization_score` is supplied, that estimate is the share of units at
+#' the level each unit took for a binary or categorical exposure, and for a
+#' continuous exposure the marginal density in the family `.density` names,
+#' evaluated at the sample mean of `.exposure` over the rows the propensity
+#' model kept and at
 #' the scale the same estimator gives for it. Stabilization is supported for ATE
 #' and censoring weights (`wt_ate()` and `wt_cens()`) alone.
 #'
@@ -142,8 +143,8 @@
 #'
 #' The default numerator conditions on nothing, and `stabilization_score`
 #' replaces it with one of your own, which leaves `numerator` nothing to
-#' choose: the two cannot be supplied together. A numerator conditioning on a
-#' variable the model the estimates are read from also reads, such as an
+#' choose: the two cannot be supplied together. A numerator that conditions on
+#' a variable the outcome model also includes, such as an
 #' effect modifier, typically makes the weights less variable than the default
 #' does. Fit that numerator and evaluate it at
 #' the exposure each unit actually took, which is the shape the default already
@@ -202,15 +203,15 @@
 #' stabilization terms is what the ipw package (van der Wal & Geskus, 2011) does
 #' for a multi-valued exposure as well.
 #'
-#' The same contract governs all three, and it is a statement about the model
-#' the estimates will be read from rather than about the weights. A numerator
+#' The same contract governs all three, and it is a statement about the
+#' outcome model rather than about the weights. A numerator
 #' conditioning on `V` builds a pseudo-population in which `V` still predicts
 #' the exposure, so confounding by `V` remains there and what is estimated is
 #' the effect conditional on `V` rather than the marginal one. The outcome
 #' model, or the marginal structural model, must therefore include `V` (Robins
-#' et al., 2000; Cole & Hernán, 2008; Hernán & Robins, 2020, Chapter 12). The
-#' limiting case says it from the other end: with `V` the whole set of
-#' confounders the numerator is the denominator, the weights collapse toward 1,
+#' et al., 2000; Cole & Hernán, 2008; Hernán & Robins, 2020, Chapter 12). In
+#' the limiting case, with `V` the whole set of
+#' confounders, the numerator is the denominator, the weights collapse toward 1,
 #' and the weighting has nothing left to do that the model is not already doing.
 #' The useful case is a numerator conditioning on an effect modifier the
 #' reported model reads anyway, which typically makes the weights less variable
@@ -220,7 +221,7 @@
 #' [ipw()] estimate it: the model's own estimating equations join the stacked
 #' system, so the standard errors account for the numerator having been fitted,
 #' where a `stabilization_score` is carried as a known constant. That accounting
-#' has something to say only where the reported model is not saturated in the
+#' matters only where the reported model is not saturated in the
 #' variables the numerator reads. A numerator of a binary or categorical
 #' exposure on an effect modifier is constant within each cell of the modifier
 #' and the exposure, so a model saturated in those cells fits the same
@@ -405,8 +406,8 @@
 #' `quasi(variance = "mu")`, describes a different density for every unit, which
 #' a single spread cannot stand in for, and is refused with an error of class
 #' `propensity_model_family_error`. `quasi(variance = "constant")` is the
-#' gaussian variance under another name and is accepted. A model of a binary
-#' exposure is held to the same rule from the other side: only [binomial()] and
+#' gaussian variance under another name and is accepted. The rule also applies
+#' in reverse to a model of a binary exposure: only [binomial()] and
 #' `quasibinomial()` fit the probability those weights divide by, so a model of
 #' a conditional mean is refused there whatever its fitted values happen to fall
 #' on, a linear probability model included.
@@ -437,8 +438,9 @@
 #' in the same way, propagating the uncertainty of neither.
 #'
 #' [ipw()] models the conditional density with a single conditional scale,
-#' estimated jointly with the rest of the parameter vector, by the moment the
-#' pooled root mean square is the root of or, for a density built with
+#' estimated jointly with the rest of the parameter vector: by the moment
+#' condition whose root is the pooled root mean square or, for a density built
+#' with
 #' `sigma_method = "mle"`, by the score of the family it names. A single
 #' `.sigma` is taken instead as a known constant: the weights are rebuilt at the
 #' number that was supplied, and the stacked system carries none of that
@@ -505,7 +507,7 @@
 #'     return when no prediction type is named, carries predicted levels rather
 #'     than probabilities and is refused with an error of class
 #'     `propensity_df_class_column_error`.
-#'   * A fitted **propensity score model** -- fitted values are extracted
+#'   * A fitted **propensity score model**, whose fitted values are extracted
 #'     automatically. For a binary exposure that is a [glm()] fit with
 #'     [binomial()] or `quasibinomial()`. For a continuous exposure, which
 #'     only `wt_ate()` and `wt_cens()` accept, it is a
@@ -586,10 +588,10 @@
 #'   or a value at or below zero or without a bound are refused with an error of
 #'   class `propensity_sigma_error`. It is the third argument, so a value meant
 #'   for `exposure_type` and supplied without a name arrives here: name
-#'   `exposure_type` when you supply it. A `.sigma` together with a density
-#'   built with `sigma_method = "mle"`, which estimates the scale from the
-#'   residuals, are two instructions about the same quantity and are refused
-#'   with an error of class `propensity_density_error`.
+#'   `exposure_type` when you supply it. A `.sigma` and a density built with
+#'   `sigma_method = "mle"`, which estimates the scale from the residuals, are
+#'   two instructions about the same quantity, and the pair is refused with an
+#'   error of class `propensity_density_error`.
 #' @param .density The family of the conditional density for continuous
 #'   exposures, described under **Continuous exposures** in Details. One of the
 #'   strings `"normal"` (the default), `"laplace"`, or `"kernel"`; a
@@ -691,21 +693,22 @@
 #'     standard errors account for it having been fitted, whichever type the
 #'     exposure is: a categorical exposure's multinomial score is stacked there
 #'     the way a binary exposure's binomial one is. Conditioning the numerator
-#'     on \eqn{V} changes what is estimated unless the model the estimates are
-#'     read from also reads \eqn{V}; see **Stabilization** in Details.
+#'     on \eqn{V} changes what is estimated unless the outcome model also
+#'     includes \eqn{V}; see **Stabilization** in Details.
 #'
 #'     Any [lm()], or anything built on one, is read this way, as is an
 #'     [nnet::multinom()]. The model is held to the exposure: a fit whose spread
 #'     changes with its fitted values, or a model of a conditional mean where a
-#'     probability is needed, is refused with `propensity_model_family_error`,
-#'     which is also what a model of a dose handed to a binary exposure, a
-#'     [binomial()] model handed to a dose, a multinomial fit handed either of
-#'     them, and a fit reporting some other set of levels than the exposure's
-#'     are refused with. A model supplied together with `stabilization_score`
-#'     or `numerator = "integrated"` is `propensity_numerator_error`. So is a
-#'     model fit with case `weights`, which estimates the numerator in a
-#'     reweighted sample rather than in the one the weights are being built
-#'     for. A model with a fitted value for some other set of observations is
+#'     probability is needed, is refused with an error of class
+#'     `propensity_model_family_error`, and so are a model of a dose handed to
+#'     a binary exposure, a [binomial()] model handed to a dose, a multinomial
+#'     fit handed either of them, and a fit reporting some other set of levels
+#'     than the exposure's. A model supplied together with `stabilization_score`
+#'     or `numerator = "integrated"` is refused with an error of class
+#'     `propensity_numerator_error`, as is a model fit with case `weights`,
+#'     which estimates the numerator in a reweighted sample rather than in the
+#'     one the weights are being built for. A model with a fitted value for some
+#'     other set of observations is refused with an error of class
 #'     `propensity_length_error`. That check counts the fitted values rather
 #'     than reading which rows they came from, so a model fit to another dataset
 #'     of the same length passes it: fit the numerator model on the data the
@@ -718,9 +721,9 @@
 #'   would move the population they target rather than their variance. See
 #'   **Stabilization** in Details.
 #' @param stabilization_score Optional stabilization multiplier to use instead
-#'   of the default described under **Stabilization**: the marginal mean of
-#'   `.exposure`, or for a continuous exposure its marginal density in the
-#'   family `.density` names.
+#'   of the default described under **Stabilization**: the share of units at
+#'   the level each unit took, or for a continuous exposure its marginal
+#'   density in the family `.density` names.
 #'   Either a single value
 #'   applied to every weight or a numeric vector holding one value per
 #'   observation, which is multiplied into the weights observation by
@@ -728,8 +731,8 @@
 #'   or value is refused with an error of class
 #'   `propensity_stabilization_score_error`. A per-observation score is recorded
 #'   on the result in the order of the units: subsetting with `[` subsets it
-#'   with the weights, elementwise arithmetic keeps it, and any other operation
-#'   that changes the length of the weights drops it with a warning, since the
+#'   with the weights, elementwise arithmetic keeps it, and other operations
+#'   through vctrs, such as `dplyr::arrange()`, drop it with a warning, since the
 #'   score may no longer line up with them; see [psw]. Ignored when
 #'   stabilization is off, whether because `stabilize` is `FALSE` or because
 #'   the exposure type resolves the default that way.
@@ -967,9 +970,9 @@
 #' * [ps_trim()], [ps_trunc()], [ps_refit()], and [ps_calibrate()] for
 #'   modifying propensity scores before weighting.
 #' * [ipw()] for inverse-probability-weighted estimation of causal effects.
-#' * [ps_tilt()] for the tilting function each weight divides by the propensity
-#'   score of the received exposure level, which also standardizes a
-#'   g-computation estimate to the same target population.
+#' * [ps_tilt()] for the tilting function: each weight is the tilt divided by
+#'   the propensity score of the level received, and the same tilt standardizes
+#'   a g-computation estimate to the same target population.
 #'
 #' @export
 wt_ate <- function(
