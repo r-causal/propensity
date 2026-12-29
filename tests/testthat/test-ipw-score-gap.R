@@ -425,6 +425,12 @@ test_that("the outcome move also reads the means and effects ipw() reports", {
   layout$init[idx$mu[[1]]] <- fit@theta[idx$mu[[1]]] + 2 * std.err[idx$mu[[1]]]
   expect_equal(ipw_outcome_move(fit, layout), 2, tolerance = 1e-12)
 
+  # Every mean is read, not only the first.
+  second <- layout
+  second$init[idx$mu[[1]]] <- fit@theta[idx$mu[[1]]]
+  second$init[idx$mu[[2]]] <- fit@theta[idx$mu[[2]]] + 2 * std.err[idx$mu[[2]]]
+  expect_equal(ipw_outcome_move(fit, second), 2, tolerance = 1e-12)
+
   # A reported row whose standard error is negligible beside the scale of the
   # rows reported with it is not read.
   scale <- max(abs(fit@theta[c(idx$mu, idx$contrast)]))
@@ -446,6 +452,33 @@ test_that("the outcome move also reads the means and effects ipw() reports", {
   layout$init[idx$contrast] <- wide@theta[idx$contrast] -
     3 * std.err[idx$contrast]
   expect_equal(ipw_outcome_move(wide, layout), 3, tolerance = 1e-12)
+})
+
+test_that("the outcome move also reads the by-group means and effects", {
+  skip_on_cran()
+  d <- score_gap_data()
+  d$v <- factor(d$x2)
+  ps <- glm(a ~ x1 + v, data = d, family = binomial())
+  d$w <- wt_ate(ps)
+  om <- lm(y ~ a * v + x1, data = d, weights = w)
+  layout <- ipw_theta_layout(
+    ipw_spec_binary(ps, om, .by = rlang::quo(v))
+  )
+  fit <- ipw(ps, om, .by = v)$fit
+  idx <- layout$idx
+  std.err <- sqrt(diag(fit@variance))
+
+  layout$init <- fit@theta
+  expect_identical(ipw_outcome_move(fit, layout), 0)
+
+  row <- idx$by_mu[[2]]
+  layout$init[row] <- fit@theta[row] - 2 * std.err[row]
+  expect_equal(ipw_outcome_move(fit, layout), 2, tolerance = 1e-12)
+
+  layout$init <- fit@theta
+  row <- idx$by_contrast[[2]]
+  layout$init[row] <- fit@theta[row] - 3 * std.err[row]
+  expect_equal(ipw_outcome_move(fit, layout), 3, tolerance = 1e-12)
 })
 
 test_that("measuring the score gap raises nothing the psi reports", {
