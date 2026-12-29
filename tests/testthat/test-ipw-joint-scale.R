@@ -2,14 +2,14 @@
 # its spread
 #
 # The two-model route with a dose stacks the dose model's rows, which are the
-# continuous route's, beside the first treatment's binomial or multinomial
-# score and the marginal structural model's. A dose or a covariate near 1e6
-# that varies by 1 leaves the derivatives of that system singular to working
-# precision, and the standard errors came back wrong by orders of magnitude, or
-# the solve stopped with a density that came out at zero. `ipw()` solves the
-# system on standardized data instead and reads the fit back exactly. These
-# tests pin the map between the two systems, and that the reported rows and
-# their standard errors do not depend on where the dose, a covariate, or the
+# continuous route's, beside the first treatment's binomial or multinomial score
+# and the marginal structural model's. When that system was solved as written, a
+# dose or a covariate near 1e6 that varied by 1 left the derivatives singular to
+# working precision, and the standard errors came back wrong by orders of
+# magnitude, or the solve stopped with a density that came out at zero. `ipw()`
+# solves the system on standardized data instead and reads the fit back exactly.
+# These tests pin the map between the two systems, and that the reported rows
+# and their standard errors do not depend on where the dose, a covariate, or the
 # outcome sits or on the units the dose is measured in.
 
 # ---- data and moves -----------------------------------------------------------

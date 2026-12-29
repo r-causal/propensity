@@ -180,9 +180,10 @@ test_that("the unsolved-equations warning names data far from zero as a cause", 
 })
 
 test_that("M-estimation for a continuous exposure is unchanged by a dose or covariate far from zero", {
-  # Solved in the coordinates the models were fit in, each of these returned
-  # standard errors wrong by orders of magnitude, and the last a wrong
-  # estimate, with only a warning that the equations were left unsolved.
+  # When the system was solved in the coordinates the models were fit in, the
+  # fit on each of these data sets returned standard errors wrong by orders of
+  # magnitude, and the last a wrong estimate, with only a warning that the
+  # equations were left unsolved.
   d <- scale_data()
   s <- scale_specs$continuous
   reference <- as.data.frame(s$fit(d)$estimates)

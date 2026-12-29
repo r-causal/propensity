@@ -3,11 +3,12 @@
 #
 # The stacked system for a continuous exposure holds two designs with an
 # intercept next to a column that can sit far from zero: the dose model's
-# `(1, x, ...)` and the marginal structural model's `(1, a, ...)`. Solved in
-# the coordinates the models were fit in, a dose near 1e6 that varies by 1
-# leaves the derivatives of the system singular to working precision, and the
-# standard errors came back wrong by orders of magnitude. `ipw()` solves the
-# system on standardized data instead and reads the fit back exactly. These
+# `(1, x, ...)` and the marginal structural model's `(1, a, ...)`. When the
+# system was solved in the coordinates the models were fit in, a dose near 1e6
+# that varied by 1 left the derivatives of the system singular to working
+# precision, and the standard errors came back wrong by orders of magnitude.
+# `ipw()` solves the system on standardized data instead and reads the fit back
+# exactly. These
 # tests pin the map between the two systems, and that the reported effect and
 # its standard error do not depend on where the dose, a covariate, or the
 # outcome sits or on the units it is measured in.
@@ -423,9 +424,10 @@ test_that("standardization is left out where it does not apply", {
   spec$outcome$X[1, 2] <- Inf
   expect_null(ipw_continuous_standardize(spec, layout))
 
-  # A design with at least as many columns as rows, and an unpenalized design
-  # that is rank deficient, have no unique fit for a standardized one to
-  # reproduce. A square design is the boundary, and it is left out too.
+  # A design with more columns than rows, and an unpenalized design that is rank
+  # deficient, have no unique fit for a standardized one to reproduce. A square
+  # design, which fits every response exactly, is the boundary and is left out
+  # too.
   withr::local_seed(3)
   expect_null(ipw_standardize_design(matrix(rnorm(6), 2, 3)))
   expect_null(ipw_standardize_design(matrix(rnorm(9), 3, 3)))

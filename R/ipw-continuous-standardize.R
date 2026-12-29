@@ -147,10 +147,11 @@ ipw_standardize_design <- function(X, penalized = FALSE) {
   # reproduces it to within `max(n, 100)` times machine epsilon. The floor of
   # 100 keeps a small design, whose projection can miss by more than `n` times
   # epsilon even where the constant is an exact sum of its columns, from being
-  # refused. A design that comes close without spanning it, such as a covariate
-  # near 1e9 in a model with no intercept, misses by far more than that. Its
-  # dose is not centered: centering it would move every residual by the mean of
-  # the dose times what the projection misses.
+  # read as not spanning it, which would leave its dose uncentered. A design
+  # that comes close without spanning it, such as a covariate near 1e9 in a
+  # model with no intercept, misses by far more than that. Its dose is not
+  # centered: centering it would move every residual by the mean of the dose
+  # times what the projection misses.
   literal <- which(vapply(
     seq_len(p),
     function(j) X[[1L, j]] != 0 && all(X[, j] == X[[1L, j]]),
@@ -233,7 +234,7 @@ ipw_scale_row_factor <- function(density, s) {
 # `NULL` where the system is solved as it is written. The continuous route and
 # the joint route with a dose hold the designs and the dose that the
 # standardization exists for. Every other route is solved as it is, since a
-# ratio contrast of their counterfactual means is not affine in a shifted
+# ratio contrast of a route's counterfactual means is not affine in a shifted
 # outcome and has no map of this kind.
 ipw_standardize_spec <- function(spec, layout) {
   switch(
