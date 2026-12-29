@@ -3464,10 +3464,10 @@ ipw_mestimation <- function(
     )
   }
 
-  # A continuous exposure is solved on standardized data and read back exactly
-  # (see `ipw_continuous_standardize()`); every other system is solved as it
-  # is written.
-  standardized <- ipw_continuous_standardize(spec, layout)
+  # A continuous exposure, and a joint one whose second treatment is a dose,
+  # are solved on standardized data and read back exactly (see
+  # `ipw_standardize_spec()`); every other system is solved as it is written.
+  standardized <- ipw_standardize_spec(spec, layout)
   solved <- if (is.null(standardized)) {
     ipw_solve_scaled(build_psi, layout$init)
   } else {

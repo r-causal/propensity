@@ -32,6 +32,10 @@
 # `B_s = R B R'`, `A_s^-1 B_s A_s^-T = T^-1 A^-1 B A^-T T^-T`. That is the
 # identity `ipw_solve_balanced()` relies on, with `T` and `R` written from the
 # standardization rather than read from the derivatives.
+#
+# The joint route whose second treatment is a dose stacks the same rows beside
+# the first treatment's model, and is solved the same way (see
+# `ipw_joint_models_standardize()`).
 
 # An orthonormal basis for the column space of a design, and the matrices that
 # move coefficients between the two.
@@ -225,6 +229,21 @@ ipw_scale_row_factor <- function(density, s) {
   switch(density$family, t = 1, laplace = 1 / s, 1 / s^2)
 }
 
+# The system a spec is solved in: its standardized copy and the map back, or
+# `NULL` where the system is solved as it is written. The continuous route and
+# the joint route with a dose hold the designs and the dose that the
+# standardization exists for. Every other route is solved as it is, since a
+# ratio contrast of their counterfactual means is not affine in a shifted
+# outcome and has no map of this kind.
+ipw_standardize_spec <- function(spec, layout) {
+  switch(
+    spec$exposure_type,
+    continuous = ipw_continuous_standardize(spec, layout),
+    joint_models = ipw_joint_models_standardize(spec, layout),
+    NULL
+  )
+}
+
 # The standardized copy of a continuous spec and the map back, or `NULL` where
 # the system is solved as it is: any other exposure type, a dose or outcome
 # that is not finite, and any design `ipw_standardize_design()` does not
@@ -270,74 +289,37 @@ ipw_continuous_standardize <- function(spec, layout) {
     return(NULL)
   }
 
-  # Under the identity link, dividing the dose by its spread divides every
-  # coefficient by it. Subtracting its mean needs more: every design that
-  # models the dose has to span the constant, so that the coefficients can
-  # absorb the shift, and every penalty has to leave the constant alone.
-  #
-  # Under a log link the dose is left as it is. Subtracting its mean is not
-  # possible, since `exp(X alpha) - m` is not of the form `exp(X beta)`.
-  # Dividing it by its spread would be, `a / s = exp(X alpha - log s)` where the
-  # design spans the constant, but the dose's size is then only a difference
-  # of scale between the dose block and the others, which the balanced solve
-  # already removes, so scaling the dose would gain nothing. The designs are
-  # still standardized, which is what a covariate far from zero needs.
-  identity_ps <- identical(spec$ps$link, "identity")
-  identity_num <- !has_model || identical(model$link, "identity")
-  can_scale <- identity_ps && identity_num
-  can_center <- can_scale &&
-    !is.null(ps$e) &&
-    ipw_penalty_spares_constant(spec$ps$penalty, ps) &&
-    (!has_model ||
-      (!is.null(num$e) && ipw_penalty_spares_constant(model$penalty, num)))
-
-  m <- if (can_center) mean(a) else 0
-  s <- if (can_scale) stats::sd(a) else 1
-  if (!is.finite(s) || s <= 0) {
-    s <- 1
+  dose_models <- list(list(
+    design = ps,
+    penalty = spec$ps$penalty,
+    link = spec$ps$link
+  ))
+  if (has_model) {
+    dose_models <- c(
+      dose_models,
+      list(list(design = num, penalty = model$penalty, link = model$link))
+    )
   }
+  moves <- ipw_dose_moves(a, dose_models)
+  m <- moves$m
+  s <- moves$s
   rho <- ipw_scale_row_factor(density, s)
 
   idx <- layout$idx
   blocks <- list()
   out <- spec
 
-  # A coefficient block of a model of the dose: `phi = (Ginv alpha - m e) / s`,
-  # so `alpha = G (m e + s phi)`, and the score rows, which are `X'` times
-  # residuals in the dose's units, become `G' / s` times the original ones.
-  dose_center <- function(design, coefs) {
-    if (can_center) m * design$e else numeric(length(coefs))
-  }
-  dose_coefs <- function(design, coefs) {
-    stats::setNames(
-      (drop(design$Ginv %*% coefs) - dose_center(design, coefs)) / s,
-      names(coefs)
-    )
-  }
-
   # The dose model, and the squared scale of its density, which is divided by
   # `s^2` while the row that estimates it picks up `rho`.
   n_alpha <- ncol(spec$ps$X)
-  blocks <- c(
-    blocks,
-    list(ipw_design_map_block(
-      idx$ps[seq_len(n_alpha)],
-      ps,
-      center = dose_center(ps, spec$ps$coefs),
-      scale = s,
-      row_factor = 1 / s
-    ))
+  dose_model <- ipw_dose_model_standardize(
+    spec$ps,
+    ps,
+    idx$ps[seq_len(n_alpha)],
+    moves
   )
-  out$ps$X <- ps$X
-  out$ps$coefs <- dose_coefs(ps, spec$ps$coefs)
-  if (!is.null(spec$ps$penalty)) {
-    out$ps$penalty <- t(ps$G) %*% spec$ps$penalty %*% ps$G
-  }
-  # deli's robust losses clip the raw residual at these constants, so they
-  # carry the dose's units.
-  if (!is.null(spec$ps$psi_k)) {
-    out$ps$psi_k <- spec$ps$psi_k / s
-  }
+  blocks <- c(blocks, list(dose_model$block))
+  out$ps <- dose_model$model
   if (!is.null(spec$ps$fit_exposure)) {
     out$ps$fit_exposure <- (spec$ps$fit_exposure - m) / s
   }
@@ -367,27 +349,14 @@ ipw_continuous_standardize <- function(spec, layout) {
   if (length(idx$stab)) {
     if (has_model) {
       p_n <- ncol(model$X)
-      blocks <- c(
-        blocks,
-        list(ipw_design_map_block(
-          idx$stab[seq_len(p_n)],
-          num,
-          center = dose_center(num, model$coefs),
-          scale = s,
-          row_factor = 1 / s
-        ))
+      numerator_model <- ipw_dose_model_standardize(
+        model,
+        num,
+        idx$stab[seq_len(p_n)],
+        moves
       )
-      out$stab$model$X <- num$X
-      out$stab$model$coefs <- dose_coefs(num, model$coefs)
-      if (!is.null(model$penalty)) {
-        out$stab$model$penalty <- t(num$G) %*% model$penalty %*% num$G
-      }
-      if (!is.null(model$psi_k)) {
-        out$stab$model$psi_k <- model$psi_k / s
-      }
-      if (!is.null(model$sigma2_fit)) {
-        out$stab$model$sigma2_fit <- model$sigma2_fit / s^2
-      }
+      blocks <- c(blocks, list(numerator_model$block))
+      out$stab$model <- numerator_model$model
       scale_position <- idx$stab[[p_n + 1L]]
     } else {
       blocks <- c(
@@ -412,51 +381,453 @@ ipw_continuous_standardize <- function(spec, layout) {
     )
   }
 
-  # The outcome model. A gaussian outcome is centered where its design spans
-  # the constant and scaled always; a binomial outcome is left as it is, since
-  # its values are already 0 and 1.
-  #
-  # The weights are a ratio of two densities of the dose, which the scale of
-  # the dose cancels out of, except where the numerator holds no density: the
-  # unstabilized weights and a fixed score are the reciprocal of one, so they
-  # carry the dose's units and are divided by `s`. The outcome rows are linear
-  # in the weights, so they pick up the same factor.
-  gaussian <- identical(spec$outcome$family, "gaussian") &&
-    identical(spec$outcome$link, "identity")
-  m_y <- if (gaussian && !is.null(out_design$e)) mean(y) else 0
-  s_y <- if (gaussian) stats::sd(y) else 1
-  if (!is.finite(s_y) || s_y <= 0) {
-    s_y <- 1
-  }
   numerator <- spec$numerator
   if (is.null(numerator)) {
     numerator <- ipw_continuous_numerator(spec$stab$stabilized, spec$stab$score)
   }
-  kappa <- if (numerator %in% c("none", "score")) 1 / s else 1
-
-  center <- if (!is.null(out_design$e)) {
-    m_y * out_design$e
-  } else {
-    numeric(ncol(out_design$X))
-  }
-  blocks <- c(
-    blocks,
-    list(ipw_design_map_block(
-      idx$out,
-      out_design,
-      center = center,
-      scale = s_y,
-      row_factor = kappa / s_y
-    ))
+  outcome <- ipw_outcome_standardize(
+    spec$outcome,
+    out_design,
+    idx$out,
+    ipw_weights_unit(numerator, s)
   )
-  out$outcome$X <- out_design$X
-  out$outcome$y <- (y - m_y) / s_y
-  out$outcome$coefs <- stats::setNames(
-    (drop(out_design$Ginv %*% spec$outcome$coefs) - center) / s_y,
-    names(spec$outcome$coefs)
-  )
+  blocks <- c(blocks, list(outcome$block))
+  out$outcome <- outcome$model
 
   c(list(spec = out), ipw_assemble_map(blocks, length(layout$init)))
+}
+
+# How far the dose is moved, `(a - m) / s`, given every model of it the system
+# holds: the dose model and, where there is one, the numerator model.
+#
+# Under the identity link, dividing the dose by its spread divides every
+# coefficient by it. Subtracting its mean needs more: every design that models
+# the dose has to span the constant, so that the coefficients can absorb the
+# shift, and every penalty has to leave the constant alone.
+#
+# Under a log link the dose is left as it is. Subtracting its mean is not
+# possible, since `exp(X alpha) - m` is not of the form `exp(X beta)`. Dividing
+# it by its spread would be, `a / s = exp(X alpha - log s)` where the design
+# spans the constant, but the dose's size is then only a difference of scale
+# between the dose block and the others, which the balanced solve already
+# removes, so scaling the dose would gain nothing. The designs are still
+# standardized, which is what a covariate far from zero needs.
+#
+# `models` holds one entry per model of the dose, each with its standardized
+# `design`, its `penalty`, and its `link`.
+ipw_dose_moves <- function(a, models) {
+  can_scale <- all(vapply(
+    models,
+    function(model) identical(model$link, "identity"),
+    logical(1)
+  ))
+  can_center <- can_scale &&
+    all(vapply(
+      models,
+      function(model) {
+        !is.null(model$design$e) &&
+          ipw_penalty_spares_constant(model$penalty, model$design)
+      },
+      logical(1)
+    ))
+
+  m <- if (can_center) mean(a) else 0
+  s <- if (can_scale) stats::sd(a) else 1
+  if (!is.finite(s) || s <= 0) {
+    s <- 1
+  }
+
+  list(m = m, s = s, center = can_center)
+}
+
+# A model of the dose in the standardized coordinates, and its block of the
+# map. Its coefficients are `phi = (Ginv alpha - m e) / s`, so
+# `alpha = G (m e + s phi)`, and its score rows, which are `X'` times residuals
+# in the dose's units, become `G' / s` times the original ones.
+#
+# `model` is the dose model's or a numerator model's record, of which this
+# moves the fields that carry the design or the dose's units: the design and
+# its coefficients, a penalty, which becomes `G' S G`, the constants at which
+# deli's robust losses clip the raw residual, and the spread a numerator
+# model's density was read at.
+ipw_dose_model_standardize <- function(model, design, positions, moves) {
+  s <- moves$s
+  center <- if (moves$center) {
+    moves$m * design$e
+  } else {
+    numeric(length(model$coefs))
+  }
+
+  out <- model
+  out$X <- design$X
+  out$coefs <- stats::setNames(
+    (drop(design$Ginv %*% model$coefs) - center) / s,
+    names(model$coefs)
+  )
+  if (!is.null(model$penalty)) {
+    out$penalty <- t(design$G) %*% model$penalty %*% design$G
+  }
+  if (!is.null(model$psi_k)) {
+    out$psi_k <- model$psi_k / s
+  }
+  if (!is.null(model$sigma2_fit)) {
+    out$sigma2_fit <- model$sigma2_fit / s^2
+  }
+
+  list(
+    model = out,
+    block = ipw_design_map_block(
+      positions,
+      design,
+      center = center,
+      scale = s,
+      row_factor = 1 / s
+    )
+  )
+}
+
+# The coefficients of a model whose score is its design times a function of its
+# linear predictors, in the standardized basis, and their blocks of the map.
+# The binomial score is `X'` times a function of `X b` and the response, and
+# the multinomial score is, for each level, `X'` times a function of every
+# level's linear predictor and the response, so with `b = G phi` both are `G'`
+# times the original rows, under any link and whatever the response is. The
+# fitted probabilities, and the weights read from them, are unchanged.
+#
+# A multinomial's coefficients are laid out level-major, one run of `p` per
+# non-reference level, and each run is a block of its own over the same
+# design.
+ipw_linear_predictor_standardize <- function(coefs, design, positions) {
+  p <- ncol(design$X)
+  blocks <- vector("list", length(coefs) %/% p)
+  for (j in seq_along(blocks)) {
+    run <- (j - 1L) * p + seq_len(p)
+    coefs[run] <- drop(design$Ginv %*% coefs[run])
+    blocks[[j]] <- ipw_design_map_block(
+      positions[run],
+      design,
+      center = numeric(p),
+      scale = 1,
+      row_factor = 1
+    )
+  }
+
+  list(coefs = coefs, blocks = blocks)
+}
+
+# The outcome model in the standardized coordinates, and its block of the map.
+# A gaussian outcome is centered where its design spans the constant and
+# scaled always; a binomial outcome is left as it is, since its values are
+# already 0 and 1.
+#
+# `unit` is the factor the weights pick up, which the outcome rows, linear in
+# the weights, pick up too (see `ipw_weights_unit()`).
+ipw_outcome_standardize <- function(outcome, design, positions, unit) {
+  y <- outcome$y
+  gaussian <- identical(outcome$family, "gaussian") &&
+    identical(outcome$link, "identity")
+  m_y <- if (gaussian && !is.null(design$e)) mean(y) else 0
+  s_y <- if (gaussian) stats::sd(y) else 1
+  if (!is.finite(s_y) || s_y <= 0) {
+    s_y <- 1
+  }
+
+  center <- if (!is.null(design$e)) {
+    m_y * design$e
+  } else {
+    numeric(ncol(design$X))
+  }
+
+  out <- outcome
+  out$X <- design$X
+  out$y <- (y - m_y) / s_y
+  out$coefs <- stats::setNames(
+    (drop(design$Ginv %*% outcome$coefs) - center) / s_y,
+    names(outcome$coefs)
+  )
+
+  list(
+    model = out,
+    block = ipw_design_map_block(
+      positions,
+      design,
+      center = center,
+      scale = s_y,
+      row_factor = unit / s_y
+    )
+  )
+}
+
+# The factor the dose's weights pick up when the dose is divided by `s`. They
+# are a ratio of two densities of the dose, which the scale of the dose cancels
+# out of, except where the numerator holds no density: the unstabilized weights
+# and a fixed score are the reciprocal of one, so they carry the dose's units
+# and are divided by `s`.
+ipw_weights_unit <- function(numerator, s) {
+  if (numerator %in% c("none", "score")) 1 / s else 1
+}
+
+# ---- standardized solve for a joint exposure with a dose ---------------------
+
+# The standardized copy of a joint spec whose second treatment is a dose, and
+# the map back, or `NULL` where the system is solved as it is: two discrete
+# treatments, a dose or outcome that is not finite, and any design
+# `ipw_standardize_design()` does not standardize. The fields of the result are
+# those of `ipw_continuous_standardize()`.
+#
+# The system holds the dose's rows, which are the continuous route's, beside
+# the first treatment's binomial or multinomial score, and either component may
+# carry a numerator model. Every design is standardized, which is what a
+# covariate far from zero needs whichever model it enters, and the dose is
+# moved by the rule the continuous route uses, read from the dose model and
+# the dose's numerator model. A discrete component's blocks are an exact change
+# of coefficients and nothing more (see `ipw_linear_predictor_standardize()`),
+# so its weight factor is unchanged and the weights pick up only the dose's
+# factor.
+#
+# The whole system is solved as it is when one design cannot be standardized,
+# rather than standardized in part: the far columns left in the other blocks
+# would still be differentiated at every evaluation.
+ipw_joint_models_standardize <- function(spec, layout) {
+  dose <- ipw_joint_models_dose(spec)
+  if (is.null(dose) || !is.null(spec$joint)) {
+    return(NULL)
+  }
+
+  a <- spec$exposure[[dose]]
+  y <- spec$outcome$y
+  if (!all(is.finite(a)) || !all(is.finite(y))) {
+    return(NULL)
+  }
+
+  types <- spec$ps$types
+  stabs <- spec$stab$components
+  density <- spec$density
+  if (is.null(density)) {
+    density <- dens_normal()
+  }
+
+  designs <- lapply(seq_along(types), function(i) {
+    ipw_standardize_design(
+      spec$ps$X[[i]],
+      penalized = identical(i, dose) && !is.null(spec$ps$penalty)
+    )
+  })
+  has_model <- vapply(
+    stabs,
+    function(stab) identical(stab$numerator, "model"),
+    logical(1)
+  )
+  num_designs <- lapply(seq_along(stabs), function(i) {
+    if (has_model[[i]]) {
+      model <- stabs[[i]]$model
+      ipw_standardize_design(model$X, penalized = !is.null(model$penalty))
+    }
+  })
+  out_design <- ipw_standardize_design(spec$outcome$X)
+  missing <- vapply(designs, is.null, logical(1))
+  missing_num <- has_model & vapply(num_designs, is.null, logical(1))
+  if (any(missing) || any(missing_num) || is.null(out_design)) {
+    return(NULL)
+  }
+  fit_X <- spec$ps$fit_X[[dose]]
+  if (!is.null(fit_X) && !all(is.finite(fit_X))) {
+    return(NULL)
+  }
+
+  dose_models <- list(list(
+    design = designs[[dose]],
+    penalty = spec$ps$penalty,
+    link = spec$ps$link[[dose]]
+  ))
+  if (has_model[[dose]]) {
+    model <- stabs[[dose]]$model
+    dose_models <- c(
+      dose_models,
+      list(list(
+        design = num_designs[[dose]],
+        penalty = model$penalty,
+        link = model$link
+      ))
+    )
+  }
+  moves <- ipw_dose_moves(a, dose_models)
+  m <- moves$m
+  s <- moves$s
+  rho <- ipw_scale_row_factor(density, s)
+
+  idx <- layout$idx
+  ps_positions <- ipw_joint_models_positions(idx$ps, spec$ps$widths)
+  stab_positions <- ipw_joint_models_positions(idx$stab, spec$stab$widths)
+  blocks <- list()
+  out <- spec
+
+  # The treatment models. The dose's block is its coefficients and, unless the
+  # caller fixed the spread, the squared scale of its density.
+  for (i in seq_along(types)) {
+    positions <- ps_positions[[i]]
+    if (!identical(i, dose)) {
+      moved <- ipw_linear_predictor_standardize(
+        spec$ps$coefs[[i]],
+        designs[[i]],
+        positions
+      )
+      blocks <- c(blocks, moved$blocks)
+      out$ps$X[[i]] <- designs[[i]]$X
+      out$ps$coefs[[i]] <- moved$coefs
+      next
+    }
+
+    n_alpha <- ncol(spec$ps$X[[i]])
+    dose_model <- ipw_dose_model_standardize(
+      list(
+        X = spec$ps$X[[i]],
+        coefs = spec$ps$coefs[[i]],
+        penalty = spec$ps$penalty,
+        psi_k = spec$ps$psi_k
+      ),
+      designs[[i]],
+      positions[seq_len(n_alpha)],
+      moves
+    )
+    blocks <- c(blocks, list(dose_model$block))
+    out$ps$X[[i]] <- dose_model$model$X
+    out$ps$coefs[[i]] <- dose_model$model$coefs
+    if (!is.null(spec$ps$penalty)) {
+      out$ps$penalty <- dose_model$model$penalty
+    }
+    if (!is.null(spec$ps$psi_k)) {
+      out$ps$psi_k <- dose_model$model$psi_k
+    }
+    if (!identical(spec$sigma$kind, "fixed")) {
+      blocks <- c(
+        blocks,
+        list(ipw_scalar_map_block(
+          positions[[n_alpha + 1L]],
+          shift = 0,
+          scale = s^2,
+          row_factor = rho
+        ))
+      )
+    }
+  }
+
+  # What else carries the dose's units: the dose itself, the dose fit's own
+  # response, residuals, and rows, a spread the caller fixed, and the grid an
+  # integrated numerator interpolates over. The grid is held on this spec
+  # rather than rebuilt from the fit's dose, so it is moved with it, and a
+  # linear interpolant over moved points is the moved interpolant.
+  out$exposure[[dose]] <- (a - m) / s
+  if (!is.null(spec$ps$fit_exposure)) {
+    out$ps$fit_exposure[[dose]] <- (spec$ps$fit_exposure[[dose]] - m) / s
+  }
+  if (!is.null(spec$ps$fit_residuals)) {
+    out$ps$fit_residuals[[dose]] <- spec$ps$fit_residuals[[dose]] / s
+  }
+  if (!is.null(fit_X)) {
+    out$ps$fit_X[[dose]] <- ipw_design_rows(designs[[dose]], fit_X)
+  }
+  if (identical(spec$sigma$kind, "fixed")) {
+    out$sigma$value <- spec$sigma$value / s
+  }
+  if (!is.null(spec$grid)) {
+    out$grid <- (spec$grid - m) / s
+  }
+
+  # The numerators. A discrete component's marginal proportions are unchanged
+  # and its numerator model is a change of coefficients; the dose's marginal
+  # moments and numerator model move as on the continuous route.
+  for (i in seq_along(stabs)) {
+    positions <- stab_positions[[i]]
+    if (!length(positions)) {
+      next
+    }
+
+    if (!has_model[[i]]) {
+      if (identical(i, dose)) {
+        blocks <- c(
+          blocks,
+          list(
+            ipw_scalar_map_block(
+              positions[[1]],
+              shift = m,
+              scale = s,
+              row_factor = 1 / s
+            ),
+            ipw_scalar_map_block(
+              positions[[2]],
+              shift = 0,
+              scale = s^2,
+              row_factor = rho
+            )
+          )
+        )
+      }
+      next
+    }
+
+    model <- stabs[[i]]$model
+    if (!identical(i, dose)) {
+      moved <- ipw_linear_predictor_standardize(
+        model$coefs,
+        num_designs[[i]],
+        positions
+      )
+      blocks <- c(blocks, moved$blocks)
+      out$stab$components[[i]]$model$X <- num_designs[[i]]$X
+      out$stab$components[[i]]$model$coefs <- moved$coefs
+      next
+    }
+
+    p_n <- ncol(model$X)
+    numerator_model <- ipw_dose_model_standardize(
+      model,
+      num_designs[[i]],
+      positions[seq_len(p_n)],
+      moves
+    )
+    blocks <- c(
+      blocks,
+      list(
+        numerator_model$block,
+        ipw_scalar_map_block(
+          positions[[p_n + 1L]],
+          shift = 0,
+          scale = s^2,
+          row_factor = rho
+        )
+      )
+    )
+    out$stab$components[[i]]$model <- numerator_model$model
+  }
+
+  numerator <- spec$numerator
+  if (is.null(numerator)) {
+    numerator <- ipw_continuous_numerator(
+      !identical(stabs[[dose]]$numerator, "none"),
+      stabs[[dose]]$score
+    )
+  }
+  outcome <- ipw_outcome_standardize(
+    spec$outcome,
+    out_design,
+    idx$out,
+    ipw_weights_unit(numerator, s)
+  )
+  blocks <- c(blocks, list(outcome$block))
+  out$outcome <- outcome$model
+
+  c(list(spec = out), ipw_assemble_map(blocks, length(layout$init)))
+}
+
+# The positions of each component's slice of a block of theta, cut by the
+# widths the spec records, as `ipw_joint_models_stab_slices()` cuts the values.
+ipw_joint_models_positions <- function(positions, widths) {
+  ends <- cumsum(widths)
+  starts <- ends - widths
+  lapply(seq_along(widths), function(i) {
+    positions[starts[[i]] + seq_len(widths[[i]])]
+  })
 }
 
 # One block of the map for a coefficient block: `beta = G (center + scale phi)`

@@ -3,10 +3,11 @@
 ## Minor improvements and fixes
 
 * `ipw()` returns correct M-estimation estimates and standard errors for a
-  continuous exposure when the dose or a covariate is far from zero relative to
-  its spread, such as a dose near 100,000 with a standard deviation of 5. In
-  0.2.0 these fits returned standard errors that were wrong by orders of
-  magnitude, and sometimes wrong estimates, with only a
+  continuous exposure, and for a pair of treatments from `joint_wt_models()`
+  whose second treatment is a dose, when the dose or a covariate is far from
+  zero relative to its spread, such as a dose near 100,000 with a standard
+  deviation of 5. In 0.2.0 these fits returned standard errors that were wrong
+  by orders of magnitude, and sometimes wrong estimates, with only a
   `propensity_ipw_solver_warning`, or failed with a `propensity_density_error`.
 
 # propensity 0.2.0
