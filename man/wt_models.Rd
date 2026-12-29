@@ -100,8 +100,9 @@ subset of the units the treatment model was fit to: for a covariate \code{x2}
 that only the treatment model reads, \code{subset = !is.na(x2)} does this. A
 censoring model fit to one of those units, or one that drops a unit at risk
 because a covariate it reads is missing there, is refused, since it was not
-fit to its risk set. In the second case, fit every model to the units
-complete over the columns all of the models read. A covariate of a later
+fit to its risk set. In the second case, remove from \code{.data} the units at
+risk with that covariate missing, then fit every model to what remains and
+build the record from it. A covariate of a later
 interval may be missing for a unit censored before it, since that unit is
 not at risk there.
 }

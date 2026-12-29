@@ -103,7 +103,7 @@
 #' a zero in weights whose estimand names `"uncensored"` as a censored unit.
 #' [ipw()] reads the censored units and the censoring factor from the record
 #' of outcome weights such as `wt_ate(ps) * wt_cens(cm)`, and refuses weights
-#' labeled `"uncensored"` that carry none.
+#' whose label names `"uncensored"` but that carry no censoring record.
 #'
 #' @param x A [psw] object, or any other object.
 #'
@@ -528,8 +528,9 @@ format_psw_censoring_line <- function(x) {
 #' that only the treatment model reads, `subset = !is.na(x2)` does this. A
 #' censoring model fit to one of those units, or one that drops a unit at risk
 #' because a covariate it reads is missing there, is refused, since it was not
-#' fit to its risk set. In the second case, fit every model to the units
-#' complete over the columns all of the models read. A covariate of a later
+#' fit to its risk set. In the second case, remove from `.data` the units at
+#' risk with that covariate missing, then fit every model to what remains and
+#' build the record from it. A covariate of a later
 #' interval may be missing for a unit censored before it, since that unit is
 #' not at risk there.
 #'

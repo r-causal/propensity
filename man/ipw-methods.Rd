@@ -541,10 +541,9 @@ the \code{att} or \code{atu} estimand is read from the weights or given as
 \code{propensity_focal_level_error} on a record of any other treatment. A
 continuous treatment's numerator, whether its marginal density, a numerator
 model, or \code{numerator = "integrated"}, is stacked as \code{ipw()} stacks it for an
-\code{lm()} treatment model, and \code{ipw()} refuses what it refuses for such a model:
-\code{.by} with an error of class \code{propensity_ipw_by_exposure_error}, and an
-estimand other than \code{"ate"} with an error of class
-\code{propensity_ipw_estimand_error}.
+\code{lm()} treatment model, with the same refusals: \code{.by} is refused with an
+error of class \code{propensity_ipw_by_exposure_error}, and an estimand other
+than \code{"ate"} with an error of class \code{propensity_ipw_estimand_error}.
 
 The data and the sampling weights are read from the record. Supplying a
 \code{.data} other than the record's own is refused with an error of class
@@ -575,15 +574,14 @@ On a record with no censoring models, \code{ipw()} is called on the treatment
 model, which reads that model's case weights as the sampling weights,
 whatever sampling weights the record holds. Outcome weights built from the
 record, such as \code{wt_ate(mods)}, then match the ones \code{ipw()} rebuilds only
-when the record's sampling weights equal those case weights, or when the
-record has none and the model was fit without case weights. Otherwise the
-call is refused with an error of class
-\code{propensity_ipw_weights_mismatch_error}. This happens for case weights that
-are the same for every row but not 1 on a record without sampling weights,
-for sampling weights that are a constant multiple of the case weights, and
-for sampling weights that are the same for every row but not 1 with a
-treatment model fit without case weights. A record with censoring models
-accepts all three.
+when the record's sampling weights equal those case weights, with weights
+that are absent counted as 1. Otherwise the call is refused with an error
+of class \code{propensity_ipw_weights_mismatch_error}. This happens for case
+weights that are the same for every row but not 1 on a record without
+sampling weights, for sampling weights that are a multiple of the case
+weights other than 1, and for sampling weights that are the same for every
+row but not 1 with a treatment model fit without case weights. A record
+with censoring models accepts all three.
 
 The outcome model must be fit to the uncensored units, in one of three
 ways: to the record's data with the outcome missing for the censored units,

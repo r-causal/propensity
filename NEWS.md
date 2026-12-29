@@ -200,10 +200,11 @@
   `"robust"` as well. It stacks the treatment model as before and reads the
   censoring factor from the censoring record, treating it as known, and says
   so once per call with a warning (`propensity_ipw_censoring_known_warning`).
-  A `wt_models()` record gives standard errors that account for the censoring
-  models as well (see below). `estimand` may be given bare, `"ate"`, or as the
-  full label, and the result is labeled with the full label. For a binary
-  exposure, `se_method = "linearization"` is refused
+  Passing a `wt_models()` record to `ipw()` instead gives standard errors that
+  account for the censoring models as well (see below). `estimand` may name
+  the treatment estimand alone, such as `"ate"`, or the whole label, and the
+  result is labeled with the whole label. For a binary exposure,
+  `se_method = "linearization"` is refused
   (`propensity_ipw_se_method_unavailable_error`). For a categorical or a
   continuous exposure, `"linearization"` and `"robust"` are refused
   (`propensity_method_error`), as they are without censoring weights. Such
@@ -261,15 +262,15 @@
   treatment model, every censoring model, the outcome model, and the effects
   in one stacked system, so the standard errors account for having estimated
   the censoring models as well. The data and the sampling weights are read
-  from the record. The outcome model is fit with weights such as
-  `wt_ate(mods)`, to the uncensored units: with the outcome missing for the
-  censored units, with the censored units at weight 0, or with `subset =`.
-  The result is labeled `"<estimand>, uncensored"`, holds each censoring
-  model with its block of the covariance in `censoring_mods`, and reports
-  `n_units` and `n_censored` in `glance()`. A record with no censoring models
-  gives the result of `ipw()` on its treatment model. A categorical
-  treatment's focal level may be given as `.focal_level`, and a continuous
-  treatment's numerator, whether its marginal density, a numerator model, or
+  from the record. Fit the outcome model to the uncensored units with weights
+  such as `wt_ate(mods)`: leave the outcome missing for the censored units,
+  keep them at weight 0, or leave them out with `subset =`. The result is
+  labeled `"<estimand>, uncensored"` and holds each censoring model, with its
+  block of the covariance, in `censoring_mods`, and `glance()` reports
+  `n_units` and `n_censored`. A record with no censoring models gives the
+  result of `ipw()` on its treatment model. A categorical treatment's focal
+  level may be given as `.focal_level`, and a continuous treatment's
+  numerator, whether its marginal density, a numerator model, or
   `numerator = "integrated"`, is stacked as `ipw()` stacks it for an `lm()`
   treatment model.
 

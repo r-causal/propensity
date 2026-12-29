@@ -939,10 +939,9 @@ check_ipw_censoring_exposure <- function(
 #' `propensity_focal_level_error` on a record of any other treatment. A
 #' continuous treatment's numerator, whether its marginal density, a numerator
 #' model, or `numerator = "integrated"`, is stacked as `ipw()` stacks it for an
-#' `lm()` treatment model, and `ipw()` refuses what it refuses for such a model:
-#' `.by` with an error of class `propensity_ipw_by_exposure_error`, and an
-#' estimand other than `"ate"` with an error of class
-#' `propensity_ipw_estimand_error`.
+#' `lm()` treatment model, with the same refusals: `.by` is refused with an
+#' error of class `propensity_ipw_by_exposure_error`, and an estimand other
+#' than `"ate"` with an error of class `propensity_ipw_estimand_error`.
 #'
 #' The data and the sampling weights are read from the record. Supplying a
 #' `.data` other than the record's own is refused with an error of class
@@ -973,15 +972,14 @@ check_ipw_censoring_exposure <- function(
 #' model, which reads that model's case weights as the sampling weights,
 #' whatever sampling weights the record holds. Outcome weights built from the
 #' record, such as `wt_ate(mods)`, then match the ones `ipw()` rebuilds only
-#' when the record's sampling weights equal those case weights, or when the
-#' record has none and the model was fit without case weights. Otherwise the
-#' call is refused with an error of class
-#' `propensity_ipw_weights_mismatch_error`. This happens for case weights that
-#' are the same for every row but not 1 on a record without sampling weights,
-#' for sampling weights that are a constant multiple of the case weights, and
-#' for sampling weights that are the same for every row but not 1 with a
-#' treatment model fit without case weights. A record with censoring models
-#' accepts all three.
+#' when the record's sampling weights equal those case weights, with weights
+#' that are absent counted as 1. Otherwise the call is refused with an error
+#' of class `propensity_ipw_weights_mismatch_error`. This happens for case
+#' weights that are the same for every row but not 1 on a record without
+#' sampling weights, for sampling weights that are a multiple of the case
+#' weights other than 1, and for sampling weights that are the same for every
+#' row but not 1 with a treatment model fit without case weights. A record
+#' with censoring models accepts all three.
 #'
 #' The outcome model must be fit to the uncensored units, in one of three
 #' ways: to the record's data with the outcome missing for the censored units,
