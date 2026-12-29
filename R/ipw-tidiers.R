@@ -59,10 +59,9 @@
 #'   rather than the level `x` was fit at. When the two differ, the bounds are
 #'   recomputed as the normal approximation
 #'   `estimate +/- qnorm(1 - (1 - conf.level) / 2) * std.error`, which is the
-#'   interval [ipw()] itself reports. For a result estimated with `.cluster`,
-#'   the quantile of the t distribution with one fewer degree of freedom than
-#'   there are clusters replaces the normal one in either reading, as in the
-#'   interval such a result reports. Not used when `conf.int` is
+#'   interval [ipw()] itself reports. With `.cluster`, both marginal and
+#'   conditional intervals use a t quantile with `G - 1` degrees of freedom,
+#'   where `G` is the number of clusters. Not used when `conf.int` is
 #'   `FALSE`, though it must still be a valid level.
 #' @param exponentiate Logical. Should the estimate and its bounds be
 #'   exponentiated on the rows reported on the log scale? Defaults to `FALSE`.
@@ -152,8 +151,8 @@
 #' standard normal or, for a result estimated with `.cluster`, from the t
 #' distribution described above. There is no `contrast` column, whatever the
 #' exposure, because a coefficient names neither an exposure level nor a pair of
-#' them, and the bounds are built at the level `conf.level` asks for, the stored
-#' ones belonging to the effects the marginal reading reports.
+#' them. Conditional confidence intervals are computed at the level you specify
+#' in `conf.level`. The stored intervals are for marginal estimates.
 #'
 #' @examples
 #' set.seed(123)

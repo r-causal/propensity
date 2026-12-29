@@ -841,12 +841,12 @@ zero, the call is refused and names the bound it computed; supply \code{lower} a
 does not separate remains the alternative.
 }
 
-\subsection{Factor levels with one exposure}{
+\subsection{Factor levels with missing exposure levels}{
 
 When \code{.propensity} is a fitted model of a binary or categorical exposure,
 the weight functions read its main-effect factor, character, and logical
-terms over the rows it was fit to. A level at which an exposure level does
-not occur gives a warning of class
+terms over the rows it was fit to. If any exposure category is absent from a
+factor level, the weight functions issue a warning of class
 \code{propensity_wt_single_exposure_cluster_warning} that names the first five
 such levels and counts the rest. The common case is a fixed effect per
 cluster, as in \code{glm(a ~ x + factor(cluster), family = binomial())}, with a

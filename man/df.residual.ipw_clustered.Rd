@@ -18,10 +18,10 @@
 \arguments{
 \item{object, x}{An \code{ipw} result estimated with \code{.cluster}.}
 
-\item{...}{Passed to the next method. \code{as.data.frame()} reads \code{conf.level}
-from them as the confidence level of the interval, and \code{conf.int},
-\code{exponentiate}, and \code{effects} as the next method does. \code{confint()} reads
-\code{effects} from them as the reading to report.}
+\item{...}{Passed to the next method. \code{as.data.frame()} uses \code{conf.level} to
+set the confidence level and handles \code{conf.int}, \code{exponentiate}, and
+\code{effects} as the next method does. For \code{confint()}, \code{effects} selects
+marginal or conditional estimates.}
 
 \item{parm, level}{Passed to the next method. \code{level} is the confidence level
 of the interval.}
@@ -54,12 +54,11 @@ negative for a propensity score model with a fixed effect per cluster.
 of freedom.
 
 \code{confint()} and \code{as.data.frame()}, and through it \code{\link[=tidy.ipw]{tidy()}},
-use the same t distribution in both readings: for a marginal interval at a
-level other than the one the result was fit at, and for the intervals and
-p-values of the conditional estimates, the outcome model's coefficients. A
-result that reports only conditional estimates, such as one whose
-continuous exposure enters the outcome model through a basis like \code{poly()},
-uses it too.
+use the same t distribution when you request a different confidence level
+for marginal estimates and when you request confidence intervals or p-values
+for the outcome model's coefficients. This includes models that report only
+conditional estimates, such as those with a continuous exposure modeled using
+\code{poly()}.
 
 \code{print()} prints what it prints for any \code{\link[=ipw]{ipw()}} result, then one line giving
 the number of clusters, the correction, and the reference distribution,

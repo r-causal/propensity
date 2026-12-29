@@ -1400,34 +1400,35 @@
 #' supported, including one with more coefficients than there are clusters.
 #' The degrees of freedom are \eqn{G - 1} for such a model too: each fixed
 #' effect belongs to one cluster, and the CR1 correction already accounts for
-#' the number of parameters, so they are not subtracted from the number of
-#' clusters.
+#' the number of parameters, so [ipw()] does not subtract that count from the
+#' number of clusters.
 #'
 #' A fixed effect for a cluster in which every unit is treated, or none is, is
 #' refused with an error of class `propensity_ipw_single_exposure_cluster_error`
 #' that names the first five such clusters and counts the rest. So is a
 #' multinomial model with a fixed effect for a cluster that lacks one of the
-#' exposure levels. Such a model has no finite maximum likelihood estimate, yet
-#' [stats::glm()] converges without a warning, and the fitted propensity scores
-#' of the cluster's units are within rounding of the exposure they all had.
-#' Their weights pass every check on the scores, and under the ATE they are
-#' near 1 rather than extreme, but those units have no counterpart under the
-#' other exposure within their cluster, so they can bias the estimate. The ATM,
-#' ATO, and binary entropy weights of those units are near 0 instead, but the
-#' model is refused under every estimand, since it has no finite maximum
-#' likelihood estimate. The check reads every main-effect factor, character, and logical
-#' term of the model over the rows it was fit to, so a level of any such term
+#' exposure levels. In either case, the model has no finite maximum likelihood
+#' estimate. For a binary exposure, [stats::glm()] can converge without a
+#' warning even when the fitted propensity scores of the cluster's units are
+#' nearly 0 or 1. For a multinomial exposure, the fitted probability of each
+#' missing exposure level is nearly 0. The weights of those units pass every
+#' check on the scores, and under the ATE they are near 1 rather than extreme,
+#' but those units have no counterpart under the other exposure within their
+#' cluster, so they can bias the estimate. The ATM, ATO, and binary entropy
+#' weights of those units are near 0 instead, but the model is refused under
+#' every estimand, since it has no finite maximum likelihood estimate. The
+#' check reads every main-effect factor, character, and logical term of the
+#' model over the rows it was fit to, so a level of any such term
 #' is refused in the same way. It applies whether or not `.cluster` is
 #' supplied, because the problem is in the model rather than in the standard
 #' errors, and the error calls the levels clusters when the term groups the
 #' units as `.cluster` does. To keep a fixed effect per cluster, fit the model
 #' to the other clusters and report the estimate as describing them, or merge
-#' each such cluster with another in the model. A model with the cluster means
-#' of the covariates in place of the fixed effects (a Mundlak model) estimates
-#' no coefficient per cluster and has no such problem. The weight functions warn
-#' about such a model, with a warning of class
-#' `propensity_wt_single_exposure_cluster_warning`, and still return its
-#' weights.
+#' each such cluster with another in the model. A Mundlak model uses the cluster
+#' means of the covariates in place of the fixed effects and avoids this
+#' problem. When a factor level lacks an exposure level, the weight functions
+#' issue a warning of class `propensity_wt_single_exposure_cluster_warning` and
+#' still return the weights.
 #'
 #' A parameter whose influence sums to zero within every cluster is supported
 #' too, and its clustered variance is 0. One example is the coefficient on a
@@ -1458,10 +1459,10 @@
 #' complete-data degrees of freedom, and [`tidy()`][tidy.ipw()] and
 #' [stats::confint()] use the same t distribution for an interval at another
 #' level, in either reading; see
-#' [`df.residual()`][df.residual.ipw_clustered()]. A dose-basis result, which
-#' reports only conditional estimates, uses it as well. The clusters leave the
-#' weights, the propensity
-#' score model, and the outcome model as they were supplied.
+#' [`df.residual()`][df.residual.ipw_clustered()]. The same distribution
+#' applies when you model a continuous exposure with a basis such as `poly()`
+#' and obtain only conditional estimates. Specifying `.cluster` does not change
+#' the supplied weights, propensity score model, or outcome model.
 #'
 #' A random-effects propensity score model, a `glmerMod` from [lme4::glmer()]
 #' or an `lmerMod` from [lme4::lmer()], is refused with an error of class

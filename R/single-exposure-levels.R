@@ -282,15 +282,19 @@ single_exposure_consequence <- function(estimand, found, unit, estimate) {
 
 # The reason a model with such a level has no answer, which holds under every
 # estimand.
-single_exposure_reason <- function(unit) {
+single_exposure_reason <- function(unit, binary) {
+  place <- if (unit == "cluster") "in such a cluster" else "at such a level"
   paste0(
-    "There is no comparison within such a ",
-    unit,
+    "No unit ",
+    place,
+    " has ",
+    if (binary) "the missing exposure" else "any missing exposure level",
     ", so the model has no finite maximum likelihood estimate, even when the ",
-    "fit converges without a warning. The propensity score of the exposure ",
-    "the ",
-    unit,
-    " lacks is within rounding of 0 there."
+    "fit converges without a warning. The fitted probability of ",
+    if (binary) "the missing exposure" else "each missing exposure level",
+    " is nearly 0 ",
+    place,
+    "."
   )
 }
 
@@ -363,7 +367,7 @@ check_ipw_single_exposure_levels <- function(
     c(
       header,
       named$bullets,
-      i = single_exposure_reason(unit),
+      i = single_exposure_reason(unit, single_exposure_binary(found)),
       if (!is.null(bias)) c(i = bias),
       i = remedy
     ),
@@ -409,7 +413,7 @@ warn_wt_single_exposure_levels <- function(
         "."
       ),
       named$bullets,
-      i = single_exposure_reason("level"),
+      i = single_exposure_reason("level", single_exposure_binary(found)),
       i = single_exposure_consequence(
         estimand,
         found,

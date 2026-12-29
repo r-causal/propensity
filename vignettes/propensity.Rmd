@@ -610,10 +610,9 @@ A few cautions apply:
   `glm()` converges without a warning, and the fitted propensity scores of its
   patients are within rounding of the treatment they all received: 1 in a
   hospital where all are treated, and 0 in one where none is. Their ATE
-  weights are then near 1 rather than extreme, and nothing about the scores or
-  the weights shows a problem. The problem is overlap: those patients have no
-  counterpart in the other arm within their hospital, and they can bias the
-  estimate. `wt_ate()` and the other weight functions warn about such a model,
+  weights are then near 1 rather than extreme, so inspecting the weights alone
+  may not reveal the lack of overlap: those patients have no counterpart in
+  the other arm within their hospital, and they can bias the estimate. `wt_ate()` and the other weight functions warn about such a model,
   and `ipw()` refuses it with an error that names the hospitals. Overlap
   weights, from `wt_ato()`, give those patients a weight near 0, which in
   effect restricts the analysis to the hospitals where both treatments occur,

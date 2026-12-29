@@ -553,12 +553,11 @@ ipw_cluster_reading <- function(x, effects = NULL) {
 #' of freedom.
 #'
 #' `confint()` and `as.data.frame()`, and through it [`tidy()`][tidy.ipw()],
-#' use the same t distribution in both readings: for a marginal interval at a
-#' level other than the one the result was fit at, and for the intervals and
-#' p-values of the conditional estimates, the outcome model's coefficients. A
-#' result that reports only conditional estimates, such as one whose
-#' continuous exposure enters the outcome model through a basis like `poly()`,
-#' uses it too.
+#' use the same t distribution when you request a different confidence level
+#' for marginal estimates and when you request confidence intervals or p-values
+#' for the outcome model's coefficients. This includes models that report only
+#' conditional estimates, such as those with a continuous exposure modeled using
+#' `poly()`.
 #'
 #' `print()` prints what it prints for any [ipw()] result, then one line giving
 #' the number of clusters, the correction, and the reference distribution,
@@ -571,10 +570,10 @@ ipw_cluster_reading <- function(x, effects = NULL) {
 #' @param parm,level Passed to the next method. `level` is the confidence level
 #'   of the interval.
 #' @param row.names,optional Passed to the next method.
-#' @param ... Passed to the next method. `as.data.frame()` reads `conf.level`
-#'   from them as the confidence level of the interval, and `conf.int`,
-#'   `exponentiate`, and `effects` as the next method does. `confint()` reads
-#'   `effects` from them as the reading to report.
+#' @param ... Passed to the next method. `as.data.frame()` uses `conf.level` to
+#'   set the confidence level and handles `conf.int`, `exponentiate`, and
+#'   `effects` as the next method does. For `confint()`, `effects` selects
+#'   marginal or conditional estimates.
 #'
 #' @return `df.residual()` returns the number of clusters less one, as an
 #'   integer. `confint()` and `as.data.frame()` return the same structures as

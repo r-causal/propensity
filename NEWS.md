@@ -154,11 +154,11 @@
   `wt_entropy()` warn, with `propensity_wt_single_exposure_cluster_warning`,
   when a fitted propensity score model has a factor level at which an exposure
   level does not occur, such as a fixed effect for a cluster in which every
-  unit is treated or none is. The scores of those units are within rounding of
-  0 or 1. Their ATE, ATT, and ATU weights can be near 1, so the units can bias
-  an estimate, while their ATM, ATO, and binary entropy weights are near 0, so
-  the weights describe only the clusters in which both exposures occur. The
-  weights are still returned.
+  unit is treated or none is. For a binary exposure, the fitted propensity
+  scores in those clusters are nearly 0 or 1. Their ATE, ATT, and ATU weights
+  can be near 1, so the units can bias an estimate, while their ATM, ATO, and
+  binary entropy weights are near 0, so the weights describe only the clusters
+  in which every exposure level occurs. The weights are still returned.
 
 * `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atm()`, `wt_ato()`, `wt_entropy()`,
   and `wt_cens()` accept a binomial `lme4::glmer()` propensity score model of a
@@ -260,12 +260,12 @@
 
 * `ipw()` is much faster under M-estimation when the propensity score model has
   exactly one factor coded as indicator columns, such as a fixed effect per
-  cluster. With 200 clusters of 10 units, a fit that took about a minute
-  clustered and about three minutes unclustered takes under a second. For such a
-  model, the derivatives of the estimating equations are now taken from the
-  structure of the model, in closed form for a logit propensity score model and
-  by extrapolated differences otherwise, for every estimand except matching
-  weights. The estimates agree with earlier versions to about ten significant
+  cluster. With 200 clusters of 10 units, a fit that took about a minute with
+  `.cluster` and about three minutes without it now takes under a second.
+  Except for matching weights, `ipw()` uses the indicator columns to compute the
+  derivatives of the estimating equations, in closed form for a logit
+  propensity score model and by extrapolated differences otherwise. The
+  estimates agree with earlier versions to about ten significant
   digits. The standard errors agree to about six significant digits and are more
   accurate. Fits with matching weights, or with more than one such factor, are
   faster only when R is linked to a BLAS that computes the linear predictor as

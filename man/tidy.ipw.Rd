@@ -25,10 +25,9 @@ between 0 and 1. Defaults to \code{0.95}, which is this method's own default
 rather than the level \code{x} was fit at. When the two differ, the bounds are
 recomputed as the normal approximation
 \verb{estimate +/- qnorm(1 - (1 - conf.level) / 2) * std.error}, which is the
-interval \code{\link[=ipw]{ipw()}} itself reports. For a result estimated with \code{.cluster},
-the quantile of the t distribution with one fewer degree of freedom than
-there are clusters replaces the normal one in either reading, as in the
-interval such a result reports. Not used when \code{conf.int} is
+interval \code{\link[=ipw]{ipw()}} itself reports. With \code{.cluster}, both marginal and
+conditional intervals use a t quantile with \code{G - 1} degrees of freedom,
+where \code{G} is the number of clusters. Not used when \code{conf.int} is
 \code{FALSE}, though it must still be a valid level.}
 
 \item{exponentiate}{Logical. Should the estimate and its bounds be
@@ -123,8 +122,8 @@ error, and \code{p.value} is the two-sided p-value of the statistic, from the
 standard normal or, for a result estimated with \code{.cluster}, from the t
 distribution described above. There is no \code{contrast} column, whatever the
 exposure, because a coefficient names neither an exposure level nor a pair of
-them, and the bounds are built at the level \code{conf.level} asks for, the stored
-ones belonging to the effects the marginal reading reports.
+them. Conditional confidence intervals are computed at the level you specify
+in \code{conf.level}. The stored intervals are for marginal estimates.
 }
 \description{
 \code{tidy()} returns the estimates of an \code{\link[=ipw]{ipw()}} result as a tibble using the
