@@ -65,8 +65,8 @@ reference:
   - is_ps_calibrated
   - ps_tilt
 - title: Effect estimation
-  desc: Inverse probability weighted estimation and the surfaces its results are
-    read through.
+  desc: Inverse probability weighted estimation, and the methods that print and
+    tidy its results.
   contents:
   - ipw-methods
   - print.ipw_diagnostic_se

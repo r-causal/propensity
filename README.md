@@ -163,10 +163,10 @@ binary and categorical exposures.
 
 ## Learn more
 
-- [Causal Inference in R](https://www.r-causal.org/) – A book on causal
+- [Causal Inference in R](https://www.r-causal.org/): a book on causal
   inference methods in R
-- `vignette("propensity")` – Getting started with propensity score
+- `vignette("propensity")`: getting started with propensity score
   weighting
 - [propensity package
-  documentation](https://r-causal.github.io/propensity/) – Full
+  documentation](https://r-causal.github.io/propensity/): the full
   reference and articles

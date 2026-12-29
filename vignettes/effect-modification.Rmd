@@ -49,8 +49,9 @@ stratum. `ipw()` answers this with `.by`.
 `A` and `E`. It is a question about *setting both*. Both treatments have to be
 identifiable: each needs positivity and a sufficient adjustment set, and the
 second needs a model conditioning on the first. `propensity` answers this with
-`joint_exposure()` for a declared crossing, or with `joint_wt_models()` and
-`wt_joint()` for a pair of treatment models.
+a declared crossing (a single exposure whose levels are the combinations of the
+two treatments, built with `causalgenerics::joint_exposure()`), or with
+`joint_wt_models()` and `wt_joint()` for a pair of treatment models.
 
 The distinction is not a technicality about which function to call. The two
 questions have different answers, and a variable can modify an effect while
@@ -144,15 +145,15 @@ because `l` is the only confounder and the weights adjust for it.
 The weights can also be stabilized on the modifier, which typically makes them
 less variable. With a model saturated in `a` and `v`, as here, the numerator is
 constant within each cell and divides out, so the estimates and standard errors
-do not change; `?ipw` describes the recipe and when it matters under **Effect
-modification**.
+do not change; `?ipw.glm` describes the recipe and when it matters under
+**Effect modification**.
 
 ## Interaction with a joint intervention
 
 Now the other question. Both treatments are intervened on, so both need
 treatment models. The second conditions on the first, which is the factorization
 a joint weight actually has. `wt_joint()` reads each component's exposure type
-off the component, so nothing has to say which of the two is which.
+from the component, so you don't need to declare either type.
 
 ```{r joint}
 ps_e <- glm(e ~ a * l, data = dat, family = binomial())
@@ -165,7 +166,7 @@ joint_fit <- ipw(models, joint_mod)
 joint_fit
 ```
 
-The surface reports the four counterfactual cell means, each treatment's simple
+The result reports the four counterfactual cell means, each treatment's simple
 effects within the levels of the other, and one interaction row. The interaction
 is about 0.50, which is the truth the data was built with.
 
@@ -263,7 +264,7 @@ c(
 The three agree exactly rather than approximately, because all of them are
 contrasts over the same block of cell means in one stacked system. Reporting
 both framings would be one quantity under two labels, so only the first
-treatment's is shown. The equality is pinned in the package's tests.
+treatment's is shown. The package's tests check this equality.
 
 ## Odds ratios and effect modification
 
@@ -299,9 +300,9 @@ same odds ratio at every level of `l` can therefore report different stratum
 odds ratios purely because their mix of `l` differs, which a reader would take
 for modification on the odds ratio scale. The risk difference and the risk
 ratio are collapsible, so a constant conditional effect on either scale gives
-the same stratum effect whatever the mix. The joint intervention surface omits
-the odds ratio as well and reports the cell risks, from which any marginal odds
-ratio between two cells follows.
+the same stratum effect whatever the mix. The results of a joint intervention
+omit the odds ratio as well and report the cell risks, from which any marginal
+odds ratio between two cells follows.
 
 If you want an odds ratio, take the overall one. If you want effect
 modification, take it on the risk difference or risk ratio scale.
@@ -348,10 +349,10 @@ the formula, but a badly modeled dependence biases the joint weight just as
 invisibly as omitting the term. Above, `e ~ a * l` lets the dependence differ by
 `l` rather than forcing one shift. And `wt_joint()` requires a continuous
 component to be stabilized: the unstabilized weight, the inverse of the
-conditional density, has a heavy right tail on its own, and a product inherits
-it.
+conditional density, has a heavy right tail on its own, and a product with a
+second weight keeps that tail.
 
-The factorization check lives on the container. `wt_joint()` checks that its
+Only `joint_wt_models()` checks the factorization. `wt_joint()` checks that its
 two components are weights with compatible lengths, estimands, exposure types,
 and stabilization, but it cannot see the models the weights were built from,
 so building weights by hand and fitting an outcome model directly bypasses the
@@ -373,20 +374,21 @@ empty, or a model that fails to converge, can prevent.
 
 On the joint dose route, where the second treatment is continuous, the coding
 of the first treatment changes which quantities the rows report, not only their
-labels. The coefficient surface accepts any coding and reports each coefficient
-of the fit under the name the fit gives it. This is not the previous
+labels. When `ipw()` reports one row per coefficient, it accepts any coding and
+names each row after the coefficient of the fit. This is not the previous
 paragraph's situation of one estimate under two labels: an ordered factor
 contributes a polynomial contrast column, and the row named for that column
 reports its coefficient, which is a different quantity from the coefficient of
-an indicator. The vocabulary surface labels its rows as the effect of the first
-treatment at a dose of zero and the slope of the dose at the reference level.
-Those labels are true only of indicator columns, so the vocabulary surface
-refuses any other coding outright rather than attach them to columns that do
-not support them.
+an indicator. When it reports named effects instead, it labels the rows as the
+effect of the first treatment at a dose of zero and the slope of the dose at the
+reference level. Those labels are true only of indicator columns, so in that
+case `ipw()` refuses any other coding rather than attach them to columns that
+do not support them. `?ipw.glm` explains under **Joint exposures** which of the
+two a fit reports.
 
 ## Learning more
 
-- `?ipw`, sections **Effect modification** and **Joint exposures**, for the
+- `?ipw.glm`, sections **Effect modification** and **Joint exposures**, for the
   reported row sets and their restrictions
 - `?wt_joint` and `?joint_wt_models` for the factorization and its checks
 - `?wt_ate`, section **Stabilization**, for stabilizing on a modifier

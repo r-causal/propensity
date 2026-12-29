@@ -123,6 +123,6 @@ Only `wt_ate()` and the censoring weights of `wt_cens()` accept a continuous exp
 
 ## Learn more
 
-- [Causal Inference in R](https://www.r-causal.org/) -- A book on causal inference methods in R
-- `vignette("propensity")` -- Getting started with propensity score weighting
-- [propensity package documentation](https://r-causal.github.io/propensity/) -- Full reference and articles
+- [Causal Inference in R](https://www.r-causal.org/): a book on causal inference methods in R
+- `vignette("propensity")`: getting started with propensity score weighting
+- [propensity package documentation](https://r-causal.github.io/propensity/): the full reference and articles

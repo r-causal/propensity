@@ -92,7 +92,9 @@ returns causal effect estimates. By default, the standard errors come from
 M-estimation: the propensity score and outcome models are stacked into a single
 system of estimating equations, so the uncertainty of estimating the propensity
 scores is carried into the standard errors rather than ignored. Set
-`se_method = "linearization"` to use the influence-function method instead:
+`se_method = "linearization"` to use the influence-function method instead,
+which supports a binary exposure with an outcome model of the exposure alone.
+With the default M-estimation:
 
 ```{r step3}
 result <- ipw(ps_mod, outcome_mod)
@@ -212,8 +214,8 @@ See `?ps_trim` for other trimming methods, including percentile-based
 
 ### Truncation
 
-Truncation is similar to trimming but keeps all observations -- it just
-clips extreme scores to specified bounds:
+Truncation is similar to trimming, but it keeps all observations and clips
+extreme scores to specified bounds:
 
 ```{r truncate}
 ps_truncated <- ps_trunc(ps, lower = 0.05, upper = 0.95)
@@ -231,6 +233,9 @@ ps_trunc_meta(ps_truncated)
 wts_truncated <- wt_ate(ps_truncated, dat$z)
 summary(wts_truncated)
 ```
+
+No score in this sample falls outside 0.05 and 0.95, so nothing is clipped and
+these weights match `wts_ate`.
 
 `method = "adaptive"` chooses the bounds from the sample size alone: it bounds
 the scores at `[1/c, 1 - 1/c]` with `c = sqrt(n) * log(n) / 5` (Gruber et al.,
@@ -357,8 +362,8 @@ ipw(ps_dose, msm)
 
 An `mgcv::gam()` dose model is stacked as penalized least squares, with its
 smoothing parameters held at the values the fit chose, so its standard errors
-are conditional on those values; `?ipw` lists the few additive fits it cannot
-stack.
+are conditional on those values; `?ipw.glm` lists the few additive fits it
+cannot stack.
 
 `ipw()` does not support weights built with a `"kernel"` density, whatever
 bandwidth was used. The kernel estimate is binned on a grid whose range depends
@@ -499,4 +504,4 @@ See the function reference for details:
   calibrating propensity scores
 - `?wt_trunc`: Bounding extreme weights, including those of a continuous
   exposure
-- `?ipw`: Inverse probability weighted estimation
+- `?ipw.glm`: Inverse probability weighted estimation

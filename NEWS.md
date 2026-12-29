@@ -159,10 +159,11 @@
   `"integrated"`, which marginalizes the conditional density numerically as
   WeightIt does.
 
-* Continuous weights accept an `lm()`, a gaussian `glm()` under any link, a
-  `MASS::rlm()`, or an `mgcv::gam()`, print their density record, report when
-  stabilized normal weights have no finite variance, and refuse a zero
-  conditional density or an infinite value.
+* For a continuous exposure, the weight functions accept an `lm()`, a
+  gaussian `glm()` under any link, a `MASS::rlm()`, or an `mgcv::gam()`,
+  report when stabilized normal weights have no finite variance, and refuse a
+  zero conditional density or an infinite value. The weights print their
+  density record.
 
 ### Categorical exposures
 
@@ -228,9 +229,10 @@
   `df.residual()`, and `weights()`. Under M-estimation, the stored `wt_mod` and
   `outcome_mod` carry their block of the joint sandwich.
 
-* `pool_ipw()` is re-exported for multiple imputation and pools both readings of
-  its results. `mice::pool()` also pools `ipw()` results, in the reading they
-  record, through `tidy()`; for a `.by` or joint result, `tidy()` repeats the
+* `pool_ipw()` is re-exported for multiple imputation and pools both the
+  marginal and the conditional effects of its results. `mice::pool()` also
+  pools `ipw()` results through `tidy()`, using the effects each result was
+  computed with; for a `.by` or joint result, `tidy()` repeats the
   `group` column as `component`, which `mice::pool()` keys rows on, so each
   subgroup pools on its own rather than being averaged with the others.
   `summary()` of the pooled object shows `term` alone, so the contrast and
@@ -239,9 +241,10 @@
 * `ipw()` warns when standard errors collapse to zero, when the estimating
   equations have no unique root, and when a contrast is undefined along the
   solver's path, and reports a variance that cannot be built. M-estimation
-  solves data far from zero beside its spread, such as an outcome in large
-  units, on a balanced scale, and refuses standard errors that double precision
-  cannot resolve with `propensity_ipw_precision_error`.
+  solves the estimating equations in rescaled coordinates, so the standard
+  errors do not collapse toward zero for data far from zero relative to their
+  spread, such as an outcome in large units. It refuses standard errors that
+  double precision cannot resolve, with `propensity_ipw_precision_error`.
 
 ### Tidiers
 
@@ -254,21 +257,27 @@
 
 ## Minor improvements and fixes
 
-* `ps_trim()` of scores `ps_trunc()` truncated, and `ps_trunc()` of scores
-  `ps_trim()` trimmed, modify the values the scores hold, and the second
-  record replaces the first. 0.1.0 failed with an internal vctrs error.
+* `ps_trim()` now accepts scores that `ps_trunc()` truncated, and `ps_trunc()`
+  accepts scores that `ps_trim()` trimmed. Each works on the current values,
+  and its record replaces the earlier one. 0.1.0 failed with an internal vctrs
+  error.
 
-* Trimming, truncation, calibration, and stabilization records follow the
-  values through `[`, `rev()`, `sort()`, `unique()`, `rep()`, `c()`,
-  arithmetic, and assignment. Operations that cannot re-index a record, such
-  as `dplyr::arrange()`, drop its positions, and `is_unit_trimmed()`,
-  `is_unit_truncated()`, and `ps_refit()` then refuse rather than name the
-  wrong units.
+* Trimming, truncation, and calibration records follow the values through
+  `[`, `rev()`, `sort()`, `unique()`, `rep()`, and assignment, and through
+  arithmetic on weights; arithmetic on the scores themselves returns a plain
+  numeric vector. A stabilization score follows the weights through `[`,
+  `rev()`, `sort()`, arithmetic, and assignment, and `unique()`, `rep()`, and
+  `c()` drop it with a warning. `c()`, and operations that cannot re-index a
+  record, such as `dplyr::arrange()`, drop the trimming and truncation
+  positions, and `is_unit_trimmed()`, `is_unit_truncated()`, and `ps_refit()`
+  then refuse rather than name the wrong units.
 
 * Combining `psw`, `ps_trim`, `ps_trunc`, and `ps_calib` objects keeps the
-  records the inputs agree on and warns when it drops one. Combining with an
-  integer vector gives a numeric result rather than failing or truncating the
-  values.
+  class and parameters the inputs agree on, and warns when they disagree and
+  the result becomes a plain numeric vector. The trimming and truncation
+  positions are dropped without a warning; see the previous item. Combining
+  with an integer vector gives a numeric result rather than failing or
+  truncating the values.
 
 * Arithmetic between a `psw`, `ps_trim`, `ps_trunc`, or `ps_calib` and a
   numeric or logical matrix or array, in either order, returns exactly what
@@ -276,7 +285,7 @@
   recycling the matrix's rows. A `psw` can then be passed as weights to
   functions such as `cobalt::bal.tab()` that weight a covariate matrix.
 
-* Comparisons on `psw` and `ps_calib` objects are silent, and
+* Comparisons on `psw` and `ps_calib` objects no longer warn, and
   `broom::tidy(glm_fit, conf.int = TRUE)` works on a model weighted by a `psw`.
 
 * `ps_refit()` refits models with transformed terms, data columns in
@@ -314,9 +323,9 @@
   links use the expected information. 0.1.0 applied the correction for an
   unweighted fit, which can make the standard errors far too small. With
   `.data`, the weights are read from its rows and checked against the fit's,
-  so a sorted or shuffled frame is handled, and weights it lacks the columns
-  for, or holds other values or other placements of, are refused with
-  `propensity_ipw_ps_weights_error`.
+  so a sorted or shuffled frame works. If `.data` lacks the weight columns, or
+  its weights differ from the fit's in value or in which rows hold them,
+  `ipw()` refuses it with `propensity_ipw_ps_weights_error`.
 
 * When the outcome model drops rows the propensity score model kept, as a
   missing outcome does, `ipw(se_method = "linearization")` now reads the
@@ -329,7 +338,7 @@
   to fewer rows than the propensity score model, or to more, with
   `propensity_ipw_rows_mismatch_error`, with or without `.data`, since solving
   the propensity score equations over the outcome model's rows would estimate
-  another model than the one the weights came from. For a missing outcome, use
+  a different model from the one the weights came from. For a missing outcome, use
   `se_method = "linearization"` with `.data`, which reads the propensity score
   model over its own rows, or refit the propensity score model on the rows the
   outcome model uses.
@@ -338,32 +347,31 @@
   same units in different orders, and a `.data` whose rows are not the outcome
   model's in its order, with `propensity_ipw_rows_mismatch_error` and
   `propensity_ipw_data_mismatch_error`. 0.1.0 paired the rows by position and
-  returned an estimate of no analysis without a condition.
+  returned a meaningless estimate without an error or a warning.
 
-* `ipw()` refuses an outcome model whose exposure is coded differently from
-  the propensity score model's with `propensity_ipw_rows_mismatch_error`.
-  M-estimation reads the same levels under other labels in the same order,
-  and a factor, character, or logical exposure against the 0 and 1 that
-  indicate its second level, as the same exposure, with or without `.data`; a
-  factor whose levels are in another order is refused unless `.data` supplies
-  the propensity score model's coding, and labels given to other arms in each
-  fit are refused on every route. For each level, its counterfactual designs
-  write the value the outcome model holds on that level's rows, so an ordered
-  factor against its 0 and 1, or a `contrasts` option other than the one the
-  outcome model was fit under, no longer scales or reverses the effect. The
-  joint route, which reads the treatments only through these designs, accepts
-  any coding in which each level of a treatment holds one value of its own,
-  such as 1 - z or -1/1 against 0/1, and refuses any other, as well as labels
-  the two fits give to different arms. The linearization and the robust
-  diagnostic require the same exposure type and levels in both fits, and
-  refuse any other coding with `propensity_ipw_exposure_error`.
-  0.1.0 predicted at the propensity model's exposure values and so reported
-  wrong contrasts.
+* `ipw()` checks that the outcome model codes the exposure the way the
+  propensity score model does, and refuses a mismatch with
+  `propensity_ipw_rows_mismatch_error`. M-estimation, with or without `.data`,
+  accepts the same levels under other labels in the same order, and a factor,
+  character, or logical exposure in one fit against 0 and 1 in the other, with
+  1 marking its second level. It refuses a factor whose levels are in a
+  different order unless `.data` supplies the propensity score model's coding.
+  Labels that name different arms in the two fits are refused on every route.
+  Each level's counterfactual design uses the value the outcome model holds on
+  that level's rows, so an ordered factor against its 0 and 1, or a
+  `contrasts` option other than the one the outcome model was fit under, no
+  longer scales or reverses the effect. The joint route, which reads the
+  treatments only through these designs, accepts any coding in which each
+  level of a treatment has a value of its own, such as `1 - z` or -1/1 against
+  0/1, and refuses any other. The linearization and the robust diagnostic
+  require the same exposure type and levels in both fits, and refuse any other
+  coding with `propensity_ipw_exposure_error`. 0.1.0 predicted at the
+  propensity score model's exposure values and so reported wrong contrasts.
 
 * Categorical weights are faster to compute.
 
-* `print()` of an `ipw` result formats its columns correctly, and p-values
-  below 1e-16 keep their magnitude.
+* `print()` of an `ipw` result formats its columns correctly, and the stored
+  p-values below about 1e-16 keep their magnitude rather than becoming 0.
 
 * Conditions from the weight functions, `ps_trim()`, and `ps_trunc()` name the
   function the caller wrote rather than an internal helper.
