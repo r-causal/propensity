@@ -257,8 +257,8 @@ check_ipw_joint_estimand <- function(
       "{.fun ipw} reports a joint exposure for the {.val {'ate'}} estimand \\
       only.",
       x = "The weights were built for the {.val {estimand}} estimand.",
-      i = "Every cell mean of a joint exposure standardizes to one \\
-      population, and a tilted estimand standardizes each of them to a \\
+      i = "{.fun ipw} standardizes every cell mean of a joint exposure to the \\
+      whole population, and a tilted estimand would standardize them to a \\
       population the simple effects and the interaction are not defined over.",
       i = "Refit the weights for {.val {'ate'}}, or drop the declaration with \\
       {.code factor(x)} to report each cell against the reference cell under \\

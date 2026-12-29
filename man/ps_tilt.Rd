@@ -120,8 +120,8 @@ A missing propensity score gives a missing tilt under every estimand,
 \code{"ate"} included, so an observation whose propensity score is unknown never
 counts toward a tilted mean. A numeric \code{.propensity} propagates \code{NA} position
 by position, and a matrix \code{.propensity} gives \code{NA} for any row holding one: a
-probability vector with a missing entry has no tilt, whichever level the
-tilt reads.
+probability vector with a missing entry has no tilt, even when the estimand
+does not use the missing entry.
 }
 
 \section{Fitted models}{

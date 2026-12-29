@@ -172,11 +172,10 @@ are, and it is marked as trimmed, truncated, calibrated, or weight-truncated
 when either operand is. The remaining attributes, the
 \code{stabilization_score}, the records left by a modified propensity score, the
 attributes describing a categorical exposure, and the exposure records, are
-carried by agreement: an attribute that only one operand records is
-carried, and so is one that both record with the same value. One they
-record differently is
-dropped, since neither value describes the result, and a warning of class
-\code{propensity_metadata_conflict_warning} names it, once for each attribute
+carried by agreement: the result keeps an attribute that only one operand
+records or that both record with the same value. An attribute they record
+differently is dropped, since neither value describes the result, and a
+warning of class \code{propensity_metadata_conflict_warning} names it, once for each attribute
 dropped that way and whatever order the inputs were given in. The rule is
 applied per operation, so an attribute one operation drops for a
 disagreement can be carried again by a later operation whose operands agree.

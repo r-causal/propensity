@@ -64,9 +64,8 @@ order, was dropped by an operation through vctrs other than \code{[}, such as
 \code{stabilization_score} slot, which
 is the slot a component stabilized on anything else has, so a component
 marked \code{TRUE} here was stabilized on a score that is gone rather than on
-a numerator an estimator can rebuild. A record holding no such element,
-which is what a product no such operation has touched carries, says no
-component's score was dropped.}
+a numerator an estimator can rebuild. If \code{score_dropped} is absent, no
+component's stabilization score was dropped.}
 }
 
 The record names the components rather than the observations, so it survives
@@ -141,8 +140,8 @@ Arithmetic that leaves a result unstabilized, such as multiplying the product
 by unstabilized weights, reduces the numerator side of the record it carries:
 the components read as unstabilized, their numerator models and stabilization
 scores are dropped, and each density record's numerator fields read as the
-record of no numerator. Such a result carries no numerator, so a record
-naming one would describe a different vector. What each component's
+record of no numerator. Such a result is marked unstabilized, so its record
+names no numerator. What each component's
 weights divide by stays, and so does the component structure.
 }
 

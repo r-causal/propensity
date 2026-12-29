@@ -380,9 +380,10 @@ paragraph's situation of one estimate under two labels: an ordered factor
 contributes a polynomial contrast column, and the row named for that column
 reports its coefficient, which is a different quantity from the coefficient of
 an indicator. When it reports named effects instead, it labels the rows as the
-effect of the first treatment at a dose of zero and the slope of the dose at the
-reference level. Those labels are true only of indicator columns, so in that
-case `ipw()` refuses any other coding rather than attach them to columns that
+effect of the first treatment and the slope of the dose. With an interaction,
+those are the effect at a dose of zero and the slope at the reference level,
+and a third row reports the change in the effect per unit of dose. Those labels
+are true only of indicator columns, so in that case `ipw()` refuses any other coding rather than attach them to columns that
 do not support them. `?ipw.glm` explains under **Joint exposures**, in **The
 vocabulary surface** and **The coefficient surface**, which of the two a fit
 reports.

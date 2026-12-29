@@ -26,7 +26,8 @@
 #' * [wt_joint()], [joint_wt_models()]: Product weights for a joint
 #'   intervention on two treatments, and the record of the two treatment models
 #'   that [ipw()] estimates them from
-#' * [ps_tilt()]: The tilting function that is the numerator of each weight
+#' * [ps_tilt()]: The tilting function that defines an estimand's target
+#'   population
 #'
 #' @section Propensity score modifications:
 #' Modify propensity scores before calculating weights:

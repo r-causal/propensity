@@ -1344,10 +1344,10 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
       "{.code {fn}} has no usable truncation record for these propensity
        scores.",
       x = problem,
-      i = "Reordering, slicing, or combining through vctrs drops the record,
-           and growing the scores leaves it describing fewer observations than
-           they hold. Truncate the propensity scores you want to work with,
-           or query the object the record was written for."
+      i = "Reordering, slicing, or combining through vctrs drops the record's
+           positions, and extending the scores leaves it describing fewer
+           observations than they hold. Truncate the propensity scores you want
+           to work with, or query the scores {.fun ps_trunc} returned."
     ),
     error_class = "propensity_missing_meta_error",
     call = call
@@ -1373,9 +1373,8 @@ check_trunc_record <- function(meta, n, fn, call = rlang::caller_env()) {
 #'     threshold under `method = "ps"` is `lower_bound`, with `upper_bound`
 #'     `NA`
 #'
-#'   `truncated_idx` and `n_obs` are absent when an operation through vctrs
-#'   other than `[`, such as `dplyr::arrange()`, dropped the record; see
-#'   [ps_trunc()].
+#'   `truncated_idx` and `n_obs` are absent after an operation through vctrs
+#'   other than `[`, such as `dplyr::arrange()`; see [ps_trunc()].
 #'
 #' @seealso [ps_trunc()], [is_ps_truncated()], [is_unit_truncated()]
 #'

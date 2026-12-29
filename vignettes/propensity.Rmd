@@ -93,7 +93,8 @@ M-estimation: the propensity score and outcome models are stacked into a single
 system of estimating equations, so the uncertainty of estimating the propensity
 scores is carried into the standard errors rather than ignored. Set
 `se_method = "linearization"` to use the influence-function method instead,
-which supports a binary exposure with an outcome model of the exposure alone.
+which supports a binary exposure with an outcome model of the exposure alone,
+fit with an intercept.
 With the default M-estimation:
 
 ```{r step3}
@@ -234,7 +235,7 @@ wts_truncated <- wt_ate(ps_truncated, dat$z)
 summary(wts_truncated)
 ```
 
-No score in this sample falls outside 0.05 and 0.95, so nothing is clipped and
+No score in this sample falls below 0.05 or above 0.95, so nothing is clipped and
 these weights match `wts_ate`.
 
 `method = "adaptive"` chooses the bounds from the sample size alone: it bounds

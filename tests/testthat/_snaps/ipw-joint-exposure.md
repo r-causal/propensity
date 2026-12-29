@@ -6,7 +6,7 @@
       Error in `ipw()`:
       ! `ipw()` reports a joint exposure for the "ate" estimand only.
       x The weights were built for the "att" estimand.
-      i Every cell mean of a joint exposure standardizes to one population, and a tilted estimand standardizes each of them to a population the simple effects and the interaction are not defined over.
+      i `ipw()` standardizes every cell mean of a joint exposure to the whole population, and a tilted estimand would standardize them to a population the simple effects and the interaction are not defined over.
       i Refit the weights for "ate", or drop the declaration with `factor(x)` to report each cell against the reference cell under the estimand you have.
 
 # a joint exposure refuses .by

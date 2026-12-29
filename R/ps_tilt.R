@@ -90,8 +90,8 @@
 #' `"ate"` included, so an observation whose propensity score is unknown never
 #' counts toward a tilted mean. A numeric `.propensity` propagates `NA` position
 #' by position, and a matrix `.propensity` gives `NA` for any row holding one: a
-#' probability vector with a missing entry has no tilt, whichever level the
-#' tilt reads.
+#' probability vector with a missing entry has no tilt, even when the estimand
+#' does not use the missing entry.
 #'
 #' # Fitted models
 #'

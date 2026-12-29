@@ -376,9 +376,9 @@ Any \code{\link[=lm]{lm()}}, or anything built on one, is read this way, as is a
 \code{\link[nnet:multinom]{nnet::multinom()}}. The model is held to the exposure: a fit whose spread
 changes with its fitted values, or a model of a conditional mean where a
 probability is needed, is refused with an error of class
-\code{propensity_model_family_error}, and so are a model of a dose handed to
-a binary exposure, a \code{\link[=binomial]{binomial()}} model handed to a dose, a multinomial
-fit handed either of them, and a fit reporting some other set of levels
+\code{propensity_model_family_error}, and so are a model of a dose for a
+binary exposure, a \code{\link[=binomial]{binomial()}} model for a dose, a multinomial fit for
+either of them, and a fit reporting some other set of levels
 than the exposure's. A model supplied together with \code{stabilization_score}
 or \code{numerator = "integrated"} is refused with an error of class
 \code{propensity_numerator_error}, as is a model fit with case \code{weights},
@@ -409,7 +409,7 @@ observation. Every value must be positive and finite, and any other length
 or value is refused with an error of class
 \code{propensity_stabilization_score_error}. A per-observation score is recorded
 on the result in the order of the units: subsetting with \code{[} subsets it
-with the weights, elementwise arithmetic keeps it, and other operations
+with the weights, arithmetic with numbers keeps it, and other operations
 through vctrs, such as \code{dplyr::arrange()}, drop it with a warning, since the
 score may no longer line up with them; see \link{psw}. Ignored when
 stabilization is off, whether because \code{stabilize} is \code{FALSE} or because
@@ -618,12 +618,11 @@ estimate may be marginal, such as \eqn{P(A)} or \eqn{f_A(A)}, or conditional
 on variables \eqn{V} that a model of the exposure reads, such as
 \eqn{f_{A|V}(A \mid V)}. Stabilization typically makes the weights less
 variable. Whether it also makes an effect estimate more precise depends on
-the estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. When no
-\code{stabilization_score} is supplied, that estimate is the share of units at
-the level each unit took for a binary or categorical exposure, and for a
-continuous
-exposure the marginal density in the family \code{.density} names, evaluated at
-the sample mean of \code{.exposure} over the rows the propensity model kept and at
+the estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. By default, with no
+\code{stabilization_score} or numerator model, that estimate is the share of units
+at the level each unit took for a binary or categorical exposure, and for a
+continuous exposure the marginal density in the family \code{.density} names,
+evaluated at the sample mean of \code{.exposure} over the rows the propensity model kept and at
 the scale the same estimator gives for it. Stabilization is supported for ATE
 and censoring weights (\code{wt_ate()} and \code{wt_cens()}) alone.
 
@@ -1216,8 +1215,9 @@ version 2.0.0)
 \item \code{\link[=ps_trim]{ps_trim()}}, \code{\link[=ps_trunc]{ps_trunc()}}, \code{\link[=ps_refit]{ps_refit()}}, and \code{\link[=ps_calibrate]{ps_calibrate()}} for
 modifying propensity scores before weighting.
 \item \code{\link[=ipw]{ipw()}} for inverse-probability-weighted estimation of causal effects.
-\item \code{\link[=ps_tilt]{ps_tilt()}} for the tilting function: each weight is the tilt divided by
-the propensity score of the level received, and the same tilt standardizes
+\item \code{\link[=ps_tilt]{ps_tilt()}} for the tilting function: each unstabilized binary or
+categorical weight is the tilt divided by the propensity score of the
+level received, and the same tilt standardizes
 a g-computation estimate to the same target population.
 }
 }

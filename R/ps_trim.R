@@ -1861,10 +1861,10 @@ check_trim_record <- function(meta, n, fn, call = rlang::caller_env()) {
     c(
       "{.code {fn}} has no usable trimming record for these propensity scores.",
       x = problem,
-      i = "Reordering, slicing, or combining through vctrs drops the record,
-           and growing the scores leaves it describing fewer observations than
-           they hold. Trim the propensity scores you want to work with, or
-           query the object the record was written for."
+      i = "Reordering, slicing, or combining through vctrs drops the record's
+           positions, and extending the scores leaves it describing fewer
+           observations than they hold. Trim the propensity scores you want to
+           work with, or query the scores {.fun ps_trim} returned."
     ),
     error_class = "propensity_missing_meta_error",
     call = call
@@ -3426,9 +3426,8 @@ is_refit.ps_trim <- function(x) {
 #' Additional method-specific elements (e.g. `cutoff`, `delta`, `lambda`) may
 #' also be present.
 #'
-#' `keep_idx`, `trimmed_idx`, and `n_obs` are absent when an operation through
-#' vctrs other than `[`, such as `dplyr::arrange()`, dropped the record; see
-#' [ps_trim()].
+#' `keep_idx`, `trimmed_idx`, and `n_obs` are absent after an operation through
+#' vctrs other than `[`, such as `dplyr::arrange()`; see [ps_trim()].
 #'
 #' @seealso [ps_trim()] for trimming propensity scores, [is_ps_trimmed()] and
 #'   [is_unit_trimmed()] for predicate queries.

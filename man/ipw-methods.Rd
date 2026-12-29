@@ -198,7 +198,7 @@ linearization for a binary exposure under unstabilized \code{ate}, \code{att},
 \code{ato}, or \code{atm} weights, or refit the propensity score model on the rows
 the outcome model uses. It refuses a propensity score model fit to fewer
 rows than the outcome model the same way, since the weights for the extra
-rows would be predicted by a model that never read them. Both refusals are
+rows would come from a model that was not fit to them. Both refusals are
 made with or without \code{.data}. Linearization refuses that second pair as
 well, with the same
 class, since it would read the propensity score equations over rows the
@@ -386,7 +386,8 @@ the first treatment and one dose slope at its reference level. The
 dose model is read through the same registry the single-treatment route
 reads, so an \code{\link[stats:lm]{stats::lm()}}, a gaussian \code{\link[stats:glm]{stats::glm()}} at an identity or a log
 link, a \code{\link[MASS:rlm]{MASS::rlm()}} fit with one of the psi functions MASS supplies, and an
-\code{\link[mgcv:gam]{mgcv::gam()}} of a gaussian family are stacked, and the dose component's
+\code{\link[mgcv:gam]{mgcv::gam()}} of a gaussian family at either of those links are stacked, and
+the dose component's
 weights may be any density ratio \code{\link[=wt_ate]{wt_ate()}}
 builds. A dose model or a density the stacked system cannot differentiate is
 refused rather than resampled, since this route has no resampling method; see
@@ -767,7 +768,8 @@ The default stabilizer is estimated in the stacked system instead, which is
 one parameter wider as a result. There is a third way: pass the fitted
 numerator model to \code{stabilize} itself, a \code{\link[stats:glm]{stats::glm()}} of a binary exposure
 or an \code{\link[nnet:multinom]{nnet::multinom()}} of a categorical one, and its own equations join the
-stack, which is what a supplied score has none of. That accounting matters
+stack, so the standard errors account for its having been fitted. That
+accounting matters
 only where the reported model is not saturated in the
 variables the numerator reads; a numerator on a modifier the reported model
 interacts with fully divides out of every cell, so the estimates and the
@@ -777,7 +779,8 @@ A stabilized fit reporting effects within the strata of a modifier, and
 carrying the default numerator, warns with class
 \code{propensity_ipw_by_stabilizer_warning} and returns: the default numerator
 conditions on nothing, which is consistent for the same stratum effects but
-does not use the modifier to tighten the weights. A numerator model the
+does not use the modifier to reduce the variability of the weights. A
+numerator model the
 caller supplied is read
 the same way, since a fitted model carries the terms it read: one that never
 reads the modifier warns with the same class, naming the terms it was built
@@ -917,11 +920,9 @@ there is no crossing to report counterfactual risks over: the surface is the
 marginal structural model's own coefficients, which for an identity-link
 model are exactly the weighted fit's coefficients.
 
-The first treatment may be binary or categorical. What the position settles
-is the dose: it is the second factor of the factorization, the treatment
-whose model conditions on the other, and the stacked system has no density
-block for a dose as the first factor, so a dose in the first slot and a pair
-of doses
+The first treatment may be binary or categorical. A dose is supported only
+as the second factor of the factorization, the treatment whose model
+conditions on the other, so a dose in the first slot and a pair of doses
 are both refused by type with an error of class
 \code{propensity_ipw_exposure_error}.
 
@@ -1821,9 +1822,9 @@ conditional on the covariate. The joint route asks the same question of each
 component's numerator and reports the answers together. The estimates are the
 ones the fit gives either way, so this is a warning and not a refusal: add
 the variables to \code{outcome_mod}, or refit the model given to \code{stabilize}
-without them. The default stabilizer, an intercept-only numerator model, and
-a \code{stabilization_score} name no variable to compare, so they raise no such
-warning.
+without them. With the default stabilizer, an intercept-only numerator
+model, or a \code{stabilization_score}, there is no variable to compare, so there
+is no such warning.
 
 The propensity score model must not separate the exposure. A model whose
 covariates predict the exposure without error has no finite maximum likelihood

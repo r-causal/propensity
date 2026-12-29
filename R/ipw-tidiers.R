@@ -8,10 +8,9 @@
 #' there is one row per reported coefficient. The rows arrive in the order the
 #' result stores them and nothing is dropped.
 #'
-#' Those columns are the ones the result's own `as.data.frame()` method
-#' reports, so
-#' either reading is [`as.data.frame()`][causalgenerics::new_ipw()] read as a
-#' tibble rather than a second assembly of the same table. The values are the
+#' In either reading, `tidy()` returns the table the result's own
+#' [`as.data.frame()`][causalgenerics::new_ipw()] method reports, as a tibble,
+#' rather than assembling a second one. The values are the
 #' ones the result already holds, nothing being re-estimated: the confidence
 #' interval is the only thing rebuilt, and only when the requested `conf.level`
 #' differs from the level the result was fit at. The one thing the frame carries
@@ -29,13 +28,9 @@
 #' on `group`. A result whose rows name no subgroup has no `group` column and
 #' gains no `component` column, so its tidied table is the frame as it stands.
 #'
-#' `conf.int`, `conf.level`, and `exponentiate` are the arguments this method
-#' shares with `as.data.frame()`, so `as.data.frame()` validates them, in both
-#' readings and
-#' before either is assembled. A value it refuses is reported under the
-#' causalgenerics condition naming the argument at fault, which is what keeps one
-#' argument of one method from being well formed in one reading of a result and
-#' refused in the other.
+#' `as.data.frame()` validates `conf.int`, `conf.level`, and `exponentiate`
+#' for both readings, before either is assembled. A value it refuses is
+#' reported under the causalgenerics condition naming the argument at fault.
 #'
 #' A result reports its effects in one of two readings, and `tidy()` returns the
 #' one the result records unless `effects` names the other for the call. The
@@ -433,11 +428,9 @@ glance.ipw <- function(x, ...) {
 #' levels; for a continuous exposure one row per reported coefficient. The rows
 #' arrive in the order the pooled result stores them and nothing is dropped.
 #'
-#' Those columns are the ones the pooled result's own `as.data.frame()` method
-#' reports, so this method is that table read as a tibble rather than a second
-#' assembly
-#' of the same table. The covariance of the effects the frame attaches is the one
-#' thing that does not travel: it is an attribute rather than a column, and a
+#' `tidy()` returns the table the pooled result's own `as.data.frame()` method
+#' reports, as a tibble, rather than assembling a second one. The covariance of
+#' the effects the frame attaches is the one thing that does not travel: it is an attribute rather than a column, and a
 #' tidied table is its columns.
 #'
 #' The pooling has already happened by the time this method sees the result.
@@ -456,10 +449,10 @@ glance.ipw <- function(x, ...) {
 #' that carries the uncertainty of having estimated the weights from the same
 #' data. The two readings return the same columns in the same order, with two
 #' exceptions, both of which belong to the marginal reading: `contrast`, and the
-#' `group` column of a `.by` or joint pool. A binary
+#' `group` column of a `.by` or joint pool whose rows name a subgroup. A binary
 #' and a categorical pool both carry `contrast` there, naming the exposure
 #' level each mean row belongs to and the pair of levels each effect measure
-#' compares, and the conditional reading of either returns the same table
+#' compares, and the conditional reading of either returns the same columns
 #' without `contrast` or `group`.
 #'
 #' @param x An `ipw_pooled` object, as returned by [pool_ipw()].
@@ -493,10 +486,9 @@ glance.ipw <- function(x, ...) {
 #'
 #'   A reading the pooling could not compute is refused rather than reported
 #'   under the other one's name. The conditional reading needs the covariance
-#'   the joint estimation of the weights and the outcome implies, and a
-#'   linearization or robust fit stacks no such system and records no such
-#'   block, so a set
-#'   of those fits pools the marginal reading alone. A result pooled before both
+#'   the joint estimation of the weights and the outcome implies. Linearization
+#'   and robust fits do not estimate it, so a set of those fits pools the
+#'   marginal reading alone. A result pooled before both
 #'   readings were kept holds only the one it was pooled in, and asking it for
 #'   the other is refused the same way.
 #'
@@ -522,7 +514,7 @@ glance.ipw <- function(x, ...) {
 #'     `contrast` column.}
 #'   \item{`group`}{The subgroup the row belongs to, as in
 #'     [`tidy()`][tidy.ipw()]. Present only in the marginal reading of a `.by`
-#'     or joint pool.}
+#'     or joint pool, and there only where the rows name a subgroup.}
 #'   \item{`estimate`}{The pooled point estimate.}
 #'   \item{`std.error`}{The pooled standard error.}
 #'   \item{`statistic`}{The test statistic, the estimate over its standard

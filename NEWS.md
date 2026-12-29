@@ -160,10 +160,10 @@
   WeightIt does.
 
 * For a continuous exposure, the weight functions accept an `lm()`, a
-  gaussian `glm()` under any link, a `MASS::rlm()`, or an `mgcv::gam()`,
-  report when stabilized normal weights have no finite variance, and refuse a
-  zero conditional density or an infinite value. The weights print their
-  density record.
+  gaussian `glm()` under any link, a `MASS::rlm()`, or a gaussian
+  `mgcv::gam()`, report when stabilized normal weights have no finite variance,
+  and refuse a zero conditional density or an infinite value. Printed weights
+  show their density record.
 
 ### Categorical exposures
 
@@ -229,8 +229,9 @@
   `df.residual()`, and `weights()`. Under M-estimation, the stored `wt_mod` and
   `outcome_mod` carry their block of the joint sandwich.
 
-* `pool_ipw()` is re-exported for multiple imputation and pools both the
-  marginal and the conditional effects of its results. `mice::pool()` also
+* `pool_ipw()` is re-exported for multiple imputation and pools the marginal
+  and conditional effects of `ipw()` results, or only the marginal effects of
+  linearization and robust fits. `mice::pool()` also
   pools `ipw()` results through `tidy()`, using the effects each result was
   computed with; for a `.by` or joint result, `tidy()` repeats the
   `group` column as `component`, which `mice::pool()` keys rows on, so each
@@ -242,9 +243,9 @@
   equations have no unique root, and when a contrast is undefined along the
   solver's path, and reports a variance that cannot be built. M-estimation
   solves the estimating equations in rescaled coordinates, so the standard
-  errors do not collapse toward zero for data far from zero relative to their
-  spread, such as an outcome in large units. It refuses standard errors that
-  double precision cannot resolve, with `propensity_ipw_precision_error`.
+  errors do not collapse toward zero for an outcome in large units or a
+  covariate far from zero relative to its spread. It refuses standard errors
+  that double precision cannot resolve, with `propensity_ipw_precision_error`.
 
 ### Tidiers
 
@@ -266,18 +267,22 @@
   through `[`, `rev()`, `sort()`, `unique()`, `rep()`, and assignment, and
   follow weights through `[`, `rev()`, `sort()`, arithmetic, and assignment;
   arithmetic on the scores themselves returns a plain numeric vector. A
-  stabilization score follows the weights through `[`,
-  `rev()`, `sort()`, arithmetic, and assignment, and `unique()`, `rep()`, and
-  `c()` drop it with a warning. `c()`, operations that cannot re-index a
+  per-observation stabilization score follows the weights through `[`,
+  `rev()`, `sort()`, assignment, and arithmetic with numbers, and `unique()`,
+  `rep()`, and `c()` drop it with a warning. Arithmetic between two sets of
+  weights drops the score when the result is unstabilized or the scores
+  conflict. `c()`, operations that cannot re-index a
   record, such as `dplyr::arrange()`, and `unique()` and `rep()` on weights drop
   the trimming and truncation positions, and `is_unit_trimmed()`,
   `is_unit_truncated()`, and `ps_refit()` then refuse rather than name the
   wrong units.
 
 * Combining `psw`, `ps_trim`, `ps_trunc`, and `ps_calib` objects keeps the
-  class and parameters the inputs agree on, and warns when they disagree and
-  the result becomes a plain numeric vector. The trimming and truncation
-  positions are dropped without a warning; see the previous item. Combining
+  class and parameters the inputs agree on, and warns when they disagree. A
+  disagreement about the estimand, stabilization, or modification gives a plain
+  numeric vector; any other drops only the attribute in question. The trimming
+  and truncation positions are dropped without a warning; see the previous
+  item. Combining
   with an integer vector gives a numeric result rather than failing or
   truncating the values.
 
@@ -326,7 +331,7 @@
   unweighted fit, which can make the standard errors far too small. With
   `.data`, the weights are read from its rows and checked against the fit's,
   so a sorted or shuffled frame works. If `.data` lacks the weight columns, or
-  its weights differ from the fit's in value or in which rows hold them,
+  any unit's weight in it differs from the one the fit used,
   `ipw()` refuses it with `propensity_ipw_ps_weights_error`.
 
 * When the outcome model drops rows the propensity score model kept, as a
@@ -352,18 +357,18 @@
   returned a meaningless estimate without an error or a warning.
 
 * `ipw()` checks that the outcome model codes the exposure the way the
-  propensity score model does, and refuses a mismatch with
-  `propensity_ipw_rows_mismatch_error`. M-estimation, with or without `.data`,
+  propensity score model does. M-estimation refuses a mismatch with
+  `propensity_ipw_rows_mismatch_error`. With or without `.data`, it
   accepts the same levels under other labels in the same order, and a factor,
-  character, or logical exposure in one fit against 0 and 1 in the other, with
-  1 marking its second level. It refuses a factor whose levels are in a
+  character, or logical exposure in one fit against a 0/1 indicator of its
+  second level in the other. It refuses a factor whose levels are in a
   different order unless `.data` supplies the propensity score model's coding.
   Labels that name different arms in the two fits are refused on every route.
   Each level's counterfactual design uses the value the outcome model holds on
-  that level's rows, so an ordered factor against its 0 and 1, or a
-  `contrasts` option other than the one the outcome model was fit under, no
-  longer scales or reverses the effect. The joint route, which reads the
-  treatments only through these designs, accepts any coding in which each
+  that level's rows, so an ordered factor in one fit and its 0/1 indicator in
+  the other, or a `contrasts` option other than the one the outcome model was
+  fit under, no longer scales or reverses the effect. The joint route accepts
+  any coding in which each
   level of a treatment has a value of its own, such as `1 - z` or -1/1 against
   0/1, and refuses any other. The linearization and the robust diagnostic
   require the same exposure type and levels in both fits, and refuse any other

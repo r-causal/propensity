@@ -317,8 +317,9 @@ ipw_spec_binary <- function(
         fit with case weights.",
         x = "The propensity score model was fit with non-unit {.arg weights}.",
         i = "Refit the propensity score model without {.arg weights}. For an \\
-        outcome model of the exposure alone, unstabilized {.val ate}, \\
-        {.val att}, {.val ato}, or {.val atm} weights, and no {.arg .by}, \\
+        outcome model of the exposure alone with an intercept, unstabilized \\
+        {.val ate}, {.val att}, {.val ato}, or {.val atm} weights, and no \\
+        {.arg .by}, \\
         {.code se_method = \"linearization\"} accepts case weights."
       ),
       error_class = "propensity_ipw_ps_weights_error",
@@ -2242,7 +2243,7 @@ check_ipw_response_levels <- function(
   abort(
     c(
       "{.arg .data} must supply the outcome {.val {response_name}} with the \\
-      failure level first, as {.arg outcome_mod} was fit.",
+      failure level first, as it was when {.arg outcome_mod} was fit.",
       x = "{.arg .data} declares {.val {supplied_first}} first; \\
       {.arg outcome_mod} was fit with {.val {fit_first}} first.",
       x = "{.fun ipw} codes a factor outcome as an indicator for its non-first \\

@@ -126,10 +126,9 @@ row per effect measure per contrast of levels; for a continuous exposure
 there is one row per reported coefficient. The rows arrive in the order the
 result stores them and nothing is dropped.
 
-Those columns are the ones the result's own \code{as.data.frame()} method
-reports, so
-either reading is \code{\link[causalgenerics:new_ipw]{as.data.frame()}} read as a
-tibble rather than a second assembly of the same table. The values are the
+In either reading, \code{tidy()} returns the table the result's own
+\code{\link[causalgenerics:new_ipw]{as.data.frame()}} method reports, as a tibble,
+rather than assembling a second one. The values are the
 ones the result already holds, nothing being re-estimated: the confidence
 interval is the only thing rebuilt, and only when the requested \code{conf.level}
 differs from the level the result was fit at. The one thing the frame carries
@@ -147,13 +146,9 @@ imputations rather than averaging the subgroups together. mice does not key
 on \code{group}. A result whose rows name no subgroup has no \code{group} column and
 gains no \code{component} column, so its tidied table is the frame as it stands.
 
-\code{conf.int}, \code{conf.level}, and \code{exponentiate} are the arguments this method
-shares with \code{as.data.frame()}, so \code{as.data.frame()} validates them, in both
-readings and
-before either is assembled. A value it refuses is reported under the
-causalgenerics condition naming the argument at fault, which is what keeps one
-argument of one method from being well formed in one reading of a result and
-refused in the other.
+\code{as.data.frame()} validates \code{conf.int}, \code{conf.level}, and \code{exponentiate}
+for both readings, before either is assembled. A value it refuses is
+reported under the causalgenerics condition naming the argument at fault.
 
 A result reports its effects in one of two readings, and \code{tidy()} returns the
 one the result records unless \code{effects} names the other for the call. The

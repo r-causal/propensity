@@ -62,7 +62,8 @@
 #' dose model is read through the same registry the single-treatment route
 #' reads, so an [stats::lm()], a gaussian [stats::glm()] at an identity or a log
 #' link, a [MASS::rlm()] fit with one of the psi functions MASS supplies, and an
-#' [mgcv::gam()] of a gaussian family are stacked, and the dose component's
+#' [mgcv::gam()] of a gaussian family at either of those links are stacked, and
+#' the dose component's
 #' weights may be any density ratio [wt_ate()]
 #' builds. A dose model or a density the stacked system cannot differentiate is
 #' refused rather than resampled, since this route has no resampling method; see
@@ -763,9 +764,8 @@ check_ipw_joint_models_types <- function(
       the {position} of the two.",
       i = "The stacked system carries a binomial score for a binary treatment, \\
       a multinomial score for a categorical one, and a linear score with a \\
-      conditional variance for a dose. A dose is carried as the second \\
-      treatment, the one whose model conditions on the first, and the \\
-      stacked system has no density block for a dose as the first treatment.",
+      conditional variance for a dose. A dose is supported only as the \\
+      second treatment, the one whose model conditions on the first.",
       i = "Cross two discrete treatments, weight a dose as the second of a \\
       discrete first, or report the two treatments separately."
     ),
@@ -1438,8 +1438,8 @@ check_ipw_joint_dose_coding <- function(
       before it.",
       i = "Cross the two in {.arg outcome_mod}, as \\
       {.code {first} * {second}}, which gives {.val {second}} a term of its \\
-      own. A model written in bare terms with an intercept cannot be reported \\
-      any other way, so the formula has to change."
+      own. {.fun ipw} needs that term whenever the model has an intercept and \\
+      enters the treatments as themselves, so the formula has to change."
     )
   }
 

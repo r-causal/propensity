@@ -400,11 +400,11 @@ check_ipw_by_stabilizer <- function(wts, name, call = rlang::caller_env()) {
       numerator that conditions on nothing.",
       i = "The default stabilizer is the marginal probability of the exposure, \\
       which is constant within each exposure arm, so it does not use \\
-      {.val {name}} to tighten the weights.",
+      {.val {name}} to reduce the variability of the weights.",
       i = "A numerator conditioning on {.val {name}} leaves the estimator \\
-      consistent for the same stratum effects and tightens the weights \\
-      further. Build one with {.fun wt_ate}'s {.arg stabilize}, given a model \\
-      of the exposure on {.val {name}}, or with its \\
+      consistent for the same stratum effects and reduces the variability of \\
+      the weights further. Build one with {.fun wt_ate}'s {.arg stabilize}, \\
+      given a model of the exposure on {.val {name}}, or with its \\
       {.arg stabilization_score}, evaluated at the exposure each unit took; \\
       see {.strong Stabilization} in {.fun wt_ate}."
     ),
@@ -439,11 +439,13 @@ check_ipw_by_numerator_model <- function(
   model_bullet <- if (length(variables) == 0) {
     "{.arg stabilize} was given a model of the exposure on an intercept \\
     alone, the marginal numerator fit as a model, so the numerator does not \\
-    vary with {.val {name}} and does not use it to tighten the weights."
+    vary with {.val {name}} and does not use it to reduce the variability of \\
+    the weights."
   } else {
     "{.arg stabilize} was given a model of the exposure on \\
-    {.val {variables}}, so the numerator does not vary with {.val {name}} \\
-    and does not use it to tighten the weights."
+    {.val {variables}}, so the numerator does not condition on \\
+    {.val {name}} and does not use it to reduce the variability of the \\
+    weights."
   }
 
   warn(
@@ -452,9 +454,10 @@ check_ipw_by_numerator_model <- function(
       numerator that does not read {.val {name}}.",
       i = model_bullet,
       i = "A numerator conditioning on {.val {name}} as well leaves the \\
-      estimator consistent for the same stratum effects and tightens the \\
-      weights further. Refit the model supplied to {.arg stabilize} with \\
-      {.val {name}} among its terms; see {.strong Stabilization} in \\
+      estimator consistent for the same stratum effects and reduces the \\
+      variability of the weights further. Refit the model supplied to \\
+      {.arg stabilize} with {.val {name}} among its terms; see \\
+      {.strong Stabilization} in \\
       {.fun wt_ate}."
     ),
     warning_class = "propensity_ipw_by_stabilizer_warning",
