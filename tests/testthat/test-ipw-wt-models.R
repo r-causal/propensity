@@ -1218,3 +1218,14 @@ test_that("a model fit with case weights that vary is refused without sampling w
   )
   expect_propensity_error(ipw(mods, om))
 })
+
+test_that("an object ipw() cannot use is refused, naming a wt_models() record", {
+  bad_mod <- structure(list(), class = "not_a_model")
+  om <- lm(yfull ~ a, data = iw_data)
+  expect_error(
+    ipw(bad_mod, om),
+    regexp = "[^_]wt_models\\(\\)",
+    class = "propensity_method_error"
+  )
+  expect_propensity_error(ipw(bad_mod, om))
+})
