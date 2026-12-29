@@ -399,3 +399,47 @@ test_that("a covariate factor whose levels all have both exposures is accepted",
     "ipw"
   )
 })
+
+test_that("the warning and the refusal describe what the estimand does to those units", {
+  dat <- sim_pure_clusters()
+  ps_mod <- glm(z ~ x + factor(cl), data = dat, family = binomial())
+
+  # Under the ATE family the units keep weights that can bias the estimate;
+  # under the tilting estimands their weights are near 0.
+  for (wt_fn in list(wt_ate, wt_att, wt_atu)) {
+    warning <- expect_warning(
+      wt_fn(ps_mod),
+      class = "propensity_wt_single_exposure_cluster_warning"
+    )
+    expect_match(conditionMessage(warning), "can bias", fixed = TRUE)
+  }
+  for (wt_fn in list(wt_atm, wt_ato, wt_entropy)) {
+    warning <- expect_warning(
+      wt_fn(ps_mod),
+      class = "propensity_wt_single_exposure_cluster_warning"
+    )
+    expect_match(conditionMessage(warning), "weights near 0", fixed = TRUE)
+    expect_no_match(conditionMessage(warning), "bias", fixed = TRUE)
+  }
+  expect_propensity_warning(wt_ato(ps_mod))
+
+  # The refusal gives a reason that holds under every estimand, and names the
+  # bias only where the estimand keeps those units' weights.
+  outcome_ato <- lm(y ~ z, data = dat, weights = fe_weights(ps_mod, wt_ato))
+  err <- expect_error(
+    ipw(ps_mod, outcome_ato, .data = dat, .cluster = cl),
+    class = "propensity_ipw_single_exposure_cluster_error"
+  )
+  expect_match(conditionMessage(err), "no finite solution", fixed = TRUE)
+  expect_no_match(conditionMessage(err), "bias", fixed = TRUE)
+  expect_propensity_error(ipw(ps_mod, outcome_ato, .data = dat, .cluster = cl))
+
+  outcome_ate <- lm(y ~ z, data = dat, weights = fe_weights(ps_mod))
+  for (method in c("mestimation", "linearization")) {
+    err <- expect_error(
+      ipw(ps_mod, outcome_ate, .data = dat, .cluster = cl, se_method = method),
+      class = "propensity_ipw_single_exposure_cluster_error"
+    )
+    expect_match(conditionMessage(err), "can bias", fixed = TRUE)
+  }
+})
