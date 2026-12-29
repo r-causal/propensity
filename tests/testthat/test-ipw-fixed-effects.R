@@ -54,6 +54,55 @@ fit_fixed_effects <- function(
   list(ps_mod = ps_mod, outcome_mod = outcome_mod)
 }
 
+# A categorical exposure with three levels, every one of them present in
+# every cluster, from a multinomial model with the same cluster effect.
+sim_fixed_effects_categorical <- function(
+  seed = 20261230,
+  n_clusters = 10,
+  size = 9
+) {
+  withr::local_seed(seed)
+  n <- n_clusters * size
+  g <- rep(seq_len(n_clusters), each = size)
+  x1 <- rnorm(n)
+  u <- rnorm(n_clusters, sd = 0.5)[g]
+  eta_b <- -0.2 + 0.5 * x1 + u
+  eta_c <- 0.1 - 0.4 * x1 - u
+  denom <- 1 + exp(eta_b) + exp(eta_c)
+  draw <- runif(n)
+  level <- ifelse(
+    draw < 1 / denom,
+    1L,
+    ifelse(draw < (1 + exp(eta_b)) / denom, 2L, 3L)
+  )
+  first <- which(!duplicated(g))
+  level[first] <- 1L
+  level[first + 1L] <- 2L
+  level[first + 2L] <- 3L
+  a_cat <- factor(c("a", "b", "c")[level], levels = c("a", "b", "c"))
+  y <- 0.5 * (level == 2) + (level == 3) + 0.5 * x1 + u + rnorm(n)
+  data.frame(g, x1, a_cat, y)
+}
+
+fit_fixed_effects_categorical <- function(dat) {
+  ps_mod <- nnet::multinom(
+    a_cat ~ x1 + factor(g),
+    data = dat,
+    trace = FALSE,
+    maxit = 1000,
+    reltol = 1e-12
+  )
+  wts <- wt_ate(
+    predict(ps_mod, type = "probs"),
+    dat$a_cat,
+    exposure_type = "categorical"
+  )
+  list(
+    ps_mod = ps_mod,
+    outcome_mod = lm(y ~ a_cat, data = dat, weights = wts)
+  )
+}
+
 # Run `code` with the indicator columns left undetected, so that every sum the
 # solver takes is the row sum of the full matrix.
 with_dense_sums <- function(code) {
@@ -88,16 +137,21 @@ expect_same_as_dense <- function(call_ipw) {
 
 # The stacked equations of a binary fit, before and after clustering, with the
 # sums the solver reads beside them.
-fixed_effect_system <- function(fits, dat, cluster = FALSE) {
+fixed_effect_system <- function(
+  fits,
+  dat,
+  cluster = FALSE,
+  spec_fn = ipw_spec_binary
+) {
   spec <- if (cluster) {
-    ipw_spec_binary(
+    spec_fn(
       fits$ps_mod,
       fits$outcome_mod,
       .data = dat,
       .cluster = rlang::quo(g)
     )
   } else {
-    ipw_spec_binary(fits$ps_mod, fits$outcome_mod)
+    spec_fn(fits$ps_mod, fits$outcome_mod)
   }
   layout <- ipw_theta_layout(spec)
   psi <- build_ipw_psi(spec, layout)
@@ -188,7 +242,7 @@ test_that("a linear predictor the indicators do not reproduce takes the full sum
   )
 })
 
-test_that("the structured sums are attached to binary fixed-effect systems only", {
+test_that("the structured sums are attached to fixed-effect systems only", {
   dat <- sim_fixed_effects()
   fits <- fit_fixed_effects(dat)
   system <- fixed_effect_system(fits, dat)
@@ -196,6 +250,12 @@ test_that("the structured sums are attached to binary fixed-effect systems only"
 
   plain <- fit_fixed_effects(dat, ps_formula = a ~ x1 + x2)
   expect_null(fixed_effect_system(plain, dat)$summed)
+
+  skip_if_not_installed("nnet")
+  dat <- sim_fixed_effects_categorical()
+  fits <- fit_fixed_effects_categorical(dat)
+  system <- fixed_effect_system(fits, dat, spec_fn = ipw_spec_categorical)
+  expect_true(is.function(system$summed))
 })
 
 test_that("the solver reads the structured sums", {
@@ -257,6 +317,32 @@ test_that("the structured sums equal the row sums of the full matrix", {
           unname(rowSums(diag(scale) %*% value))
         )
       }
+    }
+  }
+})
+
+test_that("the structured sums of a multinomial model equal the full row sums", {
+  skip_if_not_installed("nnet")
+  dat <- sim_fixed_effects_categorical()
+  fits <- fit_fixed_effects_categorical(dat)
+  withr::local_seed(4)
+  for (cluster in c(FALSE, TRUE)) {
+    system <- fixed_effect_system(
+      fits,
+      dat,
+      cluster = cluster,
+      spec_fn = ipw_spec_categorical
+    )
+    init <- unname(system$layout$init)
+    p <- length(init)
+    for (theta in list(init, init + rnorm(p, sd = 0.05))) {
+      value <- system$stacked(theta)
+      expect_identical(system$summed(theta), unname(rowSums(value)))
+      scale <- runif(p, 0.01, 100)
+      expect_identical(
+        system$summed(theta, scale),
+        unname(rowSums(diag(scale) %*% value))
+      )
     }
   }
 })
@@ -365,6 +451,17 @@ test_that("fixed-effect fits on every binary route are the ones the full sums gi
   fits <- fit_fixed_effects(dat)
   expect_same_as_dense(function() {
     ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = region)
+  })
+})
+
+test_that("a multinomial fixed-effect fit is the one the full sums give", {
+  skip_on_cran()
+  skip_if_not_installed("nnet")
+  dat <- sim_fixed_effects_categorical()
+  fits <- fit_fixed_effects_categorical(dat)
+  expect_same_as_dense(function() ipw(fits$ps_mod, fits$outcome_mod))
+  expect_same_as_dense(function() {
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
   })
 })
 
