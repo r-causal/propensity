@@ -200,9 +200,10 @@
   `"robust"` as well. It stacks the treatment model as before and reads the
   censoring factor from the censoring record, treating it as known, and says
   so once per call with a warning (`propensity_ipw_censoring_known_warning`).
-  `estimand` may be given bare, `"ate"`, or as the full label, and the result
-  is labeled with the full label. For a binary exposure,
-  `se_method = "linearization"` is refused
+  A `wt_models()` record gives standard errors that account for the censoring
+  models as well (see below). `estimand` may be given bare, `"ate"`, or as the
+  full label, and the result is labeled with the full label. For a binary
+  exposure, `se_method = "linearization"` is refused
   (`propensity_ipw_se_method_unavailable_error`). For a categorical or a
   continuous exposure, `"linearization"` and `"robust"` are refused
   (`propensity_method_error`), as they are without censoring weights. Such
@@ -230,9 +231,33 @@
   the treatment weights are, so `wt_ate(ps) * wt_cens(ps_trunc(cs))` is not
   marked truncated, and its record names the truncation.
 
-* `ipw()` gains a method for a `wt_models()` record of a binary, a
-  categorical, or a continuous treatment and the censoring models of one or
-  more follow-up intervals. It estimates the
+* The new `wt_models()` records the fitted models behind weights for a
+  censored outcome: a model of a binary, a categorical, or a continuous
+  treatment, one censoring model for each follow-up interval, the data they
+  were fit to, and, optionally, sampling weights. `is_wt_models()` tests for
+  such a record. `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atc()`, `wt_atm()`,
+  `wt_ato()`, and `wt_entropy()` gain methods for a record. Each returns the
+  treatment weights times the censoring factor of every interval, one value
+  per row of the data. When the record holds a censoring model, the weights
+  are labeled `"<estimand>, uncensored"` and carry a censoring record.
+  `wt_ate()` accepts every treatment type, and the others a binary or a
+  categorical one (`propensity_wt_models_estimand_error`). The treatment and
+  the sampling weights are read from the record, so `.exposure` and
+  `.sampling_weights` are refused (`propensity_wt_models_args_error`). A
+  binomial `lme4::glmer()` is accepted as the model of a binary treatment or
+  as a censoring model.
+
+* `wt_models()` checks every model against the data. It refuses a model of a
+  class it does not support; a treatment model not fit to the rows of the
+  data that are complete over the columns it reads, in their order; a
+  censoring indicator missing for a unit at risk, or 0 for a unit censored in
+  an earlier interval; a censoring model not fit to exactly the units at risk
+  in its interval, which are the units the treatment model was fit to that
+  were not censored earlier; and, with `.sampling_weights`, a model fit with
+  case weights that are not proportional to them. Each refusal has class
+  `propensity_wt_models_error`.
+
+* `ipw()` gains a method for a `wt_models()` record. It estimates the
   treatment model, every censoring model, the outcome model, and the effects
   in one stacked system, so the standard errors account for having estimated
   the censoring models as well. The data and the sampling weights are read
@@ -248,19 +273,20 @@
   `numerator = "integrated"`, is stacked as `ipw()` stacks it for an `lm()`
   treatment model.
 
-* On a `wt_models()` record, `ipw()` refuses `se_method = "linearization"`
-  and `"robust"`, and a record holding an `lme4::glmer()` model
+* On a `wt_models()` record, `ipw()` refuses `se_method = "linearization"` and
+  `"robust"`, and a record holding an `lme4::glmer()` model
   (`propensity_ipw_se_method_unavailable_error`); a `.data` other than the
   record's (`propensity_ipw_data_error`); `.focal_level` on a record of a
   binary or a continuous treatment (`propensity_focal_level_error`); outcome
   weights other than the ones built from the record
-  (`propensity_ipw_weights_mismatch_error`); a censoring model fit with an
-  offset (`propensity_ipw_offset_error`); a model fit with case weights that
-  vary, on a record built without `.sampling_weights`
+  (`propensity_ipw_weights_mismatch_error`); an outcome model reading a column
+  the record's data lacks (`propensity_columns_exist_error`); a censoring
+  model fit with an offset (`propensity_ipw_offset_error`); a model fit with
+  case weights that vary, on a record built without `.sampling_weights`
   (`propensity_sampling_weights_model_error`); and a censoring probability of
   exactly 1 for a unit that remained uncensored
-  (`propensity_ipw_censoring_separation_error`). Plain numeric outcome
-  weights are read with the treatment estimand named in `estimand`.
+  (`propensity_ipw_censoring_separation_error`). Plain numeric outcome weights
+  are read with the treatment estimand named in `estimand`.
 
 ## Minor improvements and fixes
 
