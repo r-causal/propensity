@@ -869,7 +869,7 @@
 #' model already reads, such as a modifier `V`: when that model is correctly
 #' specified in the treatments and `V`, \eqn{P(Z | V)} for a discrete treatment
 #' and \eqn{f(A | V)} for a dose leave the estimator consistent for the same
-#' effects and typically only tighten the weights. A numerator conditioning on a
+#' effects and typically only reduce the variability of the weights. A numerator conditioning on a
 #' variable the reported model does not read changes what is estimated rather
 #' than the precision, because the pseudo-population it builds is one in which
 #' that variable still predicts the treatment, and the estimates are then read
@@ -979,8 +979,8 @@
 #' additive dose model is stacked at its penalized score instead, as described
 #' under **Continuous propensity score models**.
 #'
-#' Data far from zero beside its spread, such as an outcome measured in large
-#' units or a covariate near a million that varies by a few units, puts the
+#' An outcome measured in large units, or a covariate far from zero relative to
+#' its spread, such as one near a million that varies by a few units, puts the
 #' stacked equations on very different scales, and M-estimation solves them on
 #' a balanced scale so that its standard errors are in the units of the data. Where
 #' double precision still cannot resolve the derivatives the sandwich is built
@@ -1396,7 +1396,8 @@
 #' coefficients rather than the causal contrasts.
 #'
 #' Recording the reading beforehand is one route to it rather than the only one.
-#' [pool_ipw()] pools both readings of the results it is given, storing the one
+#' [pool_ipw()] pools both readings of the results it is given, or only the
+#' marginal reading for linearization and robust fits, storing the one
 #' they record and keeping the other beside it, so [as_marginal()] and
 #' [as_conditional()] move a pooled result between them after the pooling and
 #' report a table the pooling already built rather than pooling a second time.
@@ -1729,7 +1730,8 @@
 #' # The same fit with the weights stabilized on the modifier. The numerator is
 #' # the probability of the exposure each unit took given `grp`, which is the
 #' # shape the default stabilizer has and conditions only on a variable the
-#' # outcome model reads, so it tightens the weights without moving the estimand.
+#' # outcome model reads, so it reduces the variability of the weights without
+#' # moving the estimand.
 #' num_grp <- glm(z ~ grp, data = dat, family = binomial())
 #' p_grp <- fitted(num_grp)
 #' wts_stab <- wt_ate(

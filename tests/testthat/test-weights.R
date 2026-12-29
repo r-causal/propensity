@@ -6582,3 +6582,21 @@ test_that("the .treated deprecation is attributed to the caller", {
   expect_length(messages, 1)
   expect_false(deprecation_misattributed(messages))
 })
+
+test_that("a length mismatch reports the rows of a matrix or data frame", {
+  expect_error(
+    check_lengths_match(matrix(0.5, nrow = 5, ncol = 2), 1:3),
+    "has 5 rows",
+    class = "propensity_length_error"
+  )
+  expect_error(
+    check_lengths_match(data.frame(a = 0.5), 1:3),
+    "has 1 row\\.",
+    class = "propensity_length_error"
+  )
+  expect_error(
+    check_lengths_match(rep(0.5, 5), 1:3),
+    "has length 5",
+    class = "propensity_length_error"
+  )
+})

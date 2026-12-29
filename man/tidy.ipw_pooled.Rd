@@ -113,7 +113,8 @@ at, and the scale the ratio rows are put on.
 
 A pooled result reports its effects in one of two readings, and \code{tidy()}
 returns the one the result records unless \code{effects} names the other for the
-call. \code{\link[=pool_ipw]{pool_ipw()}} pools both readings of the results it is given, so naming
+call. \code{\link[=pool_ipw]{pool_ipw()}} pools both readings of the results it is given, or only the
+marginal reading for linearization and robust fits, so naming
 one here reports a table the pooling already built rather than pooling again.
 The marginal reading is the table of pooled causal contrasts described above.
 The conditional reading is the outcome models' coefficient surface, pooled

@@ -49,8 +49,9 @@ distribution is the study population reweighted by a tilting function
 \eqn{h} of the propensity score. \code{ps_tilt()} evaluates \eqn{h} at each
 observation's propensity score.
 
-The tilt is the numerator of every weight: a weight is \eqn{h} divided by the
-propensity score of the exposure level the unit actually received. It is also
+The tilt is the numerator of every unstabilized binary or categorical weight:
+such a weight is \eqn{h} divided by the propensity score of the exposure
+level the unit actually received. It is also
 what standardizes a g-computation estimate to a target population, which for
 \code{"atm"}, \code{"ato"}, and \code{"entropy"} is the only route to the estimand, since
 those populations are not subsets of the rows and cannot be reached by

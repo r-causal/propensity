@@ -441,7 +441,8 @@ glance.ipw <- function(x, ...) {
 #'
 #' A pooled result reports its effects in one of two readings, and `tidy()`
 #' returns the one the result records unless `effects` names the other for the
-#' call. [pool_ipw()] pools both readings of the results it is given, so naming
+#' call. [pool_ipw()] pools both readings of the results it is given, or only the
+#' marginal reading for linearization and robust fits, so naming
 #' one here reports a table the pooling already built rather than pooling again.
 #' The marginal reading is the table of pooled causal contrasts described above.
 #' The conditional reading is the outcome models' coefficient surface, pooled

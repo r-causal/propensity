@@ -211,7 +211,8 @@
 
 * `ipw()` supports categorical exposures through `nnet::multinom()` and
   continuous exposures through an `lm()`, a gaussian `glm()` with an identity
-  or log link, a `MASS::rlm()`, or an `mgcv::gam()` or `mgcv::bam()`, and adds
+  or log link, a `MASS::rlm()`, or a gaussian `mgcv::gam()` or `mgcv::bam()`
+  at an identity or log link, and adds
   the `"atu"` and `"entropy"` estimands. A numerator model passed to
   `stabilize` is estimated in the stacked system.
 

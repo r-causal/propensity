@@ -957,10 +957,16 @@ check_lengths_match <- function(
   len_exp <- length(.exposure)
 
   if (len_prop != len_exp) {
+    prop_size <- if (is.matrix(.propensity) || is.data.frame(.propensity)) {
+      "{.arg .propensity} has {len_prop} row{?s}."
+    } else {
+      "{.arg .propensity} has length {len_prop}."
+    }
+
     abort(
       c(
         "{.arg .propensity} and {.arg .exposure} must have the same length.",
-        i = "{.arg .propensity} has {if (is.matrix(.propensity) || is.data.frame(.propensity)) 'rows' else 'length'} {len_prop}.",
+        i = prop_size,
         i = "{.arg .exposure} has length {len_exp}."
       ),
       call = call,
