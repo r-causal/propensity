@@ -193,6 +193,6 @@
     Condition <propensity_method_error>
       Error in `ipw()`:
       ! `ipw()` does not know how to handle `wt_mod` of class <not_a_model>.
-      i `wt_mod` must be a fitted propensity score model: a <glm> for a binary exposure, an <lm> or gaussian <glm> for a continuous exposure, or a <multinom> for a categorical exposure.
-      i It can also be a `wt_models()` record of a treatment model and its censoring models, or a `joint_wt_models()` container of two treatment models for a joint intervention.
+      i `wt_mod` can be a fitted propensity score model: a <glm> for a binary exposure, an <lm> or gaussian <glm> for a continuous exposure, or a <multinom> for a categorical exposure.
+      i It can also be a `wt_models()` record of a treatment model with or without censoring models, or a `joint_wt_models()` container of two treatment models for a joint intervention.
 

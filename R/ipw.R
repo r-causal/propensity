@@ -4488,13 +4488,13 @@ ipw.default <- function(
     c(
       "{.fun ipw} does not know how to handle {.arg wt_mod} of class \\
       {.cls {class(wt_mod)}}.",
-      i = "{.arg wt_mod} must be a fitted propensity score model: a \\
+      i = "{.arg wt_mod} can be a fitted propensity score model: a \\
       {.cls glm} for a binary exposure, an {.cls lm} or gaussian \\
       {.cls glm} for a continuous exposure, or a {.cls multinom} for a \\
       categorical exposure.",
-      i = "It can also be a {.fun wt_models} record of a treatment model and \\
-      its censoring models, or a {.fun joint_wt_models} container of two \\
-      treatment models for a joint intervention."
+      i = "It can also be a {.fun wt_models} record of a treatment model with \\
+      or without censoring models, or a {.fun joint_wt_models} container of \\
+      two treatment models for a joint intervention."
     ),
     error_class = "propensity_method_error"
   )
