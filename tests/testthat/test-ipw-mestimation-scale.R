@@ -178,3 +178,37 @@ test_that("the unsolved-equations warning names data far from zero as a cause", 
   )
   expect_no_match(message, "effects are unchanged", fixed = TRUE)
 })
+
+test_that("M-estimation for a continuous exposure is unchanged by a dose or covariate far from zero", {
+  # Solved in the coordinates the models were fit in, each of these returned
+  # standard errors wrong by orders of magnitude, and the last a wrong
+  # estimate, with only a warning that the equations were left unsolved.
+  d <- scale_data()
+  s <- scale_specs$continuous
+  reference <- as.data.frame(s$fit(d)$estimates)
+  moves <- list(
+    "dose plus 1e6" = function(d) {
+      d$a <- d$a + 1e6
+      d
+    },
+    "covariate plus 1e6" = function(d) {
+      d$x <- d$x + 1e6
+      d
+    },
+    "covariate times 25000 plus 1e9" = function(d) {
+      d$x <- d$x * 25000 + 1e9
+      d
+    }
+  )
+  for (move in names(moves)) {
+    out <- expect_no_warning(s$fit(moves[[move]](d)))
+    got <- as.data.frame(out$estimates)
+    expect_equal(
+      got$estimate,
+      reference$estimate,
+      tolerance = 1e-6,
+      label = move
+    )
+    expect_equal(got$std.err, reference$std.err, tolerance = 1e-6, label = move)
+  }
+})
