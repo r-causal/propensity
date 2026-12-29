@@ -559,9 +559,8 @@ cluster bootstrap. A censoring model fit with an offset is refused with an
 error of class \code{propensity_ipw_offset_error}, since the stacked system does
 not carry the offset into the censoring model's score, and an outcome model
 fit with an offset is refused with the same class, as on every other route.
-Every column the
-outcome model reads must be in the record's data, or the call is refused with
-an error of class \code{propensity_columns_exist_error}.
+Every column the outcome model reads must be in the record's data, or the
+call is refused with an error of class \code{propensity_columns_exist_error}.
 
 A record built without \code{.sampling_weights} is stacked with no sampling
 weights. A model in it fit with case weights that vary is refused with an
@@ -580,8 +579,8 @@ of class \code{propensity_ipw_weights_mismatch_error}. This happens for case
 weights that are the same for every row but not 1 on a record without
 sampling weights, for sampling weights that are a multiple of the case
 weights other than 1, and for sampling weights that are the same for every
-row but not 1 with a treatment model fit without case weights. A record
-with censoring models accepts all three.
+row but not 1 with a treatment model fit without case weights. \code{ipw()}
+accepts all three on a record with censoring models.
 
 The outcome model must be fit to the uncensored units, in one of three
 ways: to the record's data with the outcome missing for the censored units,

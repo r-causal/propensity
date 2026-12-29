@@ -515,13 +515,14 @@ mods <- wt_models(
 mods
 ```
 
-`wt_models()` checks that each censoring model was fit to its risk set and
-refuses one that was not. `wt_ate(mods)` returns the ATE weights times the
-censoring factor of both intervals, labeled `"ate, uncensored"`, and
-`censoring_meta()` returns the record of which units were censored. Fit the
-outcome model with these weights and pass `mods` to `ipw()`. It estimates
-the treatment model, both censoring models, and the outcome model together, so
-the standard errors account for estimating every one of them:
+`wt_models()` checks that each censoring model was fit to the units at risk in
+its interval and refuses one that was not. `wt_ate(mods)` returns the ATE
+weights times the censoring weights of both intervals, labeled
+`"ate, uncensored"`, and `censoring_meta()` returns the record of which units
+were censored. Fit the outcome model with these weights and pass `mods` to
+`ipw()`. It estimates the treatment model, both censoring models, and the
+outcome model together, so the standard errors account for estimating every one
+of them:
 
 ```{r wt-models-ipw}
 wts_long <- wt_ate(mods)
@@ -536,8 +537,8 @@ weight 0. It can also be fit to the uncensored units alone.
 
 `ipw()` also accepts the product of treatment and censoring weights from a
 single censoring model, such as `wt_ate(ps_mod) * wts_cens`, but it then
-treats the censoring factor as known and warns that the standard errors do not
-account for the censoring model. Passing a record of the same two models to
+treats the censoring weights as known and warns that the standard errors do not
+account for the censoring model. Passing a record of `ps_mod` and `cens_mod` to
 `ipw()` gives the same estimates, with standard errors that do account for it:
 
 ```{r wt-models-known}
@@ -551,6 +552,8 @@ ipw(ps_mod, out_cens)
 
 ipw(wt_models(ps_mod, censoring = cens_mod, .data = dat), out_cens)
 ```
+
+In this example the two sets of standard errors differ little.
 
 ### Sampling weights
 

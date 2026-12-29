@@ -94,17 +94,17 @@ missing. With indicators that carry the censoring forward, fit each model to
 a subset, such as \code{subset = c1 == 0}.
 
 When the treatment model dropped rows, such as units missing a covariate it
-reads, those units are at risk in no interval. Fit each censoring model to
-rows of the same \code{.data}, leaving those units out, so that its risk set is a
-subset of the units the treatment model was fit to: for a covariate \code{x2}
-that only the treatment model reads, \code{subset = !is.na(x2)} does this. A
-censoring model fit to one of those units, or one that drops a unit at risk
-because a covariate it reads is missing there, is refused, since it was not
-fit to its risk set. In the second case, remove from \code{.data} the units at
-risk with that covariate missing, then fit every model to what remains and
-build the record from it. A covariate of a later
-interval may be missing for a unit censored before it, since that unit is
-not at risk there.
+reads, those units are at risk in no interval. Each censoring model must be
+fit to exactly its risk set, which starts from the rows the treatment model
+was fit to. Fit each censoring model to rows of the same \code{.data}, leaving
+those units out: for a covariate \code{x2} that only the treatment model reads,
+\code{subset = !is.na(x2)} does this. A censoring model fit to one of those
+units, or one that drops a unit at risk because a covariate it reads is
+missing there, is refused, since it was not fit to its risk set. In the
+second case, remove from \code{.data} the units at risk with that covariate
+missing, then fit every model to what remains and build the record from it.
+A covariate of a later interval may be missing for a unit censored before
+it, since that unit is not at risk there.
 }
 
 \section{What is checked}{
