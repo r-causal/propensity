@@ -3491,8 +3491,13 @@ ipw_mestimation <- function(
   # recombines the rows, reads the same clustered system as the direct one.
   # deli applies the CR1 correction to the meat of the summed equations on
   # either solve, so the variance the fit carries is already corrected.
+  #
+  # A propensity model with a fixed effect per cluster carries the sums of its
+  # equations as well, taken from the structure of its design, which is what
+  # keeps a fit with many clusters fast; see `ipw_fixed_effect_summed()`.
   build_psi <- function() {
-    ipw_cluster_psi(build_ipw_psi(spec, layout, call = call), spec$cluster)
+    psi <- build_ipw_psi(spec, layout, call = call)
+    ipw_attach_summed(ipw_cluster_psi(psi, spec$cluster), psi, spec$cluster)
   }
 
   if (!is.null(spec$outcome$weights)) {
@@ -3610,7 +3615,15 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
 # (see `ipw_solve_variance()`), and `NULL` names every one of them.
 ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
   solve_directly <- function() {
-    ipw_solve(deli::MEstimator(stacked_equations = build_psi(), init = init))
+    psi <- build_psi()
+    solved <- ipw_solve(deli::MEstimator(
+      stacked_equations = psi,
+      init = init,
+      summed_equations = attr(psi, "ipw_summed", exact = TRUE),
+      check_summed_equations = FALSE
+    ))
+    solved$fit <- ipw_drop_summed(solved$fit)
+    solved
   }
 
   # The attempt in balanced coordinates evaluates the equations at points the
@@ -3643,32 +3656,51 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
 # which the direct solve diagnoses and reports in the terms the user reads.
 ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   p <- length(init)
-  jacobian <- ipw_summed_jacobian(psi, init)
+  # The sums of the equations over the units, which are all the solver and the
+  # derivatives read. A system with structure to exploit carries its own; see
+  # `ipw_attach_summed()`.
+  summed <- attr(psi, "ipw_summed", exact = TRUE)
+  if (is.null(summed)) {
+    summed <- ipw_dense_sums(psi)
+  }
+  jacobian <- ipw_summed_jacobian(summed, init)
   base <- unname(init)
   coordinates <- ipw_solve_coordinates(jacobian)
   if (!coordinates$inverted) {
     return(NULL)
   }
   coordinates <- ipw_solve_steps(coordinates, base)
-  R <- coordinates$R
+  row_scale <- coordinates$row_scale
   Tm <- coordinates$T
 
-  # The product keeps none of the attributes of the equations it rescales, and
+  # The scaling keeps none of the attributes of the equations it rescales, and
   # the one `deli::aggregate_efuncs()` leaves on clustered equations is what
   # tells deli to apply the CR1 correction, so it is carried across. The meat
   # deli builds here is then corrected exactly as the direct solve's is, by a
   # scalar the change of coordinates passes through, and every variance read
   # off this fit below, deli's own or one rebuilt from its meat with longer
   # steps, is corrected once and alike.
+  #
+  # The solver and the bread read only the sums of the equations, scaled by
+  # row as here, so deli is handed those sums as well and evaluates the
+  # equations themselves only where it needs them unit by unit: at the initial
+  # values and at the root. The sums agree with the row sums of `psi_phi` to
+  # the last bit, so deli's own comparison of the two is not repeated.
   psi_phi <- function(phi) {
     value <- psi(base + drop(Tm %*% phi))
-    out <- R %*% value
+    out <- ipw_scale_rows(value, row_scale)
     attr(out, "deli_n_units") <- attr(value, "deli_n_units", exact = TRUE)
     out
   }
+  summed_phi <- function(phi) summed(base + drop(Tm %*% phi), row_scale)
   phi_init <- stats::setNames(rep(0, p), names(init))
 
-  m <- deli::MEstimator(stacked_equations = psi_phi, init = phi_init)
+  m <- deli::MEstimator(
+    stacked_equations = psi_phi,
+    init = phi_init,
+    summed_equations = summed_phi,
+    check_summed_equations = FALSE
+  )
   solved <- ipw_solve(m)
   if (
     solved$no_variance ||
@@ -3681,7 +3713,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 
   fit <- solved$fit
   resolved <- ipw_solve_variance(
-    psi_phi,
+    summed_phi,
     fit,
     Tm,
     theta = base + drop(Tm %*% fit@theta),
@@ -3694,7 +3726,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   theta <- base + drop(Tm %*% fit@theta)
   names(theta) <- names(init)
   dims <- list(names(init), names(init))
-  R_inv <- diag(1 / diag(R), nrow = p)
+  row_unscale <- 1 / row_scale
   T_inv <- coordinates$T_inv
   transform_variance <- function(v) {
     if (is.null(v)) {
@@ -3704,8 +3736,8 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
     dimnames(out) <- dims
     out
   }
-  bread <- R_inv %*% resolved$bread %*% T_inv
-  meat <- R_inv %*% fit@meat %*% t(R_inv)
+  bread <- ipw_scale_rows(resolved$bread, row_unscale) %*% T_inv
+  meat <- ipw_scale_cols(ipw_scale_rows(fit@meat, row_unscale), row_unscale)
   dimnames(bread) <- dims
   dimnames(meat) <- dims
   asymptotic_variance <- transform_variance(resolved$asymptotic_variance)
@@ -3726,6 +3758,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 
   # The fit is handed on in the coordinates the equations were written in, so
   # that everything downstream reads it as it would a direct solve.
+  fit <- ipw_drop_summed(fit)
   fit@stacked_equations <- psi
   fit@init <- init
   fit@theta <- theta
@@ -3739,9 +3772,10 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 
 # The derivatives of the summed estimating equations at `theta`, by central
 # differences, with the step deli takes by default: never smaller than ten
-# thousand units in the last place of the parameter it moves.
+# thousand units in the last place of the parameter it moves. `summed` returns
+# the sums of the equations over the units at a value of the parameters.
 ipw_summed_jacobian <- function(
-  psi,
+  summed,
   theta,
   step = pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
 ) {
@@ -3752,9 +3786,71 @@ ipw_summed_jacobian <- function(
     upper[[j]] <- upper[[j]] + step[[j]]
     lower <- theta
     lower[[j]] <- lower[[j]] - step[[j]]
-    (rowSums(psi(upper)) - rowSums(psi(lower))) / (2 * step[[j]])
+    (summed(upper) - summed(lower)) / (2 * step[[j]])
   })
   matrix(unlist(columns), nrow = p, ncol = p)
+}
+
+# The sums over the units of the stacked equations `psi`, each row first scaled
+# by `row_scale` where one is given, as the solve in balanced coordinates
+# scales them. This is the reduction deli takes of a stacked system it is
+# handed no sums for, and the one every structured sum has to reproduce.
+ipw_dense_sums <- function(psi) {
+  function(theta, row_scale = NULL) {
+    value <- psi(theta)
+    if (!is.null(row_scale)) {
+      value <- ipw_scale_rows(value, row_scale)
+    }
+    unname(rowSums(value))
+  }
+}
+
+# A fit handed on with the sums it was solved through left off, so that it
+# reads as one deli built from its stacked equations alone. The sums the solve
+# in balanced coordinates reads are in its own coordinates, not those of the
+# fit, and the two solves differ only in how fast they are taken.
+ipw_drop_summed <- function(fit) {
+  fit@summed_equations <- NULL
+  fit@check_summed_equations <- TRUE
+  fit
+}
+
+# The products `diag(scale) %*% x` and `x %*% diag(scale)`, taken as a scaling
+# of the rows or columns of `x` rather than as a product with a matrix that is
+# zero off its diagonal. Each entry of the product is then one multiplication
+# instead of a sum over the whole row, which is what the matrix product costs,
+# and since every term of that sum but one is zero, the two agree to the last
+# bit for finite values. A value that is not finite is where they part: the
+# matrix product multiplies it by the zeros off the diagonal, which gives NaN
+# throughout its column of `diag(scale) %*% x` or its row of
+# `x %*% diag(scale)`, and the evaluations the solver reads as undefined are
+# undefined there for that reason. Input with such a value takes the matrix
+# product, so that it stays so. The result carries the dimnames the matrix
+# product gives and no other attribute.
+ipw_scale_rows <- function(x, scale) {
+  if (!all(is.finite(scale)) || !all(is.finite(x))) {
+    return(diag(scale, nrow = length(scale)) %*% x)
+  }
+  ipw_scaled_product(scale * x, x, list(NULL, colnames(x)))
+}
+
+ipw_scale_cols <- function(x, scale) {
+  if (!all(is.finite(scale)) || !all(is.finite(x))) {
+    return(x %*% diag(scale, nrow = length(scale)))
+  }
+  ipw_scaled_product(
+    x * rep(scale, each = nrow(x)),
+    x,
+    list(rownames(x), NULL)
+  )
+}
+
+ipw_scaled_product <- function(out, x, dimnames) {
+  attributes(out) <- list(dim = dim(x))
+  if (!is.null(dimnames[[1]]) || !is.null(dimnames[[2]])) {
+    dimnames(out) <- dimnames
+  }
+  out
 }
 
 # The derivatives and variance of a solve in balanced coordinates, checked
@@ -3783,7 +3879,7 @@ ipw_summed_jacobian <- function(
 # comparison would read as a disagreement or a negative variance. The variance
 # of the parameters left out is still read off the step the ladder settles on.
 ipw_solve_variance <- function(
-  psi_phi,
+  summed_phi,
   fit,
   Tm,
   theta,
@@ -3832,7 +3928,7 @@ ipw_solve_variance <- function(
       v <- fit@asymptotic_variance
       return(list(bread = fit@bread, asymptotic_variance = v, se = se(v)))
     }
-    bread <- -ipw_summed_jacobian(psi_phi, phi, stretch * own_step) /
+    bread <- -ipw_summed_jacobian(summed_phi, phi, stretch * own_step) /
       fit@n_obs
     v <- sandwich(bread)
     list(bread = bread, asymptotic_variance = v, se = se(v))
@@ -3922,9 +4018,9 @@ ipw_solve_coordinates <- function(jacobian, iterations = 20L) {
   }
 
   list(
-    R = diag(row_scale, nrow = p),
+    row_scale = row_scale,
     T = col_scale * inverse,
-    T_inv = balanced %*% diag(1 / col_scale, nrow = p),
+    T_inv = ipw_scale_cols(balanced, 1 / col_scale),
     inverted = TRUE
   )
 }
@@ -3948,9 +4044,8 @@ ipw_solve_steps <- function(coordinates, theta, dx = 1e-9) {
   reach[!is.finite(reach) | reach == 0] <- 1
   step <- pmax(dx / reach, 1e4 * .Machine$double.eps * noise)
   stretch <- step / dx
-  p <- length(stretch)
-  coordinates$T <- coordinates$T %*% diag(stretch, nrow = p)
-  coordinates$T_inv <- diag(1 / stretch, nrow = p) %*% coordinates$T_inv
+  coordinates$T <- ipw_scale_cols(coordinates$T, stretch)
+  coordinates$T_inv <- ipw_scale_rows(coordinates$T_inv, 1 / stretch)
   coordinates
 }
 

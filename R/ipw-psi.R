@@ -906,22 +906,41 @@ ipw_psi_binary <- function(
   # effect-modification rows are differences of the stratum contrast parameters
   # and have no domain of their own, so they need none.
   by_reporters <- ipw_by_reporters(by, NULL)
+  # A propensity design with a fixed effect per cluster, whose equations are
+  # summed from their structure; see `ipw_fixed_effect_summed()`.
+  fixed_effects <- ipw_fixed_effect_design(x_ps, spec$ps$coefs)
 
-  function(theta) {
+  # `partial = TRUE` evaluates every equation but the indicator rows of the
+  # propensity block, and returns the factor those rows share instead, from the
+  # same linear predictor, so that the structured sums and the full matrix are
+  # read off one evaluation of the same quantities. `NULL` where the structure
+  # does not give the linear predictor, which the sums then take in full.
+  evaluate <- function(theta, partial = FALSE) {
     th_ps <- theta[idx$ps]
     th_stab <- theta[idx$stab]
     th_out <- theta[idx$out]
     th_mu <- theta[idx$mu]
     th_con <- theta[idx$contrast]
 
-    ps_rows <- deli::ee_glm(
-      th_ps,
-      X = x_ps,
-      y = z,
-      distribution = "binomial",
-      link = ps_link
-    )
-    e <- inv_ps(as.vector(x_ps %*% th_ps))
+    if (partial) {
+      eta <- ipw_fixed_effect_eta(fixed_effects, th_ps)
+      if (is.null(eta)) {
+        return(NULL)
+      }
+      scores <- ipw_fixed_effect_scores(eta, z, ps_link)
+      x_dense <- fixed_effects$X_dense
+      ps_rows <- if (ncol(x_dense)) t(x_dense * scores)
+      e <- inv_ps(eta)
+    } else {
+      ps_rows <- deli::ee_glm(
+        th_ps,
+        X = x_ps,
+        y = z,
+        distribution = "binomial",
+        link = ps_link
+      )
+      e <- inv_ps(as.vector(x_ps %*% th_ps))
+    }
 
     stab_prob <- ipw_binary_stab_prob(spec$stab$model, th_stab, call = call)
     # The tilt enters an evaluation twice, as the numerator of the weights and
@@ -995,7 +1014,7 @@ ipw_psi_binary <- function(
       by_con_rows <- by_rows$contrast
     }
 
-    ipw_stack(list(
+    rows <- ipw_stack(list(
       ps_rows,
       stab_rows,
       out_rows,
@@ -1004,7 +1023,17 @@ ipw_psi_binary <- function(
       by_mu_rows,
       by_con_rows
     ))
+    if (partial) list(rows = rows, scores = scores) else rows
   }
+
+  psi <- function(theta) evaluate(theta)
+  if (!is.null(fixed_effects)) {
+    attr(psi, "ipw_partial") <- list(
+      design = fixed_effects,
+      evaluate = function(theta) evaluate(theta, partial = TRUE)
+    )
+  }
+  psi
 }
 
 # Reconstruct the n-by-K propensity score matrix from the multinomial ps block,
