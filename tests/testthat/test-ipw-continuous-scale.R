@@ -506,6 +506,39 @@ test_that("the dose is not centered where a design only nearly spans the constan
   }
 })
 
+test_that("a dummy-coded design with no intercept spans the constant at a small n", {
+  # The dummies sum to the constant, so the design spans it exactly. At a dozen
+  # rows the projection of the constant onto the standardized basis can miss by
+  # more than the number of rows times machine epsilon, and these seeds do so
+  # for a covariate with a mean away from zero. A bound that refuses them would
+  # leave the dose uncentered for a model that has an exact constant.
+  for (seed in c(474, 754, 1043, 1072)) {
+    withr::local_seed(seed)
+    n <- 12
+    f <- factor(
+      sample(c("a", "b", "c"), n, replace = TRUE),
+      levels = c("a", "b", "c")
+    )
+    x <- rnorm(n, 5, 2)
+    a <- rnorm(n)
+    X <- stats::model.matrix(lm(a ~ 0 + f + x))
+    design <- ipw_standardize_design(X)
+    expect_false(is.null(design$e), info = paste("seed", seed))
+    expect_equal(
+      drop(X %*% design$constant),
+      rep(1, n),
+      info = paste("seed", seed)
+    )
+  }
+
+  for (n in c(15, 20)) {
+    withr::local_seed(n)
+    f <- factor(rep(c("a", "b", "c"), length.out = n))
+    X <- stats::model.matrix(lm(rnorm(n) ~ 0 + f + rnorm(n, 5, 2)))
+    expect_false(is.null(ipw_standardize_design(X)$e))
+  }
+})
+
 test_that("a penalty that does not spare the constant leaves the dose uncentered", {
   skip_if_not_installed("mgcv")
   d <- continuous_map_data()
