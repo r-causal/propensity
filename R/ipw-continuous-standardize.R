@@ -715,8 +715,8 @@ ipw_joint_models_standardize <- function(spec, layout) {
   # What else carries the dose's units: the dose itself, the dose fit's own
   # response, residuals, and rows, a spread the caller fixed, and the grid an
   # integrated numerator interpolates over. The grid is held on this spec
-  # rather than rebuilt from the fit's dose, so it is moved with it, and a
-  # linear interpolant over moved points is the moved interpolant.
+  # rather than rebuilt from the fit's dose, so it is moved with it, and the
+  # spline through moved points is the moved spline.
   out$exposure[[dose]] <- (a - m) / s
   if (!is.null(spec$ps$fit_exposure)) {
     out$ps$fit_exposure[[dose]] <- (spec$ps$fit_exposure[[dose]] - m) / s

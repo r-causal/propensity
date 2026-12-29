@@ -128,31 +128,39 @@ joint_scale_categorical_weights <- function(ps, d, stabilize = NULL) {
 
 # The models `ipw()` is given, as a function of the data. Each returns the
 # container, the weighted outcome model, the two treatment models, and the
-# `.data` the call passes.
+# `.data` the call passes. The first treatment is a name, `"binary"` or
+# `"categorical"`, or a function of the data that returns a binary treatment's
+# fit, the way the dose model is.
 joint_scale_models <- function(
   first = "binary",
-  dose = function(d) joint_scale_dose(d, first = first),
+  dose = function(d) joint_scale_dose(d, first = first_kind),
   first_weights = NULL,
   dose_weights = function(ps, d) wt_ate(ps, stabilize = TRUE),
   outcome = function(d) lm(y ~ a + e + x1 + z * x2, data = d, weights = w),
   with_data = FALSE
 ) {
+  first_fit <- if (is.function(first)) first else NULL
+  first_kind <- if (is.function(first)) "binary" else first
   if (is.null(first_weights)) {
-    first_weights <- if (identical(first, "binary")) {
+    first_weights <- if (identical(first_kind, "binary")) {
       function(ps, d) wt_ate(ps)
     } else {
       function(ps, d) joint_scale_categorical_weights(ps, d)
     }
   }
   function(d) {
-    ps_first <- joint_scale_first(d, first)
+    ps_first <- if (is.null(first_fit)) {
+      joint_scale_first(d, first_kind)
+    } else {
+      first_fit(d)
+    }
     ps_dose <- dose(d)
     d$w <- joint_scale_weights(wt_joint(
       first_weights(ps_first, d),
       dose_weights(ps_dose, d),
-      exposure_type = c(first, "continuous")
+      exposure_type = c(first_kind, "continuous")
     ))
-    models <- if (identical(first, "binary")) {
+    models <- if (identical(first_kind, "binary")) {
       joint_wt_models(a = ps_first, e = ps_dose)
     } else {
       joint_wt_models(g = ps_first, e = ps_dose)
@@ -442,6 +450,22 @@ test_that("the map holds for every component, numerator, and dose model the rout
     ),
     "gam dose model" = joint_scale_models(
       dose = function(d) joint_scale_dose(d, "gam")
+    ),
+    "probit first treatment, cloglog numerator model" = joint_scale_models(
+      first = function(d) {
+        glm(
+          a ~ x1 + x2,
+          data = d,
+          family = binomial("probit"),
+          control = glm.control(epsilon = 1e-14, maxit = 100)
+        )
+      },
+      first_weights = function(ps, d) {
+        wt_ate(
+          ps,
+          stabilize = glm(a ~ x2, data = d, family = binomial("cloglog"))
+        )
+      }
     ),
     "categorical first treatment" = joint_scale_models(
       first = "categorical",
