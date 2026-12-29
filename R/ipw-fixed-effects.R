@@ -706,19 +706,18 @@ ipw_arrow_blocks <- function(D, x, n_levels) {
 # levels times the square of the number of other parameters, against the
 # cube of the number of parameters a dense solve costs.
 #
-# `S` is solved after its rows and columns are scaled to bring its entries
-# near 1, `S = R S_e C` with `R` and `C` diagonal (see `ipw_equilibrate()`),
-# so that a solve with data on any scale,
-# a covariate near `1e8` or an outcome near `1e-8`, is as
-# accurate as one on the scale of its spread. The scaled matrix's reciprocal
-# condition number bounds what rounding in the derivatives, about `1e-12` of
-# their size, can do to a solve: an error of about that times the condition
-# number. A matrix whose reciprocal condition number is below
-# `ipw_arrow_rcond_floor` is one where that could exceed the accuracy the
-# route promises, as with a covariate far from zero beside its spread, whose
+# `S` is solved after its rows and columns are scaled to bring its entries near
+# 1, `S = R S_e C` with `R` and `C` diagonal (see `ipw_equilibrate()`), so that
+# a solve with data on any scale, a covariate near `1e8` or an outcome near
+# `1e-8`, is as accurate as one on the scale of its spread. The scaled matrix's
+# reciprocal condition number bounds what rounding in the derivatives, about
+# `1e-12` of their size, can do to a solve: an error of about that times the
+# condition number. A matrix whose reciprocal condition number is below
+# `ipw_arrow_rcond_floor` is one where that could exceed the accuracy the route
+# promises, as with a covariate far from zero beside its spread, whose
 # coefficient and the intercept are then nearly the same direction. Such a
-# system is left to the solve in balanced coordinates, which measures what
-# its own differences resolve and refuses a fit it cannot.
+# system is left to the solve in balanced coordinates, which measures what its
+# own differences resolve and refuses a fit it cannot.
 ipw_arrow_factor <- function(arrow) {
   D <- arrow$D
   n_blocks <- dim(D)[[1]]
@@ -757,8 +756,8 @@ ipw_arrow_factor <- function(arrow) {
   scaled <- equilibrated$matrix
   row_scale <- equilibrated$row_scale
   col_scale <- equilibrated$col_scale
-  lu <- tryCatch(qr(scaled), error = function(e) NULL)
-  if (is.null(lu) || lu$rank < nrow(scaled)) {
+  qr_factor <- tryCatch(qr(scaled), error = function(e) NULL)
+  if (is.null(qr_factor) || qr_factor$rank < nrow(scaled)) {
     return(NULL)
   }
 
@@ -767,7 +766,7 @@ ipw_arrow_factor <- function(arrow) {
     D_inv = D_inv,
     D_inv_C = D_inv_C,
     S = S,
-    S_qr = lu,
+    S_qr = qr_factor,
     row_scale = row_scale,
     col_scale = col_scale
   )
@@ -921,6 +920,8 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
     use.names = FALSE
   )
   cell <- (as.double(pair_level[left]) - 1) * n_levels + pair_level[right]
+  cell_keys <- sort(unique(cell))
+  reached_levels <- sort(unique(pair_level))
 
   function(theta) {
     part <- partial$evaluate(theta)
@@ -950,7 +951,7 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
         pair_level,
         reorder = TRUE
       )
-      reached <- level_b[sort(unique(pair_level))]
+      reached <- level_b[reached_levels]
       U[reached, rest] <- cross
       U[rest, reached] <- t(cross)
       for (c in seq_len(n_blocks)) {
@@ -960,7 +961,7 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
           cell,
           reorder = TRUE
         )
-        at <- sort(unique(cell)) - 1
+        at <- cell_keys - 1
         U[cbind(level_b[at %/% n_levels + 1], level_c[at %% n_levels + 1])] <-
           as.vector(terms)
       }
