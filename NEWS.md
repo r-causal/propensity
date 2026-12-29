@@ -303,7 +303,8 @@
 
 ## Documentation
 
-* The getting started vignette gains a section on sampling weights.
+* The getting started vignette gains a section on sampling weights and one on
+  censoring over several follow-up intervals with `wt_models()`.
 
 # propensity 0.2.0
 

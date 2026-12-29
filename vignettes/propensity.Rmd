@@ -484,11 +484,73 @@ estimand(wts_cens)
 summary(wts_cens[dat$censored == 0])
 ```
 
-`wt_cens()` does not build risk sets or accumulate probabilities over time,
-so for a longitudinal analysis, fit the censoring model over the risk set at
-each time, multiply the probabilities of remaining uncensored over the
-follow-up, and pass one minus that product as the probability of being
-censored.
+### Censoring over several intervals
+
+When follow-up is split into intervals and a unit can be censored in any of
+them, record the treatment model and one censoring model per interval with
+`wt_models()`. Each censoring model is fit to the units at risk in its
+interval: the units the treatment model was fit to that were not censored in
+an earlier interval. Here `c2` is missing for the units censored in the
+first interval, so the second model is fit without them:
+
+```{r wt-models}
+set.seed(30)
+dat$c1 <- rbinom(n, 1, plogis(-2 + 0.4 * dat$x1))
+# A covariate measured at the start of the second interval
+dat$l2 <- dat$x1 + rnorm(n)
+dat$c2 <- ifelse(
+  dat$c1 == 1,
+  NA,
+  rbinom(n, 1, plogis(-2 + 0.5 * dat$l2 + 0.3 * dat$z))
+)
+
+mods <- wt_models(
+  ps_mod,
+  censoring = list(
+    glm(c1 ~ x1 + z, data = dat, family = binomial()),
+    glm(c2 ~ l2 + z, data = dat, family = binomial())
+  ),
+  .data = dat
+)
+mods
+```
+
+`wt_models()` checks that each censoring model was fit to its risk set and
+refuses one that was not. `wt_ate(mods)` returns the ATE weights times the
+censoring factor of both intervals, labeled `"ate, uncensored"`, and
+`censoring_meta()` returns the record of which units were censored. Fit the
+outcome model with these weights and pass the record to `ipw()`. It estimates
+the treatment model, both censoring models, and the outcome model together, so
+the standard errors account for estimating every one of them:
+
+```{r wt-models-ipw}
+wts_long <- wt_ate(mods)
+estimand(wts_long)
+
+out_long <- glm(y ~ z, data = dat, family = quasibinomial(), weights = wts_long)
+ipw(mods, out_long)
+```
+
+The outcome model here is fit to every unit, with the censored units at
+weight 0. It can also be fit to the uncensored units alone.
+
+`ipw()` also accepts the product of treatment and censoring weights from a
+single censoring model, such as `wt_ate(ps_mod) * wts_cens`, but it then
+treats the censoring factor as known and warns that the standard errors do not
+account for the censoring model. A record of the same two models gives the
+same estimates, with standard errors that do:
+
+```{r wt-models-known}
+out_cens <- glm(
+  y ~ z,
+  data = dat,
+  family = quasibinomial(),
+  weights = wt_ate(ps_mod) * wts_cens
+)
+ipw(ps_mod, out_cens)
+
+ipw(wt_models(ps_mod, censoring = cens_mod, .data = dat), out_cens)
+```
 
 ### Sampling weights
 
