@@ -4867,18 +4867,10 @@ compute_ps_correction_matrix_inv <- function(
 ) {
   deriv_link_f <- derive_link(ps_link)
 
-  # row-by-row x_i x_i^T
-  crossprods <- t_tcrossprod_over_rows(weight_matrix)
-
-  # build the correction matrix
-  correction_mat <- matrix(
-    colSums(
-      crossprods * prior_weights / (ps * (1 - ps) * (deriv_link_f(ps)^2))
-    ) /
-      n,
-    ncol(weight_matrix),
-    ncol(weight_matrix)
-  )
+  # sum_i w_i x_i x_i^T / n, with w_i the case weight over the variance and
+  # squared link derivative of unit i, without forming each x_i x_i^T
+  unit_weight <- prior_weights / (ps * (1 - ps) * (deriv_link_f(ps)^2))
+  correction_mat <- crossprod(weight_matrix, weight_matrix * unit_weight) / n
 
   # An additive fit's information is penalized: its score is the logistic one
   # less `S_lambda alpha`, so the derivative of that score picks up the penalty,
@@ -5065,18 +5057,6 @@ abort_ipw_ps_imprecise_information <- function(call = rlang::caller_env()) {
     error_class = "propensity_ipw_precision_error",
     call = call
   )
-}
-
-# faster than `t(apply(mat, 1, \(x) tcrossprod(x)))`
-t_tcrossprod_over_rows <- function(mat) {
-  n <- nrow(mat)
-  p <- ncol(mat)
-  out <- matrix(0, nrow = n, ncol = p * p)
-  for (i in seq_len(n)) {
-    out[i, ] <- tcrossprod(mat[i, ])
-  }
-
-  out
 }
 
 correct_for_ps <- function(
