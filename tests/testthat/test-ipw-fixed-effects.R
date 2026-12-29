@@ -2,14 +2,21 @@
 #
 # A propensity model with a fixed effect per cluster carries one indicator
 # column per cluster, so its stacked equations hold one row per cluster, and
-# each row is zero outside its own cluster. Every derivative the solver takes
-# is a difference of the summed equations, which the M-estimation route sums
-# from those indicator rows directly, one cluster at a time, instead of forming
-# the full matrix. The sums are taken in the order the full matrix is summed
-# in, so the two agree to the last bit, and every result the route reports is
-# the one the full matrix gives. The anchors here are that identity, on the
-# sums themselves and on whole fits, and the products with diagonal matrices
-# that the solver forms as row and column scalings.
+# each row is zero outside its own cluster. The M-estimation route takes what
+# it needs from that structure instead of forming the full matrix.
+#
+# Two things are anchored here. The structured sums of the equations are
+# taken in the order the full matrix is summed in, so where the linked BLAS
+# sums a matrix product one column after the other, as R's reference BLAS
+# does, they agree with the full sums to the last bit, and the solves that
+# difference them give every result the full matrix gives, bit for bit. The
+# tests of that identity skip themselves under a BLAS that does not give it.
+# The solve that takes its derivatives from the structure is held to an
+# accuracy rule instead: its estimates agree with the differenced solve to
+# 1e-10, its standard errors agree with a sandwich built on a Richardson
+# reference Jacobian to 1e-9 and with the differenced solve to 1e-6, the
+# precision of that solve's own differences, and a system it cannot solve
+# that accurately is left to the differenced solve.
 
 # ---- data and fits -----------------------------------------------------------
 
@@ -124,6 +131,18 @@ ipw_numeric_content <- function(res) {
     ps_vcov = stats::vcov(res$wt_mod),
     outcome_vcov = stats::vcov(res$outcome_mod)
   )
+}
+
+# Skip a test of the bitwise identity of the structured sums where the linked
+# BLAS does not reproduce the linear predictor to the last bit, and the
+# structured sums are then not used in place of the full ones.
+skip_unless_bitwise_sums <- function() {
+  dat <- sim_fixed_effects()
+  ps_mod <- glm(a ~ x1 + x2 + factor(g), data = dat, family = binomial())
+  design <- ipw_fixed_effect_design(model.matrix(ps_mod), coef(ps_mod))
+  if (!isTRUE(design$exact)) {
+    skip("The linked BLAS does not reproduce the linear predictor bit for bit.")
+  }
 }
 
 # Run `code` with the solve that takes the derivatives from the structure left
@@ -241,17 +260,30 @@ test_that("a linear predictor the indicators do not reproduce takes the full sum
   dat <- sim_fixed_effects()
   ps_mod <- glm(a ~ x1 + x2 + factor(g), data = dat, family = binomial())
   eta <- ipw_fixed_effect_eta
-  with_mocked_bindings(
-    expect_null(ipw_fixed_effect_design(model.matrix(ps_mod), coef(ps_mod))),
-    ipw_fixed_effect_eta = function(design, beta) {
+  perturbed <- function(by) {
+    function(design, beta) {
       out <- eta(design, beta)
-      out[[1]] <- out[[1]] * (1 + 4 * .Machine$double.eps)
+      out[[1]] <- out[[1]] * (1 + by)
       out
     }
+  }
+  with_mocked_bindings(
+    expect_null(ipw_fixed_effect_design(model.matrix(ps_mod), coef(ps_mod))),
+    ipw_fixed_effect_eta = perturbed(1e-6)
   )
+
+  # A predictor that misses by rounding, as one from a BLAS that sums in
+  # blocks does, is the structure's, but not to the last bit.
+  design <- with_mocked_bindings(
+    ipw_fixed_effect_design(model.matrix(ps_mod), coef(ps_mod)),
+    ipw_fixed_effect_eta = perturbed(4 * .Machine$double.eps)
+  )
+  expect_false(is.null(design))
+  expect_false(design$exact)
 })
 
 test_that("the structured sums are attached to fixed-effect systems only", {
+  skip_unless_bitwise_sums()
   dat <- sim_fixed_effects()
   fits <- fit_fixed_effects(dat)
   system <- fixed_effect_system(fits, dat)
@@ -268,6 +300,7 @@ test_that("the structured sums are attached to fixed-effect systems only", {
 })
 
 test_that("the solver reads the structured sums", {
+  skip_unless_bitwise_sums()
   skip_on_cran()
   dat <- sim_fixed_effects()
   fits <- fit_fixed_effects(dat)
@@ -301,6 +334,7 @@ test_that("the solver reads the structured sums", {
 # ---- the sums ------------------------------------------------------------------
 
 test_that("the structured sums equal the row sums of the full matrix", {
+  skip_unless_bitwise_sums()
   dat <- sim_fixed_effects()
   withr::local_seed(2)
   for (ps_formula in list(
@@ -333,6 +367,7 @@ test_that("the structured sums equal the row sums of the full matrix", {
 })
 
 test_that("the structured sums of a multinomial model equal the full row sums", {
+  skip_unless_bitwise_sums()
   skip_if_not_installed("nnet")
   dat <- sim_fixed_effects_categorical()
   fits <- fit_fixed_effects_categorical(dat)
@@ -359,6 +394,7 @@ test_that("the structured sums of a multinomial model equal the full row sums", 
 })
 
 test_that("the structured sums of clusters that cross the fixed effect are exact", {
+  skip_unless_bitwise_sums()
   dat <- sim_fixed_effects()
   withr::local_seed(3)
   # The regions group the clusters, and each cluster's fixed effect crosses
@@ -391,6 +427,7 @@ test_that("the structured sums of clusters that cross the fixed effect are exact
 })
 
 test_that("the structured sums at values that are not finite are the full sums", {
+  skip_unless_bitwise_sums()
   dat <- sim_fixed_effects()
   fits <- fit_fixed_effects(dat)
   for (cluster in c(FALSE, TRUE)) {
@@ -418,6 +455,7 @@ test_that("the structured sums at values that are not finite are the full sums",
 # ---- whole fits ----------------------------------------------------------------
 
 test_that("a fixed-effect fit is the one the full sums give", {
+  skip_unless_bitwise_sums()
   dat <- sim_fixed_effects()
   fits <- fit_fixed_effects(dat)
   expect_same_as_dense(function() ipw(fits$ps_mod, fits$outcome_mod))
@@ -427,6 +465,7 @@ test_that("a fixed-effect fit is the one the full sums give", {
 })
 
 test_that("fixed-effect fits on every binary route are the ones the full sums give", {
+  skip_unless_bitwise_sums()
   skip_on_cran()
   dat <- sim_fixed_effects()
   cases <- list(
@@ -466,6 +505,7 @@ test_that("fixed-effect fits on every binary route are the ones the full sums gi
 })
 
 test_that("a multinomial fixed-effect fit is the one the full sums give", {
+  skip_unless_bitwise_sums()
   skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_fixed_effects_categorical()
@@ -477,6 +517,7 @@ test_that("a multinomial fixed-effect fit is the one the full sums give", {
 })
 
 test_that("a fit solved directly is the one the full sums give", {
+  skip_unless_bitwise_sums()
   dat <- sim_fixed_effects()
   fits <- fit_fixed_effects(dat)
   direct <- function(code) {
@@ -885,4 +926,238 @@ test_that("a probit fixed-effect model takes its score derivatives by difference
     1e-9
   )
   expect_structured_fit(function() ipw(fits$ps_mod, fits$outcome_mod))
+})
+
+test_that("a design reproduced only to rounding takes the structured solve and not the structured sums", {
+  dat <- sim_fixed_effects()
+  fits <- fit_fixed_effects(dat)
+  eta <- ipw_fixed_effect_eta
+  rounded <- function(code) {
+    with_mocked_bindings(
+      code,
+      ipw_fixed_effect_eta = function(design, beta) {
+        out <- eta(design, beta)
+        out[[1]] <- out[[1]] * (1 + 4 * .Machine$double.eps)
+        out
+      }
+    )
+  }
+  system <- rounded(fixed_effect_system(fits, dat))
+  stacked <- rounded(
+    ipw_attach_summed(system$stacked, system$psi, system$spec$cluster)
+  )
+  expect_null(attr(stacked, "ipw_summed"))
+  expect_true(is.function(attr(stacked, "ipw_structured_sums")))
+  expect_true(is.function(attr(stacked, "ipw_jacobian")))
+
+  run <- rounded(structured_solve_kept(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
+  ))
+  expect_true(run$kept)
+  old <- without_structured_solve(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
+  )
+  expect_equal(
+    as.data.frame(run$value$estimates)$std.err,
+    as.data.frame(old$estimates)$std.err,
+    tolerance = 1e-6
+  )
+})
+
+
+# ---- scale, corrections, and settled variances ---------------------------------
+
+# A factor covariate beside a continuous one, the shape every factor coded as
+# indicator columns takes.
+sim_factor_covariate <- function(seed = 99, n = 400) {
+  withr::local_seed(seed)
+  f <- factor(sample(c("p", "q", "r", "s"), n, replace = TRUE))
+  x1 <- rnorm(n)
+  a <- rbinom(n, 1, plogis(-0.2 + 0.5 * x1 + 0.3 * (f == "q")))
+  y <- a + 0.5 * x1 + rnorm(n)
+  data.frame(f, x1, a, y, cl = rep(seq_len(40), length.out = n))
+}
+
+fit_factor_covariate <- function(dat, ps_formula, outcome_formula) {
+  ps_mod <- glm(
+    ps_formula,
+    data = dat,
+    family = binomial(),
+    control = glm.control(epsilon = 1e-12, maxit = 100)
+  )
+  dat$wts <- wt_ate(ps_mod)
+  list(
+    ps_mod = ps_mod,
+    outcome_mod = lm(outcome_formula, data = dat, weights = wts)
+  )
+}
+
+test_that("data on any scale is solved from the structure to the accuracy rule", {
+  skip_on_cran()
+  dat <- sim_factor_covariate()
+  base <- fit_factor_covariate(dat, a ~ x1 + f, y ~ a)
+  se_of <- function(res) as.data.frame(res$estimates)$std.err
+  reference <- se_of(ipw(base$ps_mod, base$outcome_mod))
+  reference_clustered <- se_of(
+    ipw(base$ps_mod, base$outcome_mod, .data = dat, .cluster = cl)
+  )
+
+  # Rescaling a covariate leaves the standard errors where they were, and
+  # rescaling the outcome multiplies them by the same factor.
+  for (scale in c(1e8, 1e-8)) {
+    dat$xs <- scale * dat$x1
+    dat$ys <- scale * dat$y
+    covariate <- fit_factor_covariate(dat, a ~ xs + f, y ~ a)
+    outcome <- fit_factor_covariate(dat, a ~ x1 + f, ys ~ a)
+    for (cluster in c(FALSE, TRUE)) {
+      call_ipw <- function(fits) {
+        if (cluster) {
+          ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+        } else {
+          ipw(fits$ps_mod, fits$outcome_mod)
+        }
+      }
+      expected <- if (cluster) reference_clustered else reference
+      run <- structured_solve_kept(call_ipw(covariate))
+      expect_true(run$kept)
+      expect_lte(max(abs(se_of(run$value) - expected) / expected), 1e-9)
+      run <- structured_solve_kept(call_ipw(outcome))
+      expect_true(run$kept)
+      expect_lte(
+        max(abs(se_of(run$value) / scale - expected) / expected),
+        1e-9
+      )
+    }
+  }
+})
+
+test_that("a system too poorly conditioned for the structure is left to the differenced solve", {
+  skip_on_cran()
+  dat <- sim_factor_covariate()
+  for (shift in c(2e4, 2e5)) {
+    dat$xb <- shift + dat$x1
+    fits <- fit_factor_covariate(dat, a ~ xb + f, y ~ a)
+    for (cluster in c(FALSE, TRUE)) {
+      call_ipw <- function() {
+        if (cluster) {
+          ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = cl)
+        } else {
+          ipw(fits$ps_mod, fits$outcome_mod)
+        }
+      }
+      new <- tryCatch(structured_solve_kept(call_ipw()), error = identity)
+      old <- tryCatch(without_structured_solve(call_ipw()), error = identity)
+      if (inherits(old, "error")) {
+        expect_s3_class(new, class(old)[[1]])
+      } else {
+        expect_false(new$kept)
+        expect_identical(
+          ipw_numeric_content(new$value),
+          ipw_numeric_content(old)
+        )
+      }
+    }
+  }
+})
+
+test_that("an uncorrected clustered reading of a fixed-effect fit matches the differenced solve", {
+  dat <- sim_fixed_effects()
+  fits <- fit_fixed_effects(dat)
+  uncorrected <- function(code) {
+    with_mocked_bindings(code, ipw_cluster_correction = function() "none")
+  }
+  run <- uncorrected(structured_solve_kept(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
+  ))
+  expect_true(run$kept)
+  new <- run$value
+  old <- uncorrected(without_structured_solve(
+    ipw(fits$ps_mod, fits$outcome_mod, .data = dat, .cluster = g)
+  ))
+  expect_null(new$fit@applied_correction)
+  expect_identical(new$fit@applied_correction, old$fit@applied_correction)
+  expect_identical(new$fit@n_obs, old$fit@n_obs)
+  expect_identical(stats::df.residual(new), stats::df.residual(old))
+  expect_equal(new$fit@meat, old$fit@meat, tolerance = 1e-8)
+  expect_equal(
+    as.data.frame(new$estimates)$std.err,
+    as.data.frame(old$estimates)$std.err,
+    tolerance = 1e-6
+  )
+})
+
+test_that("the structured meat of a multinomial model with clusters that cross the factor matches the full matrix", {
+  skip_if_not_installed("nnet")
+  dat <- sim_fixed_effects_categorical()
+  dat$crossing <- rep(seq_len(4), length.out = nrow(dat))
+  fits <- fit_fixed_effects_categorical(dat)
+  spec <- ipw_spec_categorical(
+    fits$ps_mod,
+    fits$outcome_mod,
+    .data = dat,
+    .cluster = rlang::quo(crossing)
+  )
+  layout <- ipw_theta_layout(spec)
+  psi <- build_ipw_psi(spec, layout)
+  stacked <- ipw_attach_summed(
+    ipw_cluster_psi(psi, spec$cluster),
+    psi,
+    spec$cluster
+  )
+  theta <- layout$init
+  sums <- attr(stacked, "ipw_meat")(theta)
+  expect_identical(sums$n_obs, 4L)
+  expect_equal(
+    sums$meat,
+    tcrossprod(unname(stacked(theta))),
+    tolerance = 1e-12
+  )
+})
+
+test_that("a parameter with no clustered variance is settled at zero on the structured solve", {
+  withr::local_seed(7)
+  n_clusters <- 60
+  size <- 8
+  g <- rep(seq_len(n_clusters), each = size)
+  region <- factor(
+    rep(sample(c("n", "s", "e", "w"), n_clusters, TRUE), each = size)
+  )
+  x <- rnorm(n_clusters * size)
+  xbar <- ave(x, g)
+  u <- rnorm(n_clusters)[g]
+  # The exposure is shared within each cluster, so the coefficient on a unit
+  # covariate beside its own cluster mean is 0 in every sample.
+  a <- rep(
+    rbinom(
+      n_clusters,
+      1,
+      plogis(
+        0.9 *
+          tapply(x, g, mean) +
+          0.4 * (tapply(as.integer(region), g, mean) > 2)
+      )
+    ),
+    each = size
+  )
+  y <- a + 0.5 * x + u + rnorm(n_clusters * size)
+  dat <- data.frame(g, region, x, xbar, a, y)
+  ps_mod <- glm(a ~ x + xbar + region, data = dat, family = binomial())
+  outcome_mod <- lm(y ~ a, data = dat, weights = wt_ate(ps_mod))
+
+  run <- structured_solve_kept(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = g)
+  )
+  expect_true(run$kept)
+  old <- without_structured_solve(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = g)
+  )
+  variance <- run$value$fit@variance
+  expect_true(all(variance["x", ] == 0))
+  expect_true(all(variance[, "x"] == 0))
+  expect_identical(variance["x", ], old$fit@variance["x", ])
+  expect_equal(
+    as.data.frame(run$value$estimates)$std.err,
+    as.data.frame(old$estimates)$std.err,
+    tolerance = 1e-6
+  )
 })
