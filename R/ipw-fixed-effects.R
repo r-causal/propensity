@@ -102,6 +102,7 @@ ipw_fixed_effect_design <- function(X, coefs) {
   design <- list(
     n = n,
     width = ncol(X),
+    n_terms = length(blocks),
     pieces = pieces,
     dummy_cols = dummy_cols,
     dummy_units = dummy_units,
@@ -208,6 +209,7 @@ ipw_attach_summed <- function(stacked, psi, cluster) {
     stacked,
     cluster
   )
+  attr(stacked, "ipw_jacobian") <- ipw_fixed_effect_jacobian(partial)
   stacked
 }
 
@@ -343,5 +345,384 @@ ipw_ragged_sums <- function(values, groups, n) {
       matrix(values[group$index], nrow = length(group$rows))
     )
   }
+  out
+}
+
+# ---- the derivatives ---------------------------------------------------------
+
+# The derivatives of the summed equations of a fixed-effect system, taken from
+# its structure rather than by differencing the sums along every parameter.
+#
+# Write the parameters as the propensity coefficients of each set of
+# propensity equations, one set for a binary exposure and one per level beyond
+# the reference for a categorical one, and the rest: the numerator's
+# coefficients, the outcome model, the marginal means, and the contrasts. Each
+# unit enters the equations through its own linear predictor in each set,
+# `eta_ic = x_i' beta_c`, and through the other parameters, and through nothing
+# else of the propensity coefficients. So, for a unit's column `psi_i` of the
+# stacked equations, the chain rule gives
+#
+#   d psi_i / d beta_c = (d psi_i / d eta_ic) x_i'.
+#
+# The derivative with respect to a unit's own linear predictor is one vector
+# per unit, and every column of the propensity block of the Jacobian is a sum
+# over units of that vector times a column of the design. For a column of the
+# design that indicates a level, only that level's units enter the sum. That
+# gives the Jacobian, with the rows and columns of the indicator coefficients
+# put last, the shape of an arrow:
+#
+#   J = [ A  B ]
+#       [ C  D ]
+#
+# `A` is square in the parameters that are not indicator coefficients, about
+# eight of them whatever the number of levels. `B` holds the derivatives of
+# those parameters' equations with respect to the indicator coefficients, one
+# column per level and set, each a sum over that level's units. `C` holds the
+# derivatives of the indicator equations with respect to the other propensity
+# coefficients; the indicator equations do not involve the other parameters.
+# `D` holds the derivatives of the indicator equations with respect to the
+# indicator coefficients, and it is zero between levels, since a level's
+# equation sums only its own units: block diagonal, with one block per level,
+# as wide as the number of sets.
+#
+# The derivatives with respect to each unit's linear predictor are read off
+# six evaluations of the equations, with every unit's linear predictor in one
+# set moved at once by `+h`, `-h`, `+h/2`, `-h/2`, `+h/4`, and `-h/4`. Each
+# unit's equations depend on its own linear predictor alone, so one set of
+# evaluations gives every unit's derivative. A central difference with step
+# `h` carries an error in `h^2`, `h^4`, and higher even powers, and two
+# rounds of Richardson extrapolation over the three steps cancel the first
+# two, leaving an error in `h^6`. The step `h = 2^-7` on the scale of a linear
+# predictor leaves that error far below `1e-12` relative to the curvature of
+# the equations, and rounding of about `eps / h`, near `3e-14`, relative to
+# their size. Where the
+# propensity model is a logit, binary or multinomial, the derivatives of the
+# propensity equations themselves are taken in closed form: they make up the
+# matrix `-X' W X` of the model, with `W` the variance of the exposure at each
+# unit.
+#
+# The other parameters reach only the rows of `A` and `B`'s parameters. Their
+# columns of `A` are taken by the same extrapolation of central differences
+# of the summed equations, one parameter at a time, with steps of `2^-7`
+# relative to the parameter. Most of these equations are linear in these
+# parameters, and the rest are smooth on that scale. A column whose two rounds
+# of extrapolation disagree beyond what that smoothness allows marks
+# equations the step does not resolve, and the derivatives are then left to
+# the solve that differences the sums in balanced coordinates.
+#
+# The result is a function of the parameters that returns the arrow, or `NULL`
+# where the structure does not apply: a design with more than one indicator
+# term, whose indicator blocks are not diagonal between levels; a tilt with a
+# kink, the matching weights' `min(e, 1 - e)`, which a step can straddle; or
+# equations that are not finite near the point.
+ipw_fixed_effect_jacobian <- function(partial) {
+  design <- partial$design
+  n_blocks <- partial$n_blocks
+  width <- design$width
+  n_ps <- n_blocks * width
+  if (
+    !isTRUE(partial$smooth) ||
+      !identical(design$n_terms, 1L) ||
+      !identical(as.integer(partial$ps), seq_len(n_ps))
+  ) {
+    return(NULL)
+  }
+
+  n <- design$n
+  dummy_cols <- design$dummy_cols
+  n_levels <- length(dummy_cols)
+  dense_cols <- seq_len(width)[-dummy_cols]
+  x_dense <- unname(design$X_dense)
+  level <- integer(n)
+  for (l in seq_len(n_levels)) {
+    level[design$dummy_units[[l]]] <- l
+  }
+  in_level <- which(level > 0L)
+  level_of <- level[in_level]
+  offsets <- (seq_len(n_blocks) - 1L) * width
+  dummy <- as.vector(outer(dummy_cols, offsets, `+`))
+
+  # The sums over each level's units of the columns of `values`, a matrix with
+  # a row per unit, as a matrix with a row per level.
+  level_sums <- function(values) {
+    out <- matrix(0, n_levels, ncol(values))
+    sums <- rowsum(values[in_level, , drop = FALSE], level_of, reorder = TRUE)
+    out[as.integer(rownames(sums)), ] <- sums
+    out
+  }
+
+  # Central differences at the steps `h`, `h / 2`, and `h / 4`, from the
+  # values at `+h`, `-h`, `+h / 2`, `-h / 2`, `+h / 4`, and `-h / 4`, combined
+  # by two rounds of Richardson extrapolation (see above). The two results of
+  # the first round differ by about their own error, which bounds that of the
+  # second, and that difference is returned as `error`.
+  step <- 2^-7
+  fractions <- c(1, -1, 1 / 2, -1 / 2, 1 / 4, -1 / 4)
+  shifts <- step * fractions
+  richardson <- function(values, h) {
+    central <- lapply(c(1L, 3L, 5L), function(i) {
+      (values[[i]] - values[[i + 1L]]) / (2 * fractions[[i]] * h)
+    })
+    first <- (4 * central[[2]] - central[[1]]) / 3
+    second <- (4 * central[[3]] - central[[2]]) / 3
+    list(value = (16 * second - first) / 15, error = abs(second - first))
+  }
+  # Differences the step resolves agree across the two rounds to far better
+  # than a millionth of the size of what they estimate. A kink in the
+  # equations within the step, or curvature too strong for it, shows as a
+  # larger disagreement, and the derivatives are then left to the balanced
+  # solve.
+  resolved <- function(estimate, size) {
+    all(is.finite(estimate$value)) && all(estimate$error <= 1e-6 * size)
+  }
+
+  # The derivatives of the factor the propensity equations share with respect
+  # to each set's linear predictor, in closed form, as a list over the sets of
+  # matrices with a row per unit and a column per set of equations. A binary
+  # logit's factor is `z - e`, whose derivative is `-e (1 - e)`. deli writes
+  # the multinomial factor of level `j` as `(y_0 - p_0) + (y_j - p_j)`, with
+  # `0` the reference, and the derivative of `p_j` with respect to `eta_c` is
+  # `p_j (1[j = c] - p_c)`, which gives `p_c (p_0 + p_j) - 1[j = c] p_j`.
+  # `NULL` for a link that has no closed form here.
+  score_derivatives <- function(etas) {
+    if (identical(partial$model, "logit")) {
+      e <- stats::plogis(etas[[1]])
+      return(list(matrix(-e * (1 - e))))
+    }
+    if (!identical(partial$model, "multinomial")) {
+      return(NULL)
+    }
+    probs <- ipw_categorical_softmax(etas, n_blocks + 1L)
+    lapply(seq_len(n_blocks), function(c) {
+      p_c <- probs[, c + 1L]
+      out <- (probs[, 1L] + probs[, -1L, drop = FALSE]) * p_c
+      out[, c] <- out[, c] - p_c
+      out
+    })
+  }
+
+  function(theta) {
+    theta <- unname(as.vector(theta))
+    p <- length(theta)
+    if (p < n_ps || !all(is.finite(theta))) {
+      return(NULL)
+    }
+    rest <- seq_len(p)[-dummy]
+    ps_dense <- lapply(offsets, function(o) match(o + dense_cols, rest))
+    others <- match(seq_len(p)[-seq_len(n_ps)], rest)
+    m <- length(rest)
+
+    etas <- lapply(offsets, function(o) {
+      ipw_fixed_effect_eta(design, theta[o + seq_len(width)])
+    })
+    if (any(vapply(etas, is.null, logical(1)))) {
+      return(NULL)
+    }
+    closed <- score_derivatives(etas)
+
+    A <- matrix(0, m, m)
+    B <- matrix(0, m, length(dummy))
+    C <- matrix(0, length(dummy), m)
+    D <- array(0, c(n_blocks, n_blocks, n_levels))
+
+    for (c in seq_len(n_blocks)) {
+      parts <- lapply(shifts, function(h) {
+        shift <- as.list(numeric(n_blocks))
+        shift[[c]] <- h
+        partial$evaluate(theta, shift = shift)
+      })
+      if (any(vapply(parts, is.null, logical(1)))) {
+        return(NULL)
+      }
+      rows <- richardson(lapply(parts, `[[`, "rows"), step)
+      if (!resolved(rows, apply(abs(rows$value), 1, max))) {
+        return(NULL)
+      }
+      rows <- rows$value
+      scores <- closed[[c]]
+      if (is.null(scores)) {
+        scores <- richardson(lapply(parts, `[[`, "scores"), step)
+        if (!resolved(scores, max(abs(scores$value)))) {
+          return(NULL)
+        }
+        scores <- scores$value
+      }
+      # The rows of the other propensity coefficients are `x_ij` times the
+      # shared factor, so their derivatives are `x_ij` times its derivative.
+      if (length(dense_cols)) {
+        for (b in seq_len(n_blocks)) {
+          rows[ps_dense[[b]], ] <- t(x_dense * scores[, b])
+        }
+        A[, ps_dense[[c]]] <- rows %*% x_dense
+      }
+      B[, (c - 1L) * n_levels + seq_len(n_levels)] <- t(level_sums(t(rows)))
+      for (b in seq_len(n_blocks)) {
+        level_rows <- (b - 1L) * n_levels + seq_len(n_levels)
+        if (length(dense_cols)) {
+          C[level_rows, ps_dense[[c]]] <- level_sums(x_dense * scores[, b])
+        }
+        D[b, c, ] <- level_sums(scores[, b, drop = FALSE])
+      }
+    }
+
+    for (j in others) {
+      position <- rest[[j]]
+      h <- 2^-7 * max(abs(theta[[position]]), 2^-7)
+      sums <- lapply(fractions * h, function(d) {
+        moved <- theta
+        moved[[position]] <- moved[[position]] + d
+        part <- partial$evaluate(moved)
+        if (is.null(part)) NULL else rowSums(part$rows)
+      })
+      if (any(vapply(sums, is.null, logical(1)))) {
+        return(NULL)
+      }
+      column <- richardson(sums, h)
+      if (!resolved(column, max(abs(column$value)))) {
+        return(NULL)
+      }
+      A[, j] <- column$value
+    }
+
+    list(
+      p = p,
+      rest = rest,
+      dummy = dummy,
+      A = A,
+      B = B,
+      C = C,
+      D = D,
+      n_levels = n_levels,
+      n_blocks = n_blocks
+    )
+  }
+}
+
+# ---- algebra with the arrow --------------------------------------------------
+
+# The Jacobian as a dense matrix, in the order of the parameters.
+ipw_arrow_dense <- function(arrow) {
+  out <- matrix(0, arrow$p, arrow$p)
+  rest <- arrow$rest
+  dummy <- arrow$dummy
+  out[rest, rest] <- arrow$A
+  out[rest, dummy] <- arrow$B
+  out[dummy, rest] <- arrow$C
+  L <- arrow$n_levels
+  for (b in seq_len(arrow$n_blocks)) {
+    for (c in seq_len(arrow$n_blocks)) {
+      cells <- cbind(
+        dummy[(b - 1L) * L + seq_len(L)],
+        dummy[(c - 1L) * L + seq_len(L)]
+      )
+      out[cells] <- arrow$D[b, c, ]
+    }
+  }
+  out
+}
+
+# The product of the Jacobian with the columns of `x`, a matrix with a row per
+# parameter.
+ipw_arrow_multiply <- function(arrow, x) {
+  x <- as.matrix(x)
+  rest <- arrow$rest
+  dummy <- arrow$dummy
+  out <- matrix(0, arrow$p, ncol(x))
+  out[rest, ] <- arrow$A %*%
+    x[rest, , drop = FALSE] +
+    arrow$B %*% x[dummy, , drop = FALSE]
+  out[dummy, ] <- arrow$C %*%
+    x[rest, , drop = FALSE] +
+    ipw_arrow_blocks(arrow$D, x[dummy, , drop = FALSE], arrow$n_levels)
+  out
+}
+
+# The product of the block-diagonal part `D`, held as an array with one
+# `n_blocks` by `n_blocks` slice per level, with the rows of `x` it acts on,
+# which are laid out one set after another, the levels in order within each.
+ipw_arrow_blocks <- function(D, x, n_levels) {
+  n_blocks <- dim(D)[[1]]
+  out <- matrix(0, nrow(x), ncol(x))
+  for (b in seq_len(n_blocks)) {
+    rows_b <- (b - 1L) * n_levels + seq_len(n_levels)
+    for (c in seq_len(n_blocks)) {
+      rows_c <- (c - 1L) * n_levels + seq_len(n_levels)
+      out[rows_b, ] <- out[rows_b, ] + D[b, c, ] * x[rows_c, , drop = FALSE]
+    }
+  }
+  out
+}
+
+# The arrow factored for solves, or `NULL` where it is singular or too close
+# to it to solve in double precision.
+#
+# With the indicator coefficients last, `J x = r` splits into
+#
+#   A x1 + B x2 = r1
+#   C x1 + D x2 = r2,
+#
+# so `x2 = D^-1 (r2 - C x1)` and `S x1 = r1 - B D^-1 r2`, where
+# `S = A - B D^-1 C` is the Schur complement of `D`, square in the few
+# parameters that are not indicator coefficients. `D` inverts one level's
+# block at a time. A solve then costs work in proportion to the number of
+# levels times the square of the number of other parameters, against the
+# cube of the number of parameters a dense solve costs. `S` is judged after
+# its rows and columns are scaled to a largest entry of 1, so that its
+# condition reflects the equations rather than their units, against the floor
+# the solve in balanced coordinates applies to its own matrix.
+ipw_arrow_factor <- function(arrow) {
+  D <- arrow$D
+  n_blocks <- dim(D)[[1]]
+  L <- arrow$n_levels
+  D_inv <- D
+  if (n_blocks == 1L) {
+    D_inv[1L, 1L, ] <- 1 / D[1L, 1L, ]
+  } else {
+    for (l in seq_len(L)) {
+      inverse <- tryCatch(solve(D[,, l]), error = function(e) NULL)
+      if (is.null(inverse)) {
+        return(NULL)
+      }
+      D_inv[,, l] <- inverse
+    }
+  }
+  if (!all(is.finite(D_inv))) {
+    return(NULL)
+  }
+
+  D_inv_C <- ipw_arrow_blocks(D_inv, arrow$C, L)
+  S <- arrow$A - arrow$B %*% D_inv_C
+  if (!all(is.finite(S))) {
+    return(NULL)
+  }
+  row_max <- apply(abs(S), 1, max)
+  row_max[row_max == 0] <- 1
+  scaled <- S / row_max
+  col_max <- apply(abs(scaled), 2, max)
+  col_max[col_max == 0] <- 1
+  scaled <- t(t(scaled) / col_max)
+  if (rcond(scaled) <= ipw_solve_rcond_floor) {
+    return(NULL)
+  }
+
+  list(arrow = arrow, D_inv = D_inv, D_inv_C = D_inv_C, S = S)
+}
+
+# The solution of `J x = rhs` for the columns of `rhs`, from the factored
+# arrow; see `ipw_arrow_factor()`.
+ipw_arrow_solve <- function(factored, rhs) {
+  arrow <- factored$arrow
+  rhs <- as.matrix(rhs)
+  rest <- arrow$rest
+  dummy <- arrow$dummy
+  y2 <- ipw_arrow_blocks(
+    factored$D_inv,
+    rhs[dummy, , drop = FALSE],
+    arrow$n_levels
+  )
+  x1 <- solve(factored$S, rhs[rest, , drop = FALSE] - arrow$B %*% y2)
+  out <- matrix(0, arrow$p, ncol(rhs))
+  out[rest, ] <- x1
+  out[dummy, ] <- y2 - factored$D_inv_C %*% x1
   out
 }

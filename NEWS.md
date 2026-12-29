@@ -261,8 +261,12 @@
 * `ipw()` is much faster under M-estimation when the propensity score model
   has a fixed effect per cluster, or any other factor coded as indicator
   columns. With 200 clusters of 10 units, a fit that took about a minute
-  clustered and about three minutes unclustered takes a few seconds. The
-  estimates and standard errors are the same as before, to the last digit.
+  clustered and about three minutes unclustered takes under a second. When
+  the model has one such factor, the derivatives of the estimating equations
+  are now computed from the structure of the model instead of by numerical
+  differences, for every estimand but matching weights. The estimates
+  are the same as before to about ten significant digits, and the standard
+  errors agree with the earlier ones to about seven and are more accurate.
 
 * `ipw()` refuses a random-effects propensity score model from
   `lme4::glmer()` or `lme4::lmer()` with an error of class

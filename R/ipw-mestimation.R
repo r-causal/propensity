@@ -3631,22 +3631,54 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
   # points. They are held until the attempt is kept, and dropped with it
   # otherwise. The equations report each undefined contrast once, so the direct
   # solve gets equations of its own, and reports what it always reported.
-  held <- new.env(parent = emptyenv())
-  held$warnings <- list()
-  attempt <- withCallingHandlers(
-    ipw_solve_balanced(build_psi(), init, resolve = resolve),
-    warning = function(cnd) {
-      held$warnings[[length(held$warnings) + 1L]] <- cnd
-      rlang::cnd_muffle(cnd)
+  #
+  # A fixed-effect system whose derivatives its structure gives is solved with
+  # those derivatives first (see `ipw_solve_structured()`), on the same terms:
+  # its reports are held, and an attempt that cannot stand in for the others
+  # is dropped with them, and the solve in balanced coordinates gets equations
+  # of its own.
+  hold <- function(code) {
+    held <- new.env(parent = emptyenv())
+    held$warnings <- list()
+    value <- withCallingHandlers(
+      code,
+      warning = function(cnd) {
+        held$warnings[[length(held$warnings) + 1L]] <- cnd
+        rlang::cnd_muffle(cnd)
+      }
+    )
+    list(value = value, warnings = held$warnings)
+  }
+  replay <- function(attempt) {
+    for (cnd in attempt$warnings) {
+      warning(cnd)
     }
-  )
-  if (is.null(attempt)) {
+    attempt$value
+  }
+
+  psi <- NULL
+  built <- hold({
+    psi <- build_psi()
+    if (!is.null(attr(psi, "ipw_jacobian", exact = TRUE))) {
+      ipw_solve_structured(psi, init, resolve = resolve)
+    }
+  })
+  if (!is.null(built$value)) {
+    return(replay(built))
+  }
+  if (!is.null(attr(psi, "ipw_jacobian", exact = TRUE))) {
+    built <- hold({
+      psi <- build_psi()
+      NULL
+    })
+  }
+
+  attempt <- hold(ipw_solve_balanced(psi, init, resolve = resolve))
+  if (is.null(attempt$value)) {
     return(solve_directly())
   }
-  for (cnd in held$warnings) {
-    warning(cnd)
-  }
-  attempt
+  attempt$warnings <- c(built$warnings, attempt$warnings)
+  replay(attempt)
 }
 
 # The solve in balanced coordinates, or `NULL` where it cannot stand in for the
@@ -3768,6 +3800,160 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
   fit@meat <- meat
   fit@asymptotic_variance <- asymptotic_variance
   fit@variance <- asymptotic_variance / fit@n_obs
+  solved$fit <- fit
+  solved
+}
+
+# The solve of a fixed-effect system with the derivatives its structure gives,
+# or `NULL` where it cannot stand in for the solve in balanced coordinates.
+#
+# `psi` carries the sums of its equations, `ipw_summed`, and a function that
+# returns their Jacobian as an arrow, `ipw_jacobian` (see
+# `ipw_fixed_effect_jacobian()`). With exact derivatives, Newton's method
+# needs no change of coordinates: each step solves `J(theta) step = f(theta)`
+# through the arrow, at a cost in proportion to the number of levels, and is
+# the same step in any coordinates, so the scaling the balanced solve applies
+# to keep its differences resolved has nothing to do here. The iteration
+# stops when a step is within a few units in the last place of the largest
+# parameter or stops shrinking, which is where rounding takes over, and is
+# kept only when that step is below `1e-10` of the largest parameter.
+#
+# deli then builds the fit at that root: the equations unit by unit, for the
+# meat, its CR1 correction where the equations are clustered, and its checks
+# that the equations are solved and identified. deli has no argument for a
+# caller's derivatives, and differentiates by central differences whatever
+# sums it is handed. It is handed the root itself as the solver's answer and,
+# as the sums, the linearization of the summed equations at the root,
+# `f(root) + J (theta - root)`, which has the Jacobian of the equations there
+# as its own, so deli's differences reproduce it without evaluating the
+# equations away from the root. The bread and the variance the fit carries
+# are then those of the arrow: `B = -J / n`, and the sandwich
+# `n^2 J^-1 M J^-T` with deli's meat `M`, both solved through the arrow.
+#
+# `resolve` names the parameters whose variance is read as is, as the
+# balanced solve reads it (see `ipw_solve_variance()`); the others can have a
+# variance of zero, which the sandwich leaves as rounding of either sign, and
+# are settled as there (see `ipw_settle_unresolved()`). The rounding of a
+# diagonal entry of `n^2 J^-1 M J^-T` is measured against the size of the
+# terms it sums, `n^2 sum_jk |J^-1_ij| |M_jk| |J^-1_ik|`, which is at most
+# `(n sum_j |J^-1_ij| sqrt(M_jj))^2` since `M` is positive semi-definite. That
+# bound is the scale used.
+ipw_solve_structured <- function(psi, init, resolve = NULL) {
+  jacobian <- attr(psi, "ipw_jacobian", exact = TRUE)
+  summed <- attr(psi, "ipw_summed", exact = TRUE)
+  if (is.null(jacobian) || is.null(summed)) {
+    return(NULL)
+  }
+  p <- length(init)
+  theta <- unname(as.vector(init))
+
+  previous <- Inf
+  converged <- FALSE
+  for (iteration in seq_len(50L)) {
+    value <- summed(theta)
+    arrow <- jacobian(theta)
+    if (is.null(arrow) || !all(is.finite(value))) {
+      return(NULL)
+    }
+    factored <- ipw_arrow_factor(arrow)
+    if (is.null(factored)) {
+      return(NULL)
+    }
+    step <- drop(ipw_arrow_solve(factored, value))
+    if (!all(is.finite(step))) {
+      return(NULL)
+    }
+    theta <- theta - step
+    size <- max(abs(step))
+    scale <- max(abs(theta))
+    if (size <= 4 * .Machine$double.eps * scale) {
+      converged <- TRUE
+      break
+    }
+    if (iteration > 1L && size >= previous / 2) {
+      converged <- size <= 1e-10 * scale
+      break
+    }
+    previous <- size
+  }
+  if (!converged || !all(is.finite(theta))) {
+    return(NULL)
+  }
+
+  value <- summed(theta)
+  arrow <- jacobian(theta)
+  if (is.null(arrow) || !all(is.finite(value))) {
+    return(NULL)
+  }
+  factored <- ipw_arrow_factor(arrow)
+  if (is.null(factored)) {
+    return(NULL)
+  }
+
+  root <- stats::setNames(theta, names(init))
+  linearized <- function(at) {
+    value + drop(ipw_arrow_multiply(arrow, unname(at) - theta))
+  }
+  # deli evaluates the equations at the initial values it is handed and again
+  # at the root it is handed, which here are one point; the second is read
+  # back rather than evaluated again.
+  last <- new.env(parent = emptyenv())
+  equations <- function(at) {
+    if (!identical(at, last$at)) {
+      last$value <- psi(at)
+      last$at <- at
+    }
+    last$value
+  }
+  solved <- ipw_solve(
+    deli::MEstimator(
+      stacked_equations = equations,
+      init = root,
+      summed_equations = linearized,
+      check_summed_equations = FALSE
+    ),
+    solver = function(stacked_equations, init) init
+  )
+  fit <- solved$fit
+  if (
+    solved$no_variance ||
+      solved$unsolved ||
+      is.null(fit@variance) ||
+      !all(is.finite(fit@meat))
+  ) {
+    return(NULL)
+  }
+
+  n <- fit@n_obs
+  meat <- unname(fit@meat)
+  left <- ipw_arrow_solve(factored, meat)
+  asymptotic_variance <- n^2 * ipw_arrow_solve(factored, t(left))
+  asymptotic_variance <- (asymptotic_variance + t(asymptotic_variance)) / 2
+  if (!all(is.finite(asymptotic_variance))) {
+    return(NULL)
+  }
+  if (!is.null(resolve)) {
+    inverse <- ipw_arrow_solve(factored, diag(p))
+    rounding_scale <- drop((n * abs(inverse)) %*% sqrt(pmax(diag(meat), 0)))^2
+    asymptotic_variance <- ipw_settle_unresolved(
+      asymptotic_variance,
+      others = setdiff(seq_len(p), resolve),
+      scale = rounding_scale
+    )$variance
+  }
+
+  dims <- list(names(init), names(init))
+  bread <- -ipw_arrow_dense(arrow) / n
+  dimnames(bread) <- dims
+  dimnames(asymptotic_variance) <- dims
+
+  # The fit is handed on as the other solves hand theirs on.
+  fit <- ipw_drop_summed(fit)
+  fit@stacked_equations <- psi
+  fit@init <- init
+  fit@bread <- bread
+  fit@asymptotic_variance <- asymptotic_variance
+  fit@variance <- asymptotic_variance / n
   solved$fit <- fit
   solved
 }
@@ -4076,13 +4262,13 @@ ipw_solve_rcond_floor <- 1e-13
 # A `deli_bread_na` and a variance that was not built are the same event: deli
 # raises the warning exactly where it abandons the sandwich, so the flag stands
 # in for the missing variance and nothing here reaches into the fit to ask.
-ipw_solve <- function(m) {
+ipw_solve <- function(m, ...) {
   seen <- new.env(parent = emptyenv())
   seen$unsolved <- FALSE
   seen$no_variance <- FALSE
 
   fit <- withCallingHandlers(
-    deli::estimate(m),
+    deli::estimate(m, ...),
     deli_solver_not_converged = function(cnd) {
       seen$unsolved <- TRUE
       rlang::cnd_muffle(cnd)

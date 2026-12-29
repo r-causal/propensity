@@ -915,7 +915,10 @@ ipw_psi_binary <- function(
   # same linear predictor, so that the structured sums and the full matrix are
   # read off one evaluation of the same quantities. `NULL` where the structure
   # does not give the linear predictor, which the sums then take in full.
-  evaluate <- function(theta, partial = FALSE) {
+  # `shift`, a list holding one number, moves every unit's linear predictor by
+  # that amount, which is how the derivatives with respect to each unit's own
+  # linear predictor are taken (see `ipw_fixed_effect_jacobian()`).
+  evaluate <- function(theta, partial = FALSE, shift = NULL) {
     th_ps <- theta[idx$ps]
     th_stab <- theta[idx$stab]
     th_out <- theta[idx$out]
@@ -926,6 +929,9 @@ ipw_psi_binary <- function(
       eta <- ipw_fixed_effect_eta(fixed_effects, th_ps)
       if (is.null(eta)) {
         return(NULL)
+      }
+      if (!is.null(shift)) {
+        eta <- eta + shift[[1]]
       }
       scores <- ipw_fixed_effect_scores(eta, z, ps_link)
       x_dense <- fixed_effects$X_dense
@@ -1031,7 +1037,12 @@ ipw_psi_binary <- function(
     attr(psi, "ipw_partial") <- list(
       design = fixed_effects,
       n_blocks = 1L,
-      evaluate = function(theta) evaluate(theta, partial = TRUE)
+      evaluate = function(theta, shift = NULL) {
+        evaluate(theta, partial = TRUE, shift = shift)
+      },
+      ps = idx$ps,
+      model = if (identical(ps_link, "logit")) "logit" else "binomial",
+      smooth = !identical(estimand, "atm")
     )
   }
   psi
@@ -1144,8 +1155,10 @@ ipw_psi_categorical <- function(
 
   # `partial = TRUE` evaluates every equation but the indicator rows of the
   # propensity block, as the binary route does (see `ipw_psi_binary()`), with
-  # one column of the shared factor per level beyond the reference.
-  evaluate <- function(theta, partial = FALSE) {
+  # one column of the shared factor per level beyond the reference, and
+  # `shift` holds one number per level beyond the reference, by which that
+  # level's linear predictor moves.
+  evaluate <- function(theta, partial = FALSE, shift = NULL) {
     th_ps <- theta[idx$ps]
     th_stab <- theta[idx$stab]
     th_out <- theta[idx$out]
@@ -1158,6 +1171,9 @@ ipw_psi_categorical <- function(
       })
       if (any(vapply(etas, is.null, logical(1)))) {
         return(NULL)
+      }
+      if (!is.null(shift)) {
+        etas <- Map(`+`, etas, shift)
       }
       scores <- ipw_fixed_effect_mlogit_scores(etas, z_ind)
       x_dense <- fixed_effects$X_dense
@@ -1293,7 +1309,12 @@ ipw_psi_categorical <- function(
     attr(psi, "ipw_partial") <- list(
       design = fixed_effects,
       n_blocks = k - 1L,
-      evaluate = function(theta) evaluate(theta, partial = TRUE)
+      evaluate = function(theta, shift = NULL) {
+        evaluate(theta, partial = TRUE, shift = shift)
+      },
+      ps = idx$ps,
+      model = "multinomial",
+      smooth = !identical(estimand, "atm")
     )
   }
   psi
