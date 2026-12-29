@@ -774,7 +774,10 @@ ix_announce <- function(expr) {
 }
 
 # The coefficients of a dose-response fit, the conditional reading, against the
-# hand system's outcome block.
+# hand system's outcome block. With no censoring models, the hand system starts
+# at the outcome model's own coefficients, which are already its root, so the
+# coefficient comparison holds by construction there, and the covariance
+# comparisons carry the test.
 ix_expect_dose_response <- function(result, hand) {
   idx <- hand$idx
   expect_identical(result$effects, "conditional")
