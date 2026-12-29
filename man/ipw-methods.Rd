@@ -400,11 +400,10 @@ fixed, contributing no block, as it is for a single treatment.
 
 Every score this route stacks is unweighted, so a treatment model fit with
 prior case weights is refused by the name it was recorded under in
-\code{\link[=joint_wt_models]{joint_wt_models()}}. A treatment model, or a numerator model a component was
-stabilized on, that was fit short of the root of its own equations is
-reported with a \code{propensity_ipw_convergence_warning} naming the treatment
-when solving the stacked estimating equations also moved the estimates or the
-outcome model's coefficients; see \strong{Variance estimation}.
+\code{\link[=joint_wt_models]{joint_wt_models()}}. The \code{propensity_ipw_convergence_warning} described under
+\strong{Variance estimation} applies here to each treatment model and to each
+numerator model a component was stabilized on. It names a treatment model by
+that name, and a numerator model as the numerator model of that treatment.
 
 This is the second of the two routes to a joint intervention. The other
 declares the crossing with \code{\link[causalgenerics:joint_exposure]{causalgenerics::joint_exposure()}} and weights it
@@ -1272,29 +1271,39 @@ report standard errors wrong in their leading digits. Centering or rescaling
 such a covariate, and centering such an outcome or offset, before fitting
 both models leaves the weights unchanged and resolves the equations.
 
-M-estimation solves every model's estimating equations to their root, so its
-estimates are those of propensity score and numerator models fit exactly. A
-model whose fitting routine stopped short of that root gives weights, and a
-weighted outcome model, that differ from what \code{ipw()} reports. \code{ipw()}
-measures how far the coefficients of each propensity score model and
-numerator model are from the root of that model's own equations, in standard
-errors. It warns with class \code{propensity_ipw_convergence_warning} when that
-distance is more than a hundredth of a standard error and solving the stacked
-estimating equations also moved \code{ipw()}'s estimates, or its coefficients for
-the outcome model, by more than a hundredth of a standard error from the
-values the weighted outcome model gives. Each mean and effect is compared
-with the same quantity computed from the outcome model's coefficients and,
-for estimands other than the ATE, the fitted propensity scores. A model with
-no finite root, such as one with a sparse level whose units all took the same
-treatment, is not reported: moving its coefficients toward that root does not
-change the weights. The measure does not depend on the units of the data. The
-estimates \code{ipw()} reports are unaffected; refit the model the warning names
-with a tighter tolerance, then rebuild the weights and refit the outcome
-model, for the two sets of results to match. \code{\link[nnet:multinom]{nnet::multinom()}} is the usual
-cause: at its default \code{reltol} it can stop well short of the root when a
-covariate is far from zero relative to its spread, and for a covariate far
-enough away it does not reach the root at any tolerance, so center and scale
-such a covariate before fitting.
+M-estimation solves the estimating equations of every model together, so the
+weights it uses come from propensity score and numerator model coefficients
+that solve those models' own estimating equations. If the routine that fit
+one of those models stopped short of that solution, the weights \code{ipw()} uses
+differ from the ones the outcome model was fit with, and so can its
+estimates. For each propensity score model and numerator model, \code{ipw()}
+measures how far the fitted coefficients are from the solution, in standard
+errors: to first order, no coefficient, and no combination of coefficients,
+is further than that from its value in the solution. This distance from the
+solution does not change when a covariate or the dose is shifted or rescaled.
+
+\code{ipw()} also measures how far its estimates, and its own solution for the
+outcome model's coefficients, are from the values computed from the outcome
+model you fit, each in its own standard errors. Those values are the outcome
+model's coefficients and each mean and effect computed from them, including
+those for each group of \code{.by}, and for estimands other than the \code{ate} the
+means are also computed from the fitted propensity scores. \code{ipw()} warns with
+class \code{propensity_ipw_convergence_warning} when a model's distance from the
+solution is more than a hundredth of a standard error and the largest of
+these differences is more than a hundredth of its own standard error. The
+warning names every model whose distance from the solution is over that
+limit. A model with no finite solution, such as one with a sparse level whose
+units all took the same treatment, can be far from the solution by this
+measure, but moving its coefficients further changes the weights by a
+negligible amount, so it does not lead to a warning by itself.
+
+The warning does not change the estimates \code{ipw()} reports. For the two sets
+of results to agree, refit each model the warning names with a tighter
+tolerance, then rebuild the weights and refit the outcome model.
+\code{\link[nnet:multinom]{nnet::multinom()}} is the usual cause: at its default \code{reltol} it can stop
+well short of the solution when a covariate is far from zero relative to its
+spread, and for a covariate far enough from zero a tighter \code{reltol} alone may
+not be enough, so center and scale such a covariate before fitting.
 
 M-estimation standard errors for a categorical exposure allocate memory
 roughly linearly in the number of observations, on the order of 70 to 90
@@ -1405,16 +1414,16 @@ does not write, so none of its sampling variability is propagated, and the
 standard errors are those of a psi score read at a scale treated as fixed.
 The scale of the conditional density is a separate quantity, and comes from
 the estimator its family asks for, there as for every other class.
-M-estimation solves the robust regression's estimating equation to its root,
-so fit the model with a tight tolerance, for example
-\code{MASS::rlm(acc = 1e-10, maxit = 200)}, for the results to match the fitted
-coefficients. At the default \code{acc} the two differ by a few parts in a
-million.
+M-estimation solves the robust regression's estimating equation exactly, so
+for \code{ipw()}'s estimates to match the values computed from the weighted
+outcome model, fit the dose model with a tight tolerance, for example
+\code{MASS::rlm(..., acc = 1e-10, maxit = 200)}. At the default \code{acc}, the two
+usually differ by a few parts in a million.
 
 \code{\link[MASS:psi.bisquare]{MASS::psi.bisquare()}} and \code{\link[MASS:psi.hampel]{MASS::psi.hampel()}} redescend, and that is worth
 knowing about the standard errors they get. A redescending psi's estimating
 equation has more than one root, so there is no single set of coefficients it
-identifies and the solve reports whichever root it is seeded at. The seed
+identifies: M-estimation reports whichever root it is seeded at. The seed
 here is the fit's own coefficients, so what comes back is the root the user
 has, and the sandwich is the covariance of that root read locally. It carries
 no claim about the other roots, and it does not describe the sampling

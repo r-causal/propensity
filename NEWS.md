@@ -11,19 +11,19 @@
   and returned standard errors that were wrong by orders of magnitude, and
   sometimes wrong estimates.
 
-* `ipw()` now warns, with class `propensity_ipw_convergence_warning`, when a
-  propensity score model or a numerator model was fit short of the root of its
-  own estimating equations and, as a result, `ipw()`'s estimates differ from
-  what the weighted outcome model gives. M-estimation solves those equations to
-  their root, so the weights it uses are not the ones the outcome model was fit
-  with. `nnet::multinom()` at its default tolerance is the usual cause: with a
-  covariate near 10,000 that varies by 1, `ipw()`'s estimates and the outcome
-  model's coefficients differed by more than a standard error. The warning says,
-  in standard errors, how far the model is from its root and how far `ipw()`'s
-  estimates, and its coefficients for the outcome model, are from what the
-  weighted outcome model gives. It also gives the arguments to refit with. The
-  estimates `ipw()` reports are unchanged. In 0.2.0, `ipw()` raised no
-  condition.
+* `ipw()` now warns, with class `propensity_ipw_convergence_warning`, when the
+  coefficients of a propensity score model or a numerator model do not solve
+  that model's own estimating equations and, as a result, `ipw()`'s estimates
+  differ from the values computed from the weighted outcome model. `ipw()`
+  solves those equations itself, so the weights it uses are not the ones the
+  outcome model was fit with. The usual cause is `nnet::multinom()` at its
+  default tolerance with a covariate far from zero relative to its spread: with
+  a covariate whose mean is near 10,000 and whose standard deviation is 1,
+  `ipw()`'s estimates differed from the values computed from the outcome model
+  by more than a standard error. The warning gives, in standard errors, each
+  model's distance from the solution and the largest difference from the
+  outcome model, and suggests the arguments to refit with. The warning does not
+  change the estimates `ipw()` reports. In 0.2.0, `ipw()` gave no warning.
 
 # propensity 0.2.0
 

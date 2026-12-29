@@ -194,10 +194,7 @@ warn_ipw_score_gap <- function(short, move, call = rlang::caller_env()) {
   models <- short$models
   gaps <- short$gaps
   found_labels <- vapply(models, `[[`, "", "label_start")
-  # The headline opens on the first model's label, so that one takes the form
-  # that starts a sentence.
   labels <- vapply(models, `[[`, "", "label")
-  labels[[1]] <- found_labels[[1]]
   found_classes <- vapply(models, `[[`, "", "class")
   found_articles <- ipw_fitter_article(found_classes)
   found_gaps <- vapply(gaps, function(gap) format(signif(gap, 2)), "")
@@ -210,7 +207,7 @@ warn_ipw_score_gap <- function(short, move, call = rlang::caller_env()) {
   found <- sprintf(
     "{found_labels[[%1$d]]}, {found_articles[[%1$d]]} \\
     {.cls {found_classes[[%1$d]]}} fit, is about \\
-    {found_gaps[[%1$d]]} standard errors short of solving them.",
+    {found_gaps[[%1$d]]} standard errors from the solution.",
     seq_along(models)
   )
   names(found) <- rep("x", length(found))
@@ -219,15 +216,16 @@ warn_ipw_score_gap <- function(short, move, call = rlang::caller_env()) {
 
   warn(
     c(
-      "{labels} {?was/were} fit short of the solution to \\
-      {?its/their} own estimating equations.",
+      "The coefficients of {labels} do not solve {?its/their} own \\
+      estimating equations.",
       found,
       x = "{.fun ipw}'s estimates and outcome model coefficients differ from \\
-      the ones {.arg outcome_mod} gives by up to {found_move} standard \\
-      errors.",
-      i = "{.fun ipw} solves the propensity score model, the outcome model, \\
-      and the effects as one system and reports that solution, which is the \\
-      M-estimator.",
+      the values computed from {.arg outcome_mod} by up to {found_move} \\
+      standard errors.",
+      i = "{.fun ipw} solves the estimating equations of every model and \\
+      estimate together and reports that solution, the M-estimator. The \\
+      weights in that solution are not the ones {.arg outcome_mod} was fit \\
+      with.",
       remedies,
       i = "Then rebuild the weights and refit the outcome model."
     ),
@@ -270,15 +268,15 @@ ipw_score_gap_remedy <- function(i, fitters) {
   switch(
     fitters[[i]],
     multinom = "Refit a {.cls multinom} model with a tighter tolerance and \\
-    more iterations, for example \\
+    a higher iteration limit, for example \\
     {.code nnet::multinom(..., reltol = 1e-12, maxit = 1000)}. If a covariate \\
-    is far from zero relative to its spread, center and scale it first: \\
-    {.fun nnet::multinom} may not reach the solution at any tolerance \\
-    otherwise.",
-    rlm = "Refit an {.cls rlm} model with a tighter tolerance and more \\
-    iterations, for example {.code MASS::rlm(..., acc = 1e-10, maxit = 200)}.",
-    glm = "Refit a {.cls glm} model with a tighter tolerance and more \\
-    iterations, for example \\
+    is far from zero relative to its spread, center and scale it before \\
+    refitting, since a tighter tolerance alone may not be enough.",
+    rlm = "Refit an {.cls rlm} model with a tighter tolerance and a higher \\
+    iteration limit, for example \\
+    {.code MASS::rlm(..., acc = 1e-10, maxit = 200)}.",
+    glm = "Refit a {.cls glm} model with a tighter tolerance and a higher \\
+    iteration limit, for example \\
     {.code glm(..., control = glm.control(epsilon = 1e-12, maxit = 100))}.",
     sprintf(
       "Refit %s {.cls {fitters[[%d]]}} model with a tighter convergence \\
