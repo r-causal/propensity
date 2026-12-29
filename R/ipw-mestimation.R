@@ -3807,8 +3807,8 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 # The solve of a fixed-effect system with the derivatives its structure gives,
 # or `NULL` where it cannot stand in for the solve in balanced coordinates.
 #
-# `psi` carries the sums of its equations, `ipw_summed`, and a function that
-# returns their Jacobian as an arrow, `ipw_jacobian` (see
+# `psi` carries the sums of its equations, `ipw_structured_sums`, and a
+# function that returns their Jacobian as an arrow, `ipw_jacobian` (see
 # `ipw_fixed_effect_jacobian()`). With exact derivatives, Newton's method
 # needs no change of coordinates: each step solves `J(theta) step = f(theta)`
 # through the arrow, at a cost in proportion to the number of levels, and is
@@ -3842,7 +3842,7 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
 # bound is the scale used.
 ipw_solve_structured <- function(psi, init, resolve = NULL) {
   jacobian <- attr(psi, "ipw_jacobian", exact = TRUE)
-  summed <- attr(psi, "ipw_summed", exact = TRUE)
+  summed <- attr(psi, "ipw_structured_sums", exact = TRUE)
   if (is.null(jacobian) || is.null(summed)) {
     return(NULL)
   }
@@ -3861,7 +3861,11 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
     if (is.null(factored)) {
       return(NULL)
     }
-    step <- drop(ipw_arrow_solve(factored, value))
+    step <- ipw_arrow_solve(factored, value)
+    if (is.null(step)) {
+      return(NULL)
+    }
+    step <- drop(step)
     if (!all(is.finite(step))) {
       return(NULL)
     }
@@ -3894,7 +3898,7 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
   # The meat, the sum over clusters (or units) of the outer products of their
   # sums of the equations, from the structure (see `ipw_fixed_effect_meat()`),
   # over the number of columns of the clustered equations, with the CR1
-  # correction deli applies to clustered equations, `G / (G - 1)` times
+  # correction deli applies to clustered equations unless it is switched off, `G / (G - 1)` times
   # `(N - 1) / (N - p)` for `G` clusters of `N` units in all. A system the
   # correction is not defined for is left to the other solves, where deli
   # reports it.
@@ -3915,19 +3919,31 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
   }
 
   left <- ipw_arrow_solve(factored, meat)
-  asymptotic_variance <- n^2 * ipw_arrow_solve(factored, t(left))
+  right <- if (!is.null(left)) ipw_arrow_solve(factored, t(left))
+  if (is.null(right)) {
+    return(NULL)
+  }
+  asymptotic_variance <- n^2 * right
   asymptotic_variance <- (asymptotic_variance + t(asymptotic_variance)) / 2
   if (!all(is.finite(asymptotic_variance))) {
     return(NULL)
   }
   if (!is.null(resolve)) {
     inverse <- ipw_arrow_solve(factored, diag(p))
+    if (is.null(inverse)) {
+      return(NULL)
+    }
     rounding_scale <- drop((n * abs(inverse)) %*% sqrt(pmax(diag(meat), 0)))^2
     asymptotic_variance <- ipw_settle_unresolved(
       asymptotic_variance,
       others = setdiff(seq_len(p), resolve),
       scale = rounding_scale
     )$variance
+  }
+  # A variance that comes out negative is one the solve did not resolve, and
+  # the balanced solve is left to measure and report it.
+  if (any(diag(asymptotic_variance) < 0, na.rm = TRUE)) {
+    return(NULL)
   }
 
   dims <- list(names(init), names(init))

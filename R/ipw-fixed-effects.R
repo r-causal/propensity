@@ -18,15 +18,26 @@
 # unit, at the initial values and at the root, for the meat.
 #
 # Every sum is taken in the order the full matrix is summed in, with the same
-# arithmetic, so the two agree to the last bit and every estimate and standard
-# error is the one the full matrix gives. That matters beyond tidiness: the
-# derivatives are finite differences, which turn a change in the last bit of a
-# sum into a change of about one part in ten million in a standard error. The
-# terms a sum over the full matrix adds outside a cluster are all zero, and
-# adding a zero leaves a sum unchanged, so a sum over the cluster's own units
-# in their order is the same sum. The one product whose order rests on the
-# BLAS is the linear predictor, and a design whose linear predictor the
-# structure does not reproduce exactly is left to the full matrix.
+# arithmetic. The terms a sum over the full matrix adds outside a cluster are
+# all zero, and adding a zero leaves a sum unchanged, so a sum over the
+# cluster's own units in their order is the same sum. The one product whose
+# order rests on the BLAS is the linear predictor. Where the structure
+# reproduces it exactly, as with R's reference BLAS, the structured sums agree
+# with the full ones to the last bit, and the solves that difference them
+# give every estimate and standard error the full matrix gives. That matters
+# beyond tidiness: finite differences turn a change in the last bit of a sum
+# into a change of about one part in ten million in a standard error, so
+# those solves are handed the structured sums only where the agreement is
+# exact.
+#
+# A model with one indicator term is solved instead with the derivatives
+# taken from the structure (see `ipw_fixed_effect_jacobian()`), which needs
+# the linear predictor only to rounding, a few units in the last place of the
+# terms it sums, as any BLAS gives it. That solve is held to an accuracy rule
+# rather than to the bit: its estimates agree with the differenced solve to
+# about ten significant digits and its standard errors with the exact
+# derivatives to about nine, and a system it cannot solve that accurately is
+# left to the differenced solve (see `ipw_arrow_factor()`).
 
 # ---- detection ---------------------------------------------------------------
 
@@ -111,16 +122,31 @@ ipw_fixed_effect_design <- function(X, coefs) {
 
   # The linear predictor is checked against the product the full design gives,
   # at the fitted coefficients and away from them, before anything is built on
-  # it. A BLAS that sums the columns of a product in another order than one
-  # after the other gives a linear predictor that differs in its last bits,
-  # and the design is then left to the full matrix.
+  # it. Each unit's structured predictor has to agree with the product to a
+  # few units in the last place of the terms it sums, `|x_i|' |beta|`, which
+  # is all a change in the order of summation can move it by; a design that
+  # misses that is not what the structure says, and is left to the full
+  # matrix. The two agree to the last bit where the BLAS sums the columns of a
+  # product one after the other, as R's reference BLAS does. `exact` records
+  # whether they do: only then do the structured sums stand in for the full
+  # ones in the solves that difference them (see `ipw_attach_summed()`),
+  # where a change in the last bit of a sum moves a standard error by about
+  # one part in ten million. Other BLAS libraries, such as Accelerate, sum in
+  # blocks and miss by a unit or two in the last place.
   beta <- unname(as.vector(coefs))
   points <- list(beta, beta * (1 + 2^-7) + 2^-9)
+  design$exact <- TRUE
   for (point in points) {
     structured <- ipw_fixed_effect_eta(design, point)
-    if (!identical(structured, as.vector(X %*% point))) {
+    product <- as.vector(X %*% point)
+    if (is.null(structured) || !all(is.finite(product))) {
       return(NULL)
     }
+    terms <- as.vector(abs(X) %*% abs(point))
+    if (any(abs(structured - product) > 8 * .Machine$double.eps * terms)) {
+      return(NULL)
+    }
+    design$exact <- design$exact && identical(structured, product)
   }
 
   design
@@ -195,22 +221,29 @@ ipw_fixed_effect_mlogit_scores <- function(etas, z) {
 
 # ---- the sums ----------------------------------------------------------------
 
-# `stacked` with the sums of its equations attached, as the attribute
-# `ipw_summed`, where `psi`, the equations before clustering, carries the
-# structure to take them from. The solver reads them from there; see
-# `ipw_solve_balanced()`.
+# `stacked` with what its structure gives attached, where `psi`, the
+# equations before clustering, carries the structure to take it from.
+#
+# * `ipw_summed`, the sums of the equations, where the structure reproduces
+#   them to the last bit. The solves that difference the sums read them from
+#   there; see `ipw_solve_balanced()`.
+# * `ipw_structured_sums`, the same sums, `ipw_jacobian`, their derivatives,
+#   and `ipw_meat`, the meat, where the structure gives the derivatives. The
+#   solve that takes the derivatives from the structure reads these; see
+#   `ipw_solve_structured()`. Its derivatives are not differences, so sums
+#   that agree with the full ones only to rounding serve it.
 ipw_attach_summed <- function(stacked, psi, cluster) {
   partial <- attr(psi, "ipw_partial", exact = TRUE)
   if (is.null(partial)) {
     return(stacked)
   }
-  attr(stacked, "ipw_summed") <- ipw_fixed_effect_summed(
-    partial,
-    stacked,
-    cluster
-  )
+  summed <- ipw_fixed_effect_summed(partial, stacked, cluster)
+  if (isTRUE(partial$design$exact)) {
+    attr(stacked, "ipw_summed") <- summed
+  }
   jacobian <- ipw_fixed_effect_jacobian(partial)
   if (!is.null(jacobian)) {
+    attr(stacked, "ipw_structured_sums") <- summed
     attr(stacked, "ipw_jacobian") <- jacobian
     attr(stacked, "ipw_meat") <- ipw_fixed_effect_meat(partial, cluster)
   }
@@ -405,8 +438,9 @@ ipw_ragged_sums <- function(values, groups, n) {
 # matrix `-X' W X` of the model, with `W` the variance of the exposure at each
 # unit.
 #
-# The other parameters reach only the rows of `A` and `B`'s parameters. Their
-# columns of `A` are taken by the same extrapolation of central differences
+# The other parameters enter only the equations of the parameters that are
+# not indicator coefficients, the rows of `A` and `B`. Their columns of `A`
+# are taken by the same extrapolation of central differences
 # of the summed equations, one parameter at a time, with steps of `2^-7`
 # relative to the parameter. Most of these equations are linear in these
 # parameters, and the rest are smooth on that scale. A column whose two rounds
@@ -658,7 +692,7 @@ ipw_arrow_blocks <- function(D, x, n_levels) {
 }
 
 # The arrow factored for solves, or `NULL` where it is singular or too close
-# to it to solve in double precision.
+# to it for the solve to meet the accuracy the structured route promises.
 #
 # With the indicator coefficients last, `J x = r` splits into
 #
@@ -670,10 +704,21 @@ ipw_arrow_blocks <- function(D, x, n_levels) {
 # parameters that are not indicator coefficients. `D` inverts one level's
 # block at a time. A solve then costs work in proportion to the number of
 # levels times the square of the number of other parameters, against the
-# cube of the number of parameters a dense solve costs. `S` is judged after
-# its rows and columns are scaled to a largest entry of 1, so that its
-# condition reflects the equations rather than their units, against the floor
-# the solve in balanced coordinates applies to its own matrix.
+# cube of the number of parameters a dense solve costs.
+#
+# `S` is solved after its rows and columns are scaled to bring its entries
+# near 1, `S = R S_e C` with `R` and `C` diagonal (see `ipw_equilibrate()`),
+# so that a solve with data on any scale,
+# a covariate near `1e8` or an outcome near `1e-8`, is as
+# accurate as one on the scale of its spread. The scaled matrix's reciprocal
+# condition number bounds what rounding in the derivatives, about `1e-12` of
+# their size, can do to a solve: an error of about that times the condition
+# number. A matrix whose reciprocal condition number is below
+# `ipw_arrow_rcond_floor` is one where that could exceed the accuracy the
+# route promises, as with a covariate far from zero beside its spread, whose
+# coefficient and the intercept are then nearly the same direction. Such a
+# system is left to the solve in balanced coordinates, which measures what
+# its own differences resolve and refuses a fit it cannot.
 ipw_arrow_factor <- function(arrow) {
   D <- arrow$D
   n_blocks <- dim(D)[[1]]
@@ -699,21 +744,95 @@ ipw_arrow_factor <- function(arrow) {
   if (!all(is.finite(S))) {
     return(NULL)
   }
-  row_max <- apply(abs(S), 1, max)
-  row_max[row_max == 0] <- 1
-  scaled <- S / row_max
-  col_max <- apply(abs(scaled), 2, max)
-  col_max[col_max == 0] <- 1
-  scaled <- t(t(scaled) / col_max)
-  if (rcond(scaled) <= ipw_solve_rcond_floor) {
+  candidates <- list(ipw_equilibrate(S), ipw_equilibrate_max(S))
+  conditions <- vapply(
+    candidates,
+    function(x) tryCatch(rcond(x$matrix), error = function(e) 0),
+    numeric(1)
+  )
+  if (!isTRUE(max(conditions) > ipw_arrow_rcond_floor)) {
+    return(NULL)
+  }
+  equilibrated <- candidates[[which.max(conditions)]]
+  scaled <- equilibrated$matrix
+  row_scale <- equilibrated$row_scale
+  col_scale <- equilibrated$col_scale
+  lu <- tryCatch(qr(scaled), error = function(e) NULL)
+  if (is.null(lu) || lu$rank < nrow(scaled)) {
     return(NULL)
   }
 
-  list(arrow = arrow, D_inv = D_inv, D_inv_C = D_inv_C, S = S)
+  list(
+    arrow = arrow,
+    D_inv = D_inv,
+    D_inv_C = D_inv_C,
+    S = S,
+    S_qr = lu,
+    row_scale = row_scale,
+    col_scale = col_scale
+  )
 }
 
+# `M` scaled as `t(t(M / r) / c)`, with `r` and `c` the row and column scales
+# whose logarithms fit those of the entries of `M` in least squares, so that
+# the scaled entries are as near 1 as diagonal scaling can bring them. The
+# fit is the same for `M` and for any diagonal scaling of `M`, so the scaled
+# matrix and its conditioning do not depend on the units of the data. Scaling
+# rows to a largest entry of 1 and then columns does not have that property:
+# for a covariate near `1e8`, the rows of the other equations take their
+# largest entry from that covariate's column, and dividing by it leaves their
+# other entries near `1e-8`. Entries that are zero but for rounding, below
+# `1e-12` once scaled, would pull the fit toward themselves, so they are left
+# out and the fit taken again. The scales are rounded to powers of 2, so that
+# the scaling itself is exact.
+ipw_equilibrate <- function(M) {
+  m <- nrow(M)
+  kept <- M != 0
+  for (round in seq_len(4L)) {
+    nonzero <- which(kept, arr.ind = TRUE)
+    terms <- matrix(0, nrow(nonzero), m + ncol(M))
+    terms[cbind(seq_len(nrow(nonzero)), nonzero[, 1])] <- 1
+    terms[cbind(seq_len(nrow(nonzero)), m + nonzero[, 2])] <- 1
+    fit <- qr.coef(qr(terms), log2(abs(M[nonzero])))
+    fit[is.na(fit)] <- 0
+    row_scale <- 2^round(fit[seq_len(m)])
+    col_scale <- 2^round(fit[m + seq_len(ncol(M))])
+    scaled <- t(t(M / row_scale) / col_scale)
+    negligible <- kept & abs(scaled) < 1e-12
+    if (!any(negligible)) {
+      break
+    }
+    kept <- kept & !negligible
+  }
+  list(matrix = scaled, row_scale = row_scale, col_scale = col_scale)
+}
+
+# `M` with its rows scaled to a largest entry of 1 and then its columns, the
+# scales rounded to powers of 2. Where some equations carry far smaller
+# entries than others for reasons other than units, this can condition `M`
+# better than `ipw_equilibrate()`, and `ipw_arrow_factor()` takes whichever of
+# the two is better conditioned.
+ipw_equilibrate_max <- function(M) {
+  power_of_two <- function(x) {
+    x[!is.finite(x) | x == 0] <- 1
+    2^round(log2(x))
+  }
+  row_scale <- power_of_two(apply(abs(M), 1, max))
+  scaled <- M / row_scale
+  col_scale <- power_of_two(apply(abs(scaled), 2, max))
+  list(
+    matrix = t(t(scaled) / col_scale),
+    row_scale = row_scale,
+    col_scale = col_scale
+  )
+}
+
+# The reciprocal condition number of the scaled Schur complement below which
+# the arrow is not solved; see `ipw_arrow_factor()`.
+ipw_arrow_rcond_floor <- 1e-6
+
 # The solution of `J x = rhs` for the columns of `rhs`, from the factored
-# arrow; see `ipw_arrow_factor()`.
+# arrow, or `NULL` where the solve fails; see `ipw_arrow_factor()`.
 ipw_arrow_solve <- function(factored, rhs) {
   arrow <- factored$arrow
   rhs <- as.matrix(rhs)
@@ -724,7 +843,15 @@ ipw_arrow_solve <- function(factored, rhs) {
     rhs[dummy, , drop = FALSE],
     arrow$n_levels
   )
-  x1 <- solve(factored$S, rhs[rest, , drop = FALSE] - arrow$B %*% y2)
+  scaled_rhs <- (rhs[rest, , drop = FALSE] - arrow$B %*% y2) /
+    factored$row_scale
+  x1 <- tryCatch(
+    qr.coef(factored$S_qr, scaled_rhs) / factored$col_scale,
+    error = function(e) NULL
+  )
+  if (is.null(x1) || !all(is.finite(x1))) {
+    return(NULL)
+  }
   out <- matrix(0, arrow$p, ncol(rhs))
   out[rest, ] <- x1
   out[dummy, ] <- y2 - factored$D_inv_C %*% x1
@@ -778,11 +905,11 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
   }
   n_codes <- max(code)
   has <- which(level > 0L)
-  key <- (code[has] - 1L) * n_levels + level[has]
+  key <- (as.double(code[has]) - 1) * n_levels + level[has]
   keys <- sort(unique(key))
   pair <- match(key, keys)
-  pair_cluster <- (keys - 1L) %/% n_levels + 1L
-  pair_level <- (keys - 1L) %% n_levels + 1L
+  pair_cluster <- as.integer((keys - 1) %/% n_levels + 1)
+  pair_level <- as.integer((keys - 1) %% n_levels + 1)
   # Every pair of pairs that share a cluster, the terms of the last block.
   by_cluster <- unname(split(seq_along(keys), pair_cluster))
   left <- unlist(
@@ -793,7 +920,7 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
     lapply(by_cluster, function(ix) rep(ix, each = length(ix))),
     use.names = FALSE
   )
-  cell <- (pair_level[left] - 1L) * n_levels + pair_level[right]
+  cell <- (as.double(pair_level[left]) - 1) * n_levels + pair_level[right]
 
   function(theta) {
     part <- partial$evaluate(theta)
@@ -823,7 +950,7 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
         pair_level,
         reorder = TRUE
       )
-      reached <- level_b[as.integer(rownames(cross))]
+      reached <- level_b[sort(unique(pair_level))]
       U[reached, rest] <- cross
       U[rest, reached] <- t(cross)
       for (c in seq_len(n_blocks)) {
@@ -833,8 +960,8 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
           cell,
           reorder = TRUE
         )
-        at <- as.integer(rownames(terms)) - 1L
-        U[cbind(level_b[at %/% n_levels + 1L], level_c[at %% n_levels + 1L])] <-
+        at <- sort(unique(cell)) - 1
+        U[cbind(level_b[at %/% n_levels + 1], level_c[at %% n_levels + 1])] <-
           as.vector(terms)
       }
     }
@@ -843,7 +970,7 @@ ipw_fixed_effect_meat <- function(partial, cluster) {
       meat = U,
       n_obs = n_codes,
       n_units = n,
-      correction = if (!is.null(cluster)) "CR1"
+      correction = if (identical(cluster$correction, "CR1")) "CR1"
     )
   }
 }
