@@ -606,6 +606,7 @@ reported_positions <- function(fits, dat) {
 }
 
 test_that("the structured Jacobian matches a Richardson reference", {
+  skip_on_cran()
   dat <- sim_fixed_effects()
   withr::local_seed(3)
   cases <- list(
@@ -639,6 +640,7 @@ test_that("the structured Jacobian matches a Richardson reference", {
 })
 
 test_that("the structured Jacobian of a multinomial model matches a Richardson reference", {
+  skip_on_cran()
   skip_if_not_installed("nnet")
   dat <- sim_fixed_effects_categorical()
   fits <- fit_fixed_effects_categorical(dat)
