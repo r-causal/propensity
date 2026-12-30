@@ -386,25 +386,25 @@
       i The fit may have stopped early. Refit `wt_mod` with a tighter tolerance, such as `control = mgcv::gam.control(newton = list(conv.tol = 1e-10))`, and check that it converged.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
-# a dose model that shrinks its intercepts warns once
+# ipw() warns once about a dose model with shrunk intercepts
 
     Code
       invisible(ipw(ps_mod, outcome_mod))
     Condition
       Warning in `ipw()`:
       The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
-      i On average 56% of a group's departure from the average is kept, so 44% or more of such confounding remains, however many groups there are.
+      i On average 57% of a group's departure from the average is kept, so 43% or more of such confounding remains, however many groups there are.
       i To remove it, fit the within-cluster model: `lm(dose ~ x + factor(g))` with `.cluster = g`.
-      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?ipw()` for how to silence this warning.
+      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?propensity::ipw.glm()` for how to silence this warning.
 
-# a binomial model that shrinks its intercepts warns once
+# ipw() warns once about a binomial model with shrunk intercepts
 
     Code
       invisible(ipw(ps_mod, outcome_mod))
     Condition
       Warning in `ipw()`:
       The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
-      i On average 32% of a group's departure from the average is kept, so 68% or more of such confounding remains, however many groups there are.
+      i On average 33% of a group's departure from the average is kept, so 67% or more of such confounding remains, however many groups there are.
       i To remove it, fit the within-cluster model: `within_logit(z ~ x, cluster = g)`.
-      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?ipw()` for how to silence this warning.
+      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?propensity::ipw.glm()` for how to silence this warning.
 

@@ -1240,18 +1240,19 @@ warn_ipw_re_boundary <- function(label = "wt_mod", call = rlang::caller_env()) {
 # The shrinkage share, averaged over units, below which `ipw()` warns that a
 # random intercept leaves part of the confounding by its groups in the
 # estimate. A share of 0.95 is not a point at which that confounding vanishes.
-# In the probes every fit with a share below it kept a tenth or more of the
-# bias of a model with no cluster term, and every fit above it kept less.
+# In simulations with confounding by cluster, every fit with a share below it
+# kept a tenth or more of the bias of a model with no cluster term, and every
+# fit at or above it kept less.
 ipw_re_shrinkage_threshold <- 0.95
 
 # Warns when the predicted intercepts recorded in `record` are shrunk enough
 # that the weights leave a sizable part of any confounding by the groups. One
 # minus the share is a floor on the fraction of that confounding the estimate
-# keeps, so the share is rounded down where the message prints it. A variance
-# held at the boundary has its own warning, which says that the predicted
-# intercepts are close to zero, so it gets none from here. `route` is the
-# exposure the model is for, which decides the within-cluster model the
-# message names.
+# keeps, so the share is rounded up where the message prints it, and the floor
+# the message gives is never above one minus the share. A variance held at the
+# boundary has its own warning, which says that the predicted intercepts are
+# close to zero, so it gets none from here. `route` is the exposure the model
+# is for, which decides the within-cluster model the message names.
 check_ipw_re_shrinkage <- function(
   record,
   ps_mod,
@@ -1287,7 +1288,9 @@ warn_ipw_re_shrinkage <- function(
   label = "wt_mod",
   call = rlang::caller_env()
 ) {
-  kept <- floor(100 * share)
+  # Rounded to 8 places first, so that a share at a whole percentage is not
+  # pushed up by rounding error.
+  kept <- ceiling(round(100 * share, 8))
   remains <- 100 - kept
   remedy <- if (identical(route, "binary")) {
     within <- paste0("within_logit(", fixed, ", cluster = ", group, ")")
@@ -1308,8 +1311,8 @@ warn_ipw_re_shrinkage <- function(
       groups there are.",
       i = remedy,
       i = "This is expected unless groups are large. If {.code {group}} is \\
-      not a confounder, the bias that remains is small. See {.help ipw} for \\
-      how to silence this warning."
+      not a confounder, the bias that remains is small. See \\
+      {.help propensity::ipw.glm} for how to silence this warning."
     ),
     warning_class = "propensity_ipw_re_shrinkage_warning",
     call = call
