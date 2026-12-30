@@ -214,13 +214,13 @@ ipw_continuous_gam_entry <- function(
     ))
   }
 
-  # The block records whether the fit is at the optimum of its criterion and
-  # whether it has two groups or more. A fit that fails either is refused on
-  # the stacked route, as every other fit this registry has no equation for
-  # is.
+  # The block records whether the fit is at the optimum of its criterion,
+  # whether it has two groups or more, and whether the fit and the stack agree
+  # about which shared columns are identified. A fit that fails any of these
+  # is refused on the stacked route, as every other fit this registry has no
+  # equation for is.
   block <- ipw_re_gaussian_block(ps_mod, re, fit$design)
   if (!is.na(block$refusal)) {
-    groups <- identical(block$refusal, "groups")
     entry <- ipw_continuous_entry(
       kind = "gam_re",
       classes = classes,
@@ -228,14 +228,18 @@ ipw_continuous_gam_entry <- function(
       stackable = FALSE,
       label = label,
       role = role,
-      error_class = ipw_re_error_class(
-        if (groups) {
-          "propensity_ipw_re_groups_error"
-        } else {
-          "propensity_ipw_re_score_error"
-        }
+      error_class = switch(
+        block$refusal,
+        groups = ipw_re_error_class("propensity_ipw_re_groups_error"),
+        rank = "propensity_ipw_rank_error",
+        score = ipw_re_error_class("propensity_ipw_re_score_error")
       ),
-      reason = if (groups) ipw_re_groups_reason() else ipw_re_score_reason()
+      reason = switch(
+        block$refusal,
+        groups = ipw_re_groups_reason(),
+        rank = ipw_re_rank_reason(),
+        score = ipw_re_score_reason()
+      )
     )
     entry$re <- block
     return(entry)

@@ -1222,7 +1222,7 @@ test_that("a column the fit kept and the stack would drop is refused", {
   # `x3` is `x` to within the tolerance of `qr()` but not of the fit, which
   # gives both columns a coefficient.
   dat <- sim_re_dose(5, n_clusters = 20, sizes = c(5, 8, 11), tau = 0.5)
-  withr::with_seed(4, dat$x3 <- dat$x + 1e-7 * stats::rnorm(nrow(dat)))
+  dat$x3 <- dat$x + 1e-7 * withr::with_seed(4, stats::rnorm(nrow(dat)))
   ps_mod <- mgcv::gam(
     dose ~ x + x3 + s(g, bs = "re"),
     data = dat,

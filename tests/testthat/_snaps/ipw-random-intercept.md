@@ -266,6 +266,18 @@
       Clustering on `g`, the grouping factor of the random intercept in `wt_mod`.
       i `ipw()` computed the standard errors with the 20 groups of `g` as independent clusters. Pass `.cluster` to cluster on a coarser grouping.
 
+# a column the fit kept and the stack would drop is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_rank_error>
+      Error in `ipw()`:
+      ! `wt_mod` must have a coefficient of zero for every column of its design that is a linear combination of the others.
+      x "x3" is a linear combination of the other columns to within the tolerance of `qr()`, but has a coefficient in the fit.
+      i A column is left out of the stack when its coefficient in the fit is zero. A column the fit kept is identified in the fit but not under the tolerance of `qr()`, so the stack has no seed at the fit.
+      i Refit `wt_mod` without the redundant column, or combine it with the column it nearly duplicates.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
 # a random intercept on one group is refused
 
     Code
@@ -274,7 +286,7 @@
       Error in `ipw()`:
       ! `ipw()` needs at least two groups of `g` in `wt_mod`.
       x Every unit `wt_mod` was fit to is in the same group of `g`.
-      i The groups of a random intercept are the independent clusters of the standard errors, and a single cluster leaves no variance between clusters to estimate. Fit `wt_mod` without the random intercept.
+      i The groups of a random intercept are the independent clusters of the standard errors, and with a single cluster there is no variation between clusters to estimate a variance from. Fit `wt_mod` without the random intercept.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # a variance at the boundary with small groups is held

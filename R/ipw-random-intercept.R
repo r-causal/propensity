@@ -634,8 +634,8 @@ ipw_re_design_group <- function(X, columns) {
 # smoothing parameter on the scale of the penalty), and the variances
 # themselves in the form the root of the criterion is read in:
 #
-#   sigma2 = (RSS + lambda sum_j b_j^2) / (n - p)   REML
-#   sigma2 = (RSS + lambda sum_j b_j^2) / n         ML
+#   sigma2 = (RSS + lambda sum_j b_j^2) / (n - p - k)   REML
+#   sigma2 = (RSS + lambda sum_j b_j^2) / n             ML
 #   tau2   = sigma2 / lambda
 #
 # mgcv's `sig2` is the first of these, and is not the ML root under ML. When
@@ -648,6 +648,11 @@ ipw_re_design_group <- function(X, columns) {
 # interaction of two factors with an empty cell, has its coefficient held at
 # zero by the fit, so it is not a parameter of the stack and is left out of
 # `shared_columns`. `p`, the number of shared columns that remain, can be 0.
+# The REML of `mgcv::gam()` and of `bam(method = "REML")` still counts each
+# of the `k` aliased columns among the coefficients it integrates out, which
+# adds `0.5 k log(sigma2)` to the criterion, so the block records `k` as
+# `aliased` for those fits. The fREML of `bam()` does not count them, and ML
+# integrates out no coefficients, so for those fits `aliased` is 0.
 #
 # `init` is the seed of the stack's propensity score block: the shared
 # coefficients, then `re_var` and `resid_var` where they are estimated. The
@@ -655,26 +660,33 @@ ipw_re_design_group <- function(X, columns) {
 # the fitted values are from those at the optimum (`move`), the variances at
 # that optimum (`root`), and whether the variance is held at the boundary.
 # `refusal` is `NA` for a fit the stack accepts, `"score"` for one the rule
-# refuses, and `"groups"` for one fit to a single group, whose groups give a
-# single cluster.
+# refuses, `"groups"` for one fit to a single group, which is a single
+# cluster, and `"rank"` for one with a shared column that `qr()` finds
+# dependent on the others but that has a coefficient in the fit. The fit and
+# the stack then disagree about which columns are identified, and the names of
+# those columns are recorded as `unidentified`.
 ipw_re_gaussian_block <- function(ps_mod, re, design) {
   term <- re$terms[[1]]
   smooth <- ps_mod$smooth[[term$index]]
   columns <- term$first:term$last
   coefs <- stats::coef(ps_mod)
-  shared <- setdiff(seq_len(ncol(design)), columns)
-  shared <- shared[ipw_re_identified(
-    design[, shared, drop = FALSE],
-    coefs[shared]
+  candidates <- setdiff(seq_len(ncol(design)), columns)
+  shared <- candidates[ipw_re_identified(
+    design[, candidates, drop = FALSE],
+    coefs[candidates]
   )]
+  dropped <- setdiff(candidates, shared)
+  unidentified <- names(coefs)[dropped[coefs[dropped] != 0]]
 
   group <- ipw_re_design_group(design, columns)
-  if (length(unique(group)) < 2L) {
-    re[c("refusal", "intercept_columns", "shared_columns")] <- list(
-      "groups",
-      columns,
-      shared
-    )
+  refusal <- if (length(unique(group)) < 2L) {
+    "groups"
+  } else if (length(unidentified) > 0L) {
+    "rank"
+  }
+  if (!is.null(refusal)) {
+    re[c("refusal", "intercept_columns", "shared_columns", "unidentified")] <-
+      list(refusal, columns, shared, unidentified)
     return(re)
   }
 
@@ -682,6 +694,7 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
   lambda <- smoothing[[1]] * as.matrix(smooth$S[[1]])[1, 1]
 
   criterion <- if (identical(re$criterion, "fREML")) "REML" else re$criterion
+  aliased <- if (identical(re$criterion, "REML")) length(dropped) else 0L
   y <- as.double(ps_mod$y)
   offset <- ipw_re_fit_offset(ps_mod)
   n <- length(y)
@@ -696,7 +709,7 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
   } else if (is.na(criterion)) {
     as.double(ps_mod$sig2)
   } else if (identical(criterion, "REML")) {
-    penalized_rss / (n - p)
+    penalized_rss / (n - p - aliased)
   } else {
     penalized_rss / n
   }
@@ -706,7 +719,8 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
   stats <- ipw_re_gaussian_stats(
     design[, shared, drop = FALSE],
     y - offset,
-    group
+    group,
+    aliased
   )
 
   judged <- if (is.na(criterion)) {
@@ -732,6 +746,7 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
     criterion = criterion,
     intercept_columns = columns,
     shared_columns = shared,
+    aliased = aliased,
     lambda = lambda,
     scale_fixed = scale_fixed,
     variance_fit = tau2,
@@ -764,12 +779,14 @@ ipw_re_identified <- function(X, coefs) {
 # The statistics of the groups that do not depend on the parameters: the
 # shared design `X`, the dose less the offset `a`, the group of each row as
 # codes 1 to G, the size of each group, the column sums of `X` within each
-# group, and the cross-product of `X`.
-ipw_re_gaussian_stats <- function(X, a, group) {
+# group, the cross-product of `X`, and the number of aliased columns a REML
+# criterion counts (see `ipw_re_gaussian_block()`).
+ipw_re_gaussian_stats <- function(X, a, group, aliased = 0L) {
   list(
     X = X,
     a = a,
     group = group,
+    aliased = aliased,
     n_j = tabulate(group),
     X1 = rowsum(X, group, reorder = TRUE),
     XtX = crossprod(X)
@@ -795,7 +812,10 @@ ipw_re_gaussian_stats <- function(X, a, group) {
 # `tau2 / d_j` of its summed residual.
 #
 # A model with no shared column has no coefficients to integrate out, so its
-# REML criterion is the marginal likelihood and has no remainder.
+# REML criterion is the marginal likelihood and has no remainder. Each aliased
+# column a REML criterion counts adds `0.5 / sigma2` to the summed residual
+# variance row. It is spread evenly over the units, as the penalty of the
+# penalized routes is, so a group's share is `n_j / n` of it.
 ipw_re_gaussian_scores <- function(stats, beta, tau2, sigma2, reml) {
   X <- stats$X
   group <- stats$group
@@ -827,6 +847,9 @@ ipw_re_gaussian_scores <- function(stats, beta, tau2, sigma2, reml) {
     s_sigma2 <- s_sigma2 +
       0.5 * t_j / sigma2^2 -
       0.5 * tau2 * (d + sigma2) / (sigma2^2 * d^2) * q
+  }
+  if (reml && stats$aliased > 0L) {
+    s_sigma2 <- s_sigma2 + 0.5 * stats$aliased / sigma2 * n_j / sum(n_j)
   }
 
   list(rows = cbind(s_beta, s_tau2, s_sigma2), blup = shrink * S1)
@@ -923,7 +946,7 @@ ipw_re_judge <- function(stats, beta, tau2, sigma2, criterion, scale_fixed) {
   s2 <- if (scale_fixed) {
     sigma2
   } else if (reml) {
-    rss / (n - p)
+    rss / (n - p - stats$aliased)
   } else {
     rss / n
   }
@@ -963,7 +986,12 @@ ipw_re_jacobian <- function(f, v) {
 # holds the shared coefficients and the estimated variances, in the order of
 # the block's `init`. A held variance is read from the block.
 ipw_re_gaussian_fns <- function(block, X, exposure, group, offset) {
-  stats <- ipw_re_gaussian_stats(X, exposure - offset, group)
+  stats <- ipw_re_gaussian_stats(
+    X,
+    exposure - offset,
+    group,
+    block$aliased
+  )
   p <- ncol(X)
   n_j <- stats$n_j
   estimated <- is.na(block$held)
@@ -1035,17 +1063,38 @@ ipw_re_score_reason <- function() {
 
 # The refusal of a random intercept fit to a single group, glued where
 # `check_ipw_continuous_model()` raises it. The groups are the independent
-# clusters of the stack, and one cluster gives no variance between clusters.
+# clusters of the stack, and with one cluster there is no variation between
+# clusters.
 ipw_re_groups_reason <- function() {
   c(
-    "{.fun ipw} needs at least two groups of {.code {entry$re$group_name}} \
+    "{.fun ipw} needs at least two groups of {.code {entry$re$group_name}} \\
     in {.arg {entry$label}}.",
-    x = "Every unit {.arg {entry$label}} was fit to is in the same group of \
+    x = "Every unit {.arg {entry$label}} was fit to is in the same group of \\
     {.code {entry$re$group_name}}.",
-    i = "The groups of a random intercept are the independent clusters of the \
-    standard errors, and a single cluster leaves no variance between \
-    clusters to estimate. Fit {.arg {entry$label}} without the random \
-    intercept.",
+    i = "The groups of a random intercept are the independent clusters of the \\
+    standard errors, and with a single cluster there is no variation between \\
+    clusters to estimate a variance from. Fit {.arg {entry$label}} without \\
+    the random intercept.",
+    i = ipw_re_resample_hint()
+  )
+}
+
+# The refusal of a fit with a shared column that `qr()` finds dependent on the
+# others but that has a coefficient in the fit, glued where
+# `check_ipw_continuous_model()` raises it.
+ipw_re_rank_reason <- function() {
+  c(
+    "{.arg {entry$label}} must have a coefficient of zero for every column of \\
+    its design that is a linear combination of the others.",
+    x = "{.val {entry$re$unidentified}} {?is a/are} linear combination{?s} of \\
+    the other columns to within the tolerance of {.fn qr}, but \\
+    {?has a coefficient/have coefficients} in the fit.",
+    i = "A column is left out of the stack when its coefficient in the fit \\
+    is zero. A column the fit kept is identified in the fit but not under \\
+    the tolerance of {.fn qr}, so the stack has no seed at the fit.",
+    i = "Refit {.arg {entry$label}} without the redundant column{?s}, or \\
+    combine {?it/them} with the column{?s} {?it nearly duplicates/they \\
+    nearly duplicate}.",
     i = ipw_re_resample_hint()
   )
 }

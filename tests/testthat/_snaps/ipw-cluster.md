@@ -46,7 +46,7 @@
       Error in `ipw()`:
       ! `.cluster` must name at least two clusters.
       x Every unit the models were fit to belongs to the same cluster.
-      i A cluster-robust variance sums each cluster's contributions before squaring them, and the contributions of the whole sample sum to zero, so a single cluster leaves no variance to estimate.
+      i A cluster-robust variance sums each cluster's contributions before squaring them, and the contributions of the whole sample sum to zero, so with a single cluster there is no variation between clusters to estimate a variance from.
       i Omit `.cluster` if the units are independent.
 
 # a wrong-length vector is told a vector as long as .data is accepted

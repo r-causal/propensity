@@ -86,7 +86,8 @@ ipw_resolve_cluster <- function(
         x = "Every unit the models were fit to belongs to the same cluster.",
         i = "A cluster-robust variance sums each cluster's contributions \\
         before squaring them, and the contributions of the whole sample sum to \\
-        zero, so a single cluster leaves no variance to estimate.",
+        zero, so with a single cluster there is no variation between \\
+        clusters to estimate a variance from.",
         i = "Omit {.arg .cluster} if the units are independent."
       ),
       error_class = "propensity_ipw_cluster_arg_error",
