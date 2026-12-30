@@ -417,33 +417,48 @@ ipw_re_gamma <- function(ps_mod) {
 
 # ---- the cluster and the rows -------------------------------------------------
 
-# Refuse a `.cluster` that puts the units of one group in two clusters. The
+# The cluster record a model with a random effect is analyzed with. A
+# `.cluster` that puts the units of one group in two clusters is refused: the
 # model makes the units of a group dependent, so no partition that separates
 # them gives independent pieces. A partition as fine as the groups, or coarser
-# than them, is returned unchanged.
+# than them, is returned unchanged. Without a `.cluster` the groups themselves
+# are the clusters, and a message says so.
 #
-# The groups are read from `data` when it holds the grouping factor, and from
-# the frame the fit was made to when the clusters describe as many rows as the
-# fit has. Clusters that can be aligned to neither are left to the route.
+# `group` is the group of each analyzed row where the caller has read it,
+# from the columns of the random intercept in the design. Otherwise the groups
+# are read from `data` when it holds the grouping factor, and from the frame
+# the fit was made to when the analysis has as many rows as the fit has. `n`
+# is the number of analyzed rows, which is read off the clusters when they are
+# given. Groups that can be aligned to none of these are left to the route.
 ipw_re_cluster <- function(
   cluster,
   re,
   data = NULL,
+  group = NULL,
+  n = NULL,
   label = "wt_mod",
   call = rlang::caller_env()
 ) {
-  if (is.null(cluster) || is.null(re)) {
+  if (is.null(re)) {
     return(cluster)
   }
 
-  n <- length(cluster$id)
-  group <- if (!is.null(data) && all(re$group_vars %in% names(data))) {
-    ipw_re_group_codes(data, re$group_vars)
-  } else if (length(re$group) == n) {
-    re$group
+  if (!is.null(cluster)) {
+    n <- length(cluster$id)
   }
-  if (length(group) != n) {
+  if (is.null(group)) {
+    group <- if (!is.null(data) && all(re$group_vars %in% names(data))) {
+      ipw_re_group_codes(data, re$group_vars)
+    } else if (!is.null(n) && length(re$group) == n) {
+      re$group
+    }
+  }
+  if (is.null(n) || length(group) != n) {
     return(cluster)
+  }
+
+  if (is.null(cluster)) {
+    return(ipw_re_inferred_cluster(group, re$group_name, label))
   }
 
   clusters_per_group <- tapply(
@@ -472,6 +487,38 @@ ipw_re_cluster <- function(
       "propensity_ipw_cluster_arg_error"
     ),
     call = call
+  )
+}
+
+# The cluster record of the groups of a random effect, for an analysis that
+# names no `.cluster`. It has the shape `ipw_resolve_cluster()` gives. A
+# single group leaves no variance between clusters to estimate, so an
+# analysis of one group is left unclustered, as the route without a random
+# effect would leave it.
+ipw_re_inferred_cluster <- function(group, group_name, label) {
+  id <- match(group, unique(group))
+  n_groups <- length(unique(id))
+  if (n_groups < 2L) {
+    return(NULL)
+  }
+
+  if (!be_quiet()) {
+    inform(
+      c(
+        "Clustering on {.code {group_name}}, the grouping factor of the \\
+        random intercept in {.arg {label}}.",
+        i = "{.fun ipw} computed the standard errors with the {n_groups} \\
+        groups of {.code {group_name}} as independent clusters. Pass \\
+        {.arg .cluster} to cluster on a coarser grouping."
+      ),
+      message_class = "propensity_ipw_re_cluster_message"
+    )
+  }
+
+  list(
+    id = id,
+    n_clusters = n_groups,
+    correction = ipw_cluster_correction()
   )
 }
 
@@ -518,6 +565,476 @@ check_ipw_re_rows <- function(
       "propensity_ipw_rows_mismatch_error"
     )),
     call = call
+  )
+}
+
+# ---- the gaussian random intercept --------------------------------------------
+
+# How far the fitted values may move, in residual standard deviations, between
+# the fit and the optimum of its criterion for the fit to be stacked.
+ipw_re_move_tolerance <- 0.01
+
+# The most Newton steps taken from the fit toward the optimum of its criterion.
+ipw_re_judge_steps <- 25L
+
+# Whether a reading is the one the gaussian random-intercept stack is written
+# for: a single random intercept on the grouping factor, estimated rather than
+# fixed, with nothing shared beside it, and a variance chosen by ML or REML or
+# supplied through `sp`. `fREML`, the criterion of `mgcv::bam()`, is REML for
+# a gaussian model.
+ipw_re_gaussian_scalar <- function(re) {
+  if (is.null(re) || length(re$terms) != 1L || length(re$shared) > 0L) {
+    return(FALSE)
+  }
+
+  term <- re$terms[[1]]
+  identical(term$kind, "intercept") &&
+    !term$fixed &&
+    (is.na(re$criterion) || re$criterion %in% c("REML", "ML", "fREML"))
+}
+
+# The offset of a fitted model over the rows it was fit to, or 0 for a fit
+# without one.
+ipw_re_fit_offset <- function(fit) {
+  offset <- fit$offset
+  if (length(offset) != length(fit$y)) {
+    return(0)
+  }
+  as.double(offset)
+}
+
+# The offset of a design `mgcv` built, which it attaches to the design of the
+# fit's own rows and to the one it predicts for new rows. `fallback` is used
+# when the design carries none of the right length.
+ipw_re_design_offset <- function(X, fallback = 0) {
+  offset <- attr(X, "model.offset")
+  if (length(offset) == nrow(X)) {
+    return(as.double(offset))
+  }
+  if (length(fallback) == nrow(X)) {
+    return(as.double(fallback))
+  }
+  0
+}
+
+# The group of each row of a design, read from the columns of the random
+# intercept: each row is non-zero in the column of its own group alone. The
+# groups are numbered in the order of the columns.
+ipw_re_design_group <- function(X, columns) {
+  indicator <- X[, columns, drop = FALSE] != 0
+  group <- max.col(indicator, ties.method = "first")
+  match(group, sort(unique(group)))
+}
+
+# The block of a gaussian dose model with one random intercept, read from the
+# fit over the rows it was fit to. It holds the columns of the random
+# intercept and the shared columns of the design (`intercept_columns` and
+# `shared_columns`), the ratio of the variances
+# the fit chose (`lambda`, its smoothing parameter on the scale of the
+# penalty), and the variances themselves in the form the root of the
+# criterion is read in:
+#
+#   sigma2 = (RSS + lambda sum_j b_j^2) / (n - p)   REML
+#   sigma2 = (RSS + lambda sum_j b_j^2) / n         ML
+#   tau2   = sigma2 / lambda
+#
+# mgcv's `sig2` is the first of these, and is not the ML root under ML. A
+# scale the fit was given holds `sigma2` at that value, and a smoothing
+# parameter the caller supplied holds both variances at the fit's, with
+# `held = "fixed"`. The weights depend on the variances only through `lambda`,
+# so neither choice can move them.
+#
+# `init` is the seed of the stack's propensity score block: the shared
+# coefficients, then `re_var` and `resid_var` where they are estimated. The
+# rule of `ipw_re_judge()` is applied here, so the block also records how far
+# the fitted values are from those at the optimum (`move`), the variances at
+# that optimum (`root`), and whether the variance is held at the boundary. A
+# fit the rule refuses has `refused = TRUE`.
+ipw_re_gaussian_block <- function(ps_mod, re, design) {
+  term <- re$terms[[1]]
+  smooth <- ps_mod$smooth[[term$index]]
+  columns <- term$first:term$last
+  shared <- setdiff(seq_len(ncol(design)), columns)
+
+  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+  lambda <- smoothing[[1]] * as.matrix(smooth$S[[1]])[1, 1]
+
+  criterion <- if (identical(re$criterion, "fREML")) "REML" else re$criterion
+  coefs <- stats::coef(ps_mod)
+  y <- as.double(ps_mod$y)
+  offset <- ipw_re_fit_offset(ps_mod)
+  n <- length(y)
+  p <- length(shared)
+
+  scale_fixed <- !isTRUE(ps_mod$scale.estimated)
+  b <- coefs[columns]
+  penalized_rss <- sum((y - as.double(ps_mod$fitted.values))^2) +
+    lambda * sum(b^2)
+  sigma2 <- if (scale_fixed) {
+    as.double(ps_mod$scale)
+  } else if (is.na(criterion)) {
+    as.double(ps_mod$sig2)
+  } else if (identical(criterion, "REML")) {
+    penalized_rss / (n - p)
+  } else {
+    penalized_rss / n
+  }
+  tau2 <- sigma2 / lambda
+
+  beta <- coefs[shared]
+  stats <- ipw_re_gaussian_stats(
+    design[, shared, drop = FALSE],
+    y - offset,
+    ipw_re_design_group(design, columns)
+  )
+
+  judged <- if (is.na(criterion)) {
+    list(kind = "fixed", move = NA_real_, root = c(tau2, sigma2))
+  } else {
+    ipw_re_judge(stats, beta, tau2, sigma2, criterion, scale_fixed)
+  }
+
+  held <- switch(
+    judged$kind,
+    fixed = "fixed",
+    boundary = "boundary",
+    NA_character_
+  )
+  estimated <- is.na(held)
+  init <- c(
+    stats::setNames(as.double(beta), names(coefs)[shared]),
+    if (estimated) c(re_var = tau2),
+    if (estimated && !scale_fixed) c(resid_var = sigma2)
+  )
+
+  block <- list(
+    criterion = criterion,
+    intercept_columns = columns,
+    shared_columns = shared,
+    lambda = lambda,
+    scale_fixed = scale_fixed,
+    variance_fit = tau2,
+    residual_variance_fit = sigma2,
+    init = init,
+    held = held,
+    move = judged$move,
+    root = judged$root,
+    refused = identical(judged$kind, "refuse"),
+    tolerance = ipw_re_move_tolerance
+  )
+  re[names(block)] <- block
+  re
+}
+
+# The statistics of the groups that do not depend on the parameters: the
+# shared design `X`, the dose less the offset `a`, the group of each row as
+# codes 1 to G, the size of each group, the column sums of `X` within each
+# group, and the cross-product of `X`.
+ipw_re_gaussian_stats <- function(X, a, group) {
+  list(
+    X = X,
+    a = a,
+    group = group,
+    n_j = tabulate(group),
+    X1 = rowsum(X, group, reorder = TRUE),
+    XtX = crossprod(X)
+  )
+}
+
+# The score of each group's marginal log-likelihood in `(beta, tau2, sigma2)`,
+# one row per group, with each group's marginal covariance
+# `V_j = sigma2 I + tau2 1 1'` inverted in closed form. Under REML the variance
+# rows gain the group's share of the derivative of `-0.5 log |H|`, where
+# `H = sum_j X_j' V_j^-1 X_j`:
+#
+#   R_j[tau2]   = 0.5 x_j+' H^-1 x_j+ / d_j^2
+#   R_j[sigma2] = 0.5 tr(H^-1 C_j) / sigma2^2
+#                 - 0.5 tau2 (d_j + sigma2) / (sigma2^2 d_j^2) x_j+' H^-1 x_j+
+#
+# with `d_j = sigma2 + n_j tau2`, `x_j+` the column sums of the group's design,
+# and `C_j` its cross-product. `H` depends on every group, so a group's share
+# is not a function of its own data alone, but each share is O(1 / G) and the
+# shares total O(1) against a score of O(G).
+#
+# `blup` is each group's predicted intercept at these parameters, the share
+# `tau2 / d_j` of its summed residual.
+ipw_re_gaussian_scores <- function(stats, beta, tau2, sigma2, reml) {
+  X <- stats$X
+  group <- stats$group
+  n_j <- stats$n_j
+  X1 <- stats$X1
+
+  r <- as.vector(stats$a - X %*% beta)
+  S1 <- as.vector(rowsum(r, group, reorder = TRUE))
+  S2 <- as.vector(rowsum(r^2, group, reorder = TRUE))
+  Xr <- rowsum(X * r, group, reorder = TRUE)
+
+  d <- sigma2 + n_j * tau2
+  shrink <- tau2 / d
+
+  s_beta <- (Xr - shrink * S1 * X1) / sigma2
+  s_tau2 <- 0.5 * (S1^2 / d^2 - n_j / d)
+  s_sigma2 <- -0.5 *
+    ((n_j - 1) / sigma2 + 1 / d) +
+    0.5 * S2 / sigma2^2 -
+    0.5 * tau2 * S1^2 * (d + sigma2) / (sigma2^2 * d^2)
+
+  if (reml) {
+    H <- (stats$XtX - crossprod(X1, shrink * X1)) / sigma2
+    H_inv <- solve(H)
+    q <- rowSums((X1 %*% H_inv) * X1)
+    t_j <- as.vector(rowsum(rowSums((X %*% H_inv) * X), group, reorder = TRUE))
+    s_tau2 <- s_tau2 + 0.5 * q / d^2
+    s_sigma2 <- s_sigma2 +
+      0.5 * t_j / sigma2^2 -
+      0.5 * tau2 * (d + sigma2) / (sigma2^2 * d^2) * q
+  }
+
+  list(rows = cbind(s_beta, s_tau2, s_sigma2), blup = shrink * S1)
+}
+
+# The generalized least squares coefficients at given variances, which are the
+# root of the coefficient rows of `ipw_re_gaussian_scores()`.
+ipw_re_gaussian_gls <- function(stats, tau2, sigma2) {
+  shrink <- tau2 / (sigma2 + stats$n_j * tau2)
+  S_a <- as.vector(rowsum(stats$a, stats$group, reorder = TRUE))
+  lhs <- stats$XtX - crossprod(stats$X1, shrink * stats$X1)
+  rhs <- crossprod(stats$X, stats$a) - crossprod(stats$X1, shrink * S_a)
+  as.vector(solve(lhs, rhs))
+}
+
+# Whether a fit is at the optimum of the criterion it was fit with, judged by
+# what the weights read: the fitted values. From the fit's variances, Newton
+# steps are taken on the summed variance rows with the coefficients profiled
+# out by generalized least squares, which leaves the roots of the whole system
+# unchanged.
+#
+# - The steps converge to a root with positive variances. `move` is the largest
+#   change in a fitted value between the fit and the root, in residual
+#   standard deviations of the fit, and the fit is accepted (`"interior"`) when
+#   it is at most the tolerance.
+# - The steps leave the positive variances or do not converge. The model
+#   without the random intercept is fit by least squares, and the variance row
+#   of the criterion is read at a variance of zero. If that row is not
+#   positive, zero is the constrained optimum, and the fit is held at its
+#   variances (`"boundary"`) when its fitted values are within the tolerance
+#   of that model's.
+# - Otherwise the fit is refused (`"refuse"`).
+#
+# A scale the fit was given holds `sigma2`, and the steps are taken in `tau2`
+# alone.
+ipw_re_judge <- function(stats, beta, tau2, sigma2, criterion, scale_fixed) {
+  reml <- identical(criterion, "REML")
+  X <- stats$X
+  group <- stats$group
+  n <- length(stats$a)
+  p <- ncol(X)
+  sd_fit <- sqrt(sigma2)
+
+  variances <- function(v) {
+    c(v[[1]], if (scale_fixed) sigma2 else v[[2]])
+  }
+  summed <- function(v) {
+    vv <- variances(v)
+    b <- ipw_re_gaussian_gls(stats, vv[[1]], vv[[2]])
+    rows <- ipw_re_gaussian_scores(stats, b, vv[[1]], vv[[2]], reml)$rows
+    colSums(rows)[p + seq_along(v)]
+  }
+  fitted <- function(b, tau2, sigma2) {
+    blup <- ipw_re_gaussian_scores(stats, b, tau2, sigma2, reml = FALSE)$blup
+    as.vector(X %*% b) + blup[group]
+  }
+  fitted_fit <- fitted(beta, tau2, sigma2)
+
+  v <- if (scale_fixed) tau2 else c(tau2, sigma2)
+  root <- NULL
+  for (step in seq_len(ipw_re_judge_steps)) {
+    delta <- tryCatch(
+      as.vector(solve(ipw_re_jacobian(summed, v), summed(v))),
+      error = function(e) NULL
+    )
+    if (is.null(delta)) {
+      break
+    }
+    v_next <- v - delta
+    if (!all(is.finite(v_next)) || any(v_next <= 0)) {
+      break
+    }
+    v <- v_next
+    if (max(abs(delta) / abs(v)) < 1e-10) {
+      root <- v
+      break
+    }
+  }
+
+  if (!is.null(root)) {
+    vv <- variances(root)
+    b <- ipw_re_gaussian_gls(stats, vv[[1]], vv[[2]])
+    move <- max(abs(fitted(b, vv[[1]], vv[[2]]) - fitted_fit)) / sd_fit
+    kind <- if (move <= ipw_re_move_tolerance) "interior" else "refuse"
+    return(list(kind = kind, move = move, root = vv))
+  }
+
+  b0 <- as.vector(qr.coef(qr(X), stats$a))
+  rss <- sum((stats$a - X %*% b0)^2)
+  s2 <- if (scale_fixed) {
+    sigma2
+  } else if (reml) {
+    rss / (n - p)
+  } else {
+    rss / n
+  }
+  at_zero <- colSums(
+    ipw_re_gaussian_scores(stats, b0, 0, s2, reml)$rows
+  )[[p + 1L]]
+  move <- max(abs(as.vector(X %*% b0) - fitted_fit)) / sd_fit
+  boundary <- at_zero <= 0 && move <= ipw_re_move_tolerance
+
+  list(
+    kind = if (boundary) "boundary" else "refuse",
+    move = move,
+    root = c(tau2, sigma2)
+  )
+}
+
+# Derivatives of the summed variance rows by central differences, with a step
+# relative to each variance.
+ipw_re_jacobian <- function(f, v) {
+  out <- matrix(0, length(v), length(v))
+  for (k in seq_along(v)) {
+    h <- 1e-6 * abs(v[[k]])
+    up <- v
+    down <- v
+    up[[k]] <- up[[k]] + h
+    down[[k]] <- down[[k]] - h
+    out[, k] <- (f(up) - f(down)) / (2 * h)
+  }
+  out
+}
+
+# The functions the stacked system reads the block through, over the analyzed
+# rows: `rows(th)`, the rows of the propensity score block with each group's
+# score spread evenly over its units, so that a sum over whole groups recovers
+# the group's score and the column sums are the equations; and `fitted(th)`,
+# the conditional mean of each unit, its predicted intercept included. `th`
+# holds the shared coefficients and the estimated variances, in the order of
+# the block's `init`. A held variance is read from the block.
+ipw_re_gaussian_fns <- function(block, X, exposure, group, offset) {
+  stats <- ipw_re_gaussian_stats(X, exposure - offset, group)
+  p <- ncol(X)
+  n_j <- stats$n_j
+  estimated <- is.na(block$held)
+  reml <- identical(block$criterion, "REML")
+  keep <- c(
+    seq_len(p),
+    if (estimated) p + 1L,
+    if (estimated && !block$scale_fixed) p + 2L
+  )
+
+  unpack <- function(th) {
+    tau2 <- block$variance_fit
+    sigma2 <- block$residual_variance_fit
+    if (estimated) {
+      tau2 <- th[[p + 1L]]
+      if (!block$scale_fixed) {
+        sigma2 <- th[[p + 2L]]
+      }
+    }
+    list(beta = th[seq_len(p)], tau2 = tau2, sigma2 = sigma2)
+  }
+
+  list(
+    n_par = length(keep),
+    group = group,
+    n_j = n_j,
+    rows = function(th) {
+      u <- unpack(th)
+      scores <- ipw_re_gaussian_scores(
+        stats,
+        u$beta,
+        u$tau2,
+        u$sigma2,
+        reml = reml && estimated
+      )
+      t(scores$rows[group, keep, drop = FALSE] / n_j[group])
+    },
+    fitted = function(th) {
+      u <- unpack(th)
+      blup <- ipw_re_gaussian_scores(
+        stats,
+        u$beta,
+        u$tau2,
+        u$sigma2,
+        reml = FALSE
+      )$blup
+      offset + as.vector(X %*% u$beta) + blup[group]
+    }
+  )
+}
+
+# The refusal of a fit that is not at the optimum of its criterion, glued
+# where `check_ipw_continuous_model()` raises it, so it reads the label and the
+# move off the entry.
+ipw_re_score_reason <- function() {
+  c(
+    "{.arg {entry$label}} is not at the optimum of the criterion it was fit \\
+    with.",
+    x = "Solving for the optimum would move a fitted value by \\
+    {signif(entry$re$move, 2)} residual standard deviations. {.fun ipw} \\
+    accepts up to {entry$re$tolerance}.",
+    i = "The fit may have stopped early. Refit {.arg {entry$label}} with a \\
+    tighter tolerance, such as \\
+    {.code control = mgcv::gam.control(newton = list(conv.tol = 1e-10))}, \\
+    and check that it converged.",
+    i = ipw_re_resample_hint()
+  )
+}
+
+# The warning for a variance held at the boundary.
+warn_ipw_re_boundary <- function(label = "wt_mod", call = rlang::caller_env()) {
+  warn(
+    c(
+      "The variance of the random intercept in {.arg {label}} is estimated at \\
+      or near zero.",
+      i = "The standard errors are computed as if it were known.",
+      i = "The predicted intercepts are close to zero, so the weights are \\
+      close to those of the same model without the random intercept."
+    ),
+    warning_class = "propensity_ipw_re_boundary_warning",
+    call = call
+  )
+}
+
+# What the result reports about the random intercept: the grouping factor and
+# its number of groups, the variance at the stack's root and at the fit, its
+# standard error, the residual variance, the criterion, whether the variance
+# was held, and the shrinkage share averaged over the analyzed units,
+# `n_j / (n_j + sigma2 / tau2)`. A held variance has no standard error.
+ipw_re_record <- function(block, fns, ps_theta, ps_vcov) {
+  held <- !is.na(block$held)
+  variance <- if (held) block$variance_fit else ps_theta[["re_var"]]
+  residual_variance <- if (held || block$scale_fixed) {
+    block$residual_variance_fit
+  } else {
+    ps_theta[["resid_var"]]
+  }
+  std_error <- if (held) {
+    NA_real_
+  } else {
+    sqrt(ps_vcov[["re_var", "re_var"]])
+  }
+
+  n_unit <- fns$n_j[fns$group]
+  list(
+    group = block$group_name,
+    n_groups = block$n_groups,
+    variance = variance,
+    variance_fit = block$variance_fit,
+    std.error = std_error,
+    residual_variance = residual_variance,
+    criterion = block$criterion,
+    held = block$held,
+    share = mean(n_unit / (n_unit + residual_variance / variance))
   )
 }
 

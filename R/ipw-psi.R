@@ -1348,7 +1348,13 @@ ipw_psi_continuous <- function(
 
     inputs <- ipw_continuous_inputs(spec, th_ps, th_stab, grid = grid)
 
-    ps_score <- ps_fns$score(inputs$alpha, x_ps, a)
+    # A random intercept's block writes its own rows, the scores of its
+    # groups spread over their units.
+    ps_score <- if (is.null(spec$ps$re)) {
+      ps_fns$score(inputs$alpha, x_ps, a)
+    } else {
+      spec$ps$re$rows(inputs$alpha)
+    }
 
     # A spread the caller fixed is a constant, and a constant has no equation.
     # The conditional variance is estimated only where the weights estimated it,
@@ -1418,7 +1424,10 @@ ipw_continuous_inputs <- function(
   th_stab,
   grid = ipw_continuous_grid(spec)
 ) {
-  n_alpha <- ncol(spec$ps$X)
+  # A random intercept's block holds its variances beside the coefficients,
+  # and reads the conditional mean with the predicted intercepts included.
+  re <- spec$ps$re
+  n_alpha <- if (is.null(re)) ncol(spec$ps$X) else re$n_par
   alpha <- th_ps[seq_len(n_alpha)]
   sigma2_d <- if (identical(spec$sigma$kind, "fixed")) {
     spec$sigma$value^2
@@ -1445,14 +1454,22 @@ ipw_continuous_inputs <- function(
   # are the fit's reading of both, so the rows the average runs over are the
   # fit's wherever `.data` left the analyzed design over fewer of them. Every
   # other numerator averages nothing and computes none of this.
+  #
+  # A model with a random intercept is analyzed over every row it was fit to,
+  # so its average runs over the analyzed rows.
   ps_fns <- ipw_continuous_spec_fns(spec)
-  mu_avg <- if (identical(spec$numerator, "integrated")) {
+  mu <- if (is.null(re)) ps_fns$mean(spec$ps$X, alpha) else re$fitted(alpha)
+  mu_avg <- if (!identical(spec$numerator, "integrated")) {
+    NULL
+  } else if (is.null(re)) {
     ps_fns$mean(ipw_continuous_fit_design(spec), alpha)
+  } else {
+    mu
   }
 
   list(
     alpha = alpha,
-    mu = ps_fns$mean(spec$ps$X, alpha),
+    mu = mu,
     extras = list(
       sigma2_d = sigma2_d,
       mu_a = if (length(th_stab) && !numerator_model) th_stab[[1]],

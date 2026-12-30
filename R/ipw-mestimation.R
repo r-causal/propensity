@@ -591,6 +591,7 @@ ipw_spec_binary <- function(
         ),
         ps_gam$re,
         data = mm_data,
+        n = length(exposure),
         call = call
       ),
       focal_level = NULL,
@@ -2835,8 +2836,12 @@ ipw_spec_continuous <- function(
       call = call
     )
   }
+  random_intercept <- identical(ps_model$kind, "gam_re")
   if (stacked) {
     check_ipw_re_rows(ps_mod, outcome_mod, ps_model$re, call = call)
+    if (random_intercept && identical(ps_model$re$held, "boundary")) {
+      warn_ipw_re_boundary(call = call)
+    }
   }
 
   exposure_name <- fmla_extract_left_chr(ps_mod)
@@ -2910,6 +2915,23 @@ ipw_spec_continuous <- function(
     )
   }
 
+  # A random intercept is stacked through its own block, read over the
+  # analyzed rows: the shared columns of the design are the propensity score
+  # design, the group of each row is read from the columns of the random
+  # intercept, and the offset from the one `mgcv` attaches to the design. The
+  # seed is the block's, with the variances beside the coefficients.
+  re_fns <- NULL
+  re_group <- NULL
+  ps_coefs <- stats::coef(ps_mod)
+  if (random_intercept && stacked) {
+    re <- ps_model$re
+    re_group <- ipw_re_design_group(ps_X, re$intercept_columns)
+    re_offset <- ipw_re_design_offset(ps_X, ipw_re_fit_offset(ps_mod))
+    ps_X <- ps_X[, re$shared_columns, drop = FALSE]
+    re_fns <- ipw_re_gaussian_fns(re, ps_X, exposure, re_group, re_offset)
+    ps_coefs <- re$init
+  }
+
   # What ratio of densities the weights are, which is what the stacked system
   # has to rebuild. The record travels on the weights; weights that carry none
   # are read as the ratio every earlier version of the package built.
@@ -2926,7 +2948,10 @@ ipw_spec_continuous <- function(
   # above to. Where the caller supplied no frame the two designs are one design
   # and nothing extra is read.
   ps_fit_X <- if (
-    stacked && !is.null(.data) && identical(ratio$numerator, "integrated")
+    stacked &&
+      !random_intercept &&
+      !is.null(.data) &&
+      identical(ratio$numerator, "integrated")
   ) {
     ipw_integrated_fit_design(ps_mod, ps_model, "wt_mod", call = call)
   }
@@ -3031,7 +3056,8 @@ ipw_spec_continuous <- function(
         psi_loss = ps_model$psi_loss,
         psi_k = ps_model$psi_k,
         penalty = ps_model$penalty,
-        coefs = stats::coef(ps_mod),
+        coefs = ps_coefs,
+        re = re_fns,
         fit_exposure = ps_fit_exposure,
         fit_residuals = ps_fit_residuals,
         fit_X = ps_fit_X,
@@ -3076,6 +3102,8 @@ ipw_spec_continuous <- function(
         ),
         ps_model$re,
         data = mm_data,
+        group = re_group,
+        n = length(exposure),
         call = call
       ),
       focal_level = NULL,
@@ -3609,6 +3637,10 @@ ipw_mestimation <- function(
   list(
     estimates = estimates,
     fit = solved$fit,
+    ps_theta = stats::setNames(
+      unname(stats::coef(solved$fit)[layout$idx$ps]),
+      names(layout$init)[layout$idx$ps]
+    ),
     ps_vcov = ipw_component_vcov(vc, layout, "ps"),
     outcome_vcov = ipw_component_vcov(vc, layout, "out")
   )

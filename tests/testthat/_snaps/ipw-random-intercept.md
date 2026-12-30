@@ -258,3 +258,32 @@
       i `ipw()` supports a `mgcv::gam()` fit with a random intercept, such as `mgcv::gam(a ~ x + s(g, bs = "re"), family = binomial(), method = "ML")` for a binary exposure or `mgcv::gam(a ~ x + s(g, bs = "re"), method = "REML")` for a continuous one.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
+# without .cluster the stack clusters on the grouping factor
+
+    Code
+      invisible(ipw(ps_mod, outcome_mod))
+    Message
+      Clustering on `g`, the grouping factor of the random intercept in `wt_mod`.
+      i `ipw()` computed the standard errors with the 20 groups of `g` as independent clusters. Pass `.cluster` to cluster on a coarser grouping.
+
+# a variance at the boundary with small groups is held
+
+    Code
+      invisible(ipw(ps_mod, outcome_mod))
+    Condition
+      Warning in `ipw()`:
+      The variance of the random intercept in `wt_mod` is estimated at or near zero.
+      i The standard errors are computed as if it were known.
+      i The predicted intercepts are close to zero, so the weights are close to those of the same model without the random intercept.
+
+# a fit away from the optimum of its criterion is refused
+
+    Code
+      ipw(displaced, outcome_mod)
+    Condition <propensity_ipw_re_score_error>
+      Error in `ipw()`:
+      ! `wt_mod` is not at the optimum of the criterion it was fit with.
+      x Solving for the optimum would move a fitted value by 0.21 residual standard deviations. `ipw()` accepts up to 0.01.
+      i The fit may have stopped early. Refit `wt_mod` with a tighter tolerance, such as `control = mgcv::gam.control(newton = list(conv.tol = 1e-10))`, and check that it converged.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+

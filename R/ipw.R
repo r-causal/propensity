@@ -2458,8 +2458,14 @@ ipw.glm <- function(
 
   # The robust diagnostic reads the weights as known, but the units of a group
   # of a random effect are as dependent under it as under the stacked system,
-  # so a `.cluster` that splits a group is refused here too.
-  cluster <- ipw_re_cluster(cluster, re_terms, data = extracted$mm_data)
+  # so a `.cluster` that splits a group is refused here too, and without a
+  # `.cluster` the groups are the clusters.
+  cluster <- ipw_re_cluster(
+    cluster,
+    re_terms,
+    data = extracted$mm_data,
+    n = length(exposure)
+  )
 
   # A factor level at which every unit has the same exposure gives scores that
   # pass every guard below. The clusters are known by now, so the refusal can
@@ -2895,6 +2901,17 @@ ipw_continuous_estimate <- function(
     effects = effects,
     readings = readings
   )
+
+  # A random intercept's variance is a parameter of the stack, so the result
+  # reports it beside the estimates.
+  if (identical(ps_model$kind, "gam_re")) {
+    result$random_intercept <- ipw_re_record(
+      ps_model$re,
+      spec$ps$re,
+      fit$ps_theta,
+      fit$ps_vcov
+    )
+  }
 
   ipw_record_clusters(result, spec$cluster)
 }

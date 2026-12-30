@@ -154,10 +154,36 @@ ipw_continuous_gam_entry <- function(
     call = call
   )
 
+  # A single random intercept is stacked with the cluster as the unit, by the
+  # scores of the criterion its variance was chosen by. Every other fit with a
+  # random effect keeps the penalized score, with its smoothing parameters
+  # held at the fit's, until its own rows are written. A fit made with case
+  # weights solves a weighted criterion, which is refused by name further
+  # along, so it is not read as the unweighted one here.
+  weights <- ipw_model_prior_weights(ps_mod)
+  scalar <- ipw_re_gaussian_scalar(re) &&
+    (is.null(weights) || all(weights == 1))
+  kind <- if (scalar) "gam_re" else "gam"
+
+  # The penalized score is checked for every fit, a random intercept's
+  # included, since a penalty the record does not describe, such as a floor
+  # from `min.sp`, leaves the predicted intercepts away from the ones the
+  # variances imply as well. The random-intercept route carries the offset,
+  # so its score is read with the offset taken from the dose.
+  score <- ipw_continuous_link_fns(link)$score
+  residual <- ipw_continuous_residual(link)
+  if (scalar) {
+    offset <- ipw_re_fit_offset(ps_mod)
+    unshifted_score <- score
+    unshifted_residual <- residual
+    score <- function(alpha, X, y) unshifted_score(alpha, X, y - offset)
+    residual <- function(alpha, X, y) unshifted_residual(alpha, X, y - offset)
+  }
+
   fit <- ipw_gam_penalized_fit(
     ps_mod,
-    score = ipw_continuous_link_fns(link)$score,
-    residual = ipw_continuous_residual(link),
+    score = score,
+    residual = residual,
     classes = classes,
     hint = hint,
     label = label,
@@ -166,7 +192,7 @@ ipw_continuous_gam_entry <- function(
 
   if (!fit$stackable) {
     return(ipw_continuous_entry(
-      kind = "gam",
+      kind = kind,
       classes = classes,
       link = link,
       stackable = FALSE,
@@ -177,13 +203,44 @@ ipw_continuous_gam_entry <- function(
     ))
   }
 
+  if (!scalar) {
+    return(ipw_continuous_entry(
+      kind = "gam",
+      link = link,
+      stackable = TRUE,
+      penalty = fit$penalty,
+      design = fit$design,
+      re = re
+    ))
+  }
+
+  # The block records whether the fit is at the optimum of its criterion. A
+  # fit that is not is refused on the stacked route, as every other fit this
+  # registry has no equation for is.
+  block <- ipw_re_gaussian_block(ps_mod, re, fit$design)
+  if (block$refused) {
+    entry <- ipw_continuous_entry(
+      kind = "gam_re",
+      classes = classes,
+      link = link,
+      stackable = FALSE,
+      label = label,
+      role = role,
+      error_class = ipw_re_error_class("propensity_ipw_re_score_error"),
+      reason = ipw_re_score_reason()
+    )
+    entry$re <- block
+    return(entry)
+  }
+
   ipw_continuous_entry(
-    kind = "gam",
+    kind = "gam_re",
     link = link,
     stackable = TRUE,
-    penalty = fit$penalty,
     design = fit$design,
-    re = re
+    re = block,
+    label = label,
+    role = role
   )
 }
 
@@ -842,7 +899,9 @@ ipw_rlm_psi_name <- function(ps_mod) {
 # only the additive one carries one here.
 #
 # `re` is the reading `ipw_random_intercept()` gives an additive fit with a
-# random effect, and `NULL` for every other fit.
+# random effect, and `NULL` for every other fit. For an entry of kind
+# `"gam_re"`, a single random intercept stacked by its groups, it is the block
+# `ipw_re_gaussian_block()` builds from that reading.
 ipw_continuous_entry <- function(
   kind,
   link,

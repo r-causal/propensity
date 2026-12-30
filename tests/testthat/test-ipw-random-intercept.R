@@ -1059,7 +1059,7 @@ test_that("the dose density's options are stacked with the random intercept", {
   dat <- sim_re_clusters()
   ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
 
-  dat$w_plain <- wt_ate(ps_mod)
+  dat$w_plain <- wt_ate(ps_mod, stabilize = FALSE)
   plain_outcome <- lm(y ~ dose, data = dat, weights = w_plain)
   expect_re_matches_hand(
     ipw(ps_mod, plain_outcome),
