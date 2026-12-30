@@ -176,6 +176,38 @@ test_that("a default gaussian fit is stacked at a root its row resolves", {
   )
 })
 
+test_that("a default gaussian fit far from its root is stacked at the root", {
+  # GCV is nearly flat in the smoothing parameter here, and mgcv stops at
+  # about a quarter of the root. The summed row is the difference of large
+  # terms, so its slope there is read with a step wide enough to rise above
+  # their rounding, and the Newton steps reach the root.
+  dat <- sim_re_dose(15013, n_clusters = 20, sizes = 500, tau = 10)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
+  X <- stats::model.matrix(~x, dat)
+  stats <- ipw_re_gaussian_stats(X, dat$dose, as.integer(dat$g))
+  summed <- function(lambda) {
+    beta <- ipw_re_gaussian_gls(stats, 1, lambda)
+    helpers <- ipw_re_gcv_helpers(stats, beta, lambda)
+    rows <- ipw_re_gcv_rows(
+      stats,
+      beta,
+      lambda,
+      helpers$delta,
+      helpers$rho,
+      helpers$nu
+    )
+    sum(rows[, 3])
+  }
+  root <- stats::uniroot(summed, c(1e-6, 100), tol = 1e-14)$root
+  expect_gt(root / ps_mod$sp[[1]], 2)
+
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_true(is.na(block$held))
+  expect_true(is.na(block$refusal))
+  expect_equal(block$root, root, tolerance = 1e-6)
+  expect_lt(block$move, 0.01)
+})
+
 test_that("a large gaussian smoothing parameter is held at the boundary", {
   # With no group effect in the dose, the GCV estimate of the smoothing
   # parameter is near 1e11, where the fit is the model without the random
