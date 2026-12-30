@@ -1,0 +1,384 @@
+skip_on_cran()
+skip_if_not_installed("mgcv")
+
+# Tests for `ipw()` with a propensity score model that has one random
+# intercept and is fit by `mgcv::gam()`'s default criterion: GCV for a
+# gaussian dose model and UBRE for a binomial model. The stack's parameter is
+# the smoothing parameter of the random intercept. Each fitted route is
+# compared with an independent stack of the same rows, and each fit with a
+# smoothing parameter at either end of its range is held there or refused.
+
+# The derivative of `f` at `x` by central differences with one Richardson
+# step.
+re_numeric_derivative <- function(f, x) {
+  h <- 1e-3 * x
+  diff_at <- function(step) (f(x + step) - f(x - step)) / (2 * step)
+  (4 * diff_at(h / 2) - diff_at(h)) / 3
+}
+
+# ---- GCV ---------------------------------------------------------------------
+
+test_that("the GCV row of the smoothing parameter is the score's derivative", {
+  # The summed row of `lambda` is the derivative of the GCV score, `n RSS /
+  # (n - tr A)^2`, times `(n - tr A)^3 / n^2`, at the profiled coefficients
+  # and helpers.
+  dat <- sim_re_clusters()
+  X <- stats::model.matrix(~x, dat)
+  group <- as.integer(dat$g)
+  n <- nrow(dat)
+  stats <- ipw_re_gaussian_stats(X, dat$dose, group)
+
+  for (lambda in c(0.3, 2, 8)) {
+    beta <- ipw_re_gaussian_gls(stats, 1, lambda)
+    helpers <- ipw_re_gcv_helpers(stats, beta, lambda)
+    rows <- ipw_re_gcv_rows(
+      stats,
+      beta,
+      lambda,
+      helpers$delta,
+      helpers$rho,
+      helpers$nu
+    )
+    summed <- unname(colSums(rows))
+
+    numeric_row <- re_numeric_derivative(
+      function(l) re_hand_gcv_score(l, dat$dose, X, group),
+      lambda
+    ) *
+      (n - n * helpers$nu)^3 /
+      n^2
+    expect_equal(summed[[3]], numeric_row, tolerance = 1e-8)
+    expect_lt(max(abs(summed[-3])), 1e-8)
+  }
+})
+
+test_that("a default gaussian fit is stacked in its smoothing parameter", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
+  expect_identical(ps_mod$method, "GCV")
+
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_identical(block$criterion, "GCV")
+  expect_true(is.na(block$held))
+  expect_true(is.na(block$refusal))
+  expect_lt(block$move, 1e-4)
+  lambda <- re_hand_lambda(ps_mod)
+  expect_equal(block$init[["re_sp"]], lambda, tolerance = 1e-12)
+  expect_identical(
+    names(block$init),
+    c(
+      "(Intercept)",
+      "x",
+      "re_sp",
+      "delta_(Intercept)",
+      "delta_x",
+      "rss_per_unit",
+      "edf_per_unit"
+    )
+  )
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_no_warning(result <- re_ipw(ps_mod, outcome_mod))
+  # The helpers are stacked but not reported.
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x", "re_sp", "sigma2_d")
+  )
+  hand <- re_hand_gcv_dose_fit(ps_mod, outcome_mod, dat)
+  expect_re_default_matches_hand(result, hand)
+
+  # The variance of the random intercept is `sigma2 / lambda`, with the
+  # residual variance `rho / (1 - nu)`, which is the fit's scale.
+  record <- result$random_intercept
+  expect_identical(record$criterion, "GCV")
+  expect_true(is.na(record$held))
+  residual <- hand$rho / (1 - hand$nu)
+  expect_equal(record$residual_variance, residual, tolerance = 1e-8)
+  expect_equal(record$residual_variance, ps_mod$sig2, tolerance = 1e-6)
+  expect_equal(record$variance, residual / hand$lambda, tolerance = 1e-8)
+  expect_equal(record$variance_fit, ps_mod$sig2 / lambda, tolerance = 1e-8)
+
+  # Its standard error is the delta method's over `(rho, nu, lambda)`.
+  p <- 2
+  position <- c(2 * p + 1, 2 * p + 2, 2 * p + 3)
+  gradient <- c(
+    1 / (hand$lambda * (1 - hand$nu)),
+    hand$rho / (hand$lambda * (1 - hand$nu)^2),
+    -residual / hand$lambda^2
+  )
+  V <- hand$vcov[position, position]
+  expect_equal(
+    record$std.error,
+    sqrt(sum(gradient * (V %*% gradient))),
+    tolerance = 1e-6
+  )
+})
+
+test_that("a gaussian fit by bam() with GCV is stacked as gam()'s is", {
+  dat <- sim_re_clusters()
+  fit <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
+  fast <- mgcv::bam(dose ~ x + s(g, bs = "re"), data = dat, method = "GCV.Cp")
+  expect_identical(fast$method, "GCV")
+
+  block <- ipw_continuous_model(fast)$re
+  expect_identical(block$criterion, "GCV")
+  expect_lt(block$move, 1e-4)
+
+  outcome_mod <- re_outcome_model(fast, dat)
+  result <- re_ipw(fast, outcome_mod)
+  expect_re_default_matches_hand(
+    result,
+    re_hand_gcv_dose_fit(fit, outcome_mod, dat)
+  )
+})
+
+test_that("a large gaussian smoothing parameter is held at the boundary", {
+  # With no group effect in the dose, GCV puts the smoothing parameter near
+  # 1e11, where the fit is the model without the random intercept.
+  dat <- sim_re_dose(1, n_clusters = 20, sizes = 12, tau = 0)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
+  expect_gt(re_hand_lambda(ps_mod), 1e8)
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_identical(block$held, "boundary")
+  expect_identical(block$end, "zero")
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_warning(
+    result <- re_ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  record <- result$random_intercept
+  expect_identical(record$held, "boundary")
+  expect_identical(record$variance, record$variance_fit)
+  expect_true(is.na(record$std.error))
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x", "sigma2_d")
+  )
+  expect_re_default_matches_hand(
+    result,
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "held")
+  )
+})
+
+test_that("a gaussian smoothing parameter near zero is held unshrunk", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_pushed_gam(dose ~ x + s(g, bs = "re"), dat, sp = 1e-4)
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_identical(block$held, "boundary")
+  expect_identical(block$end, "unshrunk")
+  expect_lt(block$move, 0.01)
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_warning(
+    result <- re_ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  expect_snapshot(invisible(re_ipw(ps_mod, outcome_mod)))
+  record <- result$random_intercept
+  expect_identical(record$held, "boundary")
+  expect_true(is.na(record$std.error))
+  expect_re_default_matches_hand(
+    result,
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "held")
+  )
+})
+
+test_that("a gaussian fit away from the optimum of GCV is refused", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_pushed_gam(dose ~ x + s(g, bs = "re"), dat, sp = 1e-3)
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(
+    re_ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_score_error"
+  )
+})
+
+test_that("a gaussian default fit with a known scale is refused", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, scale = 1)
+  expect_identical(ps_mod$method, "UBRE")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_method_error"
+  )
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+})
+
+# ---- UBRE --------------------------------------------------------------------
+
+test_that("the UBRE row of the smoothing parameter is the score's derivative", {
+  # The summed row of `lambda` is `n / 2` times the derivative of the UBRE
+  # score, `dev / n + 2 tr A / n - 1`, along the joint mode.
+  dat <- sim_re_clusters()
+  X <- stats::model.matrix(~x, dat)
+  group <- as.integer(dat$g)
+  n <- nrow(dat)
+  stats <- ipw_re_binary_stats(X, dat$z, group)
+
+  for (lambda in c(0.3, 1.5, 6)) {
+    mode <- re_hand_joint_mode(lambda, X, dat$z, group)
+    delta <- ipw_re_ubre_delta(stats, mode$beta, lambda, mode$b)
+    rows <- ipw_re_ubre_rows(stats, mode$beta, lambda, delta, mode$b)$rows
+    summed <- unname(colSums(rows))
+
+    numeric_row <- re_numeric_derivative(
+      function(l) re_hand_ubre_score(l, X, dat$z, group),
+      lambda
+    ) *
+      n /
+      2
+    expect_equal(summed[[3]], numeric_row, tolerance = 1e-8)
+    expect_lt(max(abs(summed[-3])), 1e-8)
+
+    hand <- re_hand_ubre_rows(mode$beta, lambda, delta, mode$b, X, dat$z, group)
+    expect_equal(unname(colSums(hand)), summed, tolerance = 1e-8)
+  }
+})
+
+test_that("a default binomial fit is stacked in its smoothing parameter", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = dat, family = binomial())
+  expect_identical(ps_mod$method, "UBRE")
+
+  block <- ipw_binary_gam_model(ps_mod)$re
+  expect_identical(block$criterion, "UBRE")
+  expect_true(is.na(block$held))
+  expect_true(is.na(block$refusal))
+  expect_lt(block$move, 1e-4)
+  lambda <- re_hand_lambda(ps_mod)
+  expect_equal(block$init[["re_sp"]], lambda, tolerance = 1e-12)
+  expect_identical(
+    names(block$init),
+    c("(Intercept)", "x", "re_sp", "delta_(Intercept)", "delta_x")
+  )
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_no_warning(result <- re_ipw(ps_mod, outcome_mod))
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x", "re_sp")
+  )
+  hand <- re_hand_ubre_binary_fit(ps_mod, outcome_mod, dat)
+  effect <- re_effect_row(result)
+  expect_equal(effect$estimate, hand$effect, tolerance = 1e-6)
+  expect_equal(effect$std.err, hand$effect_se, tolerance = 1e-6)
+
+  # The variance of the random intercept is `1 / lambda`.
+  record <- result$random_intercept
+  expect_identical(record$criterion, "UBRE")
+  expect_equal(record$variance, 1 / hand$lambda, tolerance = 1e-8)
+  expect_equal(record$variance_fit, 1 / lambda, tolerance = 1e-8)
+  expect_equal(
+    record$std.error,
+    hand$lambda_se / hand$lambda^2,
+    tolerance = 1e-6
+  )
+})
+
+test_that("a large binomial smoothing parameter is held at the boundary", {
+  dat <- sim_re_binary(3, tau = 0)
+  ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = dat, family = binomial())
+  expect_gt(re_hand_lambda(ps_mod), 1e4)
+  block <- ipw_binary_gam_model(ps_mod)$re
+  expect_identical(block$held, "boundary")
+  expect_identical(block$end, "zero")
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_warning(
+    result <- re_ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  record <- result$random_intercept
+  expect_identical(record$held, "boundary")
+  expect_identical(record$variance, record$variance_fit)
+  expect_true(is.na(record$std.error))
+  expect_identical(rownames(stats::vcov(result$wt_mod)), c("(Intercept)", "x"))
+  hand <- re_hand_binary_fit(ps_mod, outcome_mod, dat, "held")
+  effect <- re_effect_row(result)
+  expect_equal(effect$estimate, hand$effect, tolerance = 1e-6)
+  expect_equal(effect$std.err, hand$effect_se, tolerance = 1e-6)
+})
+
+test_that("a binomial smoothing parameter near zero is held unshrunk", {
+  # Every group of these data has both exposures.
+  dat <- sim_re_binary(7, sizes = 30)
+  expect_true(all(tapply(dat$z, dat$g, function(z) length(unique(z)) == 2)))
+  ps_mod <- re_pushed_gam(
+    z ~ x + s(g, bs = "re"),
+    dat,
+    sp = 1e-4,
+    family = binomial()
+  )
+  block <- ipw_binary_gam_model(ps_mod)$re
+  expect_identical(block$held, "boundary")
+  expect_identical(block$end, "unshrunk")
+  expect_lt(block$move, 0.01)
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_warning(
+    result <- re_ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  expect_snapshot(invisible(re_ipw(ps_mod, outcome_mod)))
+  record <- result$random_intercept
+  expect_identical(record$held, "boundary")
+  expect_true(is.na(record$std.error))
+  hand <- re_hand_binary_fit(ps_mod, outcome_mod, dat, "held")
+  effect <- re_effect_row(result)
+  expect_equal(effect$estimate, hand$effect, tolerance = 1e-6)
+  expect_equal(effect$std.err, hand$effect_se, tolerance = 1e-6)
+})
+
+test_that("a binomial smoothing parameter near zero with a cluster of one exposure is refused", {
+  dat <- sim_re_binary(7, sizes = 30)
+  dat$z[dat$g %in% c("3", "8")] <- 1
+
+  for (sp in c(1e-6, 1e-4)) {
+    ps_mod <- re_pushed_gam(
+      z ~ x + s(g, bs = "re"),
+      dat,
+      sp = sp,
+      family = binomial()
+    )
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+    expect_error(
+      ipw(ps_mod, outcome_mod),
+      class = "propensity_ipw_single_exposure_cluster_error"
+    )
+  }
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+})
+
+test_that("a binomial fit away from the optimum of UBRE is refused", {
+  dat <- sim_re_binary(7, sizes = 30)
+  ps_mod <- re_pushed_gam(
+    z ~ x + s(g, bs = "re"),
+    dat,
+    sp = 1e-3,
+    family = binomial()
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_score_error"
+  )
+})
+
+test_that("a binomial default fit with an estimated scale is refused", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(
+    z ~ x + s(g, bs = "re"),
+    data = dat,
+    family = binomial(),
+    scale = -1
+  )
+  expect_identical(ps_mod$method, "GCV")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_method_error"
+  )
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+})
