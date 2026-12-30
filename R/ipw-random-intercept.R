@@ -812,24 +812,24 @@ ipw_re_balanced_rcond <- function(A) {
 }
 
 # The floor on `ipw_re_design_rcond()` below which a fit is refused. The
-# solves of the block and the derivatives the stack is solved and its
-# sandwich built with lose about as many digits as this reciprocal condition
-# number has below 1, and the rule of the optimum compares fitted values built
-# from coefficients that cancel one another. In gaussian random-intercept fits
-# with a column `x + e z` beside `x`, a raw square of a calendar year, raw
-# powers of an age up to the fourth, and a year or an income on its own, every
-# fit at or above 2e-8 reproduced the outcome model's estimate to 2e-7, and
-# fits from 3.7e-9 down were refused as away from their optimum, with a move
-# made of rounding. A raw year and its square sit near 2e-12, a raw quartic in
-# an age near 1e-7. The floor of 1e-8 is above the largest value that failed
-# by a factor of about 3, and leaves about 8 of the 16 digits of double
-# precision.
+# block's solves, and the derivatives used to solve the stack and to build its
+# sandwich, lose about as many digits as this reciprocal condition number has
+# below 1, and the rule of the optimum compares fitted values built from
+# coefficients that cancel one another. The floor was set on gaussian
+# random-intercept fits with a column `x + e z` beside `x`, raw powers of a
+# calendar year and of an age, and a year or an income on its own. Between
+# 1e-9 and 1e-8, about one fit in four was refused as away from its optimum,
+# with a move made of rounding, the highest at 8.3e-9. None failed from 1e-8
+# up, and there the standard error was within 0.3% of that of the same model
+# with centered columns. A raw year and its square sit near 2e-12, and a raw
+# quartic in an age near 1e-7. The floor leaves about 8 of the 16 digits of
+# double precision.
 ipw_re_rcond_floor <- 1e-8
 
 # `solve(A, b)` for a symmetric positive definite `A`, with its rows and
 # columns scaled to a unit diagonal first, so that a design whose columns are
-# far from zero, such as an income in dollars and its square, is inverted as
-# precisely as the same design in other units. Without `b`, the inverse of `A`.
+# far from zero, such as an income in cents beside a calendar year, is
+# inverted as precisely as the same design in other units. Without `b`, the inverse of `A`.
 ipw_re_solve <- function(A, b) {
   scale <- 1 / sqrt(diag(A))
   scaled <- scale * t(scale * A)
@@ -1174,10 +1174,10 @@ ipw_re_conditioning_reason <- function() {
     x = "Scaled to unit length, their cross-product has a reciprocal \\
     condition number of {signif(entry$re$conditioning, 2)}. {.fun ipw} needs \\
     at least {entry$re$conditioning_floor}.",
-    i = "Raw powers of a covariate far from zero, such as a calendar year and \\
-    its square, are close to a combination of the intercept and one another. \\
-    Center or rescale the covariate before taking its powers, or use \\
-    {.fn poly}.",
+    i = "A covariate whose values are far from zero and close together, such \\
+    as a calendar year, is close to a multiple of the intercept, and its raw \\
+    powers are close to combinations of one another. Center the covariate \\
+    before using it or taking its powers, or use {.fn poly}.",
     i = "A column that nearly duplicates another, or a combination of \\
     others, is refused for the same reason. Refit {.arg {entry$label}} \\
     without it."
