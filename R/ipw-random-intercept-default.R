@@ -36,8 +36,17 @@ ipw_re_root_tolerance <- 1e-7
 # the root is searched for by bisection.
 ipw_re_root_reach <- 1e-4
 
+# The relative step of the central difference that gives the slope of the
+# summed row of the smoothing parameter. The row is the difference of terms
+# that are large next to it, and with large groups its rounding error can be
+# near 1e-8 even well away from its root, where a step of 1e-6 of the
+# smoothing parameter can give a slope of the wrong sign. A step of 1e-4 keeps
+# the rounding well below the slope, and the error it adds from the curvature
+# of the row is about 1e-8 of the slope.
+ipw_re_slope_step <- 1e-4
+
 # Newton steps on the summed row of the smoothing parameter, `summed`, from
-# the fit's `lambda`, with the derivative taken by central differences. The
+# the fit's `lambda`, with the slope taken by `ipw_re_lambda_slope()`. The
 # steps have converged when one is within `ipw_re_root_tolerance` of the
 # smoothing parameter. Where the rounding error of the row is larger, the
 # steps no longer get smaller once the root is reached: they are of similar
@@ -47,13 +56,24 @@ ipw_re_root_reach <- 1e-4
 # bisection between two points on either side of it (see
 # `ipw_re_lambda_bracket()`). The root, or `NULL` when a step leaves the
 # positive values, when a step cannot be computed, when the steps neither
-# converge nor get that small, or when no root lies within that reach.
+# converge nor get that small, when no root lies within that reach, or when
+# the row is not resolved at the root (see `ipw_re_lambda_resolved()`).
 ipw_re_lambda_root <- function(summed, lambda) {
+  root <- ipw_re_lambda_newton(summed, lambda)
+  if (is.null(root) || !ipw_re_lambda_resolved(summed, root)) {
+    return(NULL)
+  }
+  root
+}
+
+# The Newton steps and bisection of `ipw_re_lambda_root()`, before the root
+# they find is checked.
+ipw_re_lambda_newton <- function(summed, lambda) {
   v <- lambda
   previous <- Inf
   for (step in seq_len(ipw_re_judge_steps)) {
     change <- tryCatch(
-      summed(v) / ipw_re_jacobian(summed, v)[[1]],
+      summed(v) / ipw_re_lambda_slope(summed, v),
       error = function(cnd) NULL
     )
     if (is.null(change) || !is.finite(change)) {
@@ -77,6 +97,33 @@ ipw_re_lambda_root <- function(summed, lambda) {
     return(ipw_re_lambda_bracket(summed, v, abs(previous)))
   }
   NULL
+}
+
+# The slope of the summed row `summed` at the smoothing parameter `v`, by a
+# central difference with a step of `step` of `v`.
+ipw_re_lambda_slope <- function(summed, v, step = ipw_re_slope_step) {
+  h <- step * v
+  (summed(v + h) - summed(v - h)) / (2 * h)
+}
+
+# Whether the summed row `summed` is resolved at the smoothing parameter `v`:
+# its slopes by central differences with steps of `ipw_re_slope_step` and ten
+# times that are finite, have the same sign, and are within 10% of each other.
+# Where the row is resolved the two differ only by its curvature, about 1e-6
+# of the slope. Very close to zero, the row of a binomial fit is computed with
+# a variance so large that its rounding swamps it, and a sign change between
+# rounding errors would otherwise be taken for a root.
+ipw_re_lambda_resolved <- function(summed, v) {
+  slopes <- tryCatch(
+    c(
+      ipw_re_lambda_slope(summed, v),
+      ipw_re_lambda_slope(summed, v, 10 * ipw_re_slope_step)
+    ),
+    error = function(cnd) c(NA_real_, NA_real_)
+  )
+  all(is.finite(slopes)) &&
+    sign(slopes[[1]]) == sign(slopes[[2]]) &&
+    abs(slopes[[1]] - slopes[[2]]) <= 0.1 * max(abs(slopes))
 }
 
 # The root of the summed row `summed` near the smoothing parameter `v`, found
