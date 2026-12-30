@@ -35,11 +35,11 @@
       ipw(ps_mod, outcome_mod)
     Condition <propensity_ipw_single_exposure_cluster_error>
       Error in `ipw()`:
-      ! `wt_mod` must not have a cluster in which every unit has the same exposure when its random intercept is not shrunk.
+      ! `wt_mod` must not have a cluster in which every unit has the same exposure when its random intercept is read as a fixed effect for each cluster.
       x Every unit has the same exposure in 2 clusters of `g`: "3" and "8".
-      i The smoothing parameter of the random intercept is estimated at or near zero, so the model is in effect one with a fixed effect for each cluster.
+      i No smoothing parameter above zero was found at which UBRE is at its optimum, and the predicted intercepts are shrunk toward zero by about 0.046% on average, so the model is read at the limit of no shrinkage, which has a fixed effect for each cluster.
       i No unit in such a cluster has the missing exposure, so the model has no finite maximum likelihood estimate, even when the fit converges without a warning. The fitted probability of the missing exposure is nearly 0 in such a cluster.
-      i Fit the model to the other clusters and report the estimate as describing them, merge each such cluster with another in the model, or use a model without a fixed effect per cluster, such as one with the cluster means of the covariates (a Mundlak model).
+      i Refit `wt_mod` with `method = "REML"`, fit the model to the other clusters and report the estimate as describing them, merge each such cluster with another in the model, or use a model without a fixed effect per cluster, such as one with the cluster means of the covariates (a Mundlak model).
 
 # a binomial default fit with an estimated scale is refused
 

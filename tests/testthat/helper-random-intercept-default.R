@@ -43,8 +43,8 @@ re_pushed_gam <- function(formula, data, sp, ...) {
 #   the summed information of `beta`;
 # - `lambda`: the group's share of the derivative of the GCV score in
 #   `lambda` along `beta`, `RSS_j' (1 - nu) + 2 rho tr_j'`, up to a positive
-#   factor. The derivative of `H` in `lambda` enters `tr A'` through every
-#   group, and each group takes the part its own term of `H` brings.
+#   factor. The derivative of `H` in `lambda` is part of `tr A'` through
+#   every group, and each group's row has the part from its own term of `H`.
 re_hand_gcv_rows <- function(theta, a, X, group) {
   p <- ncol(X)
   n <- length(a)
@@ -286,8 +286,8 @@ re_hand_ubre_score <- function(lambda, X, z, group) {
 #   score along the joint mode: of half the deviance, `-sum_i (z_i - e_i)
 #   eta_i'` with `eta' = X delta + b_j'` and `b_j' = -(q_j' delta + b_j) /
 #   D_j`, and of the trace `p n_j / n + W_j / D_j - lambda s_j / D_j^2`, with
-#   `s_j = q_j' M^-1 q_j`. As for GCV, each group takes the part of the
-#   derivative of `M` its own term brings;
+#   `s_j = q_j' M^-1 q_j`. As for GCV, each group's row has the part of the
+#   derivative of `M` from its own term;
 # - `delta`: `q_j b_j / D_j - (C_j - q_j q_j' / D_j) delta`.
 #
 # Here `w = e (1 - e)`, `W_j` and `q_j` are the group's sums of `w` and of

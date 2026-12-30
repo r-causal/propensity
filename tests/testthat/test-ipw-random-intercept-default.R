@@ -132,9 +132,54 @@ test_that("a gaussian fit by bam() with GCV is stacked as gam()'s is", {
   )
 })
 
+test_that("a default gaussian fit is stacked at a root its row resolves", {
+  # With large groups and a small smoothing parameter, rounding in the summed
+  # row of the smoothing parameter keeps the Newton steps from getting smaller
+  # than about 1e-9 of it once they reach the root. The root is still found,
+  # and the fit is stacked there rather than held at the end where the
+  # intercepts are not shrunk, with the standard errors of the hand-built
+  # stack.
+  dat <- sim_re_dose(14006, n_clusters = 20, sizes = 50, tau = 10)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
+  X <- stats::model.matrix(~x, dat)
+  stats <- ipw_re_gaussian_stats(X, dat$dose, as.integer(dat$g))
+  summed <- function(lambda) {
+    beta <- ipw_re_gaussian_gls(stats, 1, lambda)
+    helpers <- ipw_re_gcv_helpers(stats, beta, lambda)
+    rows <- ipw_re_gcv_rows(
+      stats,
+      beta,
+      lambda,
+      helpers$delta,
+      helpers$rho,
+      helpers$nu
+    )
+    sum(rows[, 3])
+  }
+  root <- stats::uniroot(summed, c(1e-6, 100), tol = 1e-14)$root
+
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_true(is.na(block$held))
+  expect_true(is.na(block$refusal))
+  expect_equal(block$root, root, tolerance = 1e-6)
+  expect_lt(block$move, 0.01)
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_no_warning(result <- re_ipw(ps_mod, outcome_mod))
+  expect_true(is.na(result$random_intercept$held))
+  hand <- re_hand_gcv_dose_fit(ps_mod, outcome_mod, dat)
+  expect_re_default_matches_hand(result, hand, tolerance = 1e-5)
+  expect_equal(
+    sqrt(stats::vcov(result$wt_mod)[["re_sp", "re_sp"]]),
+    hand$lambda_se,
+    tolerance = 1e-3
+  )
+})
+
 test_that("a large gaussian smoothing parameter is held at the boundary", {
-  # With no group effect in the dose, GCV puts the smoothing parameter near
-  # 1e11, where the fit is the model without the random intercept.
+  # With no group effect in the dose, the GCV estimate of the smoothing
+  # parameter is near 1e11, where the fit is the model without the random
+  # intercept.
   dat <- sim_re_dose(1, n_clusters = 20, sizes = 12, tau = 0)
   ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
   expect_gt(re_hand_lambda(ps_mod), 1e8)
@@ -332,9 +377,30 @@ test_that("a binomial smoothing parameter near zero is held unshrunk", {
 })
 
 test_that("a binomial smoothing parameter near zero with a cluster of one exposure is refused", {
+  # At this smoothing parameter no positive root is found, and the fit is
+  # read at the end where its intercepts are not shrunk.
   dat <- sim_re_binary(7, sizes = 30)
   dat$z[dat$g %in% c("3", "8")] <- 1
+  ps_mod <- re_pushed_gam(
+    z ~ x + s(g, bs = "re"),
+    dat,
+    sp = 1e-8,
+    family = binomial()
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_single_exposure_cluster_error"
+  )
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+})
 
+test_that("a binomial fit with a cluster of one exposure and a root away from it is refused by its move", {
+  # At these smoothing parameters a positive root is found far from the fit,
+  # so the fit is refused for its move to the root, whose remedy is a tighter
+  # tolerance, rather than for its clusters of one exposure.
+  dat <- sim_re_binary(7, sizes = 30)
+  dat$z[dat$g %in% c("3", "8")] <- 1
   for (sp in c(1e-6, 1e-4)) {
     ps_mod <- re_pushed_gam(
       z ~ x + s(g, bs = "re"),
@@ -345,10 +411,82 @@ test_that("a binomial smoothing parameter near zero with a cluster of one exposu
     outcome_mod <- re_outcome_model(ps_mod, dat)
     expect_error(
       ipw(ps_mod, outcome_mod),
-      class = "propensity_ipw_single_exposure_cluster_error"
+      class = "propensity_ipw_re_score_error"
     )
   }
-  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+})
+
+test_that("a default binomial fit with clusters of one exposure is stacked at its root", {
+  # Clusters 3 and 8 have one exposure, and the fit's smoothing parameter is
+  # small. The standard errors of the smoothing parameter and of the variance
+  # match the hand-built stack's.
+  dat <- sim_re_binary(7, sizes = 30)
+  dat$z[dat$g %in% c("3", "8")] <- 1
+  ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = dat, family = binomial())
+  expect_lt(re_hand_lambda(ps_mod), 0.01)
+  block <- ipw_binary_gam_model(ps_mod)$re
+  expect_true(is.na(block$held))
+  expect_true(is.na(block$refusal))
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_no_warning(result <- re_ipw(ps_mod, outcome_mod))
+  hand <- re_hand_ubre_binary_fit(ps_mod, outcome_mod, dat)
+  effect <- re_effect_row(result)
+  expect_equal(effect$estimate, hand$effect, tolerance = 1e-6)
+  expect_equal(effect$std.err, hand$effect_se, tolerance = 1e-4)
+  expect_equal(
+    sqrt(stats::vcov(result$wt_mod)[["re_sp", "re_sp"]]),
+    hand$lambda_se,
+    tolerance = 1e-3
+  )
+  record <- result$random_intercept
+  expect_equal(record$variance, 1 / hand$lambda, tolerance = 1e-6)
+  expect_equal(
+    record$std.error,
+    hand$lambda_se / hand$lambda^2,
+    tolerance = 1e-3
+  )
+})
+
+test_that("a default binomial fit with a cluster of one exposure is judged by its move to the root", {
+  # With mgcv's default tolerance, this fit's smoothing parameter is a few
+  # percent from the root, which moves a linear predictor by more than 0.01,
+  # so the fit is refused for its move. Refit with a tighter tolerance, it is
+  # stacked at the root, with the standard errors of the hand-built stack.
+  dat <- sim_re_binary(15024, sizes = 50, tau = 3)
+  single <- tapply(dat$z, dat$g, function(z) length(unique(z)) == 1)
+  expect_identical(sum(single), 1L)
+
+  ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = dat, family = binomial())
+  expect_error(
+    ipw(ps_mod, re_outcome_model(ps_mod, dat)),
+    class = "propensity_ipw_re_score_error"
+  )
+
+  tight <- mgcv::gam(
+    z ~ x + s(g, bs = "re"),
+    data = dat,
+    family = binomial(),
+    control = mgcv::gam.control(
+      epsilon = 1e-12,
+      maxit = 500,
+      newton = list(conv.tol = 1e-11)
+    )
+  )
+  block <- ipw_binary_gam_model(tight)$re
+  expect_true(is.na(block$refusal))
+  expect_true(is.na(block$held))
+  outcome_mod <- re_outcome_model(tight, dat)
+  expect_no_warning(result <- re_ipw(tight, outcome_mod))
+  hand <- re_hand_ubre_binary_fit(tight, outcome_mod, dat)
+  effect <- re_effect_row(result)
+  expect_equal(effect$estimate, hand$effect, tolerance = 1e-6)
+  expect_equal(effect$std.err, hand$effect_se, tolerance = 1e-4)
+  expect_equal(
+    result$random_intercept$std.error,
+    hand$lambda_se / hand$lambda^2,
+    tolerance = 1e-3
+  )
 })
 
 test_that("a binomial fit away from the optimum of UBRE is refused", {
