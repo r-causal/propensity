@@ -391,10 +391,10 @@ ipw_re_beyond_intercept <- function(terms) {
 
 # The `gamma` the criterion was scaled by, or `NULL` when the fit used the
 # default. `mgcv::bam()` keeps it on the fit and `mgcv::gam()` only in its
-# call. What comes back is the `value`, and the argument as the call wrote it,
-# `shown`. An argument that does not evaluate to a number, such as the name of
+# call. What comes back is the `value`, and the argument as written in the
+# call, `shown`. An argument that does not evaluate to a number, such as the name of
 # an argument of the function the fit was made in, has a `NULL` value: the
-# fit's record cannot confirm that it was the default.
+# fit's record does not show whether it was the default.
 ipw_re_gamma <- function(ps_mod) {
   if (is.numeric(ps_mod$gamma)) {
     return(list(value = ps_mod$gamma, shown = format(ps_mod$gamma)))
@@ -523,24 +523,36 @@ check_ipw_re_rows <- function(
 
 # ---- numerator and joint models -----------------------------------------------
 
+# The label of the first smooth of a fit that gives the groups of a factor an
+# effect, as `ipw_re_smooth_factors()` reads it, or `NULL` for a fit with none.
+# It reads the definition the recognizer uses, so a ridge penalty written with
+# `bs = "re"` on a numeric covariate is not a random effect here either, but it
+# evaluates no design and refuses no shape: a model that is refused for having
+# a random effect at all is refused for that, whatever the shape.
+ipw_re_term_label <- function(fit) {
+  if (!inherits(fit, "gam")) {
+    return(NULL)
+  }
+
+  for (smooth in fit$smooth) {
+    if (!is.null(ipw_re_smooth_factors(smooth, fit$model))) {
+      return(smooth$label)
+    }
+  }
+
+  NULL
+}
+
 # Refuse a numerator model with a random effect. The stacked system has no
-# block for one yet. A random effect is read as it is in a propensity score
-# model, so a ridge penalty written with `bs = "re"` on a numeric covariate is
-# not one.
+# block for one yet.
 check_ipw_re_numerator <- function(
   numerator_model,
   call = rlang::caller_env()
 ) {
-  terms <- ipw_cluster_terms(
-    numerator_model,
-    label = "stabilize",
-    role = "numerator model",
-    call = call
-  )
-  if (is.null(terms)) {
+  term <- ipw_re_term_label(numerator_model)
+  if (is.null(term)) {
     return(invisible(TRUE))
   }
-  term <- terms$terms[[1]]$label
 
   abort(
     c(
@@ -556,23 +568,13 @@ check_ipw_re_numerator <- function(
 }
 
 # Refuse a model of `joint_wt_models()` with a random effect. The stacked
-# system has no block for one yet. `labels` are the names of the models, which
-# a refusal of the shape of a model's random effects names it by.
-check_ipw_re_joint <- function(
-  fits,
-  labels = names(fits),
-  call = rlang::caller_env()
-) {
+# system has no block for one yet.
+check_ipw_re_joint <- function(fits, call = rlang::caller_env()) {
   for (position in seq_along(fits)) {
-    terms <- ipw_cluster_terms(
-      fits[[position]],
-      label = labels[[position]],
-      call = call
-    )
-    if (is.null(terms)) {
+    term <- ipw_re_term_label(fits[[position]])
+    if (is.null(term)) {
       next
     }
-    term <- terms$terms[[1]]$label
 
     abort(
       c(
@@ -755,7 +757,7 @@ abort_ipw_re_method <- function(
 }
 
 # `resolved` is `FALSE` for a `gamma` the fit's record does not give the value
-# of, which is shown as the call wrote it.
+# of, which is shown as written in the call.
 abort_ipw_re_gamma <- function(gamma, resolved, label, call) {
   described <- if (resolved) {
     "{.arg {label}} was fit with {.code gamma = {gamma}}, and {.fun ipw} \\
@@ -766,12 +768,19 @@ abort_ipw_re_gamma <- function(gamma, resolved, label, call) {
     criterion only at its default."
   }
 
+  remedy <- if (resolved) {
+    "Refit {.arg {label}} with the default, {.code gamma = 1}."
+  } else {
+    "Refit {.arg {label}} without {.arg gamma}, or with its value written in \\
+    the call, such as {.code gamma = 1}."
+  }
+
   abort(
     c(
       "{.fun ipw} does not support the criterion {.arg {label}} was fit with \\
       for this model.",
       x = described,
-      i = "Refit {.arg {label}} with the default, {.code gamma = 1}.",
+      i = remedy,
       i = ipw_re_resample_hint()
     ),
     error_class = ipw_re_error_class("propensity_ipw_re_method_error"),

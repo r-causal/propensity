@@ -28,7 +28,7 @@
       Error in `ipw()`:
       ! `ipw()` does not support the criterion `wt_mod` was fit with for this model.
       x `wt_mod` was fit with `gamma = gval`, whose value `ipw()` cannot read from the fit, and `ipw()` supports the criterion only at its default.
-      i Refit `wt_mod` with the default, `gamma = 1`.
+      i Refit `wt_mod` without `gamma`, or with its value written in the call, such as `gamma = 1`.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # a default fit with more than a random intercept is refused
