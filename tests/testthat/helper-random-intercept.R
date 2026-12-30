@@ -150,7 +150,10 @@ re_hand_blup <- function(r, tau2, sigma2) {
 # of the dose density, as `.sigma` gives one. `stabilize` divides a marginal
 # normal density of the dose by the conditional one; otherwise the weight is
 # one over the conditional density. `offset` is subtracted from the dose
-# before the model's residuals are read.
+# before the model's residuals are read. `aliased` is the number of aliased
+# columns a REML criterion counts among the coefficients it integrates out:
+# each adds `0.5 log(sigma2)` to the criterion, and so `0.5 / sigma2` to the
+# residual variance's score, which is spread evenly over the units.
 #
 # `init` holds the seeds: `beta`, `tau2`, `sigma2`, and `gamma`, the outcome
 # model's coefficients. The spread of the dose density and the marginal
@@ -167,7 +170,8 @@ re_hand_dose_stack <- function(
   sigma = NULL,
   stabilize = TRUE,
   offset = 0,
-  cluster = group
+  cluster = group,
+  aliased = 0
 ) {
   criterion <- match.arg(criterion)
   group <- as.integer(factor(group))
@@ -244,6 +248,11 @@ re_hand_dose_stack <- function(
         group_rows[k, p + 1:2] <- group_rows[k, p + 1:2] +
           re_hand_group_reml(Xj, th$tau2, th$sigma2, Hinv)
       }
+    }
+    if (identical(criterion, "REML") && aliased > 0) {
+      n_j <- tabulate(group)[groups]
+      group_rows[, p + 2L] <- group_rows[, p + 2L] +
+        0.5 * aliased / th$sigma2 * n_j / n
     }
     keep <- c(
       seq_len(p),
@@ -330,14 +339,16 @@ re_hand_dose_stack <- function(
 # The seeds of `re_hand_dose_stack()` read from a gaussian `mgcv::gam()` with
 # one random intercept: the shared coefficients, the variances in the form the
 # criterion's root is read in, and the outcome model's coefficients. `denom`
-# is `n - p` under REML and `n` under ML, with `p` the number of shared
-# coefficients. `shared` names them, and defaults to every coefficient of the
-# fit outside the random intercept.
+# is `n - p - aliased` under REML and `n` under ML, with `p` the number of
+# shared coefficients and `aliased` the number of aliased columns the REML
+# criterion counts. `shared` names the shared coefficients, and defaults to
+# every coefficient of the fit outside the random intercept.
 re_hand_gam_init <- function(
   ps_mod,
   outcome_mod,
   criterion = "REML",
-  shared = NULL
+  shared = NULL,
+  aliased = 0
 ) {
   re <- ps_mod$smooth[[1]]
   cols <- re$first.para:re$last.para
@@ -351,7 +362,7 @@ re_hand_gam_init <- function(
   b <- stats::coef(ps_mod)[cols]
   n <- length(ps_mod$y)
   p <- length(shared)
-  denom <- if (identical(criterion, "ML")) n else n - p
+  denom <- if (identical(criterion, "ML")) n else n - p - aliased
   sigma2 <- (sum(stats::residuals(ps_mod)^2) + lambda * sum(b^2)) / denom
   list(
     beta = unname(stats::coef(ps_mod)[shared]),

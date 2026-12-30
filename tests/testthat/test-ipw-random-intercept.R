@@ -1140,39 +1140,44 @@ test_that("an offset in the dose model is subtracted from the dose", {
   )
 })
 
-test_that("an aliased column of the shared design is left out of the stack", {
-  # Two factors with an empty cell alias a column of their interaction, which
-  # the fit keeps in its design with a coefficient of zero.
+# Two factors with an empty cell alias a column of their interaction, and
+# `x2 = 2 x` aliases a second column. The fit keeps each aliased column in its
+# design with a coefficient of zero.
+re_aliased_data <- function() {
   dat <- sim_re_dose(5, n_clusters = 20, sizes = c(5, 8, 11), tau = 0.5)
   withr::with_seed(3, {
     dat$f1 <- factor(sample(c("a", "b", "c"), nrow(dat), replace = TRUE))
     dat$f2 <- factor(sample(c("u", "v"), nrow(dat), replace = TRUE))
   })
   dat$f2[dat$f1 == "c"] <- "u"
-  ps_mod <- mgcv::gam(
-    dose ~ x + f1 * f2 + s(g, bs = "re"),
-    data = dat,
-    method = "REML"
-  )
+  dat$x2 <- 2 * dat$x
+  dat
+}
+
+# The stack of a fit with `n_aliased` aliased shared columns, which must be at
+# the optimum of its criterion and report the outcome model the caller fit.
+# `hand_aliased` is the number of aliased columns the criterion counts.
+expect_re_aliased_stack <- function(ps_mod, dat, n_aliased, hand_aliased) {
   coefs <- stats::coef(ps_mod)
   intercepts <- grepl("^s\\(g\\)", names(coefs))
   aliased <- names(coefs)[!intercepts & coefs == 0]
-  expect_length(aliased, 1)
+  expect_length(aliased, n_aliased)
   shared <- setdiff(names(coefs)[!intercepts], aliased)
-
   outcome_mod <- re_outcome_model(ps_mod, dat)
-  # mgcv's REML for a design holding an aliased column is not the REML of the
-  # columns it identifies: its smoothing parameter differs from that of the
-  # same model fit without the column. The fit is accepted as near the
-  # optimum, and the stack is solved to the optimum itself.
+
   block <- ipw_continuous_model(ps_mod)$re
   expect_true(is.na(block$refusal))
-  expect_lt(block$move, block$tolerance)
+  expect_lt(block$move, 1e-4)
 
   result <- ipw(ps_mod, outcome_mod)
   expect_identical(
     rownames(stats::vcov(result$wt_mod)),
     c(shared, "re_var", "resid_var", "sigma2_d")
+  )
+  expect_equal(
+    result$estimates$estimate[[1]],
+    unname(stats::coef(outcome_mod)[["dose"]]),
+    tolerance = 1e-6
   )
   hand <- re_hand_dose_stack(
     dose = dat$dose,
@@ -1180,9 +1185,54 @@ test_that("an aliased column of the shared design is left out of the stack", {
     group = dat$g,
     y = dat$y,
     X_out = stats::model.matrix(~dose, dat),
-    init = re_hand_gam_init(ps_mod, outcome_mod, shared = shared)
+    init = re_hand_gam_init(
+      ps_mod,
+      outcome_mod,
+      shared = shared,
+      aliased = hand_aliased
+    ),
+    aliased = hand_aliased
   )
   expect_re_matches_hand(result, hand)
+}
+
+test_that("an aliased column of the shared design is left out of the stack", {
+  # The REML of `gam()` integrates an aliased column out with the others, so
+  # its criterion counts the column. `bam()`'s fREML does not.
+  dat <- re_aliased_data()
+  one <- mgcv::gam(
+    dose ~ x + f1 * f2 + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  expect_re_aliased_stack(one, dat, n_aliased = 1, hand_aliased = 1)
+
+  two <- mgcv::gam(
+    dose ~ x + x2 + f1 * f2 + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  expect_re_aliased_stack(two, dat, n_aliased = 2, hand_aliased = 2)
+
+  fast <- mgcv::bam(dose ~ x + f1 * f2 + s(g, bs = "re"), data = dat)
+  expect_re_aliased_stack(fast, dat, n_aliased = 1, hand_aliased = 0)
+})
+
+test_that("a column the fit kept and the stack would drop is refused", {
+  # `x3` is `x` to within the tolerance of `qr()` but not of the fit, which
+  # gives both columns a coefficient.
+  dat <- sim_re_dose(5, n_clusters = 20, sizes = c(5, 8, 11), tau = 0.5)
+  withr::with_seed(4, dat$x3 <- dat$x + 1e-7 * stats::rnorm(nrow(dat)))
+  ps_mod <- mgcv::gam(
+    dose ~ x + x3 + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  expect_true(all(stats::coef(ps_mod)[c("x", "x3")] != 0))
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_error(ipw(ps_mod, outcome_mod), class = "propensity_ipw_rank_error")
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
 })
 
 test_that("a dose model with no shared column is stacked", {
@@ -1212,8 +1262,8 @@ test_that("a dose model with no shared column is stacked", {
 
 test_that("a random intercept on one group is refused", {
   # `mgcv::gam()` fits a factor with one used level when its unused levels
-  # are kept. The groups are the clusters, and one cluster leaves no variance
-  # between clusters to estimate.
+  # are kept. The groups are the clusters, and with one cluster there is no
+  # variation between clusters to estimate a variance from.
   dat <- sim_re_dose(1, n_clusters = 1, sizes = 60)
   dat$g <- factor(dat$g, levels = c("1", "2"))
   ps_mod <- mgcv::gam(
