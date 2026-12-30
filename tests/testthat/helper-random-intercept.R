@@ -1007,3 +1007,110 @@ re_hand_smooth_binary_fit <- function(
     ...
   )
 }
+
+# The stack of a fit with every smoothing parameter supplied, built with every
+# coefficient as a parameter, the predicted intercepts included, rather than
+# with the intercepts profiled out: the penalized score of each coefficient,
+# with the penalty of the random intercept in the rows of its own group and
+# the penalty of the other smooths spread evenly over the units, and the
+# predicted intercepts left out of the count of the CR1 factor. The outcome is
+# `y ~ dose` with stabilized normal weights for a gaussian fit and `y ~ z`
+# with ATE weights for a binomial one, for which the counterfactual means and
+# their difference are stacked too. The result is the last parameter, the
+# outcome model's slope or the difference of the means, and its standard
+# error.
+re_hand_unprofiled_stack <- function(ps_mod, dat) {
+  binary <- identical(ps_mod$family$family, "binomial")
+  pieces <- re_hand_gam_pieces(ps_mod)
+  X <- unname(pieces$X)
+  S <- unname(pieces$S)
+  lambda <- pieces$lambda
+  Z <- unname(stats::model.matrix(ps_mod)[, pieces$cols])
+  p <- ncol(X)
+  n <- nrow(X)
+  group <- as.integer(dat$g)
+  n_groups <- max(group)
+  n_j <- tabulate(group, n_groups)
+  a <- if (binary) dat$z else dat$dose
+  X_out <- cbind(1, a)
+
+  contributions <- function(theta) {
+    alpha <- theta[seq_len(p)]
+    b <- theta[p + seq_len(n_groups)]
+    pos <- p + n_groups
+    eta <- as.vector(X %*% alpha) + b[group]
+    mu <- if (binary) stats::plogis(eta) else eta
+    resid <- a - mu
+    alpha_rows <- X *
+      resid -
+      matrix(as.vector(S %*% alpha) / n, n, p, byrow = TRUE)
+    b_rows <- Z * resid - Z * (lambda * b[group] / n_j[group])
+    if (binary) {
+      gamma <- theta[pos + 1:2]
+      means <- theta[pos + 3:4]
+      difference <- theta[[pos + 5]]
+      w <- 1 / (a * mu + (1 - a) * (1 - mu))
+      unit <- cbind(
+        w * X_out * as.vector(dat$y - X_out %*% gamma),
+        gamma[[1]] + gamma[[2]] - means[[1]],
+        gamma[[1]] - means[[2]],
+        (means[[1]] - means[[2]] - difference) / n
+      )
+    } else {
+      sigma2_d <- theta[[pos + 1]]
+      marginal <- theta[pos + 2:3]
+      gamma <- theta[pos + 4:5]
+      w <- stats::dnorm(a, marginal[[1]], sqrt(marginal[[2]])) /
+        stats::dnorm(a, eta, sqrt(sigma2_d))
+      unit <- cbind(
+        (a - eta)^2 - sigma2_d,
+        a - marginal[[1]],
+        (a - marginal[[1]])^2 - marginal[[2]],
+        w * X_out * as.vector(dat$y - X_out %*% gamma)
+      )
+    }
+    rowsum(cbind(alpha_rows, b_rows, unit), group, reorder = TRUE)
+  }
+  sums <- function(theta) colSums(contributions(theta))
+
+  coefs <- stats::coef(ps_mod)
+  dat$w <- if (binary) wt_ate(ps_mod) else wt_ate(ps_mod, stabilize = TRUE)
+  outcome_mod <- stats::lm(
+    if (binary) y ~ z else y ~ dose,
+    data = dat,
+    weights = w
+  )
+  gamma <- unname(stats::coef(outcome_mod))
+  theta <- c(unname(coefs[-pieces$cols]), unname(coefs[pieces$cols]))
+  theta <- if (binary) {
+    c(theta, gamma, sum(gamma), gamma[[1]], gamma[[2]])
+  } else {
+    c(
+      theta,
+      mean((a - stats::fitted(ps_mod))^2),
+      mean(a),
+      mean((a - mean(a))^2),
+      gamma
+    )
+  }
+  for (iteration in 1:50) {
+    step <- solve(re_hand_jacobian(sums, theta), sums(theta))
+    theta <- theta - step
+    if (max(abs(step) / (abs(theta) + 1e-8)) < 1e-11) {
+      break
+    }
+  }
+
+  psi <- contributions(theta)
+  bread_inv <- solve(re_hand_jacobian(sums, theta))
+  q <- length(theta) - n_groups
+  vcov <- bread_inv %*%
+    crossprod(psi) %*%
+    t(bread_inv) *
+    n_groups /
+    (n_groups - 1) *
+    (n - 1) /
+    (n - q)
+  last <- length(theta)
+  list(estimate = theta[[last]], std.err = sqrt(vcov[last, last]))
+}

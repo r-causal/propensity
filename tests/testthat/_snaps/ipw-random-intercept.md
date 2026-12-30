@@ -397,6 +397,17 @@
       i A covariate whose values are far from zero and close together, such as a calendar year, is close to a multiple of the intercept, and its raw powers are close to combinations of one another. Center the covariate before using it or taking its powers, or use `poly()`.
       i A column that nearly duplicates another, or a combination of others, is refused for the same reason. Refit `wt_mod` without it.
 
+# a smooth with a very large smoothing parameter beside the random intercept is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_rank_error>
+      Error in `ipw()`:
+      ! The columns of `wt_mod` outside its random intercept are too close to a combination of one another for `ipw()` to compute standard errors.
+      x Scaled to unit length, their cross-product with the penalty of the other smooths added has a reciprocal condition number of 6.8e-10. `ipw()` needs at least 1e-08.
+      i A smooth estimated as nearly a straight line has a very large smoothing parameter, and the cross-product is then mostly its penalty. The columns alone are far enough from a combination of one another.
+      i Refit `wt_mod` with that term written as a linear term, or with `bs = "tp"` or `bs = "cs"` for it, for which the conditioning stays bounded as the smoothing parameter grows.
+
 # ipw() warns about shrunk intercepts beside a smooth
 
     Code
