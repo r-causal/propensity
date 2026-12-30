@@ -379,13 +379,15 @@ test_that("a large binomial smoothing parameter is held at the boundary", {
 })
 
 test_that("a binomial smoothing parameter near zero is held unshrunk", {
-  # Every group of these data has both exposures.
+  # Every group of these data has both exposures. Below about 1e-5 the summed
+  # row of the smoothing parameter is flat to within its rounding, so no root
+  # is found from there.
   dat <- sim_re_binary(7, sizes = 30)
   expect_true(all(tapply(dat$z, dat$g, function(z) length(unique(z)) == 2)))
   ps_mod <- re_pushed_gam(
     z ~ x + s(g, bs = "re"),
     dat,
-    sp = 1e-4,
+    sp = 1e-6,
     family = binomial()
   )
   block <- ipw_binary_gam_model(ps_mod)$re
@@ -408,15 +410,35 @@ test_that("a binomial smoothing parameter near zero is held unshrunk", {
   expect_equal(effect$std.err, hand$effect_se, tolerance = 1e-6)
 })
 
+test_that("a binomial smoothing parameter where its row is lost in rounding is given no root", {
+  # Very close to zero, the summed row of a binomial fit is computed with a
+  # variance so large that its rounding swamps it and changes sign at random.
+  # Such a sign change is not taken for a root, so the fit is held at the end
+  # where its intercepts are not shrunk.
+  dat <- sim_re_binary(7, sizes = 30)
+  for (sp in c(1e-9, 1e-11)) {
+    ps_mod <- re_pushed_gam(
+      z ~ x + s(g, bs = "re"),
+      dat,
+      sp = sp,
+      family = binomial()
+    )
+    block <- ipw_binary_gam_model(ps_mod)$re
+    expect_identical(block$held, "boundary")
+    expect_identical(block$end, "unshrunk")
+  }
+})
+
 test_that("a binomial smoothing parameter near zero with a cluster of one exposure is refused", {
-  # At this smoothing parameter no positive root is found, and the fit is
-  # read at the end where its intercepts are not shrunk.
+  # At this smoothing parameter the slope of the summed row is lost in its
+  # rounding, so no positive root is found, and the fit is read at the end
+  # where its intercepts are not shrunk.
   dat <- sim_re_binary(7, sizes = 30)
   dat$z[dat$g %in% c("3", "8")] <- 1
   ps_mod <- re_pushed_gam(
     z ~ x + s(g, bs = "re"),
     dat,
-    sp = 1e-8,
+    sp = 1e-10,
     family = binomial()
   )
   outcome_mod <- re_outcome_model(ps_mod, dat)
