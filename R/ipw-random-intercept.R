@@ -460,7 +460,12 @@ ipw_re_cluster <- function(
   }
 
   if (is.null(cluster)) {
-    return(ipw_re_inferred_cluster(group, re$group_name, label))
+    return(ipw_re_inferred_cluster(
+      group,
+      re$group_name,
+      label,
+      ipw_re_cluster_source(re)
+    ))
   }
 
   clusters_per_group <- tapply(
@@ -498,7 +503,15 @@ ipw_re_cluster <- function(
 # from. The penalized routes, whose rows are per unit, are then analyzed
 # without clusters. The random-intercept route refuses such a fit before it
 # is analyzed (`ipw_re_gaussian_block()`), because its rows are per group.
-ipw_re_inferred_cluster <- function(group, group_name, label) {
+#
+# `source` says what the grouping factor is the factor of, as
+# `ipw_re_cluster_source()` gives it.
+ipw_re_inferred_cluster <- function(
+  group,
+  group_name,
+  label,
+  source = "the grouping factor of the random intercept"
+) {
   id <- match(group, unique(group))
   n_groups <- length(unique(id))
   if (n_groups < 2L) {
@@ -508,8 +521,7 @@ ipw_re_inferred_cluster <- function(group, group_name, label) {
   if (!be_quiet()) {
     inform(
       c(
-        "Clustering on {.code {group_name}}, the grouping factor of the \\
-        random intercept in {.arg {label}}.",
+        "Clustering on {.code {group_name}}, {source} in {.arg {label}}.",
         i = "{.fun ipw} computed the standard errors with the {n_groups} \\
         groups of {.code {group_name}} as independent clusters. Pass \\
         {.arg .cluster} to cluster on a coarser grouping."
@@ -523,6 +535,23 @@ ipw_re_inferred_cluster <- function(group, group_name, label) {
     n_clusters = n_groups,
     correction = ipw_cluster_correction()
   )
+}
+
+# What the grouping factor a stack clusters on is the factor of: the random
+# intercept for a model whose only cluster term is one, and otherwise the
+# random effects, of which it is the coarsest grouping factor when they have
+# several.
+ipw_re_cluster_source <- function(re) {
+  terms <- re$terms
+  if (length(terms) == 1L && identical(terms[[1]]$kind, "intercept")) {
+    return("the grouping factor of the random intercept")
+  }
+  factors <- unique(lapply(terms, function(term) sort(term$factors)))
+  factors <- Filter(Negate(is.null), factors)
+  if (length(factors) > 1L) {
+    return("the coarsest grouping factor of the random effects")
+  }
+  "the grouping factor of the random effects"
 }
 
 # Refuse an analysis of fewer rows than a model with a random effect was fit
@@ -783,9 +812,15 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
 # size of the smoothing parameters is taken as the likely cause: whether the
 # conditioning is above the floor with each smoothing parameter capped, as
 # `ipw_re_penalty()` describes.
-ipw_re_columns <- function(ps_mod, re, design) {
-  term <- re$terms[[1]]
-  columns <- term$first:term$last
+#
+# For a fit whose cluster terms are blocks, `columns` are the columns of every
+# cluster term and `group` the cluster of each row, which are read from the
+# random intercept otherwise.
+ipw_re_columns <- function(ps_mod, re, design, columns = NULL, group = NULL) {
+  if (is.null(columns)) {
+    term <- re$terms[[1]]
+    columns <- term$first:term$last
+  }
   coefs <- stats::coef(ps_mod)
   candidates <- setdiff(seq_len(ncol(design)), columns)
   penalty <- ipw_re_penalty(ps_mod, candidates, design)
@@ -803,7 +838,9 @@ ipw_re_columns <- function(ps_mod, re, design) {
   dropped <- setdiff(candidates, shared)
   unidentified <- names(coefs)[dropped[!zero[match(dropped, candidates)]]]
 
-  group <- ipw_re_design_group(design, columns)
+  if (is.null(group)) {
+    group <- ipw_re_design_group(design, columns)
+  }
   conditioning <- ipw_re_design_rcond(
     design[, shared, drop = FALSE],
     penalty$S
@@ -1442,16 +1479,29 @@ ipw_re_score_reason <- function(units = "residual standard deviations") {
 # `check_ipw_continuous_model()` raises it. The groups are the independent
 # clusters of the stack, and with one cluster there is no variation between
 # clusters.
-ipw_re_groups_reason <- function() {
+#
+# `local` is whether the cluster terms are blocks (see
+# `ipw_re_local_terms()`), whose groups are those of the coarsest grouping
+# factor.
+ipw_re_groups_reason <- function(local = FALSE) {
+  remedy <- if (local) {
+    "The groups of the coarsest grouping factor of the random effects are the \\
+    independent clusters of the standard errors, and with a single cluster \\
+    there is no variation between clusters to estimate a variance from. Fit \\
+    {.arg {entry$label}} without the random effects of \\
+    {.code {entry$re$group_name}}."
+  } else {
+    "The groups of a random intercept are the independent clusters of the \\
+    standard errors, and with a single cluster there is no variation between \\
+    clusters to estimate a variance from. Fit {.arg {entry$label}} without \\
+    the random intercept."
+  }
   c(
     "{.fun ipw} needs at least two groups of {.code {entry$re$group_name}} \\
     in {.arg {entry$label}}.",
     x = "Every unit {.arg {entry$label}} was fit to is in the same group of \\
     {.code {entry$re$group_name}}.",
-    i = "The groups of a random intercept are the independent clusters of the \\
-    standard errors, and with a single cluster there is no variation between \\
-    clusters to estimate a variance from. Fit {.arg {entry$label}} without \\
-    the random intercept.",
+    i = remedy,
     i = ipw_re_resample_hint()
   )
 }
@@ -1526,16 +1576,47 @@ ipw_re_conditioning_reason <- function(penalized = FALSE, smoothing = FALSE) {
   )
 }
 
-# The warning for a variance held at the boundary.
-warn_ipw_re_boundary <- function(label = "wt_mod", call = rlang::caller_env()) {
-  warn(
-    c(
+# The warning for the variances of a block `re` held at the boundary, if any.
+warn_ipw_re_held <- function(re, label = "wt_mod", call = rlang::caller_env()) {
+  boundary <- re$held %in% "boundary"
+  if (!any(boundary)) {
+    return(invisible(FALSE))
+  }
+  terms <- if (identical(re$route, "local")) names(re$held)[boundary]
+  warn_ipw_re_boundary(label, terms, call)
+  invisible(TRUE)
+}
+
+# The warning for a variance held at the boundary. `terms` names the variance
+# parameters held there for a fit whose cluster terms are blocks, as mgcv
+# names their smoothing parameters, and is `NULL` for a random intercept.
+warn_ipw_re_boundary <- function(
+  label = "wt_mod",
+  terms = NULL,
+  call = rlang::caller_env()
+) {
+  if (is.null(terms)) {
+    message <- c(
       "The variance of the random intercept in {.arg {label}} is estimated at \\
       or near zero.",
       i = "The standard errors are computed as if it were known.",
       i = "The predicted intercepts are close to zero, so the weights are \\
       close to those of the same model without the random intercept."
-    ),
+    )
+  } else {
+    n_terms <- length(terms)
+    message <- c(
+      "The {cli::qty(n_terms)}variance{?s} of {.code {terms}} in \\
+      {.arg {label}} {?is/are} estimated at or near zero.",
+      i = "The standard errors are computed as if {cli::qty(n_terms)}\\
+      {?it were/they were} known.",
+      i = "The predicted effects of {cli::qty(n_terms)}{?that term are/those \\
+      terms are} close to zero, so the weights are close to those of the same \\
+      model without {?it/them}."
+    )
+  }
+  warn(
+    message,
     warning_class = "propensity_ipw_re_boundary_warning",
     call = call
   )
@@ -1557,26 +1638,40 @@ ipw_re_shrinkage_threshold <- 0.95
 # boundary has its own warning, which says that the predicted intercepts are
 # close to zero, so it gets none from here. `route` is the exposure the model
 # is for, which decides the within-cluster model the message names.
+#
+# For a fit whose cluster terms are blocks, `local` holds the labels of those
+# terms, which the within-cluster model leaves out, and the warning is given
+# unless every variance is held at the boundary.
 check_ipw_re_shrinkage <- function(
   record,
   ps_mod,
   route,
   label = "wt_mod",
+  local = NULL,
   call = rlang::caller_env()
 ) {
-  if (identical(record$held, "boundary")) {
+  if (all(record$held %in% "boundary")) {
     return(invisible(FALSE))
   }
   if (!isTRUE(record$share < ipw_re_shrinkage_threshold)) {
     return(invisible(FALSE))
   }
 
+  if (is.null(local)) {
+    fixed <- ipw_re_fixed_formula(ps_mod, record$group)
+    smooth <- length(ps_mod$smooth) > 1L
+  } else {
+    within <- ipw_re_local_formula(ps_mod, local)
+    fixed <- within$formula
+    smooth <- within$smooth
+  }
   warn_ipw_re_shrinkage(
     record$share,
     record$group,
-    ipw_re_fixed_formula(ps_mod, record$group),
+    fixed,
     route = route,
-    smooth = length(ps_mod$smooth) > 1L,
+    smooth = smooth,
+    block = !is.null(local),
     label = label,
     call = call
   )
@@ -1591,6 +1686,49 @@ check_ipw_re_shrinkage <- function(
 # smooth of the grouping factor alone. Only calls to the smooth constructors
 # are evaluated, so no parametric term is computed again.
 ipw_re_fixed_formula <- function(ps_mod, group) {
+  ipw_re_within_terms(ps_mod, function(spec) {
+    if (
+      inherits(spec, "re.smooth.spec") &&
+        identical(spec$by, "NA") &&
+        identical(paste(spec$term, collapse = ":"), group)
+    ) {
+      ""
+    }
+  })$formula
+}
+
+# The formula of a model with its cluster terms left out, for a fit whose
+# cluster terms are blocks: each term whose label is among `local` is left
+# out, except that a factor-smooth is replaced by a smooth of its covariates
+# alone, such as `s(x)` for `s(x, g, bs = "fs")`, so the within-cluster model
+# keeps the shape it gives every cluster. `smooth` is whether a smooth is
+# left, in which case the within-cluster model of a dose is fit with
+# `mgcv::gam()`.
+ipw_re_local_formula <- function(ps_mod, local) {
+  fitted <- ps_mod$smooth
+  fitted_labels <- vapply(fitted, function(s) s$label, character(1))
+  ipw_re_within_terms(ps_mod, function(spec) {
+    if (!(spec$label %in% local)) {
+      return(NULL)
+    }
+    smooth <- fitted[[match(spec$label, fitted_labels)]]
+    if (!inherits(smooth, "fs.interaction")) {
+      return("")
+    }
+    paste0(
+      "s(",
+      paste(setdiff(smooth$term, smooth$fterm), collapse = ", "),
+      ")"
+    )
+  })
+}
+
+# The formula of a model with some of its smooth terms replaced, from which
+# the within-cluster model is written, as `ipw_re_fixed_formula()` describes.
+# `replace(spec)` is given the specification of each smooth term and returns
+# `NULL` to keep the term, `""` to leave it out, or the term to write in its
+# place. `smooth` is whether a smooth term is left.
+ipw_re_within_terms <- function(ps_mod, replace) {
   formula <- stats::formula(ps_mod)
   model_terms <- stats::terms(formula)
   env <- environment(formula)
@@ -1604,21 +1742,24 @@ ipw_re_fixed_formula <- function(ps_mod, group) {
   }
 
   labels <- attr(model_terms, "term.labels")
-  intercept <- vapply(
-    labels,
-    function(label) {
-      call <- str2lang(label)
-      if (!ipw_re_is_smooth_call(call, constructors)) {
-        return(FALSE)
-      }
-      spec <- tryCatch(eval(call, smooths), error = function(e) NULL)
-      inherits(spec, "re.smooth.spec") &&
-        identical(spec$by, "NA") &&
-        identical(paste(spec$term, collapse = ":"), group)
-    },
-    logical(1),
-    USE.NAMES = FALSE
-  )
+  is_smooth <- logical(length(labels))
+  written <- labels
+  for (i in seq_along(labels)) {
+    call <- str2lang(labels[[i]])
+    if (!ipw_re_is_smooth_call(call, constructors)) {
+      next
+    }
+    is_smooth[[i]] <- TRUE
+    spec <- tryCatch(eval(call, smooths), error = function(e) NULL)
+    if (is.null(spec)) {
+      next
+    }
+    replacement <- replace(spec)
+    if (!is.null(replacement)) {
+      written[[i]] <- replacement
+    }
+  }
+  left <- nzchar(written)
 
   offsets <- attr(model_terms, "offset")
   offset_calls <- vapply(
@@ -1626,7 +1767,7 @@ ipw_re_fixed_formula <- function(ps_mod, group) {
     deparse1,
     character(1)
   )
-  kept <- c(labels[!intercept], offset_calls)
+  kept <- c(written[left], offset_calls)
   has_intercept <- attr(model_terms, "intercept") == 1L
   rhs <- if (length(kept) == 0L) {
     if (has_intercept) "1" else "0"
@@ -1642,7 +1783,10 @@ ipw_re_fixed_formula <- function(ps_mod, group) {
   } else {
     ""
   }
-  paste(lhs, "~", rhs)
+  list(
+    formula = paste(lhs, "~", rhs),
+    smooth = any(is_smooth[left])
+  )
 }
 
 # Whether `call` is a call to one of the smooth constructors `fns`, written
@@ -1664,16 +1808,19 @@ ipw_re_is_smooth_call <- function(call, fns) {
 # The warning itself. `fixed` is the formula of the model without its random
 # intercept, from which the within-cluster model is written, and `smooth` is
 # whether it has a smooth, in which case the within-cluster model of a dose is
-# fit with `mgcv::gam()` rather than `lm()`.
+# fit with `mgcv::gam()` rather than `lm()`. With `block`, the cluster terms
+# are more than a random intercept, and the warning names them all.
 warn_ipw_re_shrinkage <- function(
   share,
   group,
   fixed,
   route,
   smooth = FALSE,
+  block = FALSE,
   label = "wt_mod",
   call = rlang::caller_env()
 ) {
+  subject <- if (block) "random effects" else "intercepts"
   # Rounded to 8 places first, so that a share at a whole percentage is not
   # pushed up by rounding error.
   kept <- ceiling(round(100 * share, 8))
@@ -1690,7 +1837,7 @@ warn_ipw_re_shrinkage <- function(
 
   warn(
     c(
-      "The intercepts of {.arg {label}} for the groups of {.code {group}} \\
+      "The {subject} of {.arg {label}} for the groups of {.code {group}} \\
       are shrunk toward their average, so confounding by {.code {group}} is \\
       only partly removed.",
       i = "On average {kept}% of a group's departure from the average is \\
@@ -1714,8 +1861,17 @@ warn_ipw_re_shrinkage <- function(
 # `tau2 W_j / (tau2 W_j + 1)` of its summed residual, with `W_j` the group's
 # summed binomial variance at the fit's predicted intercepts, as on the
 # stacked route.
+#
+# A fit whose cluster terms are blocks has its share read by
+# `ipw_re_binary_local_fit_share()`.
 ipw_re_binary_fit_share <- function(ps_mod, terms) {
-  if (is.null(terms) || length(terms$terms) != 1L) {
+  if (is.null(terms)) {
+    return(NULL)
+  }
+  if (!is.null(ipw_re_local_labels(ps_mod, terms))) {
+    return(ipw_re_binary_local_fit_share(ps_mod, terms))
+  }
+  if (length(terms$terms) != 1L) {
     return(NULL)
   }
   term <- terms$terms[[1]]
@@ -1752,6 +1908,9 @@ ipw_re_binary_fit_share <- function(ps_mod, terms) {
 # and that of a binomial block is computed by `ipw_re_binary_fns()`. A held
 # variance has no standard error.
 ipw_re_record <- function(block, fns, ps_theta, ps_vcov) {
+  if (identical(block$route, "local")) {
+    return(ipw_re_local_record(block, fns, ps_theta, ps_vcov))
+  }
   held <- !is.na(block$held)
   variance <- if (held) block$variance_fit else ps_theta[["re_var"]]
   std_error <- if (held) {
@@ -2449,25 +2608,29 @@ ipw_re_binary_fns <- function(
   )
 }
 
+# `local` is whether the predicted effects are those of a block (see
+# `ipw_re_local_terms()`) rather than of a random intercept.
 abort_ipw_re_mode <- function(
   level,
   group_name,
   iterations,
   label,
   call,
-  finite = TRUE
+  finite = TRUE,
+  local = FALSE
 ) {
   reason <- if (finite) {
     "did not converge in {iterations} iteration{?s}."
   } else {
     "reached a value that is not finite after {iterations} iteration{?s}."
   }
+  what <- if (local) "effects" else "intercepts"
+  sought <- if (local) "effects" else "intercept"
   abort(
     c(
-      "{.fun ipw} could not compute the predicted intercepts of \\
-      {.arg {label}}.",
+      "{.fun ipw} could not compute the predicted {what} of {.arg {label}}.",
       x = paste(
-        "The search for the intercept of group {.val {level}} of",
+        "The search for the {sought} of group {.val {level}} of",
         "{.code {group_name}}",
         reason
       ),

@@ -477,14 +477,27 @@ ipw_spec_binary <- function(
   ps_coefs <- stats::coef(ps_mod)
   if (identical(ps_gam$kind, "gam_re")) {
     re <- ps_gam$re
-    re_group <- ipw_re_design_group(ps_X, re$intercept_columns)
     re_offset <- ipw_re_design_offset(ps_X, ipw_re_fit_offset(ps_mod))
-    ps_X <- ps_X[, re$shared_columns, drop = FALSE]
-    re_fns <- ipw_re_binary_fns(re, ps_X, z, re_group, re_offset, call = call)
-    ps_coefs <- re$init
-    if (identical(re$held, "boundary")) {
-      warn_ipw_re_boundary(call = call)
+    if (identical(re$route, "local")) {
+      re_Z <- ps_X[, re$local_columns, drop = FALSE]
+      re_group <- ipw_re_local_group(re_Z, re)
+      ps_X <- ps_X[, re$shared_columns, drop = FALSE]
+      re_fns <- ipw_re_binary_local_fns(
+        re,
+        ps_X,
+        re_Z,
+        z,
+        re_group,
+        re_offset,
+        call = call
+      )
+    } else {
+      re_group <- ipw_re_design_group(ps_X, re$intercept_columns)
+      ps_X <- ps_X[, re$shared_columns, drop = FALSE]
+      re_fns <- ipw_re_binary_fns(re, ps_X, z, re_group, re_offset, call = call)
     }
+    ps_coefs <- re$init
+    warn_ipw_re_held(re, call = call)
   }
 
   check_ipw_binary_exposure_coding(
@@ -2862,8 +2875,8 @@ ipw_spec_continuous <- function(
   random_intercept <- identical(ps_model$kind, "gam_re")
   if (stacked) {
     check_ipw_re_rows(ps_mod, outcome_mod, ps_model$re, call = call)
-    if (random_intercept && identical(ps_model$re$held, "boundary")) {
-      warn_ipw_re_boundary(call = call)
+    if (random_intercept) {
+      warn_ipw_re_held(ps_model$re, call = call)
     }
   }
 
@@ -2948,10 +2961,24 @@ ipw_spec_continuous <- function(
   ps_coefs <- stats::coef(ps_mod)
   if (random_intercept && stacked) {
     re <- ps_model$re
-    re_group <- ipw_re_design_group(ps_X, re$intercept_columns)
     re_offset <- ipw_re_design_offset(ps_X, ipw_re_fit_offset(ps_mod))
-    ps_X <- ps_X[, re$shared_columns, drop = FALSE]
-    re_fns <- ipw_re_gaussian_fns(re, ps_X, exposure, re_group, re_offset)
+    if (identical(re$route, "local")) {
+      re_Z <- ps_X[, re$local_columns, drop = FALSE]
+      re_group <- ipw_re_local_group(re_Z, re)
+      ps_X <- ps_X[, re$shared_columns, drop = FALSE]
+      re_fns <- ipw_re_gaussian_local_fns(
+        re,
+        ps_X,
+        re_Z,
+        exposure,
+        re_group,
+        re_offset
+      )
+    } else {
+      re_group <- ipw_re_design_group(ps_X, re$intercept_columns)
+      ps_X <- ps_X[, re$shared_columns, drop = FALSE]
+      re_fns <- ipw_re_gaussian_fns(re, ps_X, exposure, re_group, re_offset)
+    }
     ps_coefs <- re$init
   }
 

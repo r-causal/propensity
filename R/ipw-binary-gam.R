@@ -48,8 +48,9 @@ ipw_binary_gam_links <- c("logit", "probit", "cloglog")
 # families, links, classes, and criteria the stacked system has no equations
 # for with one, and the result holds the reading as `re`. A fit with a single
 # random intercept is stacked by the rows of `ipw_re_binary_block()` instead
-# of the penalized score: its `kind` is `"gam_re"`, it has no penalty, and
-# `re` holds the block.
+# of the penalized score, and one whose cluster terms are blocks by those of
+# `ipw_re_binary_local_block()`: its `kind` is `"gam_re"`, it has no penalty,
+# and `re` holds the block.
 ipw_binary_gam_model <- function(
   ps_mod,
   label = "wt_mod",
@@ -84,13 +85,18 @@ ipw_binary_gam_model <- function(
     call = call
   )
 
-  # A single random intercept is stacked with the cluster as the unit, by the
-  # scores of the criterion its variance was chosen by. Every other fit with a
-  # random effect keeps the penalized score, with its smoothing parameters
-  # held at the fit's, until its own rows are written. A fit made with case
-  # weights is refused by name further along, so it is not read here.
+  # A single random intercept, and cluster terms that are blocks of random
+  # intercepts, slopes, nested intercepts, and factor-smooths, are stacked
+  # with the cluster as the unit, by the scores of the criterion their
+  # variances were chosen by. Every other fit with a random effect keeps the
+  # penalized score, with its smoothing parameters held at the fit's, until
+  # its own rows are written. A fit made with case weights is refused by name
+  # further along, so it is not read here.
   weights <- ipw_model_prior_weights(ps_mod)
-  scalar <- ipw_re_scalar(re) && (is.null(weights) || all(weights == 1))
+  route <- if (is.null(weights) || all(weights == 1)) {
+    ipw_re_route(ps_mod, re)
+  }
+  scalar <- !is.null(route)
 
   # The penalized score is checked for every fit, a random intercept's
   # included, so a fit with a penalty the record does not describe is
@@ -126,7 +132,11 @@ ipw_binary_gam_model <- function(
   # whether it has two groups or more, and whether the fit and the stack agree
   # about which shared columns are identified. A fit that fails any of these
   # is refused.
-  block <- ipw_re_binary_block(ps_mod, re, fit$design, label, call)
+  block <- if (identical(route, "local")) {
+    ipw_re_binary_local_block(ps_mod, re, fit$design, label, call)
+  } else {
+    ipw_re_binary_block(ps_mod, re, fit$design, label, call)
+  }
   if (!is.na(block$refusal)) {
     entry <- ipw_continuous_entry(
       kind = "gam_re",
@@ -144,7 +154,7 @@ ipw_binary_gam_model <- function(
       ),
       reason = switch(
         block$refusal,
-        groups = ipw_re_groups_reason(),
+        groups = ipw_re_groups_reason(identical(route, "local")),
         rank = ipw_re_rank_reason(),
         conditioning = ipw_re_conditioning_reason(
           block$penalized,

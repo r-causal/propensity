@@ -2386,7 +2386,12 @@ ipw.glm <- function(
         fit$ps_theta,
         fit$ps_vcov
       )
-      check_ipw_re_shrinkage(result$random_intercept, wt_mod, route = "binary")
+      check_ipw_re_shrinkage(
+        result$random_intercept,
+        wt_mod,
+        route = "binary",
+        local = ps_gam$re$local_labels
+      )
     }
     return(ipw_record_clusters(result, spec$cluster))
   }
@@ -2822,7 +2827,8 @@ ipw.glm <- function(
     check_ipw_re_shrinkage(
       list(share = share, group = re_terms$group_name, held = NA_character_),
       wt_mod,
-      route = "binary"
+      route = "binary",
+      local = ipw_re_local_labels(wt_mod, re_terms)
     )
   }
 
@@ -2949,6 +2955,7 @@ ipw_continuous_estimate <- function(
       result$random_intercept,
       wt_mod,
       route = "continuous",
+      local = ps_model$re$local_labels,
       call = call
     )
   }

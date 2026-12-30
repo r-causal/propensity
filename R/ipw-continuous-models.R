@@ -154,15 +154,19 @@ ipw_continuous_gam_entry <- function(
     call = call
   )
 
-  # A single random intercept is stacked with the cluster as the unit, by the
-  # scores of the criterion its variance was chosen by. Every other fit with a
-  # random effect keeps the penalized score, with its smoothing parameters
-  # held at the fit's, until its own rows are written. A fit made with case
-  # weights solves a weighted criterion, which is refused by name further
-  # along, so it is not read as the unweighted one here.
+  # A single random intercept, and cluster terms that are blocks of random
+  # intercepts, slopes, nested intercepts, and factor-smooths, are stacked
+  # with the cluster as the unit, by the scores of the criterion their
+  # variances were chosen by. Every other fit with a random effect keeps the
+  # penalized score, with its smoothing parameters held at the fit's, until
+  # its own rows are written. A fit made with case weights solves a weighted
+  # criterion, which is refused by name further along, so it is not read as
+  # the unweighted one here.
   weights <- ipw_model_prior_weights(ps_mod)
-  scalar <- ipw_re_scalar(re) &&
-    (is.null(weights) || all(weights == 1))
+  route <- if (is.null(weights) || all(weights == 1)) {
+    ipw_re_route(ps_mod, re)
+  }
+  scalar <- !is.null(route)
   kind <- if (scalar) "gam_re" else "gam"
 
   # The penalized score is checked for every fit, a random intercept's
@@ -219,7 +223,11 @@ ipw_continuous_gam_entry <- function(
   # about which shared columns are identified. A fit that fails any of these
   # is refused on the stacked route, as every other fit this registry has no
   # equation for is.
-  block <- ipw_re_gaussian_block(ps_mod, re, fit$design)
+  block <- if (identical(route, "local")) {
+    ipw_re_gaussian_local_block(ps_mod, re, fit$design)
+  } else {
+    ipw_re_gaussian_block(ps_mod, re, fit$design)
+  }
   if (!is.na(block$refusal)) {
     entry <- ipw_continuous_entry(
       kind = "gam_re",
@@ -237,7 +245,7 @@ ipw_continuous_gam_entry <- function(
       ),
       reason = switch(
         block$refusal,
-        groups = ipw_re_groups_reason(),
+        groups = ipw_re_groups_reason(identical(route, "local")),
         rank = ipw_re_rank_reason(),
         conditioning = ipw_re_conditioning_reason(
           block$penalized,
