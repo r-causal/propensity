@@ -290,6 +290,17 @@
       i Refit `wt_mod` without the redundant columns, or combine them with the columns they nearly duplicate.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
+# a shared design close to a dependent one is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_rank_error>
+      Error in `ipw()`:
+      ! The columns of `wt_mod` outside its random intercept are too close to a combination of one another for `ipw()` to compute standard errors.
+      x Scaled to unit length, their cross-product has a reciprocal condition number of 2.1e-12. `ipw()` needs at least 1e-08.
+      i Raw powers of a covariate far from zero, such as a calendar year and its square, are close to a combination of the intercept and one another. Center or rescale the covariate before taking its powers, or use `poly()`.
+      i A column that nearly duplicates another, or a combination of others, is refused for the same reason. Refit `wt_mod` without it.
+
 # a random intercept on one group is refused
 
     Code

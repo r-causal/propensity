@@ -231,13 +231,15 @@ ipw_continuous_gam_entry <- function(
       error_class = switch(
         block$refusal,
         groups = ipw_re_error_class("propensity_ipw_re_groups_error"),
-        rank = "propensity_ipw_rank_error",
+        rank = ,
+        conditioning = "propensity_ipw_rank_error",
         score = ipw_re_error_class("propensity_ipw_re_score_error")
       ),
       reason = switch(
         block$refusal,
         groups = ipw_re_groups_reason(),
         rank = ipw_re_rank_reason(),
+        conditioning = ipw_re_conditioning_reason(),
         score = ipw_re_score_reason()
       )
     )

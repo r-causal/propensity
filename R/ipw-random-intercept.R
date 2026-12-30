@@ -664,7 +664,10 @@ ipw_re_design_group <- function(X, columns) {
 # cluster, and `"rank"` for one with a shared column that `qr()` finds
 # dependent on the others but that has a coefficient in the fit. The fit and
 # the stack then disagree about which columns are identified, and the names of
-# those columns are recorded as `unidentified`.
+# those columns are recorded as `unidentified`. `"conditioning"` is a fit whose
+# shared columns are identified but so close to a dependent set that the
+# stack's standard errors cannot be computed in double precision (see
+# `ipw_re_rcond_floor`).
 ipw_re_gaussian_block <- function(ps_mod, re, design) {
   term <- re$terms[[1]]
   smooth <- ps_mod$smooth[[term$index]]
@@ -679,14 +682,30 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
   unidentified <- names(coefs)[dropped[coefs[dropped] != 0]]
 
   group <- ipw_re_design_group(design, columns)
+  conditioning <- ipw_re_design_rcond(design[, shared, drop = FALSE])
   refusal <- if (length(unique(group)) < 2L) {
     "groups"
   } else if (length(unidentified) > 0L) {
     "rank"
+  } else if (conditioning < ipw_re_rcond_floor) {
+    "conditioning"
   }
   if (!is.null(refusal)) {
-    re[c("refusal", "intercept_columns", "shared_columns", "unidentified")] <-
-      list(refusal, columns, shared, unidentified)
+    re[c(
+      "refusal",
+      "intercept_columns",
+      "shared_columns",
+      "unidentified",
+      "conditioning",
+      "conditioning_floor"
+    )] <- list(
+      refusal,
+      columns,
+      shared,
+      unidentified,
+      conditioning,
+      ipw_re_rcond_floor
+    )
     return(re)
   }
 
@@ -776,6 +795,50 @@ ipw_re_identified <- function(X, coefs) {
   sort(placed[decomposition$pivot[seq_len(decomposition$rank)]])
 }
 
+# The reciprocal condition number of the cross-product of a shared design with
+# each column scaled to unit length, which is how far the design is from one
+# whose columns depend on one another, whatever their units. A design with no
+# column is as far as can be, 1.
+ipw_re_design_rcond <- function(X) {
+  if (ncol(X) == 0L) {
+    return(1)
+  }
+  ipw_re_balanced_rcond(crossprod(X))
+}
+
+ipw_re_balanced_rcond <- function(A) {
+  scale <- 1 / sqrt(diag(A))
+  rcond(scale * t(scale * A))
+}
+
+# The floor on `ipw_re_design_rcond()` below which a fit is refused. The
+# solves of the block and the derivatives the stack is solved and its
+# sandwich built with lose about as many digits as this reciprocal condition
+# number has below 1, and the rule of the optimum compares fitted values built
+# from coefficients that cancel one another. In gaussian random-intercept fits
+# with a column `x + e z` beside `x`, a raw square of a calendar year, raw
+# powers of an age up to the fourth, and a year or an income on its own, every
+# fit at or above 2e-8 reproduced the outcome model's estimate to 2e-7, and
+# fits from 3.7e-9 down were refused as away from their optimum, with a move
+# made of rounding. A raw year and its square sit near 2e-12, a raw quartic in
+# an age near 1e-7. The floor of 1e-8 is above the largest value that failed
+# by a factor of about 3, and leaves about 8 of the 16 digits of double
+# precision.
+ipw_re_rcond_floor <- 1e-8
+
+# `solve(A, b)` for a symmetric positive definite `A`, with its rows and
+# columns scaled to a unit diagonal first, so that a design whose columns are
+# far from zero, such as an income in dollars and its square, is inverted as
+# precisely as the same design in other units. Without `b`, the inverse of `A`.
+ipw_re_solve <- function(A, b) {
+  scale <- 1 / sqrt(diag(A))
+  scaled <- scale * t(scale * A)
+  if (missing(b)) {
+    return(scale * t(scale * solve(scaled)))
+  }
+  scale * solve(scaled, scale * b)
+}
+
 # The statistics of the groups that do not depend on the parameters: the
 # shared design `X`, the dose less the offset `a`, the group of each row as
 # codes 1 to G, the size of each group, the column sums of `X` within each
@@ -840,7 +903,7 @@ ipw_re_gaussian_scores <- function(stats, beta, tau2, sigma2, reml) {
 
   if (reml && p > 0L) {
     H <- (stats$XtX - crossprod(X1, shrink * X1)) / sigma2
-    H_inv <- solve(H)
+    H_inv <- ipw_re_solve(H)
     q <- rowSums((X1 %*% H_inv) * X1)
     t_j <- as.vector(rowsum(rowSums((X %*% H_inv) * X), group, reorder = TRUE))
     s_tau2 <- s_tau2 + 0.5 * q / d^2
@@ -866,7 +929,7 @@ ipw_re_gaussian_gls <- function(stats, tau2, sigma2) {
   S_a <- as.vector(rowsum(stats$a, stats$group, reorder = TRUE))
   lhs <- stats$XtX - crossprod(stats$X1, shrink * stats$X1)
   rhs <- crossprod(stats$X, stats$a) - crossprod(stats$X1, shrink * S_a)
-  as.vector(solve(lhs, rhs))
+  as.vector(ipw_re_solve(lhs, rhs))
 }
 
 # Whether a fit is at the optimum of the criterion it was fit with, judged by
@@ -1089,13 +1152,35 @@ ipw_re_rank_reason <- function() {
     x = "{.val {entry$re$unidentified}} {?is a/are} linear combination{?s} of \\
     the other columns to within the tolerance of {.fn qr}, but \\
     {?has a coefficient/have coefficients} in the fit.",
-    i = "A column is left out of the stack when its coefficient in the fit \\
-    is zero. A column the fit kept is identified in the fit but not under \\
-    the tolerance of {.fn qr}, so the stack has no seed at the fit.",
-    i = "Refit {.arg {entry$label}} without the redundant column{?s}, or \\
-    combine {?it/them} with the column{?s} {?it nearly duplicates/they \\
-    nearly duplicate}.",
+    i = "{.fun ipw} leaves a column out only when its coefficient in the fit \\
+    is zero, and it cannot compute standard errors with a column this close \\
+    to a combination of the others.",
+    i = "Refit {.arg {entry$label}} without the redundant \\
+    {cli::qty(length(entry$re$unidentified))}column{?s}, or combine \\
+    {?it/them} with the column{?s} {?it nearly duplicates/they nearly \\
+    duplicate}.",
     i = ipw_re_resample_hint()
+  )
+}
+
+# The refusal of a fit whose shared columns are identified but so close to a
+# dependent set that the standard errors cannot be computed, glued where
+# `check_ipw_continuous_model()` raises it.
+ipw_re_conditioning_reason <- function() {
+  c(
+    "The columns of {.arg {entry$label}} outside its random intercept are too \\
+    close to a combination of one another for {.fun ipw} to compute \\
+    standard errors.",
+    x = "Scaled to unit length, their cross-product has a reciprocal \\
+    condition number of {signif(entry$re$conditioning, 2)}. {.fun ipw} needs \\
+    at least {entry$re$conditioning_floor}.",
+    i = "Raw powers of a covariate far from zero, such as a calendar year and \\
+    its square, are close to a combination of the intercept and one another. \\
+    Center or rescale the covariate before taking its powers, or use \\
+    {.fn poly}.",
+    i = "A column that nearly duplicates another, or a combination of \\
+    others, is refused for the same reason. Refit {.arg {entry$label}} \\
+    without it."
   )
 }
 
