@@ -2351,7 +2351,7 @@ test_that("a binomial fit away from the optimum of its criterion is refused", {
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(displaced, outcome_mod))
 })
 
-test_that("ipw() stacks binomial fits with blocks unless they were fit by the default criterion", {
+test_that("ipw() stacks binomial fits with blocks and a default fit of one intercept", {
   dat <- sim_re_clusters()
   fits <- list(
     default = re_binary_gam(dat, "GCV.Cp"),
@@ -2374,9 +2374,12 @@ test_that("ipw() stacks binomial fits with blocks unless they were fit by the de
       method = "REML"
     )
   )
+  # A default fit of one random intercept is stacked in its smoothing
+  # parameter, chosen by UBRE.
   model <- ipw_binary_gam_model(fits$default)
-  expect_identical(model$kind, "gam")
-  expect_false(is.null(model$penalty))
+  expect_identical(model$kind, "gam_re")
+  expect_identical(model$re$criterion, "UBRE")
+  expect_false(identical(model$re$route, "local"))
   for (name in setdiff(names(fits), "default")) {
     model <- ipw_binary_gam_model(fits[[name]])
     expect_identical(model$kind, "gam_re", label = name)
