@@ -1237,6 +1237,124 @@ warn_ipw_re_boundary <- function(label = "wt_mod", call = rlang::caller_env()) {
   )
 }
 
+# The shrinkage share, averaged over units, below which `ipw()` warns that a
+# random intercept leaves part of the confounding by its groups in the
+# estimate. A share of 0.95 is not a point at which that confounding vanishes.
+# In the probes every fit with a share below it kept a tenth or more of the
+# bias of a model with no cluster term, and every fit above it kept less.
+ipw_re_shrinkage_threshold <- 0.95
+
+# Warns when the predicted intercepts recorded in `record` are shrunk enough
+# that the weights leave a sizable part of any confounding by the groups. One
+# minus the share is a floor on the fraction of that confounding the estimate
+# keeps, so the share is rounded down where the message prints it. A variance
+# held at the boundary has its own warning, which says that the predicted
+# intercepts are close to zero, so it gets none from here. `route` is the
+# exposure the model is for, which decides the within-cluster model the
+# message names.
+check_ipw_re_shrinkage <- function(
+  record,
+  ps_mod,
+  route,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  if (identical(record$held, "boundary")) {
+    return(invisible(FALSE))
+  }
+  if (!isTRUE(record$share < ipw_re_shrinkage_threshold)) {
+    return(invisible(FALSE))
+  }
+
+  warn_ipw_re_shrinkage(
+    record$share,
+    record$group,
+    deparse1(stats::formula(ps_mod$pterms)),
+    route = route,
+    label = label,
+    call = call
+  )
+  invisible(TRUE)
+}
+
+# The warning itself. `fixed` is the formula of the model's fixed effects,
+# from which the within-cluster model is written.
+warn_ipw_re_shrinkage <- function(
+  share,
+  group,
+  fixed,
+  route,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  kept <- floor(100 * share)
+  remains <- 100 - kept
+  remedy <- if (identical(route, "binary")) {
+    within <- paste0("within_logit(", fixed, ", cluster = ", group, ")")
+    "To remove it, fit the within-cluster model: {.code {within}}."
+  } else {
+    within <- paste0("lm(", fixed, " + factor(", group, "))")
+    "To remove it, fit the within-cluster model: {.code {within}} with \\
+    {.code .cluster = {group}}."
+  }
+
+  warn(
+    c(
+      "The intercepts of {.arg {label}} for the groups of {.code {group}} \\
+      are shrunk toward their average, so confounding by {.code {group}} is \\
+      only partly removed.",
+      i = "On average {kept}% of a group's departure from the average is \\
+      kept, so {remains}% or more of such confounding remains, however many \\
+      groups there are.",
+      i = remedy,
+      i = "This is expected unless groups are large. If {.code {group}} is \\
+      not a confounder, the bias that remains is small. See {.help ipw} for \\
+      how to silence this warning."
+    ),
+    warning_class = "propensity_ipw_re_shrinkage_warning",
+    call = call
+  )
+}
+
+# The shrinkage share of a logistic fit with a single random intercept and no
+# other smooth, read at the fit and averaged over the rows it was fit to, or
+# `NULL` for any other fit. The robust diagnostic stacks nothing about the
+# model, so this is the share it warns from. `terms` is the fit's structure
+# from `ipw_cluster_terms()`. Each group keeps `tau2 W_j / (tau2 W_j + 1)` of
+# its summed residual, with `W_j` the group's summed binomial variance at the
+# fit's predicted intercepts, as on the stacked route.
+ipw_re_binary_fit_share <- function(ps_mod, terms) {
+  if (is.null(terms) || length(terms$terms) != 1L) {
+    return(NULL)
+  }
+  if (length(terms$shared) > 0L || length(ps_mod$smooth) != 1L) {
+    return(NULL)
+  }
+  term <- terms$terms[[1]]
+  if (!identical(term$kind, "intercept") || term$fixed) {
+    return(NULL)
+  }
+  if (!identical(ps_mod$family$link, "logit")) {
+    return(NULL)
+  }
+
+  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+  e <- as.vector(ps_mod$fitted.values)
+  group <- terms$group
+  if (length(smoothing) != 1L || length(e) != length(group)) {
+    return(NULL)
+  }
+  prior <- ps_mod$prior.weights
+  if (length(prior) != length(e)) {
+    prior <- 1
+  }
+
+  tau2 <- 1 / (smoothing[[1]] * as.matrix(ps_mod$smooth[[1]]$S[[1]])[1, 1])
+  W <- as.vector(rowsum(prior * e * (1 - e), group, reorder = FALSE))
+  kept <- tau2 * W / (tau2 * W + 1)
+  mean(kept[match(group, unique(group))])
+}
+
 # What the result reports about the random intercept: the grouping factor and
 # its number of groups, the variance at the stack's root and at the fit, its
 # standard error, the residual variance of a dose model, the criterion,

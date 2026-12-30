@@ -261,7 +261,7 @@
 # without .cluster the stack clusters on the grouping factor
 
     Code
-      invisible(ipw(ps_mod, outcome_mod))
+      invisible(re_ipw(ps_mod, outcome_mod))
     Message
       Clustering on `g`, the grouping factor of the random intercept in `wt_mod`.
       i `ipw()` computed the standard errors with the 20 groups of `g` as independent clusters. Pass `.cluster` to cluster on a coarser grouping.
@@ -385,4 +385,26 @@
       x Solving for the optimum would move a fitted value by 0.28 on the logit scale. `ipw()` accepts up to 0.01.
       i The fit may have stopped early. Refit `wt_mod` with a tighter tolerance, such as `control = mgcv::gam.control(newton = list(conv.tol = 1e-10))`, and check that it converged.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a dose model that shrinks its intercepts warns once
+
+    Code
+      invisible(ipw(ps_mod, outcome_mod))
+    Condition
+      Warning in `ipw()`:
+      The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
+      i On average 56% of a group's departure from the average is kept, so 44% or more of such confounding remains, however many groups there are.
+      i To remove it, fit the within-cluster model: `lm(dose ~ x + factor(g))` with `.cluster = g`.
+      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?ipw()` for how to silence this warning.
+
+# a binomial model that shrinks its intercepts warns once
+
+    Code
+      invisible(ipw(ps_mod, outcome_mod))
+    Condition
+      Warning in `ipw()`:
+      The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
+      i On average 32% of a group's departure from the average is kept, so 68% or more of such confounding remains, however many groups there are.
+      i To remove it, fit the within-cluster model: `within_logit(z ~ x, cluster = g)`.
+      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?ipw()` for how to silence this warning.
 

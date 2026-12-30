@@ -34,6 +34,15 @@ re_ring_neighbors <- function(dat) {
   nb
 }
 
+# `ipw()` with the warning about shrunk predicted intercepts silenced by its
+# class. The groups in most of these tests are small, so their intercepts are
+# shrunk enough that `ipw()` warns about the confounding by cluster they
+# leave. A test that is not about that warning calls this instead, and every
+# other condition still reaches it.
+re_ipw <- function(...) {
+  suppressWarnings(ipw(...), classes = "propensity_ipw_re_shrinkage_warning")
+}
+
 # An outcome model weighted by the ATE weights of `weights_from`. That is the
 # propensity score model passed to `ipw()` unless the test needs weights from
 # another fit: a refused model may have no weights of its own, and `ipw()`

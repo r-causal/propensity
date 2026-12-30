@@ -2386,6 +2386,7 @@ ipw.glm <- function(
         fit$ps_theta,
         fit$ps_vcov
       )
+      check_ipw_re_shrinkage(result$random_intercept, wt_mod, route = "binary")
     }
     return(ipw_record_clusters(result, spec$cluster))
   }
@@ -2813,6 +2814,18 @@ ipw.glm <- function(
     effects = effects
   )
 
+  # The shrinkage of a random intercept is a property of the weights, so the
+  # robust diagnostic warns about it as the stacked system does. It has no
+  # boundary rule and so no boundary warning, and reads the share at the fit.
+  share <- ipw_re_binary_fit_share(wt_mod, re_terms)
+  if (!is.null(share)) {
+    check_ipw_re_shrinkage(
+      list(share = share, group = re_terms$group_name, held = NA_character_),
+      wt_mod,
+      route = "binary"
+    )
+  }
+
   ipw_mark_diagnostic_se(ipw_record_clusters(result, cluster))
 }
 
@@ -2931,6 +2944,12 @@ ipw_continuous_estimate <- function(
       spec$ps$re,
       fit$ps_theta,
       fit$ps_vcov
+    )
+    check_ipw_re_shrinkage(
+      result$random_intercept,
+      wt_mod,
+      route = "continuous",
+      call = call
     )
   }
 
