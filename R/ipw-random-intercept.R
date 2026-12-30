@@ -1242,7 +1242,7 @@ warn_ipw_re_boundary <- function(label = "wt_mod", call = rlang::caller_env()) {
 # standard error, the residual variance of a dose model, the criterion,
 # whether the variance was held, and the shrinkage share averaged over the
 # analyzed units. The share of a dose model is `n_j / (n_j + sigma2 / tau2)`,
-# and a binomial block reads its own (see `ipw_re_binary_fns()`). A held
+# and that of a binomial block is computed by `ipw_re_binary_fns()`. A held
 # variance has no standard error.
 ipw_re_record <- function(block, fns, ps_theta, ps_vcov) {
   held <- !is.na(block$held)
@@ -1352,21 +1352,26 @@ ipw_re_binary_stats <- function(
 #
 # A step that lowers the group's log posterior is halved until it does not, at
 # most `ipw_re_mode_halvings` times. Without the halving, the first step from
-# zero in a large group whose units are nearly all treated passes the mode by
-# so far that the iteration does not come back. The change in the log
-# posterior is computed from `log1p(e_i expm1(s))`, the change in
-# `log(1 + exp(eta_i))` over a step `s`, which is accurate for a small step.
-# A step within `sqrt(eps)` of its mode is taken whole: the next Newton step
-# from there is below rounding, so the comparison would be decided by
-# rounding.
+# zero in a large group whose units are nearly all treated, where the shared
+# coefficients put the group's probabilities low, passes the mode by so far
+# that the steps after it do not converge. The change in the log posterior
+# over a step `s` is computed from the change in `log(1 + exp(eta_i))`, which
+# is `log1p(e_i expm1(s))` where `e_i <= 1/2` and
+# `s + log1p((1 - e_i) expm1(-s))` where `e_i > 1/2`, with `1 - e_i` computed
+# from `-eta_i`. Both forms are accurate for a small step, and with the
+# second, a step back from a unit whose probability rounds to 1 is not read as
+# an infinite rise. A step within `sqrt(eps)` of its mode is taken whole: the
+# next Newton step from there is below rounding, so the comparison would be
+# decided by rounding.
 #
 # The search of a group stops when its step is within rounding of its mode,
 # `4 eps (1 + |b_j|)`, or when it has taken two steps in a row within
 # `sqrt(eps)` of it. The error after the first of those two is below rounding,
 # and the steps of a large group, which carry the rounding of its sums, can
 # stay above `4 eps` from there on. `start` holds the modes to start from, and
-# zero is used without it. After `iterations` steps with a group still
-# searching, the search is refused, naming that group.
+# zero is used without it. When a step is not finite, or after `iterations`
+# steps with a group still searching, `ipw()` stops with an error that names
+# that group.
 ipw_re_binary_modes <- function(
   stats,
   beta,
@@ -1388,19 +1393,35 @@ ipw_re_binary_modes <- function(
   rounding <- 4 * .Machine$double.eps
   small <- sqrt(.Machine$double.eps)
 
-  rise <- function(e, step) {
-    change <- ipw_re_group_sums(log1p(e * expm1(step[group])), group, n_groups)
+  rise <- function(eta, e, step) {
+    s <- step[group]
+    unit <- log1p(e * expm1(s))
+    upper <- e > 0.5
+    if (any(upper)) {
+      s_upper <- s[upper]
+      unit[upper] <- s_upper +
+        log1p(
+          stats::plogis(eta[upper], lower.tail = FALSE) * expm1(-s_upper)
+        )
+    }
+    change <- ipw_re_group_sums(unit, group, n_groups)
     tau2 * (step * stats$sum_z - change) - step * (2 * b + step) / 2
   }
 
   done <- rep(FALSE, n_groups)
   quiet <- integer(n_groups)
+  finite <- TRUE
   for (iteration in seq_len(iterations)) {
-    e <- stats::plogis(eta0 + b[group])
+    eta <- eta0 + b[group]
+    e <- stats::plogis(eta)
     S <- ipw_re_group_sums(z - e, group, n_groups)
     W <- ipw_re_group_sums(e * (1 - e), group, n_groups)
     step <- (tau2 * S - b) / (tau2 * W + 1)
     step[done] <- 0
+    if (!all(is.finite(step))) {
+      finite <- FALSE
+      break
+    }
 
     if (tau2 > 0) {
       large <- abs(step) > small * (1 + abs(b))
@@ -1410,7 +1431,7 @@ ipw_re_binary_modes <- function(
         }
         # A step whose change cannot be computed, such as one that
         # overflows, is halved as well.
-        change <- rise(e, step)
+        change <- rise(eta, e, step)
         lower <- large & (is.na(change) | change < 0)
         step[lower] <- step[lower] / 2
         large <- lower & abs(step) > small * (1 + abs(b))
@@ -1419,6 +1440,7 @@ ipw_re_binary_modes <- function(
 
     b <- b + step
     if (!all(is.finite(b))) {
+      finite <- FALSE
       break
     }
     quiet <- ifelse(abs(step) <= small * (1 + abs(b)), quiet + 1L, 0L)
@@ -1428,12 +1450,14 @@ ipw_re_binary_modes <- function(
     }
   }
 
+  failed <- if (finite) !done else !is.finite(b) | !is.finite(step)
   abort_ipw_re_mode(
-    stats$levels[[which(!done | !is.finite(b))[[1]]]],
+    stats$levels[[which(failed)[[1]]]],
     stats$group_name,
-    iterations,
+    if (finite) iterations else iteration,
     label,
-    call
+    call,
+    finite = finite
   )
 }
 
@@ -1631,9 +1655,16 @@ ipw_re_binary_judge <- function(
   v <- tau2
   root <- NULL
   for (step in seq_len(ipw_re_judge_steps)) {
+    # A step whose system cannot be solved ends the search, but a failed
+    # search for the predicted intercepts is an error of its own.
     change <- tryCatch(
       as.vector(solve(ipw_re_jacobian(summed, v), summed(v))),
-      error = function(e) NULL
+      error = function(cnd) {
+        if (inherits(cnd, "propensity_ipw_re_mode_error")) {
+          rlang::cnd_signal(cnd)
+        }
+        NULL
+      }
     )
     if (is.null(change)) {
       break
@@ -1737,7 +1768,7 @@ ipw_re_binary_block <- function(
     init <- c(
       init,
       re_var = tau2,
-      stats::setNames(delta, paste0("delta_", names_shared))
+      stats::setNames(delta, paste0("delta_", names_shared, recycle0 = TRUE))
     )
   }
 
@@ -1866,14 +1897,28 @@ ipw_re_binary_fns <- function(
   )
 }
 
-abort_ipw_re_mode <- function(level, group_name, iterations, label, call) {
+abort_ipw_re_mode <- function(
+  level,
+  group_name,
+  iterations,
+  label,
+  call,
+  finite = TRUE
+) {
+  reason <- if (finite) {
+    "did not converge in {iterations} iteration{?s}."
+  } else {
+    "reached a value that is not finite after {iterations} iteration{?s}."
+  }
   abort(
     c(
       "{.fun ipw} could not compute the predicted intercepts of \\
       {.arg {label}}.",
-      x = "The search for the intercept of group {.val {level}} of \\
-      {.code {group_name}} did not converge in {iterations} \\
-      iteration{?s}.",
+      x = paste(
+        "The search for the intercept of group {.val {level}} of",
+        "{.code {group_name}}",
+        reason
+      ),
       i = "This should not happen for a model that has converged. Please \\
       report it with an example."
     ),

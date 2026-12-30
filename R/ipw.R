@@ -2358,8 +2358,8 @@ ipw.glm <- function(
     fit <- ipw_mestimation(spec, conf_level = conf_level)
 
     # The derivative of the joint mode of a random intercept is a parameter of
-    # the stack that describes no part of the model, so the propensity score
-    # model's covariance leaves it out.
+    # the stack that describes no part of the model, so it is left out of the
+    # propensity score model's covariance.
     re_fns <- spec$ps$re
     if (!is.null(re_fns) && length(re_fns$helpers) > 0L) {
       keep <- setdiff(seq_len(nrow(fit$ps_vcov)), re_fns$helpers)

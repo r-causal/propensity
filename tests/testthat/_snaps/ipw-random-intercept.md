@@ -354,6 +354,16 @@
       x The search for the intercept of group "1" of `g` did not converge in 3 iterations.
       i This should not happen for a model that has converged. Please report it with an example.
 
+# a search for the predicted intercepts that is not finite says so
+
+    Code
+      ipw_re_binary_modes(fit$stats, fit$beta, huge)
+    Condition <propensity_ipw_re_mode_error>
+      Error:
+      ! `ipw()` could not compute the predicted intercepts of `wt_mod`.
+      x The search for the intercept of group "1" of `g` reached a value that is not finite after 1 iteration.
+      i This should not happen for a model that has converged. Please report it with an example.
+
 # binomial fits with too few groups or dependent columns are refused
 
     Code

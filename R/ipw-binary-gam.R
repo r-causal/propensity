@@ -93,9 +93,9 @@ ipw_binary_gam_model <- function(
   scalar <- ipw_re_scalar(re) && (is.null(weights) || all(weights == 1))
 
   # The penalized score is checked for every fit, a random intercept's
-  # included, which refuses a penalty the record does not describe. An offset
-  # is supported on the random-intercept route, so its score is read with the
-  # offset added to the linear predictor.
+  # included, so a fit with a penalty the record does not describe is
+  # refused. An offset is supported on the random-intercept route, so its
+  # score is read with the offset added to the linear predictor.
   score <- ipw_binary_ps_score(link)
   residual <- ipw_binary_ps_residual(link)
   if (scalar) {
