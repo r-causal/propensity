@@ -14,7 +14,7 @@
 # `b_j`, with design `Z_j`, that is independent of the other clusters' blocks
 # given the shared coefficients. The rows of the stack are written cluster by
 # cluster in those variances, with every covariance of a block formed with
-# `G = diag(sqrt(v))` so that it stays finite when a variance is zero:
+# `G = diag(sqrt(v))` so that it is finite when a variance is zero:
 #
 #   gaussian   V_j = sigma2 I + Z_j G G Z_j'
 #              V_j^-1 = (I - Z_j G M_j^-1 G Z_j') / sigma2,
@@ -34,7 +34,8 @@ ipw_re_local_tolerance <- 1e-8
 
 # The route a model with a random effect is stacked by: `"scalar"` for a
 # single random intercept (`ipw_re_scalar()`), `"local"` for the blocks this
-# file stacks, and `NULL` for any other, which keeps the penalized route.
+# file stacks, and `NULL` for any other, which is left on the penalized
+# route.
 ipw_re_route <- function(ps_mod, re) {
   if (ipw_re_scalar(re)) {
     return("scalar")
@@ -457,11 +458,12 @@ ipw_re_gaussian_local_summed <- function(
 }
 
 # Newton's method on the summed variance rows `summed(par)` from `par`, at
-# most `ipw_re_judge_steps` steps. What comes back is the root, or `NULL`, and
-# the positions that left the positive values on the last step.
+# most `ipw_re_judge_steps` steps. What comes back is the root, or `NULL` when
+# a step leaves the positive values, the Jacobian is singular, or the steps
+# do not converge.
 ipw_re_local_search <- function(summed, par) {
   if (length(par) == 0L) {
-    return(list(root = par, left = integer(0)))
+    return(list(root = par))
   }
   for (step in seq_len(ipw_re_judge_steps)) {
     change <- tryCatch(
@@ -474,37 +476,33 @@ ipw_re_local_search <- function(summed, par) {
       }
     )
     if (is.null(change)) {
-      return(list(root = NULL, left = integer(0), current = par))
+      return(list(root = NULL))
     }
     par_next <- par - change
-    left <- which(!is.finite(par_next) | par_next <= 0)
-    if (length(left) > 0L) {
-      return(list(root = NULL, left = left, current = par))
+    if (any(!is.finite(par_next) | par_next <= 0)) {
+      return(list(root = NULL))
     }
     par <- par_next
     if (max(abs(change) / abs(par)) < 1e-10) {
-      return(list(root = par, left = integer(0)))
+      return(list(root = par))
     }
   }
-  list(root = NULL, left = integer(0), current = par)
+  list(root = NULL)
 }
 
-# The variance parameters a search that did not reach a root holds at zero
-# next, by the rule of `ipw_re_judge()` applied to each in turn: those whose
-# step left the positive values, and all of them when the residual variance
-# left. A search that did not converge holds the variance that is smallest
-# against the size of its columns, `start_k * size_k`, at zero: the one
-# closest to the model without its term. Which variance fell the most from
-# the start is no guide, since the steps of a variance at the boundary, where
-# the criterion is nearly linear in it, can run off toward large values.
-ipw_re_local_leaving <- function(search, start, n_free, size) {
-  left <- search$left
-  if (length(left) > 0L) {
-    if (any(left > n_free)) {
-      return(seq_len(n_free))
-    }
-    return(left)
-  }
+# The variance parameter to hold at zero next, after a search that did not
+# reach a root: the one that is smallest against the size of its columns,
+# `start_k * size_k`, which is the one closest to the model without its term.
+# It is chosen this way whichever coordinate fell below zero. At a fit with
+# one variance at the boundary, the summed row of that variance is far from
+# zero, so the first Newton step is large, and after it a different variance,
+# one well inside the positive values, can be below zero. Under Newton steps
+# a variance at the boundary, where the criterion is nearly linear in it, can
+# also grow toward large values, so which variance fell the most from the
+# start is no guide either. A wrong choice cannot give a wrong standard
+# error, since the variance held must still have a summed row at zero that is
+# not positive and the fitted values must be within the tolerance.
+ipw_re_local_leaving <- function(start, n_free, size) {
   if (n_free == 0L) {
     return(integer(0))
   }
@@ -526,17 +524,18 @@ ipw_re_local_size <- function(stats) {
 # of `ipw_re_judge()` applied to the vector of variance parameters: Newton
 # steps are taken on the summed rows of the variances estimated and of the
 # residual variance, with the coefficients profiled out by generalized least
-# squares. A variance whose step leaves the positive values is set to zero,
-# which is the model without the term it belongs to, and the steps are
-# repeated for the rest. Once they converge, `move` is the largest change in
-# a fitted value between the fit and that root, in residual standard
-# deviations of the fit. With no variance at zero the fit is accepted when the
-# move is at most the tolerance (`"interior"`). Otherwise each variance at zero
-# has to have a summed row that is not positive there, which makes zero its
-# constrained optimum, and the fit is held at its variances for those
-# (`"boundary"`) when the move is at most the tolerance. Any other fit is
-# refused (`"refuse"`). A variance whose smoothing parameter was supplied is
-# held through it throughout, as is `sigma2` when the fit was given a scale.
+# squares. When the steps leave the positive values or do not converge, the
+# variance `ipw_re_local_leaving()` picks is set to zero, which is the model
+# without the term it belongs to, and the steps are repeated for the rest.
+# Once they converge, `move` is the largest change in a fitted value between
+# the fit and that root, in residual standard deviations of the fit. With no
+# variance at zero the fit is accepted when the move is at most the tolerance
+# (`"interior"`). Otherwise each variance at zero has to have a summed row
+# that is not positive there, so that zero is its constrained optimum, and
+# the fit is held at its variances for those (`"boundary"`) when the move is
+# at most the tolerance. Any other fit is refused (`"refuse"`). A variance
+# whose smoothing parameter was supplied is held through it throughout, as is
+# `sigma2` when the fit was given a scale.
 ipw_re_gaussian_local_judge <- function(
   stats,
   beta,
@@ -598,7 +597,7 @@ ipw_re_gaussian_local_judge <- function(
     if (!is.null(search$root)) {
       break
     }
-    leaving <- ipw_re_local_leaving(search, start, sum(free), size[free])
+    leaving <- ipw_re_local_leaving(start, sum(free), size[free])
     if (length(leaving) == 0L) {
       return(list(kind = "refuse", move = Inf, root = NULL, zero = zero))
     }
@@ -666,12 +665,12 @@ ipw_re_local_reading <- function(ps_mod, re, design, local) {
 # as mgcv names the smoothing parameters. The residual variance is seeded as
 # there, with the penalty of every block in the penalized residual sum of
 # squares, and each variance is `sigma2 / lambda_k`. A variance whose
-# smoothing parameter was supplied is held through it (`"fixed"`), and one the
-# rule of `ipw_re_gaussian_local_judge()` puts at zero is held at the fit
-# (`"boundary"`). The residual variance is held when every variance is held or
-# the fit was given a scale. `init` holds the shared coefficients, then
-# `re_var_<name>` for each variance estimated, then `resid_var` where it is
-# estimated.
+# smoothing parameter was supplied is held through it (`"fixed"`), and one
+# set to zero by the rule of `ipw_re_gaussian_local_judge()` is held at the
+# fit (`"boundary"`). The residual variance is held when every variance is
+# held or the fit was given a scale. `init` holds the shared coefficients,
+# then `re_var_<name>` for each variance estimated, then `resid_var` where it
+# is estimated.
 ipw_re_gaussian_local_block <- function(ps_mod, re, design) {
   local <- ipw_re_local_terms(ps_mod, re)
   reading <- ipw_re_local_reading(ps_mod, re, design, local)
@@ -1037,7 +1036,7 @@ ipw_re_binary_local_modes <- function(
 #   M_j = X' W X - Q' R,
 #
 # with `M = sum_j M_j` the information of the shared coefficients with the
-# modes profiled out. `D_inv` and `K` stay finite at a variance of zero, where
+# modes profiled out. `D_inv` and `K` are finite at a variance of zero, where
 # `D_inv` is zero and `K` is `A`.
 ipw_re_binary_local_parts <- function(stats, beta, v, modes) {
   p <- ncol(stats$X)
@@ -1105,7 +1104,8 @@ ipw_re_binary_local_dmodes <- function(cl, part, K) {
 #
 # The `delta` rows are the implicit derivatives of the coefficient rows,
 # `-M_j delta_k - Q' e_k`, in the order of the columns of `delta`. The
-# penalty of the other smooths enters as `ipw_re_binary_rows()` describes.
+# penalty of the other smooths is included as `ipw_re_binary_rows()`
+# describes.
 ipw_re_binary_local_rows <- function(stats, beta, v, delta, reml, modes) {
   parts <- ipw_re_binary_local_parts(stats, beta, v, modes)
   p <- ncol(stats$X)
@@ -1290,7 +1290,7 @@ ipw_re_binary_local_judge <- function(
     if (!is.null(search$root)) {
       break
     }
-    leaving <- ipw_re_local_leaving(search, start, sum(free), size[free])
+    leaving <- ipw_re_local_leaving(start, sum(free), size[free])
     if (length(leaving) == 0L) {
       return(list(kind = "refuse", move = Inf, root = NULL, zero = zero))
     }
@@ -1332,11 +1332,11 @@ ipw_re_local_unit <- function(stats, b) {
 # `ipw_re_gaussian_local_block()` reads a dose model, with each variance
 # `1 / lambda_k`, the predicted coefficients of the fit (`modes_fit`), and the
 # label of each cluster. A variance whose smoothing parameter was supplied, or
-# that the rule of `ipw_re_binary_local_judge()` puts at zero, is held at the
-# fit's. `init` holds the shared coefficients, then `re_var_<name>` for each
-# variance estimated, then for each of those the derivative of the shared
-# coefficients of the joint mode in it, `delta_<name>_<coefficient>`, at
-# their root.
+# that was set to zero by the rule of `ipw_re_binary_local_judge()`, is held
+# at the fit's. `init` holds the shared coefficients, then `re_var_<name>` for
+# each variance estimated, then for each of those the derivative of the
+# shared coefficients of the joint mode in it, `delta_<name>_<coefficient>`,
+# at their root.
 ipw_re_binary_local_block <- function(
   ps_mod,
   re,
@@ -1414,10 +1414,13 @@ ipw_re_binary_local_block <- function(
   init <- stats::setNames(beta, names_shared)
   if (any(estimated)) {
     delta <- ipw_re_binary_local_delta(stats, beta, unname(v), modes)
-    delta_names <- outer(
-      names_shared,
-      names[estimated],
-      function(coef, term) paste0("delta_", term, "_", coef)
+    # Named in the order of `as.vector()` on the columns of `delta`: every
+    # shared coefficient for the first variance estimated, then for the next.
+    # With no shared coefficient there are no names.
+    delta_names <- sprintf(
+      "delta_%s_%s",
+      rep(names[estimated], each = length(names_shared)),
+      rep(names_shared, times = sum(estimated))
     )
     init <- c(
       init,
@@ -1427,7 +1430,7 @@ ipw_re_binary_local_block <- function(
       ),
       stats::setNames(
         as.vector(delta[, estimated, drop = FALSE]),
-        as.vector(delta_names)
+        delta_names
       )
     )
   }

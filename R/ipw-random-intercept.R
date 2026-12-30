@@ -504,7 +504,7 @@ ipw_re_cluster <- function(
 # without clusters. The random-intercept route refuses such a fit before it
 # is analyzed (`ipw_re_gaussian_block()`), because its rows are per group.
 #
-# `source` says what the grouping factor is the factor of, as
+# `source` is what the grouping factor is the factor of, as
 # `ipw_re_cluster_source()` gives it.
 ipw_re_inferred_cluster <- function(
   group,
@@ -1587,9 +1587,10 @@ warn_ipw_re_held <- function(re, label = "wt_mod", call = rlang::caller_env()) {
   invisible(TRUE)
 }
 
-# The warning for a variance held at the boundary. `terms` names the variance
-# parameters held there for a fit whose cluster terms are blocks, as mgcv
-# names their smoothing parameters, and is `NULL` for a random intercept.
+# The warning for a variance held at the boundary. `terms` holds the names of
+# the variance parameters held there for a fit whose cluster terms are
+# blocks, as mgcv names their smoothing parameters, and is `NULL` for a random
+# intercept.
 warn_ipw_re_boundary <- function(
   label = "wt_mod",
   terms = NULL,
@@ -1640,8 +1641,8 @@ ipw_re_shrinkage_threshold <- 0.95
 # is for, which decides the within-cluster model the message names.
 #
 # For a fit whose cluster terms are blocks, `local` holds the labels of those
-# terms, which the within-cluster model leaves out, and the warning is given
-# unless every variance is held at the boundary.
+# terms, which are left out of the within-cluster model, and the warning is
+# given unless every variance is held at the boundary.
 check_ipw_re_shrinkage <- function(
   record,
   ps_mod,
@@ -1698,20 +1699,21 @@ ipw_re_fixed_formula <- function(ps_mod, group) {
 }
 
 # The formula of a model with its cluster terms left out, for a fit whose
-# cluster terms are blocks: each term whose label is among `local` is left
-# out, except that a factor-smooth is replaced by a smooth of its covariates
-# alone, such as `s(x)` for `s(x, g, bs = "fs")`, so the within-cluster model
-# keeps the shape it gives every cluster. `smooth` is whether a smooth is
-# left, in which case the within-cluster model of a dose is fit with
-# `mgcv::gam()`.
+# cluster terms are blocks: each term whose fitted smooths have labels among
+# `local` is left out, except that a factor-smooth is replaced by a smooth of
+# its covariates alone, such as `s(x)` for `s(x, g, bs = "fs")`, so that the
+# within-cluster model has the shape the factor-smooth gives every cluster.
+# `smooth` is whether a smooth is left, in which case the within-cluster
+# model of a dose is fit with `mgcv::gam()`.
 ipw_re_local_formula <- function(ps_mod, local) {
   fitted <- ps_mod$smooth
-  fitted_labels <- vapply(fitted, function(s) s$label, character(1))
   ipw_re_within_terms(ps_mod, function(spec) {
-    if (!(spec$label %in% local)) {
+    from_spec <- Filter(function(s) ipw_re_smooth_of_spec(s, spec), fitted)
+    labels <- vapply(from_spec, function(s) s$label, character(1))
+    if (!any(labels %in% local)) {
       return(NULL)
     }
-    smooth <- fitted[[match(spec$label, fitted_labels)]]
+    smooth <- from_spec[[1]]
     if (!inherits(smooth, "fs.interaction")) {
       return("")
     }
@@ -1721,6 +1723,18 @@ ipw_re_local_formula <- function(ps_mod, local) {
       ")"
     )
   })
+}
+
+# Whether the fitted smooth `smooth` was built from the term specification
+# `spec`. mgcv labels a fitted smooth with the label of its specification,
+# followed, for a term with a `by` variable, by a colon and the name of that
+# variable, and for a factor `by` by the level as well.
+ipw_re_smooth_of_spec <- function(smooth, spec) {
+  if (identical(spec$by, "NA")) {
+    return(identical(smooth$label, spec$label))
+  }
+  level <- if (is.null(smooth$by.level)) "" else smooth$by.level
+  identical(smooth$label, paste0(spec$label, ":", spec$by, level))
 }
 
 # The formula of a model with some of its smooth terms replaced, from which
@@ -1809,7 +1823,8 @@ ipw_re_is_smooth_call <- function(call, fns) {
 # intercept, from which the within-cluster model is written, and `smooth` is
 # whether it has a smooth, in which case the within-cluster model of a dose is
 # fit with `mgcv::gam()` rather than `lm()`. With `block`, the cluster terms
-# are more than a random intercept, and the warning names them all.
+# are more than a random intercept, and the warning is about their random
+# effects as a whole, without naming any term.
 warn_ipw_re_shrinkage <- function(
   share,
   group,
