@@ -1526,7 +1526,7 @@ test_that("ipw() warns about shrunk predicted effects of a block", {
   )
 })
 
-test_that("the within-cluster model leaves out random effects written with by", {
+test_that("random effects written with by are left out of the within-cluster model", {
   # mgcv labels a fitted term with a `by` variable `s(g):x`, or `s(g):arma`
   # for each level of a factor, so the label of the term as written is not
   # the label of any fitted smooth.
