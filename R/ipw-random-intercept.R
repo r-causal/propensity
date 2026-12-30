@@ -774,11 +774,13 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
 # `"groups"`, `"rank"`, or `"conditioning"` for a fit refused for those
 # reasons, as `ipw_re_gaussian_block()` describes, and `NULL` otherwise.
 #
-# The penalty of a smooth beside the random intercept identifies a column the
-# design alone does not, as it does in the fit, so the columns are read with
-# the penalty appended to the design, and their conditioning is that of the
-# cross-product with the penalty added. A model with no other smooth has no
-# penalty, and both are read from the design alone.
+# A column of a smooth beside the random intercept that the design alone does
+# not identify can be identified by the smooth's penalty, as in the fit, so
+# the columns are read with the penalty appended to the design, and their
+# conditioning is that of the cross-product with the penalty added. A model
+# with no other smooth has no penalty, and both are read from the design
+# alone. For a fit refused for its conditioning, `smoothing` is whether the
+# penalty is the cause: whether the design alone is above the floor.
 ipw_re_columns <- function(ps_mod, re, design) {
   term <- re$terms[[1]]
   columns <- term$first:term$last
@@ -811,6 +813,9 @@ ipw_re_columns <- function(ps_mod, re, design) {
   } else if (conditioning < ipw_re_rcond_floor) {
     "conditioning"
   }
+  smoothing <- identical(refusal, "conditioning") &&
+    penalty$rank > 0L &&
+    ipw_re_design_rcond(design[, shared, drop = FALSE]) >= ipw_re_rcond_floor
 
   list(
     columns = columns,
@@ -819,6 +824,7 @@ ipw_re_columns <- function(ps_mod, re, design) {
     unidentified = unidentified,
     group = group,
     conditioning = conditioning,
+    smoothing = smoothing,
     lambda = penalty$lambda,
     penalty = penalty,
     refusal = refusal
@@ -837,7 +843,7 @@ ipw_re_rank_tolerance <- 1e-10
 # The penalty of the smooths beside the random intercept, read over the
 # columns `candidates` of the design: `S`, each penalty scaled by its
 # smoothing parameter as the fit has it; `root`, a matrix `E` with
-# `E' E = S`, which appends the penalty to the design; `rank`, the rank of
+# `E' E = S`, appended to the design to add the penalty; `rank`, the rank of
 # `S`; and `range`, an orthonormal basis of the columns of `S`. `lambda` is
 # the random intercept's own smoothing parameter on the scale of its penalty.
 #
@@ -930,8 +936,8 @@ ipw_re_no_penalty <- function(p) {
 # `Hs`. REML integrates every shared coefficient out, so the matrix is the
 # inverse of `Hs`. ML integrates out only the coefficients the penalty
 # reaches, so it is `Q (Q' Hs Q)^-1 Q'`, with `Q` an orthonormal basis of the
-# range of the penalty. ML with no penalty integrates out nothing, and gives
-# `NULL`, for a remainder of zero.
+# range of the penalty. Under ML with no penalty nothing is integrated out,
+# and the result is `NULL`, for a remainder of zero.
 ipw_re_remainder_matrix <- function(Hs, penalty, reml) {
   if (ncol(Hs) == 0L) {
     return(NULL)
@@ -948,7 +954,8 @@ ipw_re_remainder_matrix <- function(Hs, penalty, reml) {
 
 # The block of a fit refused for what `ipw_re_columns()` read, which records
 # what the refusal names. `penalized` is whether the conditioning was read
-# with the penalty of another smooth added.
+# with the penalty of another smooth added, and `smoothing` whether that
+# penalty is why it is below the floor.
 ipw_re_refused <- function(re, reading) {
   re[c(
     "refusal",
@@ -957,7 +964,8 @@ ipw_re_refused <- function(re, reading) {
     "unidentified",
     "conditioning",
     "conditioning_floor",
-    "penalized"
+    "penalized",
+    "smoothing"
   )] <- list(
     reading$refusal,
     reading$columns,
@@ -965,7 +973,8 @@ ipw_re_refused <- function(re, reading) {
     reading$unidentified,
     reading$conditioning,
     ipw_re_rcond_floor,
-    reading$penalty$rank > 0L
+    reading$penalty$rank > 0L,
+    reading$smoothing
   )
   re
 }
@@ -1036,9 +1045,12 @@ ipw_re_balanced_rcond <- function(A) {
 # with centered columns. A raw year and its square sit near 2e-12, and a raw
 # quartic in an age near 1e-7. The floor leaves about 8 of the 16 digits of
 # double precision. With other smooths beside the random intercept, the
-# cross-product has their penalty added. Over thin plate, cubic regression,
-# tensor product, and P-spline smooths of up to 30 basis functions, that
-# conditioning was between 1.3e-7 and 9.5e-5.
+# cross-product has their penalty added. For cubic regression, P-spline, and
+# tensor product bases, its conditioning falls in proportion to the smoothing
+# parameter once the penalty is most of it, so a smooth estimated as nearly a
+# straight line, whose smoothing parameter is very large, can be below the
+# floor. For thin plate bases it stays bounded as the smoothing parameter
+# grows.
 ipw_re_rcond_floor <- 1e-8
 
 # `solve(A, b)` for a symmetric positive definite `A`, with its rows and
@@ -1099,23 +1111,23 @@ ipw_re_gaussian_stats <- function(
 # group's share is not a function of its own data alone, but each share is
 # O(1 / G) and the shares total O(1) against a score of O(G).
 #
-# The penalty subtracts `S beta / sigma2` from the summed coefficient rows and
-# adds
+# With the penalty, `S beta / sigma2` is subtracted from the summed
+# coefficient rows, and
 #
 #   beta' S beta / (2 sigma2^2) - rank(S) / (2 sigma2) + 0.5 tr(P S) / sigma2^2
 #
-# to the summed residual variance row. None of these belongs to a group, and
-# each is O(1) against rows of O(G), so they are spread evenly over the units,
-# as the penalty of the penalized routes is, and a group's share is `n_j / n`
-# of each.
+# is added to the summed residual variance row. None of these belongs to a
+# group, and each is O(1) against rows of O(G), so they are spread evenly over
+# the units, as the penalty of the penalized routes is, and a group's share is
+# `n_j / n` of each.
 #
 # `blup` is each group's predicted intercept at these parameters, the share
 # `tau2 / d_j` of its summed residual.
 #
-# `criterion` is `"REML"`, `"ML"`, or `NA`, which leaves out every term of the
+# `criterion` is `"REML"`, `"ML"`, or `NA`, under which every term of the
 # variance rows that comes from the criterion rather than from the marginal
-# likelihood, for a caller that reads only the coefficient rows or the
-# predicted intercepts. A model with no shared column has no coefficients to
+# likelihood is left out, for a caller that reads only the coefficient rows or
+# the predicted intercepts. A model with no shared column has no coefficients to
 # integrate out, so its criterion has no remainder. Each aliased column a REML
 # criterion counts adds `0.5 / sigma2` to the summed residual variance row,
 # which is spread evenly over the units in the same way.
@@ -1440,14 +1452,16 @@ ipw_re_rank_reason <- function() {
 # The refusal of a fit whose shared columns are identified but so close to a
 # dependent set that the standard errors cannot be computed, glued where
 # `check_ipw_continuous_model()` raises it. `penalized` is whether the
-# conditioning was read with the penalty of the other smooths added.
-ipw_re_conditioning_reason <- function(penalized = FALSE) {
+# conditioning was read with the penalty of the other smooths added, and
+# `smoothing` whether the design alone is above the floor, so that the cause
+# is a smooth with a very large smoothing parameter.
+ipw_re_conditioning_reason <- function(penalized = FALSE, smoothing = FALSE) {
   product <- if (isTRUE(penalized)) {
     "their cross-product with the penalty of the other smooths added"
   } else {
     "their cross-product"
   }
-  c(
+  reason <- c(
     "The columns of {.arg {entry$label}} outside its random intercept are too \\
     close to a combination of one another for {.fun ipw} to compute \\
     standard errors.",
@@ -1457,7 +1471,22 @@ ipw_re_conditioning_reason <- function(penalized = FALSE) {
       " has a reciprocal condition number of ",
       "{signif(entry$re$conditioning, 2)}. {.fun ipw} needs at least ",
       "{entry$re$conditioning_floor}."
-    ),
+    )
+  )
+  if (isTRUE(smoothing)) {
+    return(c(
+      reason,
+      i = "A smooth estimated as nearly a straight line has a very large \\
+      smoothing parameter, and the cross-product is then mostly its penalty. \\
+      The columns alone are far enough from a combination of one another.",
+      i = "Refit {.arg {entry$label}} with that term written as a linear \\
+      term, or with {.code bs = \"tp\"} or {.code bs = \"cs\"} for it, \\
+      for which the conditioning stays bounded as the smoothing parameter \\
+      grows."
+    ))
+  }
+  c(
+    reason,
     i = "A covariate whose values are far from zero and close together, such \\
     as a calendar year, is close to a multiple of the intercept, and its raw \\
     powers are close to combinations of one another. Center the covariate \\
@@ -1526,9 +1555,12 @@ check_ipw_re_shrinkage <- function(
 }
 
 # The formula of a model with its random intercept on `group` left out, from
-# which the within-cluster model is written: the parametric terms and any other
-# smooth, as the formula writes them. A term is the random intercept when it
-# is a random-effect smooth of the grouping factor alone.
+# which the within-cluster model is written: the parametric terms, any other
+# smooth, and any offset, as they are written in the formula, with `1` when
+# no term is left and `- 1` or `0` for a model without an intercept. A term is
+# the random intercept when it is a call to `s()` that gives a random-effect
+# smooth of the grouping factor alone. Only calls to the smooth constructors
+# are evaluated, so no parametric term is computed again.
 ipw_re_fixed_formula <- function(ps_mod, group) {
   formula <- stats::formula(ps_mod)
   model_terms <- stats::terms(formula)
@@ -1536,37 +1568,74 @@ ipw_re_fixed_formula <- function(ps_mod, group) {
   if (is.null(env)) {
     env <- globalenv()
   }
+  constructors <- c("s", "te", "ti", "t2")
   smooths <- new.env(parent = env)
-  for (fn in c("s", "te", "ti", "t2")) {
+  for (fn in constructors) {
     assign(fn, getExportedValue("mgcv", fn), envir = smooths)
   }
 
+  labels <- attr(model_terms, "term.labels")
   intercept <- vapply(
-    attr(model_terms, "term.labels"),
+    labels,
     function(label) {
-      spec <- tryCatch(
-        eval(str2lang(label), smooths),
-        error = function(e) NULL
-      )
+      call <- str2lang(label)
+      if (!ipw_re_is_smooth_call(call, constructors)) {
+        return(FALSE)
+      }
+      spec <- tryCatch(eval(call, smooths), error = function(e) NULL)
       inherits(spec, "re.smooth.spec") &&
         identical(spec$by, "NA") &&
         identical(paste(spec$term, collapse = ":"), group)
     },
-    logical(1)
+    logical(1),
+    USE.NAMES = FALSE
   )
 
-  fixed <- stats::drop.terms(
-    model_terms,
-    which(intercept),
-    keep.response = TRUE
+  offsets <- attr(model_terms, "offset")
+  offset_calls <- vapply(
+    as.list(attr(model_terms, "variables"))[offsets + 1L],
+    deparse1,
+    character(1)
   )
-  deparse1(stats::formula(fixed))
+  kept <- c(labels[!intercept], offset_calls)
+  has_intercept <- attr(model_terms, "intercept") == 1L
+  rhs <- if (length(kept) == 0L) {
+    if (has_intercept) "1" else "0"
+  } else if (has_intercept) {
+    paste(kept, collapse = " + ")
+  } else {
+    paste(paste(kept, collapse = " + "), "- 1")
+  }
+
+  response <- attr(model_terms, "response")
+  lhs <- if (response > 0L) {
+    deparse1(as.list(attr(model_terms, "variables"))[[response + 1L]])
+  } else {
+    ""
+  }
+  paste(lhs, "~", rhs)
+}
+
+# Whether `call` is a call to one of the smooth constructors `fns`, written
+# alone or with the `mgcv::` prefix.
+ipw_re_is_smooth_call <- function(call, fns) {
+  if (!is.call(call)) {
+    return(FALSE)
+  }
+  fn <- call[[1]]
+  if (is.name(fn)) {
+    return(as.character(fn) %in% fns)
+  }
+  is.call(fn) &&
+    identical(fn[[1]], quote(`::`)) &&
+    identical(as.character(fn[[2]]), "mgcv") &&
+    as.character(fn[[3]]) %in% fns
 }
 
 # The warning itself. `fixed` is the formula of the model without its random
 # intercept, from which the within-cluster model is written, and `smooth` is
-# whether it holds a smooth, which a dose's within-cluster model then fits with
-# `mgcv::gam()` rather than `lm()`.
+# whether it has a smooth, in which case the within-cluster model of a dose is
+# fit with `mgcv::gam()` rather than `lm()`.
 warn_ipw_re_shrinkage <- function(
   share,
   group,
