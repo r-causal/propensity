@@ -274,8 +274,20 @@
       Error in `ipw()`:
       ! `wt_mod` must have a coefficient of zero for every column of its design that is a linear combination of the others.
       x "x3" is a linear combination of the other columns to within the tolerance of `qr()`, but has a coefficient in the fit.
-      i A column is left out of the stack when its coefficient in the fit is zero. A column the fit kept is identified in the fit but not under the tolerance of `qr()`, so the stack has no seed at the fit.
+      i `ipw()` leaves a column out only when its coefficient in the fit is zero, and it cannot compute standard errors with a column this close to a combination of the others.
       i Refit `wt_mod` without the redundant column, or combine it with the column it nearly duplicates.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(two, two_outcome)
+    Condition <propensity_ipw_rank_error>
+      Error in `ipw()`:
+      ! `wt_mod` must have a coefficient of zero for every column of its design that is a linear combination of the others.
+      x "x3" and "x4" are linear combinations of the other columns to within the tolerance of `qr()`, but have coefficients in the fit.
+      i `ipw()` leaves a column out only when its coefficient in the fit is zero, and it cannot compute standard errors with a column this close to a combination of the others.
+      i Refit `wt_mod` without the redundant columns, or combine them with the columns they nearly duplicate.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # a random intercept on one group is refused

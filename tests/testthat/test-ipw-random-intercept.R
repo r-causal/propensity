@@ -1216,6 +1216,14 @@ test_that("an aliased column of the shared design is left out of the stack", {
 
   fast <- mgcv::bam(dose ~ x + f1 * f2 + s(g, bs = "re"), data = dat)
   expect_re_aliased_stack(fast, dat, n_aliased = 1, hand_aliased = 0)
+
+  # The REML of `bam()` counts the column as the REML of `gam()` does.
+  fast_reml <- mgcv::bam(
+    dose ~ x + f1 * f2 + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  expect_re_aliased_stack(fast_reml, dat, n_aliased = 1, hand_aliased = 1)
 })
 
 test_that("a column the fit kept and the stack would drop is refused", {
@@ -1233,6 +1241,73 @@ test_that("a column the fit kept and the stack would drop is refused", {
 
   expect_error(ipw(ps_mod, outcome_mod), class = "propensity_ipw_rank_error")
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+
+  dat$x4 <- dat$x + 1e-7 * withr::with_seed(6, stats::rnorm(nrow(dat)))
+  two <- mgcv::gam(
+    dose ~ x + x3 + x4 + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  expect_true(all(stats::coef(two)[c("x", "x3", "x4")] != 0))
+  two_outcome <- re_outcome_model(two, dat)
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(two, two_outcome))
+})
+
+# A dose model with covariates on the scale of a calendar year and an income
+# in dollars, and with a column that nearly duplicates `x`.
+re_scaled_data <- function() {
+  dat <- sim_re_dose(5, n_clusters = 20, sizes = c(5, 8, 11), tau = 0.5)
+  withr::with_seed(11, {
+    dat$year <- sample(2000:2020, nrow(dat), replace = TRUE)
+    dat$income <- exp(stats::rnorm(nrow(dat), 11, 0.6))
+    dat$near <- dat$x + 1e-5 * stats::rnorm(nrow(dat))
+  })
+  dat$dose <- dat$dose + 0.03 * (dat$year - 2010)
+  dat
+}
+
+test_that("a shared design far from zero is stacked", {
+  # An income and its square are far from zero, but each is far from a
+  # combination of the other columns once the columns are scaled.
+  dat <- re_scaled_data()
+  ps_mod <- mgcv::gam(
+    dose ~ x + income + I(income^2) + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  result <- ipw(ps_mod, outcome_mod)
+  expect_equal(
+    result$estimates$estimate[[1]],
+    unname(stats::coef(outcome_mod)[["dose"]]),
+    tolerance = 1e-6
+  )
+  expect_true(is.finite(result$estimates$std.err[[1]]))
+})
+
+test_that("a shared design close to a dependent one is refused", {
+  # A calendar year and its square are close to a combination of the
+  # intercept and each other, however the columns are scaled.
+  dat <- re_scaled_data()
+  ps_mod <- mgcv::gam(
+    dose ~ x + year + I(year^2) + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(ipw(ps_mod, outcome_mod), class = "propensity_ipw_rank_error")
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+
+  # `near` is `x` to within a tolerance looser than that of `qr()`, so it is
+  # kept by both, and is refused for the same reason.
+  near <- mgcv::gam(
+    dose ~ x + near + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  near_outcome <- re_outcome_model(near, dat)
+  expect_error(ipw(near, near_outcome), class = "propensity_ipw_rank_error")
 })
 
 test_that("a dose model with no shared column is stacked", {
