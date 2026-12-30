@@ -1348,8 +1348,8 @@ ipw_psi_continuous <- function(
 
     inputs <- ipw_continuous_inputs(spec, th_ps, th_stab, grid = grid)
 
-    # A random intercept's block writes its own rows, the scores of its
-    # groups spread over their units.
+    # The rows of a random intercept are read from its block: the scores of
+    # its groups, spread over their units.
     ps_score <- if (is.null(spec$ps$re)) {
       ps_fns$score(inputs$alpha, x_ps, a)
     } else {
@@ -1424,8 +1424,8 @@ ipw_continuous_inputs <- function(
   th_stab,
   grid = ipw_continuous_grid(spec)
 ) {
-  # A random intercept's block holds its variances beside the coefficients,
-  # and reads the conditional mean with the predicted intercepts included.
+  # With a random intercept, the block's parameters are the coefficients and
+  # the variances, and the conditional mean includes the predicted intercepts.
   re <- spec$ps$re
   n_alpha <- if (is.null(re)) ncol(spec$ps$X) else re$n_par
   alpha <- th_ps[seq_len(n_alpha)]

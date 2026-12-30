@@ -266,6 +266,17 @@
       Clustering on `g`, the grouping factor of the random intercept in `wt_mod`.
       i `ipw()` computed the standard errors with the 20 groups of `g` as independent clusters. Pass `.cluster` to cluster on a coarser grouping.
 
+# a random intercept on one group is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_groups_error>
+      Error in `ipw()`:
+      ! `ipw()` needs at least two groups of `g` in `wt_mod`.
+      x Every unit `wt_mod` was fit to is in the same group of `g`.
+      i The groups of a random intercept are the independent clusters of the standard errors, and a single cluster leaves no variance between clusters to estimate. Fit `wt_mod` without the random intercept.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
 # a variance at the boundary with small groups is held
 
     Code

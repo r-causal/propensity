@@ -166,10 +166,10 @@ ipw_continuous_gam_entry <- function(
   kind <- if (scalar) "gam_re" else "gam"
 
   # The penalized score is checked for every fit, a random intercept's
-  # included, since a penalty the record does not describe, such as a floor
-  # from `min.sp`, leaves the predicted intercepts away from the ones the
-  # variances imply as well. The random-intercept route carries the offset,
-  # so its score is read with the offset taken from the dose.
+  # included. With a penalty the record does not describe, such as a floor
+  # from `min.sp`, the predicted intercepts are not the ones the variances
+  # imply. An offset is supported on the random-intercept route, so its score
+  # is read with the offset subtracted from the dose.
   score <- ipw_continuous_link_fns(link)$score
   residual <- ipw_continuous_residual(link)
   if (scalar) {
@@ -214,11 +214,13 @@ ipw_continuous_gam_entry <- function(
     ))
   }
 
-  # The block records whether the fit is at the optimum of its criterion. A
-  # fit that is not is refused on the stacked route, as every other fit this
-  # registry has no equation for is.
+  # The block records whether the fit is at the optimum of its criterion and
+  # whether it has two groups or more. A fit that fails either is refused on
+  # the stacked route, as every other fit this registry has no equation for
+  # is.
   block <- ipw_re_gaussian_block(ps_mod, re, fit$design)
-  if (block$refused) {
+  if (!is.na(block$refusal)) {
+    groups <- identical(block$refusal, "groups")
     entry <- ipw_continuous_entry(
       kind = "gam_re",
       classes = classes,
@@ -226,8 +228,14 @@ ipw_continuous_gam_entry <- function(
       stackable = FALSE,
       label = label,
       role = role,
-      error_class = ipw_re_error_class("propensity_ipw_re_score_error"),
-      reason = ipw_re_score_reason()
+      error_class = ipw_re_error_class(
+        if (groups) {
+          "propensity_ipw_re_groups_error"
+        } else {
+          "propensity_ipw_re_score_error"
+        }
+      ),
+      reason = if (groups) ipw_re_groups_reason() else ipw_re_score_reason()
     )
     entry$re <- block
     return(entry)
