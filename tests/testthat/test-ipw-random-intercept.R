@@ -2702,8 +2702,10 @@ test_that("ipw() gives the same estimate on the stacked route beside a smooth as
   # The held stack is the same as one in which every coefficient, the
   # predicted intercepts included, is a parameter, the penalty of the random
   # intercept is kept in its own group's rows, and the intercepts are left
-  # out of the CR1 count. On these data and two other seeds the largest
-  # relative difference in the standard error was 9.2e-7.
+  # out of the CR1 count. On these data the relative difference in the
+  # standard error was 7.4e-8 for the dose and 2.3e-8 for the binary
+  # exposure. Over seeds 3311 to 3313, 41, and 42 of `sim_re_smooth()` it was
+  # at most 1.0e-6, on seed 3313 for the dose.
   unprofiled <- re_hand_unprofiled_stack(held, dat)
   expect_equal(
     held_result$estimates$estimate[[1]],
@@ -2865,6 +2867,76 @@ test_that("a smooth with a very large smoothing parameter beside the random inte
     "very large smoothing parameter",
     fixed = TRUE
   )
+})
+
+test_that("a tensor product with very large smoothing parameters is refused, and the named remedies are accepted", {
+  # With thin plate or cubic regression marginals, the conditioning of a
+  # tensor product falls in proportion to its smoothing parameters. The
+  # remedies named in the refusal are a linear term and `bs = "cs"`, under
+  # which the conditioning is bounded.
+  dat <- sim_re_smooth()
+  dat$x1 <- withr::with_seed(14, stats::runif(nrow(dat), -2, 2))
+  large <- c(1e9, 1e9, -1)
+  for (bs in c("cr", "tp")) {
+    ps_mod <- mgcv::gam(
+      dose ~ x + te(x1, x2, bs = bs) + s(g, bs = "re"),
+      data = dat,
+      method = "REML",
+      sp = large
+    )
+    err <- expect_error(
+      ipw(ps_mod, re_outcome_model(ps_mod, dat)),
+      class = "propensity_ipw_rank_error"
+    )
+    message <- cli::ansi_strip(conditionMessage(err))
+    expect_match(message, "very large smoothing parameter", fixed = TRUE)
+    expect_match(message, "written as a linear term", fixed = TRUE)
+    expect_match(message, "bs = \"cs\"", fixed = TRUE)
+    expect_no_match(message, "bs = \"tp\"", fixed = TRUE)
+  }
+
+  shrunk <- mgcv::gam(
+    dose ~ x + te(x1, x2, bs = "cs") + s(g, bs = "re"),
+    data = dat,
+    method = "REML",
+    sp = large
+  )
+  expect_false(
+    identical(ipw_continuous_model(shrunk)$re$refusal, "conditioning")
+  )
+  linear <- mgcv::gam(
+    dose ~ x + x1 + x2 + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  expect_false(
+    identical(ipw_continuous_model(linear)$re$refusal, "conditioning")
+  )
+})
+
+test_that("a smooth identified only by its penalty is refused for its smoothing parameter", {
+  # The design of a P-spline of fifteen columns on nine distinct values is
+  # singular on its own. At a smaller smoothing parameter the columns are
+  # identified by its penalty and the cross-product is far from singular, so
+  # the cause is the smoothing parameter and not a duplicated column.
+  dat <- sim_re_smooth()
+  dat$x5 <- round(dat$x2 * 2) / 2
+  expect_warning(
+    ps_mod <- mgcv::gam(
+      dose ~ x + s(x5, bs = "ps", k = 15) + s(g, bs = "re"),
+      data = dat,
+      method = "REML",
+      sp = c(1e10, -1)
+    ),
+    "basis dimension is larger than number of unique covariates"
+  )
+  err <- expect_error(
+    ipw(ps_mod, re_outcome_model(ps_mod, dat)),
+    class = "propensity_ipw_rank_error"
+  )
+  message <- cli::ansi_strip(conditionMessage(err))
+  expect_match(message, "very large smoothing parameter", fixed = TRUE)
+  expect_no_match(message, "nearly duplicates", fixed = TRUE)
 })
 
 test_that("a random intercept on one group beside a smooth is refused", {
@@ -3386,8 +3458,9 @@ test_that("the within-cluster model is written for a model with no other term", 
     fixed = TRUE
   )
 
-  # Without an intercept the predicted intercepts carry the mean, so they are
-  # shrunk too little for the warning, and the formula is read directly.
+  # Without an intercept the mean is part of the predicted intercepts, so
+  # they are shrunk too little for the warning, and the formula is read
+  # directly.
   no_intercept <- mgcv::gam(
     dose ~ x + s(g, bs = "re") - 1,
     data = dat,
@@ -3399,25 +3472,24 @@ test_that("the within-cluster model is written for a model with no other term", 
 })
 
 test_that("the within-cluster model is written without evaluating the model's terms", {
-  # Vectors named like the data's columns are defined in the global
-  # environment, which is where `mgcv::gam()` sets the environment of its
-  # formula, as in a script that builds its data frame from them. Only calls
-  # to the smooth constructors are read to find the random intercept, so the
-  # interaction is not evaluated on those vectors.
+  # Vectors named like the data's columns are in the environment of the
+  # formula, as they are when a script builds its data frame from vectors in
+  # the global environment, which is the environment of the formula of a fit
+  # made by `mgcv::gam()`. Only calls to the smooth constructors are read to find the
+  # random intercept, so the interaction is not evaluated on those vectors.
   dat <- sim_re_clusters()
   dat$re_x <- dat$x
   dat$re_age <- withr::with_seed(21, round(stats::runif(nrow(dat), 30, 60)))
-  names <- c("re_x", "re_age")
-  expect_false(any(vapply(names, exists, logical(1), envir = globalenv())))
-  assign("re_x", dat$re_x, envir = globalenv())
-  assign("re_age", dat$re_age, envir = globalenv())
-  withr::defer(rm(list = names, envir = globalenv()))
+  vectors <- new.env(parent = globalenv())
+  vectors$re_x <- dat$re_x
+  vectors$re_age <- dat$re_age
 
   ps_mod <- mgcv::gam(
     dose ~ re_x * re_age + s(g, bs = "re"),
     data = dat,
     method = "REML"
   )
+  environment(ps_mod$formula) <- vectors
   outcome_mod <- re_outcome_model(ps_mod, dat)
   expect_identical(
     re_warning_classes(ipw(ps_mod, outcome_mod)),
@@ -3434,6 +3506,7 @@ test_that("the within-cluster model is written without evaluating the model's te
   )
 
   binary_mod <- re_binary_gam(dat, formula = z ~ re_x:re_age)
+  environment(binary_mod$formula) <- vectors
   expect_identical(
     re_warning_classes(ipw(binary_mod, re_outcome_model(binary_mod, dat))),
     "propensity_ipw_re_shrinkage_warning"
