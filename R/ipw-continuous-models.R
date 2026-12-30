@@ -239,7 +239,7 @@ ipw_continuous_gam_entry <- function(
         block$refusal,
         groups = ipw_re_groups_reason(),
         rank = ipw_re_rank_reason(),
-        conditioning = ipw_re_conditioning_reason(),
+        conditioning = ipw_re_conditioning_reason(block$penalized),
         score = ipw_re_score_reason()
       )
     )

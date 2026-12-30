@@ -157,7 +157,9 @@ ipw_cluster_terms <- function(
       factors = smooth_factors[[i]]
     )
 
-    if (reading$local) {
+    # With one group every column belongs to it, so a smooth without a
+    # grouping factor of its own is shared rather than a term of the group.
+    if (reading$local && (groups_smooth || n_groups[[coarsest]] > 1L)) {
       entry$kind <- ipw_re_term_kind(smooth, smooth_factors[[i]], group_vars)
       terms[[length(terms) + 1L]] <- entry
     } else {
@@ -580,11 +582,14 @@ ipw_re_judge_steps <- 25L
 
 # Whether a reading is the one the random-intercept stacks are written for: a
 # single random intercept on the grouping factor, estimated rather than fixed,
-# with nothing shared beside it, and a variance chosen by ML or REML or
-# supplied through `sp`. `fREML`, the criterion of `mgcv::bam()`, is REML for
-# a gaussian model, and a binomial `bam()` is refused before this is asked.
+# and a variance chosen by ML or REML or supplied through `sp`. Smooths whose
+# columns reach several groups, such as `s(x)`, may sit beside it: their
+# smoothing parameters are held at the fit's and their coefficients are
+# shared. `fREML`, the criterion of `mgcv::bam()`, is REML for a gaussian
+# model, and a binomial `bam()` is refused before this is asked. A default fit
+# with other smooths is refused when the criterion is read.
 ipw_re_scalar <- function(re) {
-  if (is.null(re) || length(re$terms) != 1L || length(re$shared) > 0L) {
+  if (is.null(re) || length(re$terms) != 1L) {
     return(FALSE)
   }
 
@@ -631,18 +636,21 @@ ipw_re_design_group <- function(X, columns) {
 # fit over the rows it was fit to. It holds the columns of the random
 # intercept and the shared columns of the design (`intercept_columns` and
 # `shared_columns`), the ratio of the variances the fit chose (`lambda`, its
-# smoothing parameter on the scale of the penalty), and the variances
+# smoothing parameter on the scale of the penalty), the penalty of the shared
+# coefficients (`penalty`, from `ipw_re_penalty()`), and the variances
 # themselves in the form the root of the criterion is read in:
 #
-#   sigma2 = (RSS + lambda sum_j b_j^2) / (n - p - k)   REML
-#   sigma2 = (RSS + lambda sum_j b_j^2) / n             ML
+#   sigma2 = (RSS + beta' S beta + lambda sum_j b_j^2) / (n - p - k + r)   REML
+#   sigma2 = (RSS + beta' S beta + lambda sum_j b_j^2) / n                 ML
 #   tau2   = sigma2 / lambda
 #
-# mgcv's `sig2` is the first of these, and is not the ML root under ML. When
-# the fit was given a scale, `sigma2` is held at that value. When the caller
-# supplied the smoothing parameter, both variances are held at the fit's, with
-# `held = "fixed"`. The weights depend on the variances only through `lambda`,
-# so neither choice can move them.
+# with `S` the penalty of the other smooths at the fit's smoothing parameters
+# and `r` its rank, both zero for a model with no other smooth. mgcv's `sig2`
+# is the first of these, and is not the ML root under ML. When the fit was
+# given a scale, `sigma2` is held at that value. When the caller supplied the
+# smoothing parameter of the random intercept, both variances are held at the
+# fit's, with `held = "fixed"`. The weights depend on the variances only
+# through `lambda`, so neither choice can move them.
 #
 # A shared column that is a combination of the others, such as a column of an
 # interaction of two factors with an empty cell, has its coefficient held at
@@ -652,7 +660,8 @@ ipw_re_design_group <- function(X, columns) {
 # of the `k` aliased columns among the coefficients it integrates out, which
 # adds `0.5 k log(sigma2)` to the criterion, so the block records `k` as
 # `aliased` for those fits. The fREML of `bam()` does not count them, and ML
-# integrates out no coefficients, so for those fits `aliased` is 0.
+# integrates out only the coefficients the penalty reaches, which an aliased
+# column is not among, so for those fits `aliased` is 0.
 #
 # `init` is the seed of the stack's propensity score block: the shared
 # coefficients, then `re_var` and `resid_var` where they are estimated. The
@@ -674,16 +683,13 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
     return(ipw_re_refused(re, reading))
   }
 
-  term <- re$terms[[1]]
-  smooth <- ps_mod$smooth[[term$index]]
   columns <- reading$columns
   shared <- reading$shared
   dropped <- reading$dropped
   group <- reading$group
+  penalty <- reading$penalty
+  lambda <- reading$lambda
   coefs <- stats::coef(ps_mod)
-
-  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
-  lambda <- smoothing[[1]] * as.matrix(smooth$S[[1]])[1, 1]
 
   criterion <- if (identical(re$criterion, "fREML")) "REML" else re$criterion
   aliased <- if (identical(re$criterion, "REML")) length(dropped) else 0L
@@ -694,25 +700,27 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
 
   scale_fixed <- !isTRUE(ps_mod$scale.estimated)
   b <- coefs[columns]
+  beta <- coefs[shared]
   penalized_rss <- sum((y - as.double(ps_mod$fitted.values))^2) +
+    ipw_re_penalty_value(penalty, beta) +
     lambda * sum(b^2)
   sigma2 <- if (scale_fixed) {
     as.double(ps_mod$scale)
   } else if (is.na(criterion)) {
     as.double(ps_mod$sig2)
   } else if (identical(criterion, "REML")) {
-    penalized_rss / (n - p - aliased)
+    penalized_rss / (n - p - aliased + penalty$rank)
   } else {
     penalized_rss / n
   }
   tau2 <- sigma2 / lambda
 
-  beta <- coefs[shared]
   stats <- ipw_re_gaussian_stats(
     design[, shared, drop = FALSE],
     y - offset,
     group,
-    aliased
+    aliased,
+    penalty
   )
 
   judged <- if (is.na(criterion)) {
@@ -740,6 +748,7 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
     shared_columns = shared,
     aliased = aliased,
     lambda = lambda,
+    penalty = penalty,
     scale_fixed = scale_fixed,
     variance_fit = tau2,
     residual_variance_fit = sigma2,
@@ -759,23 +768,42 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
 # columns the fit identifies, the shared columns it holds at zero
 # (`dropped`), the names of those the fit gave a coefficient although `qr()`
 # finds them dependent on the others (`unidentified`), the group of each row,
-# and the conditioning of the shared columns. `refusal` is `"groups"`,
-# `"rank"`, or `"conditioning"` for a fit refused for those reasons, as
-# `ipw_re_gaussian_block()` describes, and `NULL` otherwise.
+# the conditioning of the shared columns, the smoothing parameter of the
+# random intercept on the scale of its penalty (`lambda`), and the penalty of
+# the shared columns (`penalty`, see `ipw_re_penalty()`). `refusal` is
+# `"groups"`, `"rank"`, or `"conditioning"` for a fit refused for those
+# reasons, as `ipw_re_gaussian_block()` describes, and `NULL` otherwise.
+#
+# The penalty of a smooth beside the random intercept identifies a column the
+# design alone does not, as it does in the fit, so the columns are read with
+# the penalty appended to the design, and their conditioning is that of the
+# cross-product with the penalty added. A model with no other smooth has no
+# penalty, and both are read from the design alone.
 ipw_re_columns <- function(ps_mod, re, design) {
   term <- re$terms[[1]]
   columns <- term$first:term$last
   coefs <- stats::coef(ps_mod)
   candidates <- setdiff(seq_len(ncol(design)), columns)
-  shared <- candidates[ipw_re_identified(
+  penalty <- ipw_re_penalty(ps_mod, candidates)
+  zero <- ipw_re_held_zero(
     design[, candidates, drop = FALSE],
     coefs[candidates]
-  )]
+  )
+  identified <- ipw_re_identified(
+    design[, candidates, drop = FALSE],
+    zero,
+    penalty$root
+  )
+  shared <- candidates[identified]
+  penalty <- ipw_re_penalty_subset(penalty, identified)
   dropped <- setdiff(candidates, shared)
-  unidentified <- names(coefs)[dropped[coefs[dropped] != 0]]
+  unidentified <- names(coefs)[dropped[!zero[match(dropped, candidates)]]]
 
   group <- ipw_re_design_group(design, columns)
-  conditioning <- ipw_re_design_rcond(design[, shared, drop = FALSE])
+  conditioning <- ipw_re_design_rcond(
+    design[, shared, drop = FALSE],
+    penalty$S
+  )
   refusal <- if (length(unique(group)) < 2L) {
     "groups"
   } else if (length(unidentified) > 0L) {
@@ -791,12 +819,136 @@ ipw_re_columns <- function(ps_mod, re, design) {
     unidentified = unidentified,
     group = group,
     conditioning = conditioning,
+    lambda = penalty$lambda,
+    penalty = penalty,
     refusal = refusal
   )
 }
 
+# The relative size below which an eigenvalue of a penalty is read as zero
+# when its rank and its range are found. The penalties are scaled to a largest
+# entry of one first, so this compares eigenvalues of matrices of one size
+# whatever their smoothing parameters. The smallest nonzero eigenvalue of such
+# a penalty was between 4e-5 and 2e-3 of its largest for thin plate,
+# cubic, and P-spline bases of up to 40 columns and for tensor products, and
+# the null space of a thin plate basis sits near 1e-30.
+ipw_re_rank_tolerance <- 1e-10
+
+# The penalty of the smooths beside the random intercept, read over the
+# columns `candidates` of the design: `S`, each penalty scaled by its
+# smoothing parameter as the fit has it; `root`, a matrix `E` with
+# `E' E = S`, which appends the penalty to the design; `rank`, the rank of
+# `S`; and `range`, an orthonormal basis of the columns of `S`. `lambda` is
+# the random intercept's own smoothing parameter on the scale of its penalty.
+#
+# The rank and the range are read from the penalties scaled to a largest entry
+# of one rather than from `S`, whose smoothing parameters can differ by many
+# orders of magnitude between smooths. A penalty whose smoothing parameter is
+# zero penalizes nothing and is left out. A model with no other smooth has a
+# penalty of zero, of rank 0.
+ipw_re_penalty <- function(ps_mod, candidates) {
+  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+  full <- ipw_gam_penalty(ps_mod, smoothing)
+  term_columns <- setdiff(seq_len(ncol(full)), candidates)
+  lambda <- full[term_columns[[1]], term_columns[[1]]]
+
+  pattern <- matrix(0, ncol(full), ncol(full))
+  k <- 0L
+  for (smooth in ps_mod$smooth) {
+    idx <- smooth$first.para:smooth$last.para
+    for (S in smooth$S) {
+      k <- k + 1L
+      S <- as.matrix(S)
+      size <- max(abs(S))
+      if (smoothing[[k]] > 0 && size > 0) {
+        pattern[idx, idx] <- pattern[idx, idx] + S / size
+      }
+    }
+  }
+
+  S <- full[candidates, candidates, drop = FALSE]
+  root <- matrix(0, 0L, length(candidates))
+  if (any(S != 0)) {
+    decomposition <- eigen(S, symmetric = TRUE)
+    root <- sqrt(pmax(decomposition$values, 0)) * t(decomposition$vectors)
+  }
+
+  list(
+    lambda = lambda,
+    S = S,
+    root = root,
+    pattern = pattern[candidates, candidates, drop = FALSE]
+  )
+}
+
+# The penalty of `ipw_re_penalty()` restricted to the shared columns at the
+# positions `keep`, with its rank and range read there.
+ipw_re_penalty_subset <- function(penalty, keep) {
+  S <- penalty$S[keep, keep, drop = FALSE]
+  pattern <- penalty$pattern[keep, keep, drop = FALSE]
+  range <- matrix(0, length(keep), 0L)
+  if (any(pattern != 0)) {
+    decomposition <- eigen(pattern, symmetric = TRUE)
+    values <- decomposition$values
+    range <- decomposition$vectors[,
+      values > ipw_re_rank_tolerance * max(values),
+      drop = FALSE
+    ]
+  }
+
+  list(
+    lambda = penalty$lambda,
+    S = S,
+    root = penalty$root[, keep, drop = FALSE],
+    rank = ncol(range),
+    range = range
+  )
+}
+
+# The penalty `beta' S beta` of the shared coefficients `beta`.
+ipw_re_penalty_value <- function(penalty, beta) {
+  if (penalty$rank == 0L) {
+    return(0)
+  }
+  sum(beta * as.vector(penalty$S %*% beta))
+}
+
+# The penalty of a model whose shared columns carry none, for the statistics
+# of a model built without one.
+ipw_re_no_penalty <- function(p) {
+  list(
+    lambda = NA_real_,
+    S = matrix(0, p, p),
+    root = matrix(0, 0L, p),
+    rank = 0L,
+    range = matrix(0, p, 0L)
+  )
+}
+
+# The matrix the remainder of a criterion's variance rows is traced against,
+# given the information of the shared coefficients with the penalty added,
+# `Hs`. REML integrates every shared coefficient out, so the matrix is the
+# inverse of `Hs`. ML integrates out only the coefficients the penalty
+# reaches, so it is `Q (Q' Hs Q)^-1 Q'`, with `Q` an orthonormal basis of the
+# range of the penalty. ML with no penalty integrates out nothing, and gives
+# `NULL`, for a remainder of zero.
+ipw_re_remainder_matrix <- function(Hs, penalty, reml) {
+  if (ncol(Hs) == 0L) {
+    return(NULL)
+  }
+  if (reml) {
+    return(ipw_re_solve(Hs))
+  }
+  Q <- penalty$range
+  if (ncol(Q) == 0L) {
+    return(NULL)
+  }
+  Q %*% ipw_re_solve(crossprod(Q, Hs %*% Q), t(Q))
+}
+
 # The block of a fit refused for what `ipw_re_columns()` read, which records
-# what the refusal names.
+# what the refusal names. `penalized` is whether the conditioning was read
+# with the penalty of another smooth added.
 ipw_re_refused <- function(re, reading) {
   re[c(
     "refusal",
@@ -804,41 +956,66 @@ ipw_re_refused <- function(re, reading) {
     "shared_columns",
     "unidentified",
     "conditioning",
-    "conditioning_floor"
+    "conditioning_floor",
+    "penalized"
   )] <- list(
     reading$refusal,
     reading$columns,
     reading$shared,
     reading$unidentified,
     reading$conditioning,
-    ipw_re_rcond_floor
+    ipw_re_rcond_floor,
+    reading$penalty$rank > 0L
   )
   re
 }
 
+# Whether the fit holds each shared coefficient at zero. `gam()` sets the
+# coefficient of an aliased parametric column to exactly zero, but when the
+# column it duplicates belongs to a smooth, as the linear column of `s(x)`
+# duplicates `x`, the coefficient it drops is the smooth's, and it comes back
+# from the smooth's reparameterization within rounding of zero: about 1e-22 of
+# the size of the linear predictor in the fits checked. A coefficient is read
+# as held at zero when what its column adds to the linear predictor is at most
+# `ipw_re_zero_tolerance` of the linear predictor's size. This only decides
+# which column of a dependent set is dropped and whether that set is refused:
+# `qr()` alone decides whether a column is dependent.
+ipw_re_held_zero <- function(X, coefs) {
+  if (ncol(X) == 0L) {
+    return(logical(0))
+  }
+  coefs <- as.double(coefs)
+  size <- sqrt(sum(as.vector(X %*% coefs)^2))
+  sqrt(colSums(X^2)) * abs(coefs) <= ipw_re_zero_tolerance * size
+}
+
+ipw_re_zero_tolerance <- 1e-10
+
 # The shared columns of a design that the fit identifies, as positions among
 # them. A column that is a combination of the columns before it is dropped,
-# with the columns whose coefficient the fit holds at zero placed last, so
-# that the column dropped is the one the fit gave no coefficient.
-ipw_re_identified <- function(X, coefs) {
+# with the columns whose coefficient the fit holds at zero (`zero`) placed
+# last, so that the column dropped is the one the fit gave no coefficient.
+# `root` is the penalty of the columns in the form `ipw_re_penalty()` gives
+# it, appended below the design, so a column the penalty identifies is kept.
+ipw_re_identified <- function(X, zero, root = matrix(0, 0L, ncol(X))) {
   if (ncol(X) == 0L) {
     return(integer(0))
   }
 
-  placed <- order(coefs == 0)
-  decomposition <- qr(X[, placed, drop = FALSE])
+  placed <- order(zero)
+  decomposition <- qr(rbind(X, root)[, placed, drop = FALSE])
   sort(placed[decomposition$pivot[seq_len(decomposition$rank)]])
 }
 
-# The reciprocal condition number of the cross-product of a shared design with
-# each column scaled to unit length, which is how far the design is from one
-# whose columns depend on one another, whatever their units. A design with no
-# column is as far as can be, 1.
-ipw_re_design_rcond <- function(X) {
+# The reciprocal condition number of the cross-product of a shared design
+# with its penalty `S` added, with each column scaled to unit length, which is
+# how far the design is from one whose columns depend on one another,
+# whatever their units. A design with no column is as far as can be, 1.
+ipw_re_design_rcond <- function(X, S = 0) {
   if (ncol(X) == 0L) {
     return(1)
   }
-  ipw_re_balanced_rcond(crossprod(X))
+  ipw_re_balanced_rcond(crossprod(X) + S)
 }
 
 ipw_re_balanced_rcond <- function(A) {
@@ -858,7 +1035,10 @@ ipw_re_balanced_rcond <- function(A) {
 # up, and there the standard error was within 0.3% of that of the same model
 # with centered columns. A raw year and its square sit near 2e-12, and a raw
 # quartic in an age near 1e-7. The floor leaves about 8 of the 16 digits of
-# double precision.
+# double precision. With other smooths beside the random intercept, the
+# cross-product has their penalty added. Over thin plate, cubic regression,
+# tensor product, and P-spline smooths of up to 30 basis functions, that
+# conditioning was between 1.3e-7 and 9.5e-5.
 ipw_re_rcond_floor <- 1e-8
 
 # `solve(A, b)` for a symmetric positive definite `A`, with its rows and
@@ -877,14 +1057,23 @@ ipw_re_solve <- function(A, b) {
 # The statistics of the groups that do not depend on the parameters: the
 # shared design `X`, the dose less the offset `a`, the group of each row as
 # codes 1 to G, the size of each group, the column sums of `X` within each
-# group, the cross-product of `X`, and the number of aliased columns a REML
-# criterion counts (see `ipw_re_gaussian_block()`).
-ipw_re_gaussian_stats <- function(X, a, group, aliased = 0L) {
+# group, the cross-product of `X`, the number of aliased columns a REML
+# criterion counts (see `ipw_re_gaussian_block()`), and the penalty of the
+# shared coefficients from the smooths beside the random intercept (see
+# `ipw_re_penalty()`), which is zero without them.
+ipw_re_gaussian_stats <- function(
+  X,
+  a,
+  group,
+  aliased = 0L,
+  penalty = ipw_re_no_penalty(ncol(X))
+) {
   list(
     X = X,
     a = a,
     group = group,
     aliased = aliased,
+    penalty = penalty,
     n_j = tabulate(group),
     X1 = rowsum(X, group, reorder = TRUE),
     XtX = crossprod(X)
@@ -893,32 +1082,50 @@ ipw_re_gaussian_stats <- function(X, a, group, aliased = 0L) {
 
 # The score of each group's marginal log-likelihood in `(beta, tau2, sigma2)`,
 # one row per group, with each group's marginal covariance
-# `V_j = sigma2 I + tau2 1 1'` inverted in closed form. Under REML the variance
-# rows gain the group's share of the derivative of `-0.5 log |H|`, where
-# `H = sum_j X_j' V_j^-1 X_j`:
+# `V_j = sigma2 I + tau2 1 1'` inverted in closed form. The variance rows gain
+# the group's share of the derivative of `-0.5 log |H_s|` over the
+# coefficients the criterion integrates out, where
+# `H_s = sum_j X_j' V_j^-1 X_j + S / sigma2` and `S` is the penalty of the
+# smooths beside the random intercept:
 #
-#   R_j[tau2]   = 0.5 x_j+' H^-1 x_j+ / d_j^2
-#   R_j[sigma2] = 0.5 tr(H^-1 C_j) / sigma2^2
-#                 - 0.5 tau2 (d_j + sigma2) / (sigma2^2 d_j^2) x_j+' H^-1 x_j+
+#   R_j[tau2]   = 0.5 x_j+' P x_j+ / d_j^2
+#   R_j[sigma2] = 0.5 tr(P C_j) / sigma2^2
+#                 - 0.5 tau2 (d_j + sigma2) / (sigma2^2 d_j^2) x_j+' P x_j+
 #
 # with `d_j = sigma2 + n_j tau2`, `x_j+` the column sums of the group's design,
-# and `C_j` its cross-product. `H` depends on every group, so a group's share
-# is not a function of its own data alone, but each share is O(1 / G) and the
-# shares total O(1) against a score of O(G).
+# `C_j` its cross-product, and `P` the matrix of
+# `ipw_re_remainder_matrix()`: the inverse of `H_s` under REML, and its
+# inverse over the range of `S` under ML. `H_s` depends on every group, so a
+# group's share is not a function of its own data alone, but each share is
+# O(1 / G) and the shares total O(1) against a score of O(G).
+#
+# The penalty subtracts `S beta / sigma2` from the summed coefficient rows and
+# adds
+#
+#   beta' S beta / (2 sigma2^2) - rank(S) / (2 sigma2) + 0.5 tr(P S) / sigma2^2
+#
+# to the summed residual variance row. None of these belongs to a group, and
+# each is O(1) against rows of O(G), so they are spread evenly over the units,
+# as the penalty of the penalized routes is, and a group's share is `n_j / n`
+# of each.
 #
 # `blup` is each group's predicted intercept at these parameters, the share
 # `tau2 / d_j` of its summed residual.
 #
-# A model with no shared column has no coefficients to integrate out, so its
-# REML criterion is the marginal likelihood and has no remainder. Each aliased
-# column a REML criterion counts adds `0.5 / sigma2` to the summed residual
-# variance row. It is spread evenly over the units, as the penalty of the
-# penalized routes is, so a group's share is `n_j / n` of it.
-ipw_re_gaussian_scores <- function(stats, beta, tau2, sigma2, reml) {
+# `criterion` is `"REML"`, `"ML"`, or `NA`, which leaves out every term of the
+# variance rows that comes from the criterion rather than from the marginal
+# likelihood, for a caller that reads only the coefficient rows or the
+# predicted intercepts. A model with no shared column has no coefficients to
+# integrate out, so its criterion has no remainder. Each aliased column a REML
+# criterion counts adds `0.5 / sigma2` to the summed residual variance row,
+# which is spread evenly over the units in the same way.
+ipw_re_gaussian_scores <- function(stats, beta, tau2, sigma2, criterion) {
   X <- stats$X
   group <- stats$group
   n_j <- stats$n_j
   X1 <- stats$X1
+  penalty <- stats$penalty
+  share <- n_j / sum(n_j)
 
   p <- ncol(X)
   r <- as.vector(stats$a - X %*% beta)
@@ -936,25 +1143,47 @@ ipw_re_gaussian_scores <- function(stats, beta, tau2, sigma2, reml) {
     0.5 * S2 / sigma2^2 -
     0.5 * tau2 * S1^2 * (d + sigma2) / (sigma2^2 * d^2)
 
-  if (reml && p > 0L) {
-    H <- (stats$XtX - crossprod(X1, shrink * X1)) / sigma2
-    H_inv <- ipw_re_solve(H)
-    q <- rowSums((X1 %*% H_inv) * X1)
-    t_j <- as.vector(rowsum(rowSums((X %*% H_inv) * X), group, reorder = TRUE))
+  penalized <- penalty$rank > 0L
+  if (penalized) {
+    S_beta <- as.vector(penalty$S %*% beta)
+    s_beta <- s_beta - outer(share, S_beta) / sigma2
+  }
+
+  if (is.na(criterion)) {
+    return(list(rows = cbind(s_beta, s_tau2, s_sigma2), blup = shrink * S1))
+  }
+
+  reml <- identical(criterion, "REML")
+  P <- NULL
+  if (p > 0L) {
+    H <- (stats$XtX - crossprod(X1, shrink * X1) + penalty$S) / sigma2
+    P <- ipw_re_remainder_matrix(H, penalty, reml)
+  }
+  if (!is.null(P)) {
+    q <- rowSums((X1 %*% P) * X1)
+    t_j <- as.vector(rowsum(rowSums((X %*% P) * X), group, reorder = TRUE))
     s_tau2 <- s_tau2 + 0.5 * q / d^2
     s_sigma2 <- s_sigma2 +
       0.5 * t_j / sigma2^2 -
       0.5 * tau2 * (d + sigma2) / (sigma2^2 * d^2) * q
   }
+  if (penalized) {
+    s_sigma2 <- s_sigma2 +
+      share *
+        (sum(beta * S_beta) /
+          (2 * sigma2^2) -
+          penalty$rank / (2 * sigma2) +
+          0.5 * sum(P * penalty$S) / sigma2^2)
+  }
   if (reml && stats$aliased > 0L) {
-    s_sigma2 <- s_sigma2 + 0.5 * stats$aliased / sigma2 * n_j / sum(n_j)
+    s_sigma2 <- s_sigma2 + 0.5 * stats$aliased / sigma2 * share
   }
 
   list(rows = cbind(s_beta, s_tau2, s_sigma2), blup = shrink * S1)
 }
 
-# The generalized least squares coefficients at given variances, which are the
-# root of the coefficient rows of `ipw_re_gaussian_scores()`.
+# The penalized generalized least squares coefficients at given variances,
+# which are the root of the coefficient rows of `ipw_re_gaussian_scores()`.
 ipw_re_gaussian_gls <- function(stats, tau2, sigma2) {
   if (ncol(stats$X) == 0L) {
     return(numeric(0))
@@ -962,7 +1191,7 @@ ipw_re_gaussian_gls <- function(stats, tau2, sigma2) {
 
   shrink <- tau2 / (sigma2 + stats$n_j * tau2)
   S_a <- as.vector(rowsum(stats$a, stats$group, reorder = TRUE))
-  lhs <- stats$XtX - crossprod(stats$X1, shrink * stats$X1)
+  lhs <- stats$XtX - crossprod(stats$X1, shrink * stats$X1) + stats$penalty$S
   rhs <- crossprod(stats$X, stats$a) - crossprod(stats$X1, shrink * S_a)
   as.vector(ipw_re_solve(lhs, rhs))
 }
@@ -978,7 +1207,8 @@ ipw_re_gaussian_gls <- function(stats, tau2, sigma2) {
 #   standard deviations of the fit, and the fit is accepted (`"interior"`) when
 #   it is at most the tolerance.
 # - The steps leave the positive variances or do not converge. The model
-#   without the random intercept is fit by least squares, and the variance row
+#   without the random intercept is fit by least squares, penalized by the
+#   other smooths at their fitted smoothing parameters, and the variance row
 #   of the criterion is read at a variance of zero. If that row is not
 #   positive, zero is the constrained optimum, and the fit is held at its
 #   variances (`"boundary"`) when its fitted values are within the tolerance
@@ -989,6 +1219,7 @@ ipw_re_gaussian_gls <- function(stats, tau2, sigma2) {
 # taken in `tau2` alone.
 ipw_re_judge <- function(stats, beta, tau2, sigma2, criterion, scale_fixed) {
   reml <- identical(criterion, "REML")
+  penalty <- stats$penalty
   X <- stats$X
   group <- stats$group
   n <- length(stats$a)
@@ -1001,11 +1232,11 @@ ipw_re_judge <- function(stats, beta, tau2, sigma2, criterion, scale_fixed) {
   summed <- function(v) {
     vv <- variances(v)
     b <- ipw_re_gaussian_gls(stats, vv[[1]], vv[[2]])
-    rows <- ipw_re_gaussian_scores(stats, b, vv[[1]], vv[[2]], reml)$rows
+    rows <- ipw_re_gaussian_scores(stats, b, vv[[1]], vv[[2]], criterion)$rows
     colSums(rows)[p + seq_along(v)]
   }
   fitted <- function(b, tau2, sigma2) {
-    blup <- ipw_re_gaussian_scores(stats, b, tau2, sigma2, reml = FALSE)$blup
+    blup <- ipw_re_gaussian_scores(stats, b, tau2, sigma2, NA)$blup
     as.vector(X %*% b) + blup[group]
   }
   fitted_fit <- fitted(beta, tau2, sigma2)
@@ -1039,17 +1270,21 @@ ipw_re_judge <- function(stats, beta, tau2, sigma2, criterion, scale_fixed) {
     return(list(kind = kind, move = move, root = vv))
   }
 
-  b0 <- if (p > 0L) as.vector(qr.coef(qr(X), stats$a)) else numeric(0)
-  rss <- sum((stats$a - X %*% b0)^2)
+  b0 <- numeric(0)
+  if (p > 0L) {
+    augmented <- qr(rbind(X, penalty$root))
+    b0 <- as.vector(qr.coef(augmented, c(stats$a, numeric(nrow(penalty$root)))))
+  }
+  rss <- sum((stats$a - X %*% b0)^2) + ipw_re_penalty_value(penalty, b0)
   s2 <- if (scale_fixed) {
     sigma2
   } else if (reml) {
-    rss / (n - p - stats$aliased)
+    rss / (n - p - stats$aliased + penalty$rank)
   } else {
     rss / n
   }
   at_zero <- colSums(
-    ipw_re_gaussian_scores(stats, b0, 0, s2, reml)$rows
+    ipw_re_gaussian_scores(stats, b0, 0, s2, criterion)$rows
   )[[p + 1L]]
   move <- max(abs(as.vector(X %*% b0) - fitted_fit)) / sd_fit
   boundary <- isTRUE(at_zero <= 0) && isTRUE(move <= ipw_re_move_tolerance)
@@ -1088,12 +1323,13 @@ ipw_re_gaussian_fns <- function(block, X, exposure, group, offset) {
     X,
     exposure - offset,
     group,
-    block$aliased
+    block$aliased,
+    block$penalty
   )
   p <- ncol(X)
   n_j <- stats$n_j
   estimated <- is.na(block$held)
-  reml <- identical(block$criterion, "REML")
+  criterion <- if (estimated) block$criterion else NA_character_
   keep <- c(
     seq_len(p),
     if (estimated) p + 1L,
@@ -1123,7 +1359,7 @@ ipw_re_gaussian_fns <- function(block, X, exposure, group, offset) {
         u$beta,
         u$tau2,
         u$sigma2,
-        reml = reml && estimated
+        criterion
       )
       t(scores$rows[group, keep, drop = FALSE] / n_j[group])
     },
@@ -1134,7 +1370,7 @@ ipw_re_gaussian_fns <- function(block, X, exposure, group, offset) {
         u$beta,
         u$tau2,
         u$sigma2,
-        reml = FALSE
+        NA
       )$blup
       offset + as.vector(X %*% u$beta) + blup[group]
     }
@@ -1203,15 +1439,25 @@ ipw_re_rank_reason <- function() {
 
 # The refusal of a fit whose shared columns are identified but so close to a
 # dependent set that the standard errors cannot be computed, glued where
-# `check_ipw_continuous_model()` raises it.
-ipw_re_conditioning_reason <- function() {
+# `check_ipw_continuous_model()` raises it. `penalized` is whether the
+# conditioning was read with the penalty of the other smooths added.
+ipw_re_conditioning_reason <- function(penalized = FALSE) {
+  product <- if (isTRUE(penalized)) {
+    "their cross-product with the penalty of the other smooths added"
+  } else {
+    "their cross-product"
+  }
   c(
     "The columns of {.arg {entry$label}} outside its random intercept are too \\
     close to a combination of one another for {.fun ipw} to compute \\
     standard errors.",
-    x = "Scaled to unit length, their cross-product has a reciprocal \\
-    condition number of {signif(entry$re$conditioning, 2)}. {.fun ipw} needs \\
-    at least {entry$re$conditioning_floor}.",
+    x = paste0(
+      "Scaled to unit length, ",
+      product,
+      " has a reciprocal condition number of ",
+      "{signif(entry$re$conditioning, 2)}. {.fun ipw} needs at least ",
+      "{entry$re$conditioning_floor}."
+    ),
     i = "A covariate whose values are far from zero and close together, such \\
     as a calendar year, is close to a multiple of the intercept, and its raw \\
     powers are close to combinations of one another. Center the covariate \\
@@ -1270,21 +1516,63 @@ check_ipw_re_shrinkage <- function(
   warn_ipw_re_shrinkage(
     record$share,
     record$group,
-    deparse1(stats::formula(ps_mod$pterms)),
+    ipw_re_fixed_formula(ps_mod, record$group),
     route = route,
+    smooth = length(ps_mod$smooth) > 1L,
     label = label,
     call = call
   )
   invisible(TRUE)
 }
 
-# The warning itself. `fixed` is the formula of the model's fixed effects,
-# from which the within-cluster model is written.
+# The formula of a model with its random intercept on `group` left out, from
+# which the within-cluster model is written: the parametric terms and any other
+# smooth, as the formula writes them. A term is the random intercept when it
+# is a random-effect smooth of the grouping factor alone.
+ipw_re_fixed_formula <- function(ps_mod, group) {
+  formula <- stats::formula(ps_mod)
+  model_terms <- stats::terms(formula)
+  env <- environment(formula)
+  if (is.null(env)) {
+    env <- globalenv()
+  }
+  smooths <- new.env(parent = env)
+  for (fn in c("s", "te", "ti", "t2")) {
+    assign(fn, getExportedValue("mgcv", fn), envir = smooths)
+  }
+
+  intercept <- vapply(
+    attr(model_terms, "term.labels"),
+    function(label) {
+      spec <- tryCatch(
+        eval(str2lang(label), smooths),
+        error = function(e) NULL
+      )
+      inherits(spec, "re.smooth.spec") &&
+        identical(spec$by, "NA") &&
+        identical(paste(spec$term, collapse = ":"), group)
+    },
+    logical(1)
+  )
+
+  fixed <- stats::drop.terms(
+    model_terms,
+    which(intercept),
+    keep.response = TRUE
+  )
+  deparse1(stats::formula(fixed))
+}
+
+# The warning itself. `fixed` is the formula of the model without its random
+# intercept, from which the within-cluster model is written, and `smooth` is
+# whether it holds a smooth, which a dose's within-cluster model then fits with
+# `mgcv::gam()` rather than `lm()`.
 warn_ipw_re_shrinkage <- function(
   share,
   group,
   fixed,
   route,
+  smooth = FALSE,
   label = "wt_mod",
   call = rlang::caller_env()
 ) {
@@ -1296,7 +1584,8 @@ warn_ipw_re_shrinkage <- function(
     within <- paste0("within_logit(", fixed, ", cluster = ", group, ")")
     "To remove it, fit the within-cluster model: {.code {within}}."
   } else {
-    within <- paste0("lm(", fixed, " + factor(", group, "))")
+    fitter <- if (smooth) "mgcv::gam(" else "lm("
+    within <- paste0(fitter, fixed, " + factor(", group, "))")
     "To remove it, fit the within-cluster model: {.code {within}} with \\
     {.code .cluster = {group}}."
   }
@@ -1319,18 +1608,16 @@ warn_ipw_re_shrinkage <- function(
   )
 }
 
-# The shrinkage share of a logistic fit with a single random intercept and no
-# other smooth, read at the fit and averaged over the rows it was fit to, or
-# `NULL` for any other fit. The robust diagnostic stacks nothing about the
-# model, so this is the share it warns from. `terms` is the fit's structure
-# from `ipw_cluster_terms()`. Each group keeps `tau2 W_j / (tau2 W_j + 1)` of
-# its summed residual, with `W_j` the group's summed binomial variance at the
-# fit's predicted intercepts, as on the stacked route.
+# The shrinkage share of a logistic fit with a single random intercept, with
+# or without other smooths beside it, read at the fit and averaged over the
+# rows it was fit to, or `NULL` for any other fit. The robust diagnostic
+# stacks nothing about the model, so this is the share it warns from. `terms`
+# is the fit's structure from `ipw_cluster_terms()`. Each group keeps
+# `tau2 W_j / (tau2 W_j + 1)` of its summed residual, with `W_j` the group's
+# summed binomial variance at the fit's predicted intercepts, as on the
+# stacked route.
 ipw_re_binary_fit_share <- function(ps_mod, terms) {
   if (is.null(terms) || length(terms$terms) != 1L) {
-    return(NULL)
-  }
-  if (length(terms$shared) > 0L || length(ps_mod$smooth) != 1L) {
     return(NULL)
   }
   term <- terms$terms[[1]]
@@ -1344,7 +1631,7 @@ ipw_re_binary_fit_share <- function(ps_mod, terms) {
   smoothing <- ipw_gam_smoothing_parameters(ps_mod)
   e <- as.vector(ps_mod$fitted.values)
   group <- terms$group
-  if (length(smoothing) != 1L || length(e) != length(group)) {
+  if (is.null(smoothing) || length(e) != length(group)) {
     return(NULL)
   }
   prior <- ps_mod$prior.weights
@@ -1352,7 +1639,8 @@ ipw_re_binary_fit_share <- function(ps_mod, terms) {
     prior <- 1
   }
 
-  tau2 <- 1 / (smoothing[[1]] * as.matrix(ps_mod$smooth[[1]]$S[[1]])[1, 1])
+  penalty <- ipw_gam_penalty(ps_mod, smoothing)
+  tau2 <- 1 / penalty[term$first, term$first]
   W <- as.vector(rowsum(prior * e * (1 - e), group, reorder = FALSE))
   kept <- tau2 * W / (tau2 * W + 1)
   mean(kept[match(group, unique(group))])
@@ -1431,16 +1719,19 @@ ipw_re_group_sums <- function(x, group, n_groups) {
 # The statistics of the groups of a logistic random-intercept model that do
 # not depend on the parameters: the shared design `X`, the 0/1 exposure `z`,
 # the offset, the group of each row as codes 1 to G with every code present,
-# the number of groups and the size of each, and the label of each group and
-# the name of the grouping factor, which the refusal of a failed search for a
-# predicted intercept names.
+# the number of groups and the size of each, the label of each group and the
+# name of the grouping factor, which the refusal of a failed search for a
+# predicted intercept names, and the penalty of the shared coefficients from
+# the smooths beside the random intercept (see `ipw_re_penalty()`), which is
+# zero without them.
 ipw_re_binary_stats <- function(
   X,
   z,
   group,
   offset = 0,
   levels = NULL,
-  group_name = "group"
+  group_name = "group",
+  penalty = ipw_re_no_penalty(ncol(X))
 ) {
   n_groups <- max(group)
   if (is.null(levels)) {
@@ -1456,7 +1747,8 @@ ipw_re_binary_stats <- function(
     n_j = tabulate(group, n_groups),
     sum_z = ipw_re_group_sums(z, group, n_groups),
     levels = levels,
-    group_name = group_name
+    group_name = group_name,
+    penalty = penalty
   )
 }
 
@@ -1654,12 +1946,23 @@ ipw_re_binary_parts <- function(stats, beta, tau2, modes) {
 # total O(1) against a score of O(G). A binomial model has a known scale, so
 # a shared column the fit holds at zero adds no term to either criterion, and
 # a model with no shared column has no REML term.
+#
+# With other smooths beside the random intercept, their penalty `S`, at the
+# fit's smoothing parameters, enters in four places. The summed rows lose
+# `S beta` (coefficients), `(S beta)' delta` (variance), and `S delta`
+# (derivative), which are O(1) against rows of O(G), belong to no group, and
+# are spread evenly over the units, a group's share being `n_j / n`. The
+# remainder is traced against `P` of `ipw_re_remainder_matrix()` with
+# `M + S` in the place of `M`, which under ML is not zero once there is a
+# penalty: the inverse of `M + S` over the range of `S`. `reml` is `TRUE` for
+# REML and `FALSE` for ML.
 ipw_re_binary_rows <- function(stats, beta, tau2, delta, reml, modes) {
   parts <- ipw_re_binary_parts(stats, beta, tau2, modes)
   X <- stats$X
   group <- stats$group
   n_groups <- stats$n_groups
   p <- ncol(X)
+  penalty <- stats$penalty
 
   W <- parts$W
   W1 <- parts$W1
@@ -1675,41 +1978,67 @@ ipw_re_binary_rows <- function(stats, beta, tau2, delta, reml, modes) {
     0.5 * k * (W + tau2 * k * W1 * S) +
     as.vector((parts$u + kappa) %*% delta)
 
-  if (reml && p > 0L) {
-    M_inv <- ipw_re_solve(parts$M)
+  P <- ipw_re_remainder_matrix(parts$M + penalty$S, penalty, reml)
+  if (!is.null(P)) {
     dw <- parts$w1 * (X_delta + (k * (S - tau2 * q_delta))[group])
     dW <- ipw_re_group_sums(dw, group, n_groups)
     dq <- ipw_re_group_sums(X * dw, group, n_groups)
-    leverage <- rowSums((X %*% M_inv) * X)
-    qM <- q %*% M_inv
+    leverage <- rowSums((X %*% P) * X)
+    qP <- q %*% P
     trace <- ipw_re_group_sums(dw * leverage, group, n_groups) -
-      2 * tau2 * k * rowSums(qM * dq) +
-      rowSums(qM * q) * (tau2^2 * k^2 * dW - k^2)
+      2 * tau2 * k * rowSums(qP * dq) +
+      rowSums(qP * q) * (tau2^2 * k^2 * dW - k^2)
     tau_row <- tau_row - 0.5 * trace
   }
 
+  u <- parts$u
   delta_rows <- -ipw_re_group_sums(X * (parts$w * X_delta), group, n_groups) +
     (tau2 * k * q_delta - k * S) * q
+  if (penalty$rank > 0L) {
+    share <- stats$n_j / sum(stats$n_j)
+    S_beta <- as.vector(penalty$S %*% beta)
+    u <- u - outer(share, S_beta)
+    tau_row <- tau_row - share * sum(S_beta * delta)
+    delta_rows <- delta_rows - outer(share, as.vector(penalty$S %*% delta))
+  }
 
-  list(rows = cbind(parts$u, tau_row, delta_rows), parts = parts)
+  list(rows = cbind(u, tau_row, delta_rows), parts = parts)
+}
+
+# The rows of the shared coefficients of each group with the variance held,
+# the binomial score less each group's share of the penalty of the other
+# smooths, as `ipw_re_binary_rows()` spreads it.
+ipw_re_binary_held_rows <- function(stats, beta, tau2, modes) {
+  u <- ipw_re_binary_parts(stats, beta, tau2, modes)$u
+  penalty <- stats$penalty
+  if (penalty$rank == 0L) {
+    return(u)
+  }
+  share <- stats$n_j / sum(stats$n_j)
+  u - outer(share, as.vector(penalty$S %*% beta))
 }
 
 # The derivative of the shared coefficients of the joint mode in `tau2`, the
-# root of the summed `delta` rows: `M delta = -sum_j k_j S_j q_j`.
+# root of the summed `delta` rows: `(M + S) delta = -sum_j k_j S_j q_j`, with
+# `S` the penalty of the other smooths.
 ipw_re_binary_delta <- function(stats, beta, tau2, modes) {
   if (ncol(stats$X) == 0L) {
     return(numeric(0))
   }
   parts <- ipw_re_binary_parts(stats, beta, tau2, modes)
-  as.vector(ipw_re_solve(parts$M, -colSums(parts$k * parts$S * parts$q)))
+  as.vector(ipw_re_solve(
+    parts$M + stats$penalty$S,
+    -colSums(parts$k * parts$S * parts$q)
+  ))
 }
 
 # Whether a binomial fit is at the optimum of the criterion it was fit with,
 # by the rule of `ipw_re_judge()`, read on the scale of the linear predictor.
 # At each variance the shared coefficients are profiled out by Newton's method
-# with the information `M`, which at a variance of zero is the fit of the
-# model without the random intercept, and Newton steps are taken on the summed
-# variance row.
+# on the penalized score with the information `M + S`, which at a variance of
+# zero is the fit of the model without the random intercept, penalized by the
+# other smooths at their fitted smoothing parameters, and Newton steps are
+# taken on the summed variance row.
 #
 # - The steps converge to a positive variance. `move` is the largest change in
 #   a linear predictor, the predicted intercept included, between the fit and
@@ -1753,7 +2082,10 @@ ipw_re_binary_judge <- function(
         break
       }
       parts <- ipw_re_binary_parts(stats, b, v, m)
-      move <- as.vector(ipw_re_solve(parts$M, colSums(parts$u)))
+      move <- as.vector(ipw_re_solve(
+        parts$M + stats$penalty$S,
+        colSums(parts$u) - as.vector(stats$penalty$S %*% b)
+      ))
       b <- b + move
       if (max(abs(move) / (1 + abs(b))) < 1e-12) {
         m <- ipw_re_binary_modes(stats, b, v, m, label = label, call = call)
@@ -1840,15 +2172,13 @@ ipw_re_binary_block <- function(
     return(ipw_re_refused(re, reading))
   }
 
-  term <- re$terms[[1]]
-  smooth <- ps_mod$smooth[[term$index]]
   columns <- reading$columns
   shared <- reading$shared
   group <- reading$group
+  penalty <- reading$penalty
   coefs <- stats::coef(ps_mod)
 
-  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
-  lambda <- smoothing[[1]] * as.matrix(smooth$S[[1]])[1, 1]
+  lambda <- reading$lambda
   tau2 <- 1 / lambda
 
   # The groups are numbered in the order of their columns, so the predicted
@@ -1865,7 +2195,8 @@ ipw_re_binary_block <- function(
     group,
     ipw_re_fit_offset(ps_mod),
     levels,
-    re$group_name
+    re$group_name,
+    penalty
   )
 
   criterion <- re$criterion
@@ -1898,6 +2229,7 @@ ipw_re_binary_block <- function(
     intercept_columns = columns,
     shared_columns = shared,
     lambda = lambda,
+    penalty = penalty,
     variance_fit = tau2,
     modes_fit = modes,
     group_levels = levels,
@@ -1948,7 +2280,8 @@ ipw_re_binary_fns <- function(
     group,
     offset,
     block$group_levels,
-    block$group_name
+    block$group_name,
+    block$penalty
   )
   p <- ncol(X)
   n_j <- stats$n_j
@@ -1998,7 +2331,7 @@ ipw_re_binary_fns <- function(
       rows <- if (estimated) {
         ipw_re_binary_rows(stats, u$beta, u$tau2, u$delta, reml, modes)$rows
       } else {
-        ipw_re_binary_parts(stats, u$beta, u$tau2, modes)$u
+        ipw_re_binary_held_rows(stats, u$beta, u$tau2, modes)
       }
       t(rows[group, , drop = FALSE] / n_j[group])
     },
