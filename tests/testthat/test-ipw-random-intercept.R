@@ -2351,7 +2351,7 @@ test_that("a binomial fit away from the optimum of its criterion is refused", {
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(displaced, outcome_mod))
 })
 
-test_that("binomial fits with blocks take the stacked route unless fit by the default criterion", {
+test_that("ipw() stacks binomial fits with blocks unless they were fit by the default criterion", {
   dat <- sim_re_clusters()
   fits <- list(
     default = re_binary_gam(dat, "GCV.Cp"),
@@ -3093,7 +3093,7 @@ test_that("a fit beside a smooth away from the optimum of its criterion is refus
   )
 })
 
-test_that("dose fits with blocks beside a smooth take the stacked route", {
+test_that("ipw() stacks dose fits with blocks beside a smooth", {
   dat <- sim_re_clusters()
   fits <- list(
     slope = mgcv::gam(

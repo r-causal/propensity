@@ -9,7 +9,7 @@
 # slope on `x`, and two wards `ward` with an effect of their own. `wiggle_sd`
 # adds a curve in `x` to each cluster, for a factor-smooth. The exposure `z`
 # and the dose share the cluster terms, the dose with less of them, so that
-# its marginal variance stays below twice its conditional one and stabilized
+# its marginal variance is below twice its conditional one and stabilized
 # normal weights have a finite variance. The outcome carries the cluster's
 # intercept. `sizes` is recycled to one size per cluster. With `smooth`, a
 # second covariate `x2` enters both exposures as a curve, for a smooth beside
@@ -165,6 +165,9 @@ re_block_group_reml <- function(Xj, Zj, term, v, sigma2, P, K) {
 }
 
 re_block_group_info <- function(Xj, Zj, v_col, sigma2) {
+  if (ncol(Xj) == 0L) {
+    return(matrix(0, 0L, 0L))
+  }
   crossprod(Xj, solve(re_block_V(Zj, v_col, sigma2), Xj))
 }
 
@@ -259,6 +262,9 @@ re_block_dose_rows <- function(
 # directly.
 re_block_dose_gls <- function(v, sigma2, a, X, Z, term, group, S = NULL) {
   p <- ncol(X)
+  if (p == 0L) {
+    return(numeric(0))
+  }
   if (is.null(S)) {
     S <- matrix(0, p, p)
   }
@@ -283,6 +289,10 @@ re_block_dose_share <- function(v, sigma2, Z, term, group) {
   for (j in seq_len(max(group))) {
     in_j <- group == j
     cj <- re_block_cluster_cols(Z, group, j)
+    # A cluster whose rows are zero in every column has a share of zero.
+    if (length(cj) == 0L) {
+      next
+    }
     Zj <- Z[in_j, cj, drop = FALSE]
     D <- crossprod(Zj) + diag(sigma2 / v[term[cj]], length(cj))
     one <- colSums(Zj)
@@ -448,7 +458,7 @@ re_block_binary_rows <- function(
     e <- stats::plogis(eta0[in_j] + as.vector(Zj %*% bj))
     w <- e * (1 - e)
     D <- crossprod(Zj, w * Zj) + diag(lambda_col[cj], length(cj))
-    Dinv <- solve(D)
+    Dinv <- if (length(cj) == 0L) D else solve(D)
     Q <- crossprod(Zj, w * Xj)
     list(
       Xj = Xj,
@@ -532,6 +542,9 @@ re_block_binary_share <- function(beta, v, b, X, Z, term, group, offset = 0) {
   for (j in seq_len(max(group))) {
     in_j <- group == j
     cj <- re_block_cluster_cols(Z, group, j)
+    if (length(cj) == 0L) {
+      next
+    }
     Zj <- Z[in_j, cj, drop = FALSE]
     D <- crossprod(Zj, w[in_j] * Zj) + diag(1 / v[term[cj]], length(cj))
     zw <- as.vector(crossprod(Zj, w[in_j]))

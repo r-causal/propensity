@@ -964,6 +964,77 @@ test_that("binomial models with blocks are stacked by cluster at their root", {
   }
 })
 
+test_that("block models with no shared coefficient are stacked by cluster", {
+  # With no intercept and no other term, every coefficient belongs to a
+  # cluster. With no shared coefficient to integrate out, REML and ML are the
+  # same criterion.
+  rhs <- ~ 0 + s(g, bs = "re") + s(g, x, bs = "re")
+  for (method in c("REML", "ML")) {
+    dat <- re_block_data("slope")
+    binary <- re_block_fit(dat, rhs, "z", method)
+    block <- ipw_binary_gam_model(binary)$re
+    expect_identical(block$route, "local", label = method)
+    expect_true(all(is.na(block$held)), label = method)
+    expect_lt(block$move, 1e-4, label = method)
+    outcome_mod <- re_outcome_model(binary, dat)
+    result <- re_ipw(binary, outcome_mod)
+    expect_equal(
+      re_effect_row(result)$estimate,
+      unname(stats::coef(outcome_mod)[["z"]]),
+      tolerance = 1e-6,
+      label = method
+    )
+    expect_identical(
+      rownames(stats::vcov(result$wt_mod)),
+      c("re_var_s(g)", "re_var_s(g,x)")
+    )
+    expect_re_binary_matches_block(
+      result,
+      re_block_binary_stack(binary, outcome_mod, dat, method)
+    )
+
+    dat <- re_block_data("slope", "dose")
+    dose <- re_block_fit(dat, rhs, "dose", method)
+    block <- ipw_continuous_model(dose)$re
+    expect_identical(block$route, "local", label = method)
+    expect_true(all(is.na(block$held)), label = method)
+    expect_lt(block$move, 1e-4, label = method)
+    outcome_mod <- re_outcome_model(dose, dat)
+    result <- re_ipw(dose, outcome_mod)
+    expect_identical(
+      rownames(stats::vcov(result$wt_mod)),
+      c("re_var_s(g)", "re_var_s(g,x)", "resid_var", "sigma2_d")
+    )
+    expect_re_dose_matches_block(
+      result,
+      re_block_dose_stack(dose, outcome_mod, dat, method)
+    )
+  }
+})
+
+test_that("dose models with blocks fit by bam() are stacked under REML", {
+  # `bam()` chooses the smoothing parameters by its fast REML, whose optimum
+  # is that of REML.
+  dat <- re_block_data("slope", "dose")
+  dose <- mgcv::bam(
+    dose ~ x + s(g, bs = "re") + s(g, x, bs = "re"),
+    data = dat,
+    method = "fREML"
+  )
+  block <- ipw_continuous_model(dose)$re
+  expect_identical(block$route, "local")
+  expect_identical(block$criterion, "REML")
+  expect_true(all(is.na(block$held)))
+  expect_lt(block$move, 1e-4)
+  outcome_mod <- re_outcome_model(dose, dat)
+  result <- re_ipw(dose, outcome_mod)
+  expect_identical(result$random_intercept$criterion, "REML")
+  expect_re_dose_matches_block(
+    result,
+    re_block_dose_stack(dose, outcome_mod, dat, "REML")
+  )
+})
+
 test_that("blocks beside another smooth are stacked with its smoothing parameter held", {
   dat <- sim_re_block(5, smooth = TRUE)
   rhs <- ~ x + s(x2) + s(g, bs = "re") + s(g, x, bs = "re")
@@ -991,7 +1062,7 @@ test_that("blocks beside another smooth are stacked with its smoothing parameter
   )
 })
 
-test_that("a supplied smoothing parameter holds its variance", {
+test_that("the variance of a supplied smoothing parameter is held", {
   dat <- sim_re_block(1)
   rhs <- re_block_shapes()$slope
 
@@ -1112,6 +1183,47 @@ test_that("a random slope at the boundary is held where its steps run off", {
   )
 })
 
+test_that("a variance at the boundary is held when another falls below zero on the first step", {
+  # mgcv reports full convergence for each fit, with one variance near zero
+  # and no effect of its term in the data. The summed row of that variance is
+  # far from zero at the fit, so the first Newton step is large, and after it
+  # a variance well inside the positive values is below zero. Holding that
+  # variance at zero would give a model whose fitted values are far from the
+  # fit's, and the fit would be refused.
+  dat <- sim_re_block(14, n_clusters = 30, ward_sd = 0)
+  binary <- re_block_fit(dat, re_block_shapes()$nested, "z")
+  block <- ipw_binary_gam_model(binary)$re
+  expect_identical(block$held, c(`s(g)` = NA, `s(ward)` = "boundary"))
+  expect_lt(block$move, 1e-4)
+  outcome_mod <- re_outcome_model(binary, dat)
+  caught <- re_caught_warnings(re_ipw(binary, outcome_mod))
+  expect_identical(caught$classes, "propensity_ipw_re_boundary_warning")
+  expect_re_binary_matches_block(
+    caught$value,
+    re_block_binary_stack(binary, outcome_mod, dat, held = c(FALSE, TRUE))
+  )
+
+  dat <- sim_re_block(12, n_clusters = 30, smooth = TRUE)
+  dose <- re_block_fit(
+    dat,
+    ~ x + x2 + s(g, bs = "re") + s(g, x, bs = "re") + s(g, x2, bs = "re"),
+    "dose"
+  )
+  block <- ipw_continuous_model(dose)$re
+  expect_identical(
+    block$held,
+    c(`s(g)` = NA, `s(g,x)` = NA, `s(g,x2)` = "boundary")
+  )
+  expect_lt(block$move, 1e-4)
+  outcome_mod <- re_outcome_model(dose, dat)
+  caught <- re_caught_warnings(re_ipw(dose, outcome_mod))
+  expect_identical(caught$classes, "propensity_ipw_re_boundary_warning")
+  expect_re_dose_matches_block(
+    caught$value,
+    re_block_dose_stack(dose, outcome_mod, dat, held = c(FALSE, FALSE, TRUE))
+  )
+})
+
 test_that("a block fit away from the optimum of its criterion is refused", {
   dat <- sim_re_block(1)
   rhs <- re_block_shapes()$slope
@@ -1219,6 +1331,48 @@ test_that("a random slope on a factor crossed with the clusters is refused", {
   }
 })
 
+test_that("rows that are zero in every column of the blocks are given their cluster", {
+  # Such a row is given the cluster the fit read for it.
+  Z <- cbind(c(1, 0, 0, 0), c(0, 0, 2, 0))
+  expect_identical(
+    ipw_re_local_group(
+      Z,
+      list(column_group = c(5L, 7L), group = c(5L, 5L, 7L, 7L))
+    ),
+    c(1L, 1L, 2L, 2L)
+  )
+
+  # A random slope alone, with a slope covariate of zero in every fifth row
+  # and in every row of the first cluster, whose block then has no column.
+  rhs <- ~ x + s(g, by = x0, bs = "re")
+  for (response in c("dose", "z")) {
+    dat <- re_block_data("slope", response)
+    dat$x0 <- dat$x
+    dat$x0[seq(1, nrow(dat), by = 5)] <- 0
+    dat$x0[dat$g == "1"] <- 0
+    ps_mod <- re_block_fit(dat, rhs, response)
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+    result <- re_ipw(ps_mod, outcome_mod)
+    expect_identical(result$n_clusters, nlevels(dat$g), label = response)
+    expect_identical(
+      result$random_intercept$n_groups,
+      nlevels(dat$g),
+      label = response
+    )
+    if (response == "dose") {
+      expect_re_dose_matches_block(
+        result,
+        re_block_dose_stack(ps_mod, outcome_mod, dat)
+      )
+    } else {
+      expect_re_binary_matches_block(
+        result,
+        re_block_binary_stack(ps_mod, outcome_mod, dat)
+      )
+    }
+  }
+})
+
 test_that("without .cluster a nested block clusters on the coarsest factor", {
   dat <- sim_re_block(1)
   ps_mod <- re_block_fit(dat, re_block_shapes()$nested, "dose")
@@ -1271,7 +1425,7 @@ test_that("a failed search for the predicted effects of a block is an error", {
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
 })
 
-test_that("a block the stack has no rows for keeps the penalized route", {
+test_that("ipw() keeps the penalized route for a block it has no stacked rows for", {
   # A random slope fit by the default criterion is refused, and one fit with
   # case weights keeps the penalized score until it is refused for them.
   dat <- sim_re_block(1)
@@ -1372,7 +1526,39 @@ test_that("ipw() warns about shrunk predicted effects of a block", {
   )
 })
 
-test_that("a block with a variance at the boundary still warns about the others' shrinkage", {
+test_that("the within-cluster model leaves out random effects written with by", {
+  # mgcv labels a fitted term with a `by` variable `s(g):x`, or `s(g):arma`
+  # for each level of a factor, so the label of the term as written is not
+  # the label of any fitted smooth.
+  dat <- sim_re_block(1)
+  dat$arm <- factor(rep_len(c("a", "b"), nrow(dat)))
+  shapes <- list(
+    slope = ~ x + s(g, by = x, bs = "re"),
+    ward_slope = ~ x + s(g, bs = "re") + s(ward, by = x, bs = "re"),
+    factor_by = ~ x + s(g, by = arm, bs = "re")
+  )
+  remedies <- c(
+    dose = "lm(dose ~ x + factor(g))",
+    z = "within_logit(z ~ x, cluster = g)"
+  )
+  for (shape in names(shapes)) {
+    for (response in names(remedies)) {
+      ps_mod <- re_block_fit(dat, shapes[[shape]], response)
+      cnd <- expect_warning(
+        ipw(ps_mod, re_outcome_model(ps_mod, dat)),
+        class = "propensity_ipw_re_shrinkage_warning"
+      )
+      expect_match(
+        cli::ansi_strip(conditionMessage(cnd)),
+        remedies[[response]],
+        fixed = TRUE,
+        label = paste(shape, response)
+      )
+    }
+  }
+})
+
+test_that("ipw() warns about shrinkage when one variance of a block is at the boundary", {
   dat <- sim_re_block(6, ward_sd = 0)
   dose <- re_block_fit(dat, re_block_shapes()$nested, "dose")
   outcome_mod <- re_outcome_model(dose, dat)
