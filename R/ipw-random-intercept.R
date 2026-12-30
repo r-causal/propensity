@@ -774,19 +774,21 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
 # `"groups"`, `"rank"`, or `"conditioning"` for a fit refused for those
 # reasons, as `ipw_re_gaussian_block()` describes, and `NULL` otherwise.
 #
-# A column of a smooth beside the random intercept that the design alone does
-# not identify can be identified by the smooth's penalty, as in the fit, so
-# the columns are read with the penalty appended to the design, and their
+# A column of a smooth beside the random intercept that is not identified by
+# the design alone can be identified by the smooth's penalty, as in the fit,
+# so the columns are read with the penalty appended to the design, and their
 # conditioning is that of the cross-product with the penalty added. A model
 # with no other smooth has no penalty, and both are read from the design
 # alone. For a fit refused for its conditioning, `smoothing` is whether the
-# penalty is the cause: whether the design alone is above the floor.
+# size of the smoothing parameters is the cause: whether the conditioning is
+# above the floor with each smoothing parameter capped, as
+# `ipw_re_penalty()` describes.
 ipw_re_columns <- function(ps_mod, re, design) {
   term <- re$terms[[1]]
   columns <- term$first:term$last
   coefs <- stats::coef(ps_mod)
   candidates <- setdiff(seq_len(ncol(design)), columns)
-  penalty <- ipw_re_penalty(ps_mod, candidates)
+  penalty <- ipw_re_penalty(ps_mod, candidates, design)
   zero <- ipw_re_held_zero(
     design[, candidates, drop = FALSE],
     coefs[candidates]
@@ -815,7 +817,8 @@ ipw_re_columns <- function(ps_mod, re, design) {
   }
   smoothing <- identical(refusal, "conditioning") &&
     penalty$rank > 0L &&
-    ipw_re_design_rcond(design[, shared, drop = FALSE]) >= ipw_re_rcond_floor
+    ipw_re_design_rcond(design[, shared, drop = FALSE], penalty$capped) >=
+      ipw_re_rcond_floor
 
   list(
     columns = columns,
@@ -849,16 +852,27 @@ ipw_re_rank_tolerance <- 1e-10
 #
 # The rank and the range are read from the penalties scaled to a largest entry
 # of one rather than from `S`, whose smoothing parameters can differ by many
-# orders of magnitude between smooths. A penalty whose smoothing parameter is
-# zero penalizes nothing and is left out. A model with no other smooth has a
+# orders of magnitude between smooths. A penalty with a smoothing parameter of
+# zero is itself zero and is left out. A model with no other smooth has a
 # penalty of zero, of rank 0.
-ipw_re_penalty <- function(ps_mod, candidates) {
+#
+# `capped` is `S` with each smoothing parameter capped at the ratio of the
+# trace of the cross-product of its smooth's columns in `design` to the trace
+# of its penalty. At the cap, the penalty is no larger than the information
+# about those columns in the data, so a cross-product still close to singular
+# with the capped penalty is close to singular because of the design, and
+# one that is not is close to singular because of the size of the smoothing
+# parameters. Columns identified by a penalty at the fit are identified by it
+# at the cap too, so a design identified only by the penalty is read as it is
+# in the fit.
+ipw_re_penalty <- function(ps_mod, candidates, design) {
   smoothing <- ipw_gam_smoothing_parameters(ps_mod)
   full <- ipw_gam_penalty(ps_mod, smoothing)
   term_columns <- setdiff(seq_len(ncol(full)), candidates)
   lambda <- full[term_columns[[1]], term_columns[[1]]]
 
   pattern <- matrix(0, ncol(full), ncol(full))
+  capped <- pattern
   k <- 0L
   for (smooth in ps_mod$smooth) {
     idx <- smooth$first.para:smooth$last.para
@@ -868,6 +882,8 @@ ipw_re_penalty <- function(ps_mod, candidates) {
       size <- max(abs(S))
       if (smoothing[[k]] > 0 && size > 0) {
         pattern[idx, idx] <- pattern[idx, idx] + S / size
+        cap <- sum(design[, idx]^2) / sum(diag(S))
+        capped[idx, idx] <- capped[idx, idx] + min(smoothing[[k]], cap) * S
       }
     }
   }
@@ -883,7 +899,8 @@ ipw_re_penalty <- function(ps_mod, candidates) {
     lambda = lambda,
     S = S,
     root = root,
-    pattern = pattern[candidates, candidates, drop = FALSE]
+    pattern = pattern[candidates, candidates, drop = FALSE],
+    capped = capped[candidates, candidates, drop = FALSE]
   )
 }
 
@@ -907,7 +924,8 @@ ipw_re_penalty_subset <- function(penalty, keep) {
     S = S,
     root = penalty$root[, keep, drop = FALSE],
     rank = ncol(range),
-    range = range
+    range = range,
+    capped = penalty$capped[keep, keep, drop = FALSE]
   )
 }
 
@@ -1049,8 +1067,11 @@ ipw_re_balanced_rcond <- function(A) {
 # tensor product bases, its conditioning falls in proportion to the smoothing
 # parameter once the penalty is most of it, so a smooth estimated as nearly a
 # straight line, whose smoothing parameter is very large, can be below the
-# floor. For thin plate bases it stays bounded as the smoothing parameter
-# grows.
+# floor. For an `s()` smooth with a thin plate basis it is bounded however
+# large the smoothing parameter is, but not for a tensor product of thin plate
+# marginals, which falls in the same way. For a basis with shrinkage, such as
+# `bs = "cs"`, whose penalty has full rank, it is bounded for `s()` and for
+# tensor products alike.
 ipw_re_rcond_floor <- 1e-8
 
 # `solve(A, b)` for a symmetric positive definite `A`, with its rows and
@@ -1480,9 +1501,8 @@ ipw_re_conditioning_reason <- function(penalized = FALSE, smoothing = FALSE) {
       smoothing parameter, and the cross-product is then mostly its penalty. \\
       The columns alone are far enough from a combination of one another.",
       i = "Refit {.arg {entry$label}} with that term written as a linear \\
-      term, or with {.code bs = \"tp\"} or {.code bs = \"cs\"} for it, \\
-      for which the conditioning stays bounded as the smoothing parameter \\
-      grows."
+      term, or with {.code bs = \"cs\"} for it, for which the conditioning \\
+      is bounded however large the smoothing parameter is."
     ))
   }
   c(
