@@ -859,12 +859,17 @@ ipw_re_rank_tolerance <- 1e-10
 # `capped` is `S` with each smoothing parameter capped at the ratio of the
 # trace of the cross-product of its smooth's columns in `design` to the trace
 # of its penalty. At the cap, the penalty is no larger than the information
-# about those columns in the data, so a cross-product still close to singular
-# with the capped penalty is close to singular because of the design, and
-# one that is not is close to singular because of the size of the smoothing
-# parameters. Columns identified by a penalty at the fit are identified by it
-# at the cap too, so a design identified only by the penalty is read as it is
-# in the fit.
+# about those columns in the data. The capped reading chooses the advice of a
+# refusal for conditioning: below the floor, the advice is about the design;
+# at or above it, about the size of the smoothing parameters. Columns
+# identified by a penalty at the fit are identified by it at the cap too, so a
+# design identified only by the penalty is read as it is in the fit. The rule
+# relies on the columns of each smooth being of similar size: a column far
+# larger than the others of its smooth raises the cap, and the capped reading
+# can then fall below the floor although the design is not the cause. It gave
+# the expected advice for the cases in the tests, a design near the floor,
+# columns of unequal scales, several smooths, and binomial fits. The rule
+# changes only the advice, and neither the refusal nor the reading it reports.
 ipw_re_penalty <- function(ps_mod, candidates, design) {
   smoothing <- ipw_gam_smoothing_parameters(ps_mod)
   full <- ipw_gam_penalty(ps_mod, smoothing)
@@ -1069,7 +1074,7 @@ ipw_re_balanced_rcond <- function(A) {
 # straight line, whose smoothing parameter is very large, can be below the
 # floor. For an `s()` smooth with a thin plate basis it is bounded however
 # large the smoothing parameter is, but not for a tensor product of thin plate
-# marginals, which falls in the same way. For a basis with shrinkage, such as
+# marginals, for which it falls in the same way. For a basis with shrinkage, such as
 # `bs = "cs"`, whose penalty has full rank, it is bounded for `s()` and for
 # tensor products alike.
 ipw_re_rcond_floor <- 1e-8
@@ -1474,7 +1479,8 @@ ipw_re_rank_reason <- function() {
 # dependent set that the standard errors cannot be computed, glued where
 # `check_ipw_continuous_model()` raises it. `penalized` is whether the
 # conditioning was read with the penalty of the other smooths added, and
-# `smoothing` whether the design alone is above the floor, so that the cause
+# `smoothing` whether the conditioning is above the floor with each smoothing
+# parameter capped, as `ipw_re_penalty()` describes, so that the likely cause
 # is a smooth with a very large smoothing parameter.
 ipw_re_conditioning_reason <- function(penalized = FALSE, smoothing = FALSE) {
   product <- if (isTRUE(penalized)) {
@@ -1497,9 +1503,10 @@ ipw_re_conditioning_reason <- function(penalized = FALSE, smoothing = FALSE) {
   if (isTRUE(smoothing)) {
     return(c(
       reason,
-      i = "A smooth estimated as nearly a straight line has a very large \\
-      smoothing parameter, and the cross-product is then mostly its penalty. \\
-      The columns alone are far enough from a combination of one another.",
+      i = "The likely cause is a smooth estimated as nearly a straight line. \\
+      It has a very large smoothing parameter, and the cross-product is then \\
+      mostly its penalty. With a smaller smoothing parameter the columns are \\
+      far enough from a combination of one another.",
       i = "Refit {.arg {entry$label}} with that term written as a linear \\
       term, or with {.code bs = \"cs\"} for it, for which the conditioning \\
       is bounded however large the smoothing parameter is."
