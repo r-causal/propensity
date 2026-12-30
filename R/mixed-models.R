@@ -402,21 +402,23 @@ wt_cens.glmerMod <- function(
 #' the weights themselves are available. For a standard error from [ipw()],
 #' fit the same model with [mgcv::gam()], writing each random intercept
 #' `(1 | g)` as `s(g, bs = "re")`: `method = "REML"` gives the fit of
-#' [lme4::lmer()], and `family = binomial(), method = "ML"` the fit of
-#' `lme4::glmer(nAGQ = 0)`. To keep the lme4 model, bootstrap the whole
+#' [lme4::lmer()], `method = "ML"` the fit of `lme4::lmer(REML = FALSE)`, and
+#' `family = binomial(), method = "ML"` the fit of `lme4::glmer(nAGQ = 0)`. To keep the lme4 model, bootstrap the whole
 #' analysis by resampling clusters. See **Clustered data** in [ipw()].
 #'
 #' @name ipw-methods
 #' @exportS3Method causalgenerics::ipw merMod
 ipw.merMod <- function(wt_mod, outcome_mod, ...) {
   gam_call <- ipw_mermod_gam_call(wt_mod)
-  remedy <- if (attr(gam_call, "same")) {
+  remedy <- if (is.null(gam_call)) {
+    "{.fun ipw} supports a {.fun mgcv::gam} fit with a random intercept, \\
+    such as {.code mgcv::gam(a ~ x + s(g, bs = \"re\"), family = binomial(), \\
+    method = \"ML\")} for a binary exposure or \\
+    {.code mgcv::gam(a ~ x + s(g, bs = \"re\"), method = \"REML\")} for a \\
+    continuous one."
+  } else {
     "Fit the same model with {.fun mgcv::gam}, which {.fun ipw} supports: \\
     {.code {gam_call}}."
-  } else {
-    "Fit the model with {.fun mgcv::gam}, which {.fun ipw} supports, \\
-    writing each random intercept {.code (1 | g)} as \\
-    {.code s(g, bs = \"re\")}: {.code {gam_call}}."
   }
 
   abort(
@@ -435,57 +437,63 @@ ipw.merMod <- function(wt_mod, outcome_mod, ...) {
 }
 
 # The `mgcv::gam()` call that fits the model of an lme4 fit, for the remedy of
-# its refusal. `gam(a ~ x + s(g, bs = "re"), method = "REML")` gives the fit of
-# `lmer(a ~ x + (1 | g))`, and the binomial form with `method = "ML"` the fit
-# of `glmer(nAGQ = 0)`. A random intercept `(1 | g)` is written as
-# `s(g, bs = "re")`. A formula with any other random term is shown with the
-# random intercept of a generic grouping factor, since a correlated random
-# slope has no `gam()` equivalent to name, and the call carries the attribute
-# `same` as `FALSE` to say so.
+# its refusal, or `NULL` for a fit with no equivalent that `ipw()` supports.
+# `gam(a ~ x + s(g, bs = "re"), method = "REML")` gives the fit of
+# `lmer(a ~ x + (1 | g))`, with `method = "ML"` for one made with
+# `REML = FALSE`, and the binomial form with `method = "ML"` gives the fit of
+# `glmer(nAGQ = 0)`. Only a linear model or a logistic one with a single random
+# intercept `(1 | g)` has such a call: crossed intercepts, other families and
+# links, and a correlated random slope do not.
 ipw_mermod_gam_call <- function(wt_mod) {
-  generalized <- inherits(wt_mod, "glmerMod")
-  family <- if (generalized) {
-    paste0(", family = ", stats::family(wt_mod)$family, "()")
+  if (inherits(wt_mod, "glmerMod")) {
+    family <- stats::family(wt_mod)
+    if (
+      !identical(family$family, "binomial") || !identical(family$link, "logit")
+    ) {
+      return(NULL)
+    }
+    family_arg <- ", family = binomial()"
+    method <- "ML"
+  } else if (inherits(wt_mod, "lmerMod")) {
+    family_arg <- ""
+    method <- if (isTRUE(lme4::isREML(wt_mod))) "REML" else "ML"
   } else {
-    ""
+    return(NULL)
   }
-  method <- if (generalized) "ML" else "REML"
 
   model_formula <- tryCatch(stats::formula(wt_mod), error = function(e) NULL)
-  terms <- if (length(model_formula) == 3) {
-    mermod_formula_terms(model_formula[[3]])
+  if (length(model_formula) != 3) {
+    return(NULL)
   }
+  terms <- mermod_formula_terms(model_formula[[3]])
   is_bar <- vapply(terms, mermod_is_bar, logical(1))
   bars <- terms[is_bar]
-  intercepts <- vapply(
-    bars,
-    function(bar) identical(bar[[2]], 1) && is.name(bar[[3]]),
-    logical(1)
-  )
-
-  same <- length(bars) > 0 && all(intercepts)
-  rhs <- if (same) {
-    fixed <- vapply(terms[!is_bar], deparse1, character(1))
-    if (length(fixed) == 0) {
-      fixed <- "1"
-    }
-    smooths <- vapply(
-      bars,
-      function(bar) paste0("s(", as.character(bar[[3]]), ", bs = \"re\")"),
-      character(1)
-    )
-    paste0(
-      deparse1(model_formula[[2]]),
-      " ~ ",
-      paste(c(fixed, smooths), collapse = " + ")
-    )
-  } else {
-    "a ~ x + s(g, bs = \"re\")"
+  if (length(bars) != 1) {
+    return(NULL)
+  }
+  bar <- bars[[1]]
+  if (!identical(bar[[2]], 1) || !is.name(bar[[3]])) {
+    return(NULL)
   }
 
-  structure(
-    paste0("mgcv::gam(", rhs, family, ", method = \"", method, "\")"),
-    same = same
+  fixed <- vapply(terms[!is_bar], deparse1, character(1))
+  if (length(fixed) == 0) {
+    fixed <- "1"
+  }
+  rhs <- paste(
+    c(fixed, paste0("s(", as.character(bar[[3]]), ", bs = \"re\")")),
+    collapse = " + "
+  )
+
+  paste0(
+    "mgcv::gam(",
+    deparse1(model_formula[[2]]),
+    " ~ ",
+    rhs,
+    family_arg,
+    ", method = \"",
+    method,
+    "\")"
   )
 }
 

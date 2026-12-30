@@ -18,14 +18,11 @@
 # factor-smooth, and Markov random field smooths, and every other such factor
 # has to be nested in it.
 
-# The smooth classes whose factor defines groups of units.
-ipw_re_smooth_classes <- c("random.effect", "fs.interaction", "mrf.smooth")
-
 # Entries of a penalty at or below this fraction of its largest entry are read
 # as zero when deciding whether the penalty links two groups.
 ipw_re_penalty_tolerance <- 1e-12
 
-# The bootstrap remedy that closes every refusal of a model with a random
+# The bootstrap remedy at the end of every refusal of a model with a random
 # effect. Its units are dependent within a group, so the resampling has to be
 # of whole clusters.
 ipw_re_resample_hint <- function() {
@@ -35,7 +32,7 @@ ipw_re_resample_hint <- function() {
 }
 
 # The classes every refusal of a model with a random effect carries beside its
-# own, so that handlers written for the refusals these models met before keep
+# own, so that handlers written for the earlier refusals of these models keep
 # working.
 ipw_re_error_class <- function(class) {
   c(
@@ -43,22 +40,6 @@ ipw_re_error_class <- function(class) {
     "propensity_ipw_se_method_unavailable_error",
     "propensity_method_error"
   )
-}
-
-# The label of the first random-effect, factor-smooth, or Markov random field
-# smooth of a fit, or `NULL` for a fit with none.
-ipw_re_smooth_label <- function(fit) {
-  if (!inherits(fit, "gam")) {
-    return(NULL)
-  }
-
-  for (smooth in fit$smooth) {
-    if (inherits(smooth, ipw_re_smooth_classes)) {
-      return(smooth$label)
-    }
-  }
-
-  NULL
 }
 
 # The names of the variables whose levels a smooth gives an effect to: the
@@ -147,7 +128,16 @@ ipw_cluster_terms <- function(
   shared <- list()
   for (i in seq_along(ps_mod$smooth)) {
     smooth <- ps_mod$smooth[[i]]
-    reading <- ipw_re_smooth_reading(smooth, frame, group)
+    # A term written on an expression, such as `s(factor(id), bs = "re")`,
+    # names a column of the model frame that its basis cannot be evaluated
+    # from, so its columns cannot be read.
+    reading <- tryCatch(
+      ipw_re_smooth_reading(smooth, frame, group),
+      error = function(e) NULL
+    )
+    if (is.null(reading)) {
+      abort_ipw_re_term(smooth$label, label, role, call)
+    }
 
     # A smooth that gives an effect to each group but whose columns reach
     # several groups has its effects tied together by a constraint, as the
@@ -322,7 +312,14 @@ ipw_re_criterion <- function(ps_mod, terms, label, call) {
 
   method <- ps_mod$method
   default <- method %in% c("GCV", "UBRE", "GCV.Cp")
-  shown <- if (default) "GCV.Cp" else method
+  # mgcv records the criterion without the suffix the call is written with.
+  shown <- if (default) {
+    "GCV.Cp"
+  } else if (identical(method, "GACV")) {
+    "GACV.Cp"
+  } else {
+    method
+  }
 
   if (!(method %in% c("REML", "ML", "fREML") || default)) {
     abort_ipw_re_method(
@@ -354,8 +351,13 @@ ipw_re_criterion <- function(ps_mod, terms, label, call) {
   }
 
   gamma <- ipw_re_gamma(ps_mod)
-  if (!is.null(gamma) && !isTRUE(all.equal(gamma, 1))) {
-    abort_ipw_re_gamma(gamma, label, call)
+  if (!is.null(gamma) && !isTRUE(all.equal(gamma$value, 1))) {
+    abort_ipw_re_gamma(
+      gamma$shown,
+      resolved = !is.null(gamma$value),
+      label,
+      call
+    )
   }
 
   method
@@ -389,10 +391,13 @@ ipw_re_beyond_intercept <- function(terms) {
 
 # The `gamma` the criterion was scaled by, or `NULL` when the fit used the
 # default. `mgcv::bam()` keeps it on the fit and `mgcv::gam()` only in its
-# call.
+# call. What comes back is the `value`, and the argument as the call wrote it,
+# `shown`. An argument that does not evaluate to a number, such as the name of
+# an argument of the function the fit was made in, has a `NULL` value: the
+# fit's record cannot confirm that it was the default.
 ipw_re_gamma <- function(ps_mod) {
   if (is.numeric(ps_mod$gamma)) {
-    return(ps_mod$gamma)
+    return(list(value = ps_mod$gamma, shown = format(ps_mod$gamma)))
   }
 
   expr <- ps_mod$call$gamma
@@ -405,7 +410,9 @@ ipw_re_gamma <- function(ps_mod) {
     env <- globalenv()
   }
   value <- tryCatch(eval(expr, env), error = function(e) NULL)
-  if (is.numeric(value)) value else NULL
+  ok <- is.numeric(value) && length(value) == 1 && !is.na(value)
+
+  list(value = if (ok) value, shown = deparse1(expr))
 }
 
 # ---- the cluster and the rows -------------------------------------------------
@@ -472,11 +479,14 @@ ipw_re_cluster <- function(
 # to. The predicted effect of a group depends on all of its units, so the fit's
 # parameters solve equations over rows that are not all analyzed, and the stack
 # over the analyzed rows does not have the fit as its root.
+#
+# The rows analyzed are the outcome model's. A `.data` with a different number
+# of rows from the models is an error in `.data`, which the route refuses on
+# its own terms.
 check_ipw_re_rows <- function(
   ps_mod,
   outcome_mod,
   re,
-  .data = NULL,
   label = "wt_mod",
   call = rlang::caller_env()
 ) {
@@ -489,13 +499,7 @@ check_ipw_re_rows <- function(
     nrow(stats::model.frame(outcome_mod)),
     error = function(e) NULL
   )
-  if (is.null(n_used)) {
-    return(invisible(TRUE))
-  }
-  if (!is.null(.data)) {
-    n_used <- min(n_used, nrow(.data))
-  }
-  if (n_used >= n_fit) {
+  if (is.null(n_used) || n_used >= n_fit) {
     return(invisible(TRUE))
   }
 
@@ -520,15 +524,23 @@ check_ipw_re_rows <- function(
 # ---- numerator and joint models -----------------------------------------------
 
 # Refuse a numerator model with a random effect. The stacked system has no
-# block for one yet.
+# block for one yet. A random effect is read as it is in a propensity score
+# model, so a ridge penalty written with `bs = "re"` on a numeric covariate is
+# not one.
 check_ipw_re_numerator <- function(
   numerator_model,
   call = rlang::caller_env()
 ) {
-  term <- ipw_re_smooth_label(numerator_model)
-  if (is.null(term)) {
+  terms <- ipw_cluster_terms(
+    numerator_model,
+    label = "stabilize",
+    role = "numerator model",
+    call = call
+  )
+  if (is.null(terms)) {
     return(invisible(TRUE))
   }
+  term <- terms$terms[[1]]$label
 
   abort(
     c(
@@ -544,13 +556,23 @@ check_ipw_re_numerator <- function(
 }
 
 # Refuse a model of `joint_wt_models()` with a random effect. The stacked
-# system has no block for one yet.
-check_ipw_re_joint <- function(fits, call = rlang::caller_env()) {
+# system has no block for one yet. `labels` are the names of the models, which
+# a refusal of the shape of a model's random effects names it by.
+check_ipw_re_joint <- function(
+  fits,
+  labels = names(fits),
+  call = rlang::caller_env()
+) {
   for (position in seq_along(fits)) {
-    term <- ipw_re_smooth_label(fits[[position]])
-    if (is.null(term)) {
+    terms <- ipw_cluster_terms(
+      fits[[position]],
+      label = labels[[position]],
+      call = call
+    )
+    if (is.null(terms)) {
       next
     }
+    term <- terms$terms[[1]]$label
 
     abort(
       c(
@@ -651,7 +673,10 @@ abort_ipw_re_link <- function(link, family, supported, label, role, call) {
       {.code family = {family}(link = \"{supported}\")}.",
       i = ipw_re_resample_hint()
     ),
-    error_class = ipw_re_error_class("propensity_ipw_re_link_error"),
+    error_class = ipw_re_error_class(c(
+      "propensity_ipw_re_link_error",
+      "propensity_ipw_link_error"
+    )),
     call = call
   )
 }
@@ -729,17 +754,45 @@ abort_ipw_re_method <- function(
   )
 }
 
-abort_ipw_re_gamma <- function(gamma, label, call) {
+# `resolved` is `FALSE` for a `gamma` the fit's record does not give the value
+# of, which is shown as the call wrote it.
+abort_ipw_re_gamma <- function(gamma, resolved, label, call) {
+  described <- if (resolved) {
+    "{.arg {label}} was fit with {.code gamma = {gamma}}, and {.fun ipw} \\
+    supports the criterion only at its default."
+  } else {
+    "{.arg {label}} was fit with {.code gamma = {gamma}}, whose value \\
+    {.fun ipw} cannot read from the fit, and {.fun ipw} supports the \\
+    criterion only at its default."
+  }
+
   abort(
     c(
       "{.fun ipw} does not support the criterion {.arg {label}} was fit with \\
       for this model.",
-      x = "{.arg {label}} was fit with {.code gamma = {gamma}}, and \\
-      {.fun ipw} supports the criterion only at its default.",
+      x = described,
       i = "Refit {.arg {label}} with the default, {.code gamma = 1}.",
       i = ipw_re_resample_hint()
     ),
     error_class = ipw_re_error_class("propensity_ipw_re_method_error"),
+    call = call
+  )
+}
+
+abort_ipw_re_term <- function(term, label, role, call) {
+  abort(
+    c(
+      "{.fun ipw} reads the random effects of a {role} from the columns of \\
+      its data.",
+      x = "The term {.code {term}} of {.arg {label}} is written on an \\
+      expression rather than a column, and its columns could not be \\
+      evaluated.",
+      i = "Add the variable to the data as a column, such as \\
+      {.code data$id <- factor(data$id)}, and refit {.arg {label}} with that \\
+      column in the term.",
+      i = ipw_re_resample_hint()
+    ),
+    error_class = ipw_re_error_class("propensity_ipw_re_term_error"),
     call = call
   )
 }

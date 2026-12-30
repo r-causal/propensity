@@ -20,6 +20,17 @@
       i Refit `wt_mod` with the default, `gamma = 1`.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
+---
+
+    Code
+      ipw(unresolved, unresolved_outcome)
+    Condition <propensity_ipw_re_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the criterion `wt_mod` was fit with for this model.
+      x `wt_mod` was fit with `gamma = gval`, whose value `ipw()` cannot read from the fit, and `ipw()` supports the criterion only at its default.
+      i Refit `wt_mod` with the default, `gamma = 1`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
 # a default fit with more than a random intercept is refused
 
     Code
@@ -129,6 +140,17 @@
       i The standard error would have to allow for dependence between clusters, which `ipw()` does not do.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
+# a random effect on a factor built in the formula is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_term_error>
+      Error in `ipw()`:
+      ! `ipw()` reads the random effects of a propensity score model from the columns of its data.
+      x The term `s(factor(id))` of `wt_mod` is written on an expression rather than a column, and its columns could not be evaluated.
+      i Add the variable to the data as a column, such as `data$id <- factor(data$id)`, and refit `wt_mod` with that column in the term.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
 # an unpenalized random-effect smooth in a logistic model is refused
 
     Code
@@ -212,5 +234,27 @@
       ! `ipw()` does not support a propensity score model fit with lme4.
       x `wt_mod` is <lmerMod>.
       i Fit the same model with `mgcv::gam()`, which `ipw()` supports: `mgcv::gam(dose ~ x + s(g, bs = "re"), method = "REML")`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(crossed_mod, outcome_mod)
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support a propensity score model fit with lme4.
+      x `wt_mod` is <lmerMod>.
+      i `ipw()` supports a `mgcv::gam()` fit with a random intercept, such as `mgcv::gam(a ~ x + s(g, bs = "re"), family = binomial(), method = "ML")` for a binary exposure or `mgcv::gam(a ~ x + s(g, bs = "re"), method = "REML")` for a continuous one.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(poisson_mod, outcome_mod)
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support a propensity score model fit with lme4.
+      x `wt_mod` is <glmerMod>.
+      i `ipw()` supports a `mgcv::gam()` fit with a random intercept, such as `mgcv::gam(a ~ x + s(g, bs = "re"), family = binomial(), method = "ML")` for a binary exposure or `mgcv::gam(a ~ x + s(g, bs = "re"), method = "REML")` for a continuous one.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 

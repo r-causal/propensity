@@ -582,8 +582,8 @@ an lme4 fit. The weight functions accept a binomial \code{\link[lme4:glmer]{lme4
 the weights themselves are available. For a standard error from \code{\link[=ipw]{ipw()}},
 fit the same model with \code{\link[mgcv:gam]{mgcv::gam()}}, writing each random intercept
 \code{(1 | g)} as \code{s(g, bs = "re")}: \code{method = "REML"} gives the fit of
-\code{\link[lme4:lmer]{lme4::lmer()}}, and \verb{family = binomial(), method = "ML"} the fit of
-\code{lme4::glmer(nAGQ = 0)}. To keep the lme4 model, bootstrap the whole
+\code{\link[lme4:lmer]{lme4::lmer()}}, \code{method = "ML"} the fit of \code{lme4::lmer(REML = FALSE)}, and
+\verb{family = binomial(), method = "ML"} the fit of \code{lme4::glmer(nAGQ = 0)}. To keep the lme4 model, bootstrap the whole
 analysis by resampling clusters. See \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.
 }
 \section{Workflow}{

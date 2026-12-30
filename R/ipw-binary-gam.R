@@ -46,7 +46,7 @@ ipw_binary_gam_links <- c("logit", "probit", "cloglog")
 # which a caller that has already read it hands over. A fit with a random
 # effect is read by `ipw_random_intercept()` as well, which refuses the
 # families, links, classes, and criteria the stacked system has no equations
-# for with one, and the reading travels on the result as `re`.
+# for with one, and the result holds the reading as `re`.
 ipw_binary_gam_model <- function(
   ps_mod,
   label = "wt_mod",
@@ -67,9 +67,9 @@ ipw_binary_gam_model <- function(
   # A fit separated so that its probabilities reach 0 or 1 stops its
   # iterations before its score reaches zero, so the score check below would
   # refuse it for a gap that is a symptom. It is refused here for the
-  # separation instead, with the condition a separated `glm` raises. A fit
-  # with a random effect meets it before the random effect is read, since a
-  # separated fit is separated in its fixed effects: the penalty keeps the
+  # separation instead, with the condition a separated `glm` raises. The
+  # check runs before the random effect is read, since a separated fit is
+  # separated in its fixed effects: the penalty keeps the
   # predicted effect of a group finite even when every unit in it is treated.
   check_ipw_ps_saturation(ps_mod$linear.predictors, link = link, call = call)
 

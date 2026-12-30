@@ -252,7 +252,7 @@ ipw_spec_joint_models <- function(
   # The container accepts pairs this stack has no block for, a dose as the first
   # factor of the factorization among them.
   check_ipw_joint_models_types(component_types, call = call)
-  check_ipw_re_joint(fits, call = call)
+  check_ipw_re_joint(fits, labels = names, call = call)
 
   # A dose model is read through the registry the single-dose route reads, so
   # which classes, families, and links can be stacked is one answer rather than

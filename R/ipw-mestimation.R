@@ -368,7 +368,7 @@ ipw_spec_binary <- function(
   if (is.null(ps_gam)) {
     ps_gam <- ipw_binary_gam_model(ps_mod, call = call)
   }
-  check_ipw_re_rows(ps_mod, outcome_mod, ps_gam$re, .data = .data, call = call)
+  check_ipw_re_rows(ps_mod, outcome_mod, ps_gam$re, call = call)
 
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
@@ -2836,13 +2836,7 @@ ipw_spec_continuous <- function(
     )
   }
   if (stacked) {
-    check_ipw_re_rows(
-      ps_mod,
-      outcome_mod,
-      ps_model$re,
-      .data = .data,
-      call = call
-    )
+    check_ipw_re_rows(ps_mod, outcome_mod, ps_model$re, call = call)
   }
 
   exposure_name <- fmla_extract_left_chr(ps_mod)
