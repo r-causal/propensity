@@ -536,9 +536,11 @@ re_hand_binary_rows <- function(
 }
 
 # The stacked system of `ipw()` for a logistic random-intercept propensity
-# score model and a weighted linear outcome model `y ~ z`, built from the
-# per-group forms above and solved by Newton's method from `init`, with a CR1
-# sandwich over `cluster`.
+# score model and a weighted linear outcome model, built from the per-group
+# forms above and solved by Newton's method from `init`, with a CR1 sandwich
+# over `cluster`. The outcome model's design is `X_out`, and `X1` and `X0` are
+# that design with every unit's exposure set to 1 and to 0. They default to
+# those of `y ~ z`.
 #
 # `criterion` is `"REML"`, `"ML"`, or `"held"`, which holds the variance at
 # `init$tau2`. `estimand` is `"ate"`, `"att"`, or `"ato"`: the weights are the
@@ -564,7 +566,10 @@ re_hand_binary_stack <- function(
   estimand = c("ate", "att", "ato"),
   offset = 0,
   cluster = group,
-  extra = 0
+  extra = 0,
+  X_out = cbind(1, z),
+  X1 = cbind(1, rep(1, length(z))),
+  X0 = cbind(1, rep(0, length(z)))
 ) {
   criterion <- match.arg(criterion)
   estimand <- match.arg(estimand)
@@ -580,10 +585,10 @@ re_hand_binary_stack <- function(
   estimated <- !is.na(reml)
   p <- ncol(X)
   n <- length(z)
-  X_out <- cbind(1, z)
-  X1 <- cbind(1, rep(1, n))
-  X0 <- cbind(1, rep(0, n))
-  modes <- init$b
+  k <- ncol(X_out)
+  # The modes of the last evaluation, which the next one starts from.
+  last <- new.env(parent = emptyenv())
+  last$modes <- init$b
 
   unpack <- function(theta) {
     pos <- p
@@ -598,9 +603,9 @@ re_hand_binary_stack <- function(
       beta = theta[seq_len(p)],
       tau2 = tau2,
       delta = delta,
-      gamma = theta[pos + 1:2],
-      mu = theta[pos + 3:4],
-      d = theta[[pos + 5L]]
+      gamma = theta[pos + seq_len(k)],
+      mu = theta[pos + k + 1:2],
+      d = theta[[pos + k + 3L]]
     )
   }
 
@@ -615,9 +620,9 @@ re_hand_binary_stack <- function(
       group,
       offset = offset,
       reml = reml,
-      start = modes
+      start = last$modes
     )
-    modes <<- model$modes
+    last$modes <- model$modes
     e <- stats::plogis(
       offset + as.vector(X %*% th$beta) + model$modes[group]
     )
@@ -660,8 +665,8 @@ re_hand_binary_stack <- function(
     )
     theta[p + 1L + seq_len(p)] <- -solve(matrix(A, p, p), c0)
   }
-  pred1 <- init$gamma[[1]] + init$gamma[[2]]
-  pred0 <- init$gamma[[1]]
+  pred1 <- mean(X1 %*% init$gamma)
+  pred0 <- mean(X0 %*% init$gamma)
   theta <- c(theta, pred1, pred0, pred1 - pred0)
 
   for (iteration in 1:50) {
@@ -717,8 +722,8 @@ re_hand_binary_gam_init <- function(ps_mod, outcome_mod, shared = NULL) {
 }
 
 # The stack of `re_hand_binary_stack()` for the data `dat` with the
-# propensity score model `ps_mod`, the outcome `y ~ z`, and the model's
-# covariates `covariates`.
+# propensity score model `ps_mod`, the outcome model `outcome_mod`, and the
+# propensity score model's covariates `covariates`.
 re_hand_binary_fit <- function(
   ps_mod,
   outcome_mod,
@@ -728,6 +733,11 @@ re_hand_binary_fit <- function(
   group = dat$g,
   ...
 ) {
+  outcome <- stats::delete.response(stats::terms(outcome_mod))
+  design_at <- function(value) {
+    dat$z <- value
+    stats::model.matrix(outcome, dat)
+  }
   re_hand_binary_stack(
     z = dat$z,
     X = stats::model.matrix(covariates, dat),
@@ -735,6 +745,9 @@ re_hand_binary_fit <- function(
     y = dat$y,
     init = re_hand_binary_gam_init(ps_mod, outcome_mod),
     criterion = criterion,
+    X_out = design_at(dat$z),
+    X1 = design_at(1),
+    X0 = design_at(0),
     ...
   )
 }

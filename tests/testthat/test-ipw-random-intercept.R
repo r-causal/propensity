@@ -1609,8 +1609,13 @@ re_binary_gam <- function(dat, method = "REML", formula = z ~ x, ...) {
 test_that("a binomial random intercept is stacked by cluster under ML and REML", {
   dat <- sim_re_clusters()
 
+  # With mgcv's default tolerance the ML fit's variance is 4e-5 of itself from
+  # the optimum of its criterion on these data, which moves the estimate by
+  # 3e-6 of itself. The fits here are made to a tighter tolerance, so that the
+  # comparison with the outcome model measures the stack.
+  control <- mgcv::gam.control(newton = list(conv.tol = 1e-10))
   for (method in c("ML", "REML")) {
-    ps_mod <- re_binary_gam(dat, method)
+    ps_mod <- re_binary_gam(dat, method, control = control)
     outcome_mod <- re_outcome_model(ps_mod, dat)
 
     result <- ipw(ps_mod, outcome_mod)
@@ -1652,6 +1657,7 @@ test_that("the binomial cluster rows are the derivatives of mgcv's criterion", {
       h <- 1e-4 * tau2
       numeric_row <- (fit_at(tau2 - h)$gcv.ubre - fit_at(tau2 + h)$gcv.ubre) /
         (2 * h)
+      numeric_row <- as.double(numeric_row)
 
       fit <- fit_at(tau2)
       beta <- unname(stats::coef(fit)[1:2])
@@ -1659,7 +1665,7 @@ test_that("the binomial cluster rows are the derivatives of mgcv's criterion", {
       modes <- ipw_re_binary_modes(stats, beta, tau2)
       delta <- ipw_re_binary_delta(stats, beta, tau2, modes)
       rows <- ipw_re_binary_rows(stats, beta, tau2, delta, reml, modes)$rows
-      summed <- colSums(rows)
+      summed <- unname(colSums(rows))
 
       label <- paste(method, tau2)
       expect_equal(summed[[3]], numeric_row, tolerance = 1e-6, label = label)
@@ -1676,7 +1682,12 @@ test_that("the binomial cluster rows are the derivatives of mgcv's criterion", {
         group,
         reml = reml
       )
-      expect_equal(colSums(hand$rows), summed, tolerance = 1e-8, label = label)
+      expect_equal(
+        unname(colSums(hand$rows)),
+        summed,
+        tolerance = 1e-8,
+        label = label
+      )
     }
   }
 })
@@ -1704,8 +1715,14 @@ test_that("the binomial cluster rows are seeded at the fit and settle there", {
 })
 
 test_that("the binomial predicted intercepts in psi are the fit's at the seed", {
+  # A fit to a tight tolerance, so that the rows at the seed are at their root
+  # to within the precision the test asks of them.
   dat <- sim_re_clusters()
-  ps_mod <- re_binary_gam(dat, "REML")
+  ps_mod <- re_binary_gam(
+    dat,
+    "REML",
+    control = mgcv::gam.control(newton = list(conv.tol = 1e-10))
+  )
   dat$w <- wt_ate(ps_mod)
   outcome_mod <- lm(y ~ z, data = dat, weights = w)
 
@@ -1737,8 +1754,14 @@ test_that("the binomial predicted intercepts in psi are the fit's at the seed", 
 })
 
 test_that("the result reports the variance of the binomial random intercept", {
+  # A fit to a tight tolerance, so that the variance at the stack's root is
+  # the fit's to within the precision the test asks of it.
   dat <- sim_re_clusters()
-  ps_mod <- re_binary_gam(dat, "REML")
+  ps_mod <- re_binary_gam(
+    dat,
+    "REML",
+    control = mgcv::gam.control(newton = list(conv.tol = 1e-10))
+  )
   outcome_mod <- re_outcome_model(ps_mod, dat)
   result <- ipw(ps_mod, outcome_mod)
 
@@ -1795,11 +1818,12 @@ test_that("binomial ATT, ATO, and .by fits match the hand-built stack", {
   # Three strata of `h` add a mean per exposure level, a contrast, and the
   # differences of the contrasts from the reference stratum's: 11 parameters
   # that enter the count of the CR1 factor.
-  outcome_mod <- re_outcome_model(ps_mod, dat)
-  by_result <- ipw(ps_mod, outcome_mod, .data = dat, .by = h)
+  dat$w <- wt_ate(ps_mod)
+  by_outcome <- lm(y ~ z * h, data = dat, weights = w)
+  by_result <- ipw(ps_mod, by_outcome, .data = dat, .by = h)
   expect_re_binary_matches_hand(
     by_result,
-    re_hand_binary_fit(ps_mod, outcome_mod, dat, extra = 11)
+    re_hand_binary_fit(ps_mod, by_outcome, dat, extra = 11)
   )
 })
 
@@ -2000,8 +2024,16 @@ test_that("an aliased column of a binomial shared design is left out", {
   dat$f2[dat$f1 == "c"] <- "u"
   dat$x2 <- 2 * dat$x
 
+  # Fits to a tight tolerance, so that the comparison with the outcome model
+  # measures the stack.
+  control <- mgcv::gam.control(newton = list(conv.tol = 1e-10))
   for (method in c("ML", "REML")) {
-    ps_mod <- re_binary_gam(dat, method, formula = z ~ x + x2 + f1 * f2)
+    ps_mod <- re_binary_gam(
+      dat,
+      method,
+      formula = z ~ x + x2 + f1 * f2,
+      control = control
+    )
     coefs <- stats::coef(ps_mod)
     intercepts <- grepl("^s\\(g\\)", names(coefs))
     aliased <- names(coefs)[!intercepts & coefs == 0]
@@ -2046,12 +2078,11 @@ test_that("binomial fits with too few groups or dependent columns are refused", 
     class = "propensity_ipw_rank_error"
   )
 
-  withr::with_seed(11, {
-    dat$year <- sample(2000:2020, nrow(dat), replace = TRUE)
-  })
-  year_mod <- re_binary_gam(dat, "REML", formula = z ~ x + year + I(year^2))
+  # A year with two waves is close to a multiple of the intercept.
+  dat$wave <- 2019 + withr::with_seed(12, stats::rbinom(nrow(dat), 1, 0.15))
+  wave_mod <- re_binary_gam(dat, "REML", formula = z ~ x + wave)
   expect_error(
-    ipw(year_mod, re_outcome_model(year_mod, dat)),
+    ipw(wave_mod, re_outcome_model(wave_mod, dat)),
     class = "propensity_ipw_rank_error"
   )
 })
