@@ -186,9 +186,10 @@ test_that("a criterion scaled by gamma is refused", {
 
 test_that("a GACV criterion is named as it was requested", {
   dat <- sim_re_clusters()
+  # A binomial fit has a known scale, and mgcv records `"GACV.Cp"` for it as
+  # `"UBRE"`, so the criterion is shown for a dose model.
   ps_mod <- mgcv::gam(
-    z ~ x + s(g, bs = "re"),
-    family = binomial(),
+    dose ~ x + s(g, bs = "re"),
     data = dat,
     method = "GACV.Cp"
   )
