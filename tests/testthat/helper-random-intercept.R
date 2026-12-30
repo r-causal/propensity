@@ -231,7 +231,9 @@ re_hand_dose_stack <- function(
       Xj <- X[rows, , drop = FALSE]
       group_rows[k, ] <- re_hand_group_score(r[rows], Xj, th$tau2, th$sigma2)
       blup[rows] <- re_hand_blup(r[rows], th$tau2, th$sigma2)
-      info <- info + re_hand_group_info(Xj, th$tau2, th$sigma2)
+      if (p > 0) {
+        info <- info + re_hand_group_info(Xj, th$tau2, th$sigma2)
+      }
     }
     # A model with no shared column has no coefficients to integrate out, so
     # its REML criterion is the marginal likelihood.

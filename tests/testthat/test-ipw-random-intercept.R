@@ -1161,8 +1161,13 @@ test_that("an aliased column of the shared design is left out of the stack", {
   shared <- setdiff(names(coefs)[!intercepts], aliased)
 
   outcome_mod <- re_outcome_model(ps_mod, dat)
+  # mgcv's REML for a design holding an aliased column is not the REML of the
+  # columns it identifies: its smoothing parameter differs from that of the
+  # same model fit without the column. The fit is accepted as near the
+  # optimum, and the stack is solved to the optimum itself.
   block <- ipw_continuous_model(ps_mod)$re
-  expect_lt(block$move, 1e-4)
+  expect_true(is.na(block$refusal))
+  expect_lt(block$move, block$tolerance)
 
   result <- ipw(ps_mod, outcome_mod)
   expect_identical(
