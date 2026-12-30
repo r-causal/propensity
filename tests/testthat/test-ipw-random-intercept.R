@@ -93,10 +93,21 @@ test_that("the supported random-effect models are accepted", {
       sp = c(1, 1)
     )
   )
+  # These data have no random slope, ward effect, or curve of their own in
+  # each group, so the blocks have a variance at the boundary.
+  at_boundary <- c("slope", "nested", "factor_smooth")
   for (name in names(binary_fits)) {
     ps_mod <- binary_fits[[name]]
     outcome_mod <- re_outcome_model(ps_mod, dat)
-    expect_true(inherits(re_ipw(ps_mod, outcome_mod), "ipw"), label = name)
+    if (name %in% at_boundary) {
+      expect_warning(
+        result <- re_ipw(ps_mod, outcome_mod),
+        class = "propensity_ipw_re_boundary_warning"
+      )
+    } else {
+      result <- re_ipw(ps_mod, outcome_mod)
+    }
+    expect_true(inherits(result, "ipw"), label = name)
   }
 
   dose_fits <- list(
@@ -2340,7 +2351,7 @@ test_that("a binomial fit away from the optimum of its criterion is refused", {
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(displaced, outcome_mod))
 })
 
-test_that("binomial fits beyond one random intercept keep the penalized route", {
+test_that("binomial fits with blocks take the stacked route unless fit by the default criterion", {
   dat <- sim_re_clusters()
   fits <- list(
     default = re_binary_gam(dat, "GCV.Cp"),
@@ -2363,10 +2374,13 @@ test_that("binomial fits beyond one random intercept keep the penalized route", 
       method = "REML"
     )
   )
-  for (name in names(fits)) {
+  model <- ipw_binary_gam_model(fits$default)
+  expect_identical(model$kind, "gam")
+  expect_false(is.null(model$penalty))
+  for (name in setdiff(names(fits), "default")) {
     model <- ipw_binary_gam_model(fits[[name]])
-    expect_identical(model$kind, "gam", label = name)
-    expect_false(is.null(model$penalty), label = name)
+    expect_identical(model$kind, "gam_re", label = name)
+    expect_identical(model$re$route, "local", label = name)
   }
 })
 
@@ -2646,7 +2660,7 @@ test_that("ipw() gives the same estimate on the stacked route beside a smooth as
   penalized <- function(ps_mod, outcome_mod) {
     testthat::with_mocked_bindings(
       re_ipw(ps_mod, outcome_mod),
-      ipw_re_scalar = function(re) FALSE
+      ipw_re_route = function(ps_mod, re) NULL
     )
   }
 
@@ -3079,7 +3093,7 @@ test_that("a fit beside a smooth away from the optimum of its criterion is refus
   )
 })
 
-test_that("ipw() keeps the penalized route for dose fits beyond one random intercept beside a smooth", {
+test_that("dose fits with blocks beside a smooth take the stacked route", {
   dat <- sim_re_clusters()
   fits <- list(
     slope = mgcv::gam(
@@ -3095,7 +3109,8 @@ test_that("ipw() keeps the penalized route for dose fits beyond one random inter
   )
   for (name in names(fits)) {
     entry <- ipw_continuous_model(fits[[name]])
-    expect_identical(entry$kind, "gam", label = name)
+    expect_identical(entry$kind, "gam_re", label = name)
+    expect_identical(entry$re$route, "local", label = name)
   }
 })
 
