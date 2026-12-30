@@ -1267,11 +1267,12 @@ re_scaled_data <- function() {
 }
 
 test_that("a shared design far from zero is stacked", {
-  # An income and its square are far from zero, but each is far from a
+  # An income in cents and a calendar year are far from zero, but far from a
   # combination of the other columns once the columns are scaled.
   dat <- re_scaled_data()
+  dat$cents <- 100 * dat$income
   ps_mod <- mgcv::gam(
-    dose ~ x + income + I(income^2) + s(g, bs = "re"),
+    dose ~ x + cents + year + s(g, bs = "re"),
     data = dat,
     method = "REML"
   )
