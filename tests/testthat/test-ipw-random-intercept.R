@@ -84,7 +84,7 @@ test_that("the supported random-effect models are accepted", {
       data = dat,
       method = "REML"
     ),
-    # A supplied smoothing parameter leaves the criterion nothing to choose,
+    # With the smoothing parameters supplied, the criterion chooses nothing,
     # so the default criterion is no reason to refuse a random slope.
     supplied_sp = mgcv::gam(
       z ~ x + s(g, bs = "re") + s(g, x, bs = "re"),
@@ -158,6 +158,45 @@ test_that("a criterion scaled by gamma is refused", {
     "propensity_ipw_re_method_error"
   )
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+
+  # A fit made inside a function records `gamma` as the name of an argument
+  # that no longer exists, so the default cannot be confirmed.
+  fit_with_gamma <- function(data, gval) {
+    mgcv::gam(
+      z ~ x + s(g, bs = "re"),
+      family = binomial(),
+      data = data,
+      method = "REML",
+      gamma = gval
+    )
+  }
+  unresolved <- fit_with_gamma(dat, 1.4)
+  unresolved_outcome <- re_outcome_model(unresolved, dat)
+  err <- expect_re_refusal(
+    ipw(unresolved, unresolved_outcome),
+    "propensity_ipw_re_method_error"
+  )
+  expect_match(conditionMessage(err), "gamma = gval", fixed = TRUE)
+  expect_snapshot(
+    error = TRUE,
+    cnd_class = TRUE,
+    ipw(unresolved, unresolved_outcome)
+  )
+})
+
+test_that("a GACV criterion is named as it was requested", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(
+    z ~ x + s(g, bs = "re"),
+    family = binomial(),
+    data = dat,
+    method = "GACV.Cp"
+  )
+  err <- expect_re_refusal(
+    ipw(ps_mod, re_outcome_model(ps_mod, dat)),
+    "propensity_ipw_re_method_error"
+  )
+  expect_match(conditionMessage(err), "method = \"GACV.Cp\"", fixed = TRUE)
 })
 
 test_that("a default fit with more than a random intercept is refused", {
@@ -228,10 +267,11 @@ test_that("a link other than the canonical one is refused", {
     method = "REML"
   )
   log_outcome <- re_outcome_model(log_link, dat, exposure = "dpos")
-  expect_re_refusal(
+  err <- expect_re_refusal(
     ipw(log_link, log_outcome),
     "propensity_ipw_re_link_error"
   )
+  expect_s3_class(err, "propensity_ipw_link_error")
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(log_link, log_outcome))
 
   probit <- mgcv::gam(
@@ -241,10 +281,11 @@ test_that("a link other than the canonical one is refused", {
     method = "REML"
   )
   probit_outcome <- re_outcome_model(probit, dat)
-  expect_re_refusal(
+  err <- expect_re_refusal(
     ipw(probit, probit_outcome),
     "propensity_ipw_re_link_error"
   )
+  expect_s3_class(err, "propensity_ipw_link_error")
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(probit, probit_outcome))
 })
 
@@ -354,6 +395,40 @@ test_that("a penalty that links clusters is refused", {
     ipw(ps_mod, outcome_mod),
     "propensity_ipw_re_linked_error"
   )
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+
+  # With a numeric `by` the field is not centered, so each column belongs to
+  # one group and the penalty alone links them.
+  by_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "mrf", by = x, xt = list(nb = re_ring_neighbors(dat))),
+    data = dat,
+    method = "REML"
+  )
+  expect_re_refusal(
+    ipw(by_mod, re_outcome_model(by_mod, dat)),
+    "propensity_ipw_re_linked_error"
+  )
+})
+
+test_that("a random effect on a factor built in the formula is refused", {
+  dat <- sim_re_clusters()
+  dat$id <- as.integer(dat$g)
+  ps_mod <- mgcv::gam(
+    z ~ x + s(factor(id), bs = "re"),
+    family = binomial(),
+    data = dat,
+    method = "REML"
+  )
+  dat$w <- wt_ate(stats::fitted(ps_mod), dat$z, exposure_type = "binary")
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+  for (method in c("mestimation", "linearization", "robust")) {
+    err <- expect_re_refusal(
+      ipw(ps_mod, outcome_mod, se_method = method),
+      "propensity_ipw_re_term_error"
+    )
+    expect_match(conditionMessage(err), "s(factor(id))", fixed = TRUE)
+  }
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
 })
 
@@ -476,6 +551,19 @@ test_that("a .cluster that splits a group is an error", {
     ipw(ps_mod, outcome_mod, .data = dat, .cluster = ward)
   )
 
+  # The robust diagnostic reads the weights as known, and the units of a group
+  # are still dependent under it.
+  expect_error(
+    ipw(
+      ps_mod,
+      outcome_mod,
+      se_method = "robust",
+      .data = dat,
+      .cluster = ward
+    ),
+    class = "propensity_ipw_re_cluster_error"
+  )
+
   # Crossing the groups, and supplied as a vector rather than a column.
   expect_error(
     ipw(ps_mod, outcome_mod, .cluster = dat$h),
@@ -531,7 +619,25 @@ test_that("analyzing fewer rows than the model was fit to is refused", {
     ipw(ps_mod, subset_outcome, .data = dat[keep, ])
   )
 
-  # A missing outcome drops its row from the outcome model alone.
+  # Both models analyze every row, and a `.data` of the wrong size is an error
+  # in `.data` rather than a restriction of the rows.
+  full_outcome <- lm(y ~ z, data = dat, weights = w)
+  expect_error(
+    ipw(ps_mod, full_outcome, .data = dat[keep, ]),
+    class = "propensity_ipw_data_error"
+  )
+  dose_full <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  expect_error(
+    ipw(dose_full, re_outcome_model(dose_full, dat), .data = dat[keep, ]),
+    class = "propensity_ipw_data_error"
+  )
+
+  # The outcome model drops a row with a missing outcome, and the propensity
+  # score model keeps it.
   dat$y[1:10] <- NA
   missing_outcome <- lm(y ~ z, data = dat, weights = w)
   err <- expect_re_refusal(
@@ -577,6 +683,13 @@ test_that("a numerator model with a random effect is refused", {
     ipw(dose_mod, dose_outcome),
     "propensity_ipw_re_numerator_error"
   )
+
+  # A ridge penalty on a numeric covariate, written with `bs = "re"`, gives no
+  # group an effect, so it is no random effect in a numerator either.
+  ridge_num <- mgcv::gam(dose ~ s(x, bs = "re"), data = dat, method = "REML")
+  dat$wr <- wt_ate(dose_mod, stabilize = ridge_num)
+  ridge_outcome <- lm(y ~ dose + x, data = dat, weights = wr)
+  expect_no_error(ipw(dose_mod, ridge_outcome))
 })
 
 test_that("a joint model component with a random effect is refused", {
@@ -627,4 +740,24 @@ test_that("an lme4 propensity score model is refused with its gam equivalent", {
     "propensity_ipw_se_method_unavailable_error"
   )
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(lmer_mod, outcome_mod))
+
+  # A maximum likelihood fit is named with the criterion it was fit by.
+  ml_mod <- lme4::lmer(dose ~ x + (1 | g), data = dat, REML = FALSE)
+  err <- expect_re_refusal(
+    ipw(ml_mod, outcome_mod),
+    "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_match(conditionMessage(err), "method = \"ML\"", fixed = TRUE)
+
+  # Models with no supported `gam()` equivalent get the general remedy.
+  crossed_mod <- lme4::lmer(dose ~ x + (1 | g) + (1 | h), data = dat)
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(crossed_mod, outcome_mod))
+
+  dat$count <- withr::with_seed(3302, stats::rpois(nrow(dat), exp(0.2 * dat$x)))
+  poisson_mod <- lme4::glmer(
+    count ~ x + (1 | g),
+    data = dat,
+    family = stats::poisson()
+  )
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(poisson_mod, outcome_mod))
 })
