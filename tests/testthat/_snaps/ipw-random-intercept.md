@@ -298,7 +298,18 @@
       Error in `ipw()`:
       ! The columns of `wt_mod` outside its random intercept are too close to a combination of one another for `ipw()` to compute standard errors.
       x Scaled to unit length, their cross-product has a reciprocal condition number of 2.1e-12. `ipw()` needs at least 1e-08.
-      i Raw powers of a covariate far from zero, such as a calendar year and its square, are close to a combination of the intercept and one another. Center or rescale the covariate before taking its powers, or use `poly()`.
+      i A covariate whose values are far from zero and close together, such as a calendar year, is close to a multiple of the intercept, and its raw powers are close to combinations of one another. Center the covariate before using it or taking its powers, or use `poly()`.
+      i A column that nearly duplicates another, or a combination of others, is refused for the same reason. Refit `wt_mod` without it.
+
+---
+
+    Code
+      ipw(wave, wave_outcome)
+    Condition <propensity_ipw_rank_error>
+      Error in `ipw()`:
+      ! The columns of `wt_mod` outside its random intercept are too close to a combination of one another for `ipw()` to compute standard errors.
+      x Scaled to unit length, their cross-product has a reciprocal condition number of 6.4e-09. `ipw()` needs at least 1e-08.
+      i A covariate whose values are far from zero and close together, such as a calendar year, is close to a multiple of the intercept, and its raw powers are close to combinations of one another. Center the covariate before using it or taking its powers, or use `poly()`.
       i A column that nearly duplicates another, or a combination of others, is refused for the same reason. Refit `wt_mod` without it.
 
 # a random intercept on one group is refused

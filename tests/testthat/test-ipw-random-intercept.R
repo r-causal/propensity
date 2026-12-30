@@ -1284,7 +1284,22 @@ test_that("a shared design far from zero is stacked", {
     unname(stats::coef(outcome_mod)[["dose"]]),
     tolerance = 1e-6
   )
-  expect_true(is.finite(result$estimates$std.err[[1]]))
+
+  # The same model in other units has the same fitted values, and the
+  # standard error is the same once the columns are scaled.
+  dat$income_k <- dat$income / 1000
+  dat$years <- dat$year - 2010
+  rescaled_mod <- mgcv::gam(
+    dose ~ x + income_k + years + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  rescaled <- ipw(rescaled_mod, re_outcome_model(rescaled_mod, dat))
+  expect_equal(
+    result$estimates$std.err[[1]],
+    rescaled$estimates$std.err[[1]],
+    tolerance = 1e-3
+  )
 })
 
 test_that("a shared design close to a dependent one is refused", {
@@ -1309,6 +1324,18 @@ test_that("a shared design close to a dependent one is refused", {
   )
   near_outcome <- re_outcome_model(near, dat)
   expect_error(ipw(near, near_outcome), class = "propensity_ipw_rank_error")
+
+  # A year with two waves is a column far from zero whose values are close
+  # together, so it is close to a multiple of the intercept on its own.
+  dat$wave <- 2019 + withr::with_seed(12, stats::rbinom(nrow(dat), 1, 0.15))
+  wave <- mgcv::gam(
+    dose ~ x + wave + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  wave_outcome <- re_outcome_model(wave, dat)
+  expect_error(ipw(wave, wave_outcome), class = "propensity_ipw_rank_error")
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(wave, wave_outcome))
 })
 
 test_that("a dose model with no shared column is stacked", {
