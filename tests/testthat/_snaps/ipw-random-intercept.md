@@ -354,7 +354,7 @@
       x The search for the intercept of group "1" of `g` did not converge in 3 iterations.
       i This should not happen for a model that has converged. Please report it with an example.
 
-# a search for the predicted intercepts that is not finite says so
+# a value that is not finite in the search for the predicted intercepts is an error
 
     Code
       ipw_re_binary_modes(fit$stats, fit$beta, huge)

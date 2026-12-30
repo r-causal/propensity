@@ -1899,7 +1899,7 @@ test_that("the predicted intercepts of large groups nearly all treated are found
   )
 })
 
-test_that("a search that steps to probabilities that round to 1 comes back", {
+test_that("the search converges after a step to probabilities that round to 1", {
   # From zero, the first step on the nearly treated group takes its linear
   # predictor past 37, where its probabilities round to 1, and the step back
   # is judged from the probabilities of not being treated.
@@ -1921,7 +1921,7 @@ test_that("a search that steps to probabilities that round to 1 comes back", {
   }
 })
 
-test_that("a search for the predicted intercepts that is not finite says so", {
+test_that("a value that is not finite in the search for the predicted intercepts is an error", {
   fit <- re_nearly_treated(3328)
   huge <- .Machine$double.xmax
 
