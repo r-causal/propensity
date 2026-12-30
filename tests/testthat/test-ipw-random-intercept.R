@@ -2904,6 +2904,7 @@ test_that("a tensor product with very large smoothing parameters is refused, and
   expect_false(
     identical(ipw_continuous_model(shrunk)$re$refusal, "conditioning")
   )
+  expect_s3_class(re_ipw(shrunk, re_outcome_model(shrunk, dat)), "ipw")
   linear <- mgcv::gam(
     dose ~ x + x1 + x2 + s(g, bs = "re"),
     data = dat,
@@ -2912,11 +2913,12 @@ test_that("a tensor product with very large smoothing parameters is refused, and
   expect_false(
     identical(ipw_continuous_model(linear)$re$refusal, "conditioning")
   )
+  expect_s3_class(re_ipw(linear, re_outcome_model(linear, dat)), "ipw")
 })
 
 test_that("a smooth identified only by its penalty is refused for its smoothing parameter", {
-  # The design of a P-spline of fifteen columns on nine distinct values is
-  # singular on its own. At a smaller smoothing parameter the columns are
+  # The design of a P-spline of 14 columns after its constraint, on nine
+  # distinct values, is singular on its own. At a smaller smoothing parameter the columns are
   # identified by its penalty and the cross-product is far from singular, so
   # the cause is the smoothing parameter and not a duplicated column.
   dat <- sim_re_smooth()
@@ -2937,6 +2939,7 @@ test_that("a smooth identified only by its penalty is refused for its smoothing 
   message <- cli::ansi_strip(conditionMessage(err))
   expect_match(message, "very large smoothing parameter", fixed = TRUE)
   expect_no_match(message, "nearly duplicates", fixed = TRUE)
+  expect_no_match(message, "columns alone", fixed = TRUE)
 })
 
 test_that("a random intercept on one group beside a smooth is refused", {
@@ -3475,8 +3478,9 @@ test_that("the within-cluster model is written without evaluating the model's te
   # Vectors named like the data's columns are in the environment of the
   # formula, as they are when a script builds its data frame from vectors in
   # the global environment, which is the environment of the formula of a fit
-  # made by `mgcv::gam()`. Only calls to the smooth constructors are read to find the
-  # random intercept, so the interaction is not evaluated on those vectors.
+  # made by `mgcv::gam()`. Only calls to the smooth constructors are read to
+  # find the random intercept, so the interaction is not evaluated on those
+  # vectors.
   dat <- sim_re_clusters()
   dat$re_x <- dat$x
   dat$re_age <- withr::with_seed(21, round(stats::runif(nrow(dat), 30, 60)))

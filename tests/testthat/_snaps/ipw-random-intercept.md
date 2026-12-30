@@ -405,7 +405,7 @@
       Error in `ipw()`:
       ! The columns of `wt_mod` outside its random intercept are too close to a combination of one another for `ipw()` to compute standard errors.
       x Scaled to unit length, their cross-product with the penalty of the other smooths added has a reciprocal condition number of 6.8e-10. `ipw()` needs at least 1e-08.
-      i A smooth estimated as nearly a straight line has a very large smoothing parameter, and the cross-product is then mostly its penalty. The columns alone are far enough from a combination of one another.
+      i The likely cause is a smooth estimated as nearly a straight line. It has a very large smoothing parameter, and the cross-product is then mostly its penalty. With a smaller smoothing parameter the columns are far enough from a combination of one another.
       i Refit `wt_mod` with that term written as a linear term, or with `bs = "cs"` for it, for which the conditioning is bounded however large the smoothing parameter is.
 
 # ipw() warns about shrunk intercepts beside a smooth
