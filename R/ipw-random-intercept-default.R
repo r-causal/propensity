@@ -45,6 +45,10 @@ ipw_re_root_reach <- 1e-4
 # of the row is about 1e-8 of the slope.
 ipw_re_slope_step <- 1e-4
 
+# The number of times `ipw_re_lambda_below()` halves the smoothing parameter
+# toward zero in search of a point where the summed row is not positive.
+ipw_re_halvings <- 50L
+
 # Newton steps on the summed row of the smoothing parameter, `summed`, from
 # the fit's `lambda`, with the slope taken by `ipw_re_lambda_slope()`. The
 # steps have converged when one is within `ipw_re_root_tolerance` of the
@@ -54,10 +58,14 @@ ipw_re_slope_step <- 1e-4
 # before it and within `ipw_re_root_reach` of the smoothing parameter, or the
 # last step is that small, the root is taken to be near, and it is found by
 # bisection between two points on either side of it (see
-# `ipw_re_lambda_bracket()`). The root, or `NULL` when a step leaves the
-# positive values, when a step cannot be computed, when the steps neither
-# converge nor get that small, when no root lies within that reach, or when
-# the row is not resolved at the root (see `ipw_re_lambda_resolved()`).
+# `ipw_re_lambda_bracket()`). When a step would leave the positive values and
+# the row is positive where it starts, the root lies between zero and that
+# point, and it is found by halving toward zero (see `ipw_re_lambda_below()`).
+# The root, or `NULL` when a step leaves the positive values from a point
+# where the row is not positive, when no root is found below such a point,
+# when a step cannot be computed, when the steps neither converge nor get that
+# small, when no root lies within that reach, or when the row is not resolved
+# at the root (see `ipw_re_lambda_resolved()`).
 ipw_re_lambda_root <- function(summed, lambda) {
   root <- ipw_re_lambda_newton(summed, lambda)
   if (is.null(root) || !ipw_re_lambda_resolved(summed, root)) {
@@ -72,8 +80,9 @@ ipw_re_lambda_newton <- function(summed, lambda) {
   v <- lambda
   previous <- Inf
   for (step in seq_len(ipw_re_judge_steps)) {
+    row <- tryCatch(summed(v), error = function(cnd) NA_real_)
     change <- tryCatch(
-      summed(v) / ipw_re_lambda_slope(summed, v),
+      row / ipw_re_lambda_slope(summed, v),
       error = function(cnd) NULL
     )
     if (is.null(change) || !is.finite(change)) {
@@ -85,6 +94,9 @@ ipw_re_lambda_newton <- function(summed, lambda) {
     }
     v_next <- v - change
     if (!is.finite(v_next) || v_next <= 0) {
+      if (row > 0) {
+        return(ipw_re_lambda_below(summed, v, row))
+      }
       return(NULL)
     }
     if (abs(change) <= ipw_re_root_tolerance * v_next) {
@@ -95,6 +107,48 @@ ipw_re_lambda_newton <- function(summed, lambda) {
   }
   if (abs(previous) <= ipw_re_root_reach * v) {
     return(ipw_re_lambda_bracket(summed, v, abs(previous)))
+  }
+  NULL
+}
+
+# The root of the summed row `summed` between zero and the smoothing parameter
+# `v`, at which the row is `row`, positive. The row rises in the smoothing
+# parameter there, so its root lies below `v`, but the row is much flatter at
+# `v` than near the root, and a Newton step from `v` passes zero. This happens
+# when mgcv stops well above the root. The point is halved toward zero until
+# the row is not positive, which brackets the root between that point and the
+# one before it, and the root is found by bisection there. With a group in
+# which every unit has the same exposure, the row of a binomial fit is large
+# and negative near zero, so such a bracket exists whenever the row is
+# positive at `v`. The point is halved at most `ipw_re_halvings` times, which
+# reaches about 1e-15 of `v`. The root, or `NULL` when the row stays positive,
+# cannot be computed at a point, or the bisection fails.
+ipw_re_lambda_below <- function(summed, v, row) {
+  upper <- v
+  at_upper <- row
+  for (halving in seq_len(ipw_re_halvings)) {
+    lower <- upper / 2
+    at_lower <- tryCatch(summed(lower), error = function(cnd) NA_real_)
+    if (!is.finite(at_lower)) {
+      return(NULL)
+    }
+    if (at_lower == 0) {
+      return(lower)
+    }
+    if (at_lower < 0) {
+      return(tryCatch(
+        stats::uniroot(
+          summed,
+          c(lower, upper),
+          f.lower = at_lower,
+          f.upper = at_upper,
+          tol = ipw_re_root_tolerance * lower * 1e-3
+        )$root,
+        error = function(cnd) NULL
+      ))
+    }
+    upper <- lower
+    at_upper <- at_lower
   }
   NULL
 }
@@ -807,16 +861,16 @@ warn_ipw_re_unshrunk <- function(
 ipw_re_single_exposure_reason <- function() {
   c(
     "{.arg {entry$label}} must not have a cluster in which every unit has the \\
-    same exposure when its random intercept is read as a fixed effect for each \\
-    cluster.",
+    same exposure when its random intercept is treated as a fixed effect for \\
+    each cluster.",
     x = "Every unit has the same exposure in \\
     {length(entry$re$single_exposure)} cluster{?s} of \\
     {.code {entry$re$group_name}}: \\
     {.val {entry$re$single_exposure_shown}}{entry$re$single_exposure_rest}.",
     i = "No smoothing parameter above zero was found at which UBRE is at its \\
     optimum, and the predicted intercepts are shrunk toward zero by about \\
-    {entry$re$single_exposure_shrinkage} on average, so the model is read at \\
-    the limit of no shrinkage, which has a fixed effect for each cluster.",
+    {entry$re$single_exposure_shrinkage} on average, so the model is treated \\
+    as unshrunk, with a fixed effect for each cluster.",
     i = single_exposure_reason("cluster", binary = TRUE),
     i = "Refit {.arg {entry$label}} with {.code method = \"REML\"}, fit the \\
     model to the other clusters and report the estimate as describing them, \\
@@ -886,11 +940,11 @@ ipw_re_drop_helpers <- function(ps_vcov, fns) {
   ps_vcov[keep, keep, drop = FALSE]
 }
 
-# The columns of the bread a random effect, `fns`, has taken one parameter at
-# a time (see `ipw_solve_columns()`): those of its block, at their positions
-# in the stacked system, with the steps `fns$steps()` gives. `NULL` for a
-# block that gives no steps, which is one whose variance is held or one of a
-# route that has not needed them.
+# The columns of the bread that are taken one parameter at a time for the
+# block of a random effect, `fns` (see `ipw_solve_columns()`): those of the
+# block, at their positions in the stacked system, with the steps
+# `fns$steps()` gives. `NULL` for a block that gives no steps, which is one
+# whose variance is held or one of a route that has not needed them.
 ipw_re_bread_columns <- function(fns, layout) {
   if (is.null(fns) || is.null(fns$steps)) {
     return(NULL)
@@ -903,18 +957,22 @@ ipw_re_bread_columns <- function(fns, layout) {
 }
 
 # The steps of the derivatives of a random intercept's block at `th`: a
-# ten-thousandth of each parameter, and for a shared coefficient, of the
-# larger of it and the change in it that moves the linear predictor by about
-# one at its column's root mean square in `X`. A helper's rows are linear in
-# it, so its differences are exact at any step, and its step is a
-# ten-thousandth of the larger of it and 1. The variance parameters are
-# positive, so their steps keep them positive.
+# thousandth of each parameter, and for a shared coefficient, of the larger of
+# it and the change in it that moves the linear predictor by about one at its
+# column's root mean square in `X`. A helper's rows are linear in it, so its
+# differences are exact at any step, and its step is a thousandth of the
+# larger of it and 1. The variance parameters are positive, so their steps
+# keep them positive. With groups of several hundred units, the rounding error
+# of the rows of a smoothing parameter chosen by GCV moves its standard error
+# by about 1e-3 at steps of a ten-thousandth, and by less than 1e-4 at steps
+# of a thousandth, where the Richardson step leaves an error from the
+# curvature of the rows far smaller than either.
 ipw_re_steps <- function(th, X, helpers) {
   size <- sqrt(colMeans(X^2))
   unit <- ifelse(size > 0, 1 / size, 1)
   shared <- seq_len(ncol(X))
-  steps <- 1e-4 * abs(th)
-  steps[shared] <- 1e-4 * pmax(abs(th[shared]), unit)
-  steps[helpers] <- 1e-4 * pmax(abs(th[helpers]), 1)
+  steps <- 1e-3 * abs(th)
+  steps[shared] <- 1e-3 * pmax(abs(th[shared]), unit)
+  steps[helpers] <- 1e-3 * pmax(abs(th[helpers]), 1)
   steps
 }
