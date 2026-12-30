@@ -578,12 +578,12 @@ ipw_re_move_tolerance <- 0.01
 # The most Newton steps taken from the fit toward the optimum of its criterion.
 ipw_re_judge_steps <- 25L
 
-# Whether a reading is the one the gaussian random-intercept stack is written
-# for: a single random intercept on the grouping factor, estimated rather than
-# fixed, with nothing shared beside it, and a variance chosen by ML or REML or
+# Whether a reading is the one the random-intercept stacks are written for: a
+# single random intercept on the grouping factor, estimated rather than fixed,
+# with nothing shared beside it, and a variance chosen by ML or REML or
 # supplied through `sp`. `fREML`, the criterion of `mgcv::bam()`, is REML for
-# a gaussian model.
-ipw_re_gaussian_scalar <- function(re) {
+# a gaussian model, and a binomial `bam()` is refused before this is asked.
+ipw_re_scalar <- function(re) {
   if (is.null(re) || length(re$terms) != 1L || length(re$shared) > 0L) {
     return(FALSE)
   }
@@ -669,45 +669,18 @@ ipw_re_design_group <- function(X, columns) {
 # stack's standard errors cannot be computed in double precision (see
 # `ipw_re_rcond_floor`).
 ipw_re_gaussian_block <- function(ps_mod, re, design) {
+  reading <- ipw_re_columns(ps_mod, re, design)
+  if (!is.null(reading$refusal)) {
+    return(ipw_re_refused(re, reading))
+  }
+
   term <- re$terms[[1]]
   smooth <- ps_mod$smooth[[term$index]]
-  columns <- term$first:term$last
+  columns <- reading$columns
+  shared <- reading$shared
+  dropped <- reading$dropped
+  group <- reading$group
   coefs <- stats::coef(ps_mod)
-  candidates <- setdiff(seq_len(ncol(design)), columns)
-  shared <- candidates[ipw_re_identified(
-    design[, candidates, drop = FALSE],
-    coefs[candidates]
-  )]
-  dropped <- setdiff(candidates, shared)
-  unidentified <- names(coefs)[dropped[coefs[dropped] != 0]]
-
-  group <- ipw_re_design_group(design, columns)
-  conditioning <- ipw_re_design_rcond(design[, shared, drop = FALSE])
-  refusal <- if (length(unique(group)) < 2L) {
-    "groups"
-  } else if (length(unidentified) > 0L) {
-    "rank"
-  } else if (conditioning < ipw_re_rcond_floor) {
-    "conditioning"
-  }
-  if (!is.null(refusal)) {
-    re[c(
-      "refusal",
-      "intercept_columns",
-      "shared_columns",
-      "unidentified",
-      "conditioning",
-      "conditioning_floor"
-    )] <- list(
-      refusal,
-      columns,
-      shared,
-      unidentified,
-      conditioning,
-      ipw_re_rcond_floor
-    )
-    return(re)
-  }
 
   smoothing <- ipw_gam_smoothing_parameters(ps_mod)
   lambda <- smoothing[[1]] * as.matrix(smooth$S[[1]])[1, 1]
@@ -778,6 +751,68 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
     tolerance = ipw_re_move_tolerance
   )
   re[names(block)] <- block
+  re
+}
+
+# The columns of a fit with one random intercept, read from its design over
+# the rows it was fit to: the columns of the random intercept, the shared
+# columns the fit identifies, the shared columns it holds at zero
+# (`dropped`), the names of those the fit gave a coefficient although `qr()`
+# finds them dependent on the others (`unidentified`), the group of each row,
+# and the conditioning of the shared columns. `refusal` is `"groups"`,
+# `"rank"`, or `"conditioning"` for a fit refused for those reasons, as
+# `ipw_re_gaussian_block()` describes, and `NULL` otherwise.
+ipw_re_columns <- function(ps_mod, re, design) {
+  term <- re$terms[[1]]
+  columns <- term$first:term$last
+  coefs <- stats::coef(ps_mod)
+  candidates <- setdiff(seq_len(ncol(design)), columns)
+  shared <- candidates[ipw_re_identified(
+    design[, candidates, drop = FALSE],
+    coefs[candidates]
+  )]
+  dropped <- setdiff(candidates, shared)
+  unidentified <- names(coefs)[dropped[coefs[dropped] != 0]]
+
+  group <- ipw_re_design_group(design, columns)
+  conditioning <- ipw_re_design_rcond(design[, shared, drop = FALSE])
+  refusal <- if (length(unique(group)) < 2L) {
+    "groups"
+  } else if (length(unidentified) > 0L) {
+    "rank"
+  } else if (conditioning < ipw_re_rcond_floor) {
+    "conditioning"
+  }
+
+  list(
+    columns = columns,
+    shared = shared,
+    dropped = dropped,
+    unidentified = unidentified,
+    group = group,
+    conditioning = conditioning,
+    refusal = refusal
+  )
+}
+
+# The block of a fit refused for what `ipw_re_columns()` read, which records
+# what the refusal names.
+ipw_re_refused <- function(re, reading) {
+  re[c(
+    "refusal",
+    "intercept_columns",
+    "shared_columns",
+    "unidentified",
+    "conditioning",
+    "conditioning_floor"
+  )] <- list(
+    reading$refusal,
+    reading$columns,
+    reading$shared,
+    reading$unidentified,
+    reading$conditioning,
+    ipw_re_rcond_floor
+  )
   re
 }
 
@@ -1108,14 +1143,17 @@ ipw_re_gaussian_fns <- function(block, X, exposure, group, offset) {
 
 # The refusal of a fit that is not at the optimum of its criterion, glued
 # where `check_ipw_continuous_model()` raises it, so it reads the label and the
-# move off the entry.
-ipw_re_score_reason <- function() {
+# move off the entry. `units` is the scale the move is measured on.
+ipw_re_score_reason <- function(units = "residual standard deviations") {
   c(
     "{.arg {entry$label}} is not at the optimum of the criterion it was fit \\
     with.",
-    x = "Solving for the optimum would move a fitted value by \\
-    {signif(entry$re$move, 2)} residual standard deviations. {.fun ipw} \\
-    accepts up to {entry$re$tolerance}.",
+    x = paste0(
+      "Solving for the optimum would move a fitted value by ",
+      "{signif(entry$re$move, 2)} ",
+      units,
+      ". {.fun ipw} accepts up to {entry$re$tolerance}."
+    ),
     i = "The fit may have stopped early. Refit {.arg {entry$label}} with a \\
     tighter tolerance, such as \\
     {.code control = mgcv::gam.control(newton = list(conv.tol = 1e-10))}, \\
@@ -1201,34 +1239,646 @@ warn_ipw_re_boundary <- function(label = "wt_mod", call = rlang::caller_env()) {
 
 # What the result reports about the random intercept: the grouping factor and
 # its number of groups, the variance at the stack's root and at the fit, its
-# standard error, the residual variance, the criterion, whether the variance
-# was held, and the shrinkage share averaged over the analyzed units,
-# `n_j / (n_j + sigma2 / tau2)`. A held variance has no standard error.
+# standard error, the residual variance of a dose model, the criterion,
+# whether the variance was held, and the shrinkage share averaged over the
+# analyzed units. The share of a dose model is `n_j / (n_j + sigma2 / tau2)`,
+# and a binomial block reads its own (see `ipw_re_binary_fns()`). A held
+# variance has no standard error.
 ipw_re_record <- function(block, fns, ps_theta, ps_vcov) {
   held <- !is.na(block$held)
   variance <- if (held) block$variance_fit else ps_theta[["re_var"]]
-  residual_variance <- if (held || block$scale_fixed) {
-    block$residual_variance_fit
-  } else {
-    ps_theta[["resid_var"]]
-  }
   std_error <- if (held) {
     NA_real_
   } else {
     sqrt(ps_vcov[["re_var", "re_var"]])
   }
 
-  n_unit <- fns$n_j[fns$group]
-  list(
+  record <- list(
     group = block$group_name,
     n_groups = block$n_groups,
     variance = variance,
     variance_fit = block$variance_fit,
-    std.error = std_error,
-    residual_variance = residual_variance,
-    criterion = block$criterion,
-    held = block$held,
-    share = mean(n_unit / (n_unit + residual_variance / variance))
+    std.error = std_error
+  )
+
+  if (!is.null(fns$share)) {
+    return(c(
+      record,
+      list(
+        criterion = block$criterion,
+        held = block$held,
+        share = fns$share(ps_theta[seq_len(fns$n_par)])
+      )
+    ))
+  }
+
+  residual_variance <- if (held || block$scale_fixed) {
+    block$residual_variance_fit
+  } else {
+    ps_theta[["resid_var"]]
+  }
+  n_unit <- fns$n_j[fns$group]
+  c(
+    record,
+    list(
+      residual_variance = residual_variance,
+      criterion = block$criterion,
+      held = block$held,
+      share = mean(n_unit / (n_unit + residual_variance / variance))
+    )
+  )
+}
+
+# ---- the binomial random intercept --------------------------------------------
+
+# The most Newton steps the search for the predicted intercepts takes, and the
+# most times one of its steps is halved.
+ipw_re_mode_iterations <- 100L
+ipw_re_mode_halvings <- 30L
+
+# The sums over the rows of each group of the columns of `x`, one row per
+# group, for groups coded 1 to `n_groups` with every code present. A design
+# with no column gives a matrix with no column.
+ipw_re_group_sums <- function(x, group, n_groups) {
+  if (is.matrix(x) && ncol(x) == 0L) {
+    return(matrix(0, n_groups, 0L))
+  }
+  out <- rowsum(x, group, reorder = TRUE)
+  if (is.matrix(x)) out else as.vector(out)
+}
+
+# The statistics of the groups of a logistic random-intercept model that do
+# not depend on the parameters: the shared design `X`, the 0/1 exposure `z`,
+# the offset, the group of each row as codes 1 to G with every code present,
+# the number of groups and the size of each, and the label of each group and
+# the name of the grouping factor, which the refusal of a failed search for a
+# predicted intercept names.
+ipw_re_binary_stats <- function(
+  X,
+  z,
+  group,
+  offset = 0,
+  levels = NULL,
+  group_name = "group"
+) {
+  n_groups <- max(group)
+  if (is.null(levels)) {
+    levels <- as.character(seq_len(n_groups))
+  }
+  z <- as.double(z)
+  list(
+    X = X,
+    z = z,
+    group = group,
+    offset = rep_len(as.double(offset), length(z)),
+    n_groups = n_groups,
+    n_j = tabulate(group, n_groups),
+    sum_z = ipw_re_group_sums(z, group, n_groups),
+    levels = levels,
+    group_name = group_name
+  )
+}
+
+# The predicted intercept of each group at the shared coefficients `beta` and
+# the variance `tau2`, which is the mode of the group's log posterior and the
+# root of
+#
+#   g_j(b) = sum_i (z_i - e_i(b)) - b / tau2.
+#
+# The Newton step is written on `tau2 g_j`, whose derivative
+# `-(tau2 W_j(b) + 1)` is negative wherever `tau2` is positive, so the mode is
+# unique, and the form is finite at `tau2 = 0`, where every mode is 0. `W_j`
+# is the group's summed binomial variance `sum_i e_i (1 - e_i)`.
+#
+# A step that lowers the group's log posterior is halved until it does not, at
+# most `ipw_re_mode_halvings` times. Without the halving, the first step from
+# zero in a large group whose units are nearly all treated passes the mode by
+# so far that the iteration does not come back. The change in the log
+# posterior is computed from `log1p(e_i expm1(s))`, the change in
+# `log(1 + exp(eta_i))` over a step `s`, which is accurate for a small step.
+# A step within `sqrt(eps)` of its mode is taken whole: the next Newton step
+# from there is below rounding, so the comparison would be decided by
+# rounding.
+#
+# The search of a group stops when its step is within rounding of its mode,
+# `4 eps (1 + |b_j|)`, or when it has taken two steps in a row within
+# `sqrt(eps)` of it. The error after the first of those two is below rounding,
+# and the steps of a large group, which carry the rounding of its sums, can
+# stay above `4 eps` from there on. `start` holds the modes to start from, and
+# zero is used without it. After `iterations` steps with a group still
+# searching, the search is refused, naming that group.
+ipw_re_binary_modes <- function(
+  stats,
+  beta,
+  tau2,
+  start = NULL,
+  iterations = ipw_re_mode_iterations,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  n_groups <- stats$n_groups
+  if (tau2 == 0) {
+    return(numeric(n_groups))
+  }
+
+  group <- stats$group
+  z <- stats$z
+  eta0 <- stats$offset + as.vector(stats$X %*% beta)
+  b <- if (is.null(start)) numeric(n_groups) else as.double(start)
+  rounding <- 4 * .Machine$double.eps
+  small <- sqrt(.Machine$double.eps)
+
+  rise <- function(e, step) {
+    change <- ipw_re_group_sums(log1p(e * expm1(step[group])), group, n_groups)
+    tau2 * (step * stats$sum_z - change) - step * (2 * b + step) / 2
+  }
+
+  done <- rep(FALSE, n_groups)
+  quiet <- integer(n_groups)
+  for (iteration in seq_len(iterations)) {
+    e <- stats::plogis(eta0 + b[group])
+    S <- ipw_re_group_sums(z - e, group, n_groups)
+    W <- ipw_re_group_sums(e * (1 - e), group, n_groups)
+    step <- (tau2 * S - b) / (tau2 * W + 1)
+    step[done] <- 0
+
+    if (tau2 > 0) {
+      large <- abs(step) > small * (1 + abs(b))
+      for (halving in seq_len(ipw_re_mode_halvings)) {
+        if (!any(large)) {
+          break
+        }
+        # A step whose change cannot be computed, such as one that
+        # overflows, is halved as well.
+        change <- rise(e, step)
+        lower <- large & (is.na(change) | change < 0)
+        step[lower] <- step[lower] / 2
+        large <- lower & abs(step) > small * (1 + abs(b))
+      }
+    }
+
+    b <- b + step
+    if (!all(is.finite(b))) {
+      break
+    }
+    quiet <- ifelse(abs(step) <= small * (1 + abs(b)), quiet + 1L, 0L)
+    done <- done | abs(step) <= rounding * (1 + abs(b)) | quiet >= 2L
+    if (all(done)) {
+      return(b)
+    }
+  }
+
+  abort_ipw_re_mode(
+    stats$levels[[which(!done | !is.finite(b))[[1]]]],
+    stats$group_name,
+    iterations,
+    label,
+    call
+  )
+}
+
+# The pieces of each group at the modes `modes`: the probability `e`, the
+# binomial variance `w = e (1 - e)`, and its derivative in the linear predictor
+# `w1 = w (1 - 2 e)` of each unit, and for each group the sums
+#
+#   W = sum w,  W1 = sum w1,  S = sum (z - e),
+#   q = sum w x,  q1 = sum w1 x,  u = sum (z - e) x,
+#
+# with `k = 1 / (tau2 W + 1)`, and the information of the shared coefficients
+# with the modes profiled out, `M = sum_j (C_j - tau2 k_j q_j q_j')`, where
+# `C_j = sum w x x'`.
+ipw_re_binary_parts <- function(stats, beta, tau2, modes) {
+  X <- stats$X
+  group <- stats$group
+  n_groups <- stats$n_groups
+  e <- stats::plogis(
+    stats$offset + as.vector(X %*% beta) + modes[group]
+  )
+  w <- e * (1 - e)
+  w1 <- w * (1 - 2 * e)
+  W <- ipw_re_group_sums(w, group, n_groups)
+  k <- 1 / (tau2 * W + 1)
+  q <- ipw_re_group_sums(X * w, group, n_groups)
+
+  list(
+    e = e,
+    w = w,
+    w1 = w1,
+    W = W,
+    W1 = ipw_re_group_sums(w1, group, n_groups),
+    S = ipw_re_group_sums(stats$z - e, group, n_groups),
+    k = k,
+    q = q,
+    q1 = ipw_re_group_sums(X * w1, group, n_groups),
+    u = ipw_re_group_sums(X * (stats$z - e), group, n_groups),
+    M = crossprod(X, w * X) - tau2 * crossprod(q, k * q)
+  )
+}
+
+# The rows of each group in `(beta, tau2, delta)`, one row per group, at the
+# modes `modes`, which have to be those of `beta` and `tau2`.
+#
+# The coefficients and the modes are the joint mode of the penalized
+# likelihood, and the variance is chosen by the Laplace approximation to the
+# marginal likelihood along that mode (ML), or to the restricted likelihood,
+# which adds `-0.5 log |M|` (REML). The variance row is the total derivative
+# of the criterion in `tau2`, so it needs the derivative of the joint mode in
+# `tau2`. That derivative is `delta` for the shared coefficients, carried as
+# parameters whose rows are the implicit derivative of the coefficient rows,
+#
+#   A_j delta + c_j,  A_j = -(C_j - tau2 k_j q_j q_j'),  c_j = -k_j S_j q_j,
+#
+# and `k_j (S_j - tau2 q_j' delta)` for the mode of group j. With `b_j =
+# tau2 S_j` at the mode, each group's rows are
+#
+#   beta:   u_j
+#   tau2:   S_j^2 / 2 - k_j (W_j + tau2 k_j W1_j S_j) / 2
+#           + (u_j - tau2 k_j (q1_j - tau2 k_j W1_j q_j) / 2)' delta
+#   delta:  A_j delta + c_j
+#
+# all finite at `tau2 = 0`. Under REML the variance row gains the group's
+# share of the derivative of `-0.5 log |M|`, `-0.5 tr(M^-1 dM_j)`, where `dM_j`
+# is the change in the group's term of `M` as `w` changes along the mode:
+#
+#   dw = w1 (x' delta - tau2 k q' delta + k S)
+#   tr(M^-1 dM_j) = sum dw x' M^-1 x - 2 tau2 k q' M^-1 dq
+#                   + q' M^-1 q (tau2^2 k^2 sum dw - k^2)
+#
+# with `dq = sum dw x`. `M` depends on every group, so a group's share is not
+# a function of its own data alone, but each share is O(1 / G) and the shares
+# total O(1) against a score of O(G). A binomial model has a known scale, so
+# a shared column the fit holds at zero adds no term to either criterion, and
+# a model with no shared column has no REML term.
+ipw_re_binary_rows <- function(stats, beta, tau2, delta, reml, modes) {
+  parts <- ipw_re_binary_parts(stats, beta, tau2, modes)
+  X <- stats$X
+  group <- stats$group
+  n_groups <- stats$n_groups
+  p <- ncol(X)
+
+  W <- parts$W
+  W1 <- parts$W1
+  S <- parts$S
+  k <- parts$k
+  q <- parts$q
+  q_delta <- as.vector(q %*% delta)
+  X_delta <- as.vector(X %*% delta)
+
+  kappa <- -0.5 * tau2 * k * (parts$q1 - tau2 * k * W1 * q)
+  tau_row <- S^2 /
+    2 -
+    0.5 * k * (W + tau2 * k * W1 * S) +
+    as.vector((parts$u + kappa) %*% delta)
+
+  if (reml && p > 0L) {
+    M_inv <- ipw_re_solve(parts$M)
+    dw <- parts$w1 * (X_delta + (k * (S - tau2 * q_delta))[group])
+    dW <- ipw_re_group_sums(dw, group, n_groups)
+    dq <- ipw_re_group_sums(X * dw, group, n_groups)
+    leverage <- rowSums((X %*% M_inv) * X)
+    qM <- q %*% M_inv
+    trace <- ipw_re_group_sums(dw * leverage, group, n_groups) -
+      2 * tau2 * k * rowSums(qM * dq) +
+      rowSums(qM * q) * (tau2^2 * k^2 * dW - k^2)
+    tau_row <- tau_row - 0.5 * trace
+  }
+
+  delta_rows <- -ipw_re_group_sums(X * (parts$w * X_delta), group, n_groups) +
+    (tau2 * k * q_delta - k * S) * q
+
+  list(rows = cbind(parts$u, tau_row, delta_rows), parts = parts)
+}
+
+# The derivative of the shared coefficients of the joint mode in `tau2`, the
+# root of the summed `delta` rows: `M delta = -sum_j k_j S_j q_j`.
+ipw_re_binary_delta <- function(stats, beta, tau2, modes) {
+  if (ncol(stats$X) == 0L) {
+    return(numeric(0))
+  }
+  parts <- ipw_re_binary_parts(stats, beta, tau2, modes)
+  as.vector(ipw_re_solve(parts$M, -colSums(parts$k * parts$S * parts$q)))
+}
+
+# Whether a binomial fit is at the optimum of the criterion it was fit with,
+# by the rule of `ipw_re_judge()`, read on the scale of the linear predictor.
+# At each variance the shared coefficients are profiled out by Newton's method
+# with the information `M`, which at a variance of zero is the fit of the
+# model without the random intercept, and Newton steps are taken on the summed
+# variance row.
+#
+# - The steps converge to a positive variance. `move` is the largest change in
+#   a linear predictor, the predicted intercept included, between the fit and
+#   that root, and the fit is accepted (`"interior"`) when it is at most the
+#   tolerance.
+# - The steps leave the positive variances or do not converge. If the
+#   variance row is not positive at a variance of zero, zero is the
+#   constrained optimum, and the fit is held (`"boundary"`) when its linear
+#   predictors are within the tolerance of those of the model without the
+#   random intercept.
+# - Otherwise the fit is refused (`"refuse"`).
+ipw_re_binary_judge <- function(
+  stats,
+  beta,
+  tau2,
+  criterion,
+  modes,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  reml <- identical(criterion, "REML")
+  X <- stats$X
+  group <- stats$group
+  p <- ncol(X)
+  linear <- function(b, m) {
+    stats$offset + as.vector(X %*% b) + m[group]
+  }
+  eta_fit <- linear(beta, modes)
+
+  # The coefficients and the modes of the last positive variance, which the
+  # next profile starts from.
+  current <- new.env(parent = emptyenv())
+  current$beta <- beta
+  current$modes <- modes
+  profile <- function(v) {
+    b <- current$beta
+    m <- if (v > 0) current$modes else numeric(stats$n_groups)
+    for (step in seq_len(50L)) {
+      m <- ipw_re_binary_modes(stats, b, v, m, label = label, call = call)
+      if (p == 0L) {
+        break
+      }
+      parts <- ipw_re_binary_parts(stats, b, v, m)
+      move <- as.vector(ipw_re_solve(parts$M, colSums(parts$u)))
+      b <- b + move
+      if (max(abs(move) / (1 + abs(b))) < 1e-12) {
+        m <- ipw_re_binary_modes(stats, b, v, m, label = label, call = call)
+        break
+      }
+    }
+    if (v > 0) {
+      current$beta <- b
+      current$modes <- m
+    }
+    list(beta = b, modes = m)
+  }
+  summed <- function(v) {
+    at <- profile(v)
+    delta <- ipw_re_binary_delta(stats, at$beta, v, at$modes)
+    rows <- ipw_re_binary_rows(stats, at$beta, v, delta, reml, at$modes)$rows
+    sum(rows[, p + 1L])
+  }
+
+  v <- tau2
+  root <- NULL
+  for (step in seq_len(ipw_re_judge_steps)) {
+    change <- tryCatch(
+      as.vector(solve(ipw_re_jacobian(summed, v), summed(v))),
+      error = function(e) NULL
+    )
+    if (is.null(change)) {
+      break
+    }
+    v_next <- v - change
+    if (!all(is.finite(v_next)) || any(v_next <= 0)) {
+      break
+    }
+    v <- v_next
+    if (abs(change) / v < 1e-10) {
+      root <- v
+      break
+    }
+  }
+
+  if (!is.null(root)) {
+    at <- profile(root)
+    move <- max(abs(linear(at$beta, at$modes) - eta_fit))
+    kind <- if (isTRUE(move <= ipw_re_move_tolerance)) "interior" else "refuse"
+    return(list(kind = kind, move = move, root = root))
+  }
+
+  at_zero <- profile(0)
+  move <- max(abs(linear(at_zero$beta, at_zero$modes) - eta_fit))
+  boundary <- isTRUE(summed(0) <= 0) && isTRUE(move <= ipw_re_move_tolerance)
+
+  list(
+    kind = if (boundary) "boundary" else "refuse",
+    move = move,
+    root = tau2
+  )
+}
+
+# The block of a logistic propensity score model with one random intercept,
+# read from the fit over the rows it was fit to. It holds what the gaussian
+# block holds (see `ipw_re_gaussian_block()`) for the columns, the groups, and
+# the refusals, with the variance the fit chose, `tau2 = 1 / lambda`, the
+# predicted intercepts of the fit (`modes_fit`), and the label of each group.
+# `init` is the seed of the stack's propensity score block: the shared
+# coefficients, then, where the variance is estimated, `re_var` and the
+# derivative of the joint mode in it, `delta`, at its root. The rule of
+# `ipw_re_binary_judge()` is applied here.
+ipw_re_binary_block <- function(
+  ps_mod,
+  re,
+  design,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  reading <- ipw_re_columns(ps_mod, re, design)
+  if (!is.null(reading$refusal)) {
+    return(ipw_re_refused(re, reading))
+  }
+
+  term <- re$terms[[1]]
+  smooth <- ps_mod$smooth[[term$index]]
+  columns <- reading$columns
+  shared <- reading$shared
+  group <- reading$group
+  coefs <- stats::coef(ps_mod)
+
+  smoothing <- ipw_gam_smoothing_parameters(ps_mod)
+  lambda <- smoothing[[1]] * as.matrix(smooth$S[[1]])[1, 1]
+  tau2 <- 1 / lambda
+
+  # The groups are numbered in the order of their columns, so the predicted
+  # intercepts of the fit are those of the columns its rows use, in order.
+  used <- sort(unique(max.col(design[, columns, drop = FALSE] != 0, "first")))
+  modes <- unname(coefs[columns][used])
+  first_row <- match(seq_along(used), group)
+  levels <- ipw_re_group_labels(ps_mod$model, re$group_vars)[first_row]
+
+  beta <- unname(coefs[shared])
+  stats <- ipw_re_binary_stats(
+    design[, shared, drop = FALSE],
+    ps_mod$y,
+    group,
+    ipw_re_fit_offset(ps_mod),
+    levels,
+    re$group_name
+  )
+
+  criterion <- re$criterion
+  judged <- if (is.na(criterion)) {
+    list(kind = "fixed", move = NA_real_, root = tau2)
+  } else {
+    ipw_re_binary_judge(stats, beta, tau2, criterion, modes, label, call)
+  }
+
+  held <- switch(
+    judged$kind,
+    fixed = "fixed",
+    boundary = "boundary",
+    NA_character_
+  )
+  estimated <- is.na(held)
+  names_shared <- names(coefs)[shared]
+  init <- stats::setNames(beta, names_shared)
+  if (estimated) {
+    delta <- ipw_re_binary_delta(stats, beta, tau2, modes)
+    init <- c(
+      init,
+      re_var = tau2,
+      stats::setNames(delta, paste0("delta_", names_shared))
+    )
+  }
+
+  block <- list(
+    criterion = criterion,
+    intercept_columns = columns,
+    shared_columns = shared,
+    lambda = lambda,
+    variance_fit = tau2,
+    modes_fit = modes,
+    group_levels = levels,
+    init = init,
+    held = held,
+    move = judged$move,
+    root = judged$root,
+    refusal = if (identical(judged$kind, "refuse")) "score" else NA_character_,
+    tolerance = ipw_re_move_tolerance
+  )
+  re[names(block)] <- block
+  re
+}
+
+# The label of the group of each row of `frame`, from the factors `vars`.
+ipw_re_group_labels <- function(frame, vars) {
+  if (length(vars) == 1L) {
+    return(as.character(frame[[vars]]))
+  }
+  do.call(paste, c(lapply(frame[vars], as.character), sep = ":"))
+}
+
+# The functions the stacked system reads a binomial block through, over the
+# analyzed rows: `rows(th)`, the rows of the propensity score block with each
+# group's rows spread evenly over its units; `fitted(th)`, the probability of
+# each unit, its predicted intercept included; `modes(th)`, the predicted
+# intercepts; and `share(th)`, the shrinkage share averaged over units,
+# `tau2 W_j / (tau2 W_j + 1)`, which is the fraction of a group's summed
+# residual its predicted intercept keeps. `th` holds the parameters in the
+# order of the block's `init`. `helpers` are the positions of `delta` in it,
+# which the result does not report. A held variance is read from the block.
+#
+# The modes are searched for from the fit's at the first evaluation and from
+# the previous evaluation's at each later one, and the last evaluation is kept,
+# because the rows and the probabilities are read at the same parameters.
+ipw_re_binary_fns <- function(
+  block,
+  X,
+  z,
+  group,
+  offset,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  stats <- ipw_re_binary_stats(
+    X,
+    z,
+    group,
+    offset,
+    block$group_levels,
+    block$group_name
+  )
+  p <- ncol(X)
+  n_j <- stats$n_j
+  estimated <- is.na(block$held)
+  reml <- identical(block$criterion, "REML")
+  n_par <- if (estimated) 2L * p + 1L else p
+
+  unpack <- function(th) {
+    if (!estimated) {
+      return(list(beta = th[seq_len(p)], tau2 = block$variance_fit))
+    }
+    list(
+      beta = th[seq_len(p)],
+      tau2 = th[[p + 1L]],
+      delta = th[p + 1L + seq_len(p)]
+    )
+  }
+
+  last <- new.env(parent = emptyenv())
+  last$th <- NULL
+  last$modes <- block$modes_fit
+  modes_at <- function(th) {
+    if (!identical(th, last$th)) {
+      u <- unpack(th)
+      modes <- ipw_re_binary_modes(
+        stats,
+        u$beta,
+        u$tau2,
+        last$modes,
+        label = label,
+        call = call
+      )
+      last$th <- th
+      last$modes <- modes
+    }
+    last$modes
+  }
+
+  list(
+    n_par = n_par,
+    group = group,
+    n_j = n_j,
+    helpers = if (estimated) p + 1L + seq_len(p) else integer(0),
+    rows = function(th) {
+      u <- unpack(th)
+      modes <- modes_at(th)
+      rows <- if (estimated) {
+        ipw_re_binary_rows(stats, u$beta, u$tau2, u$delta, reml, modes)$rows
+      } else {
+        ipw_re_binary_parts(stats, u$beta, u$tau2, modes)$u
+      }
+      t(rows[group, , drop = FALSE] / n_j[group])
+    },
+    fitted = function(th) {
+      u <- unpack(th)
+      stats::plogis(
+        stats$offset + as.vector(X %*% u$beta) + modes_at(th)[group]
+      )
+    },
+    modes = modes_at,
+    share = function(th) {
+      u <- unpack(th)
+      W <- ipw_re_binary_parts(stats, u$beta, u$tau2, modes_at(th))$W
+      kept <- u$tau2 * W / (u$tau2 * W + 1)
+      mean(kept[group])
+    }
+  )
+}
+
+abort_ipw_re_mode <- function(level, group_name, iterations, label, call) {
+  abort(
+    c(
+      "{.fun ipw} could not compute the predicted intercepts of \\
+      {.arg {label}}.",
+      x = "The search for the intercept of group {.val {level}} of \\
+      {.code {group_name}} did not converge in {iterations} \\
+      iteration{?s}.",
+      i = "This should not happen for a model that has converged. Please \\
+      report it with an example."
+    ),
+    error_class = ipw_re_error_class("propensity_ipw_re_mode_error"),
+    call = call
   )
 }
 

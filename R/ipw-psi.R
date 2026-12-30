@@ -548,9 +548,13 @@ ipw_binary_seed_tilt <- function(spec, call = rlang::caller_env()) {
     return(NULL)
   }
 
-  e_fit <- ipw_inv_link(spec$ps$link, call = call)(as.vector(
-    spec$ps$X %*% spec$ps$coefs
-  ))
+  e_fit <- if (is.null(spec$ps$re)) {
+    ipw_inv_link(spec$ps$link, call = call)(as.vector(
+      spec$ps$X %*% spec$ps$coefs
+    ))
+  } else {
+    spec$ps$re$fitted(spec$ps$coefs)
+  }
 
   ps_tilt_binary(e_fit, spec$estimand)
 }
@@ -911,8 +915,10 @@ ipw_psi_binary <- function(
   # A propensity design with a fixed effect per cluster, whose equations are
   # summed from their structure; see `ipw_fixed_effect_summed()`. The structured
   # sums are those of the unpenalized binomial score, so an additive fit, whose
-  # score carries its penalty, is summed in full.
-  fixed_effects <- if (is.null(spec$ps$penalty)) {
+  # score carries its penalty, is summed in full, as is a random intercept,
+  # whose rows are those of its block.
+  re <- spec$ps$re
+  fixed_effects <- if (is.null(spec$ps$penalty) && is.null(re)) {
     ipw_fixed_effect_design(x_ps, spec$ps$coefs)
   }
 
@@ -943,9 +949,14 @@ ipw_psi_binary <- function(
       x_dense <- fixed_effects$X_dense
       ps_rows <- if (ncol(x_dense)) t(x_dense * scores)
       e <- inv_ps(eta)
-    } else {
+    } else if (is.null(re)) {
       ps_rows <- ps_score(th_ps, X = x_ps, y = z)
       e <- inv_ps(as.vector(x_ps %*% th_ps))
+    } else {
+      # The rows of a random intercept are read from its block: the scores of
+      # its groups, spread over their units.
+      ps_rows <- re$rows(th_ps)
+      e <- re$fitted(th_ps)
     }
 
     stab_prob <- ipw_binary_stab_prob(spec$stab$model, th_stab, call = call)

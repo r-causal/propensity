@@ -466,6 +466,27 @@ ipw_spec_binary <- function(
 
   z <- ipw_recode_binary_exposure(exposure)
 
+  # A random intercept is stacked through its own block, read over the
+  # analyzed rows: the shared columns of the design are the propensity score
+  # design, the group of each row is read from the columns of the random
+  # intercept, and the offset from the one `mgcv` attaches to the design. The
+  # seed is the block's, with the variance and the derivative of the joint
+  # mode in it beside the coefficients.
+  re_fns <- NULL
+  re_group <- NULL
+  ps_coefs <- stats::coef(ps_mod)
+  if (identical(ps_gam$kind, "gam_re")) {
+    re <- ps_gam$re
+    re_group <- ipw_re_design_group(ps_X, re$intercept_columns)
+    re_offset <- ipw_re_design_offset(ps_X, ipw_re_fit_offset(ps_mod))
+    ps_X <- ps_X[, re$shared_columns, drop = FALSE]
+    re_fns <- ipw_re_binary_fns(re, ps_X, z, re_group, re_offset, call = call)
+    ps_coefs <- re$init
+    if (identical(re$held, "boundary")) {
+      warn_ipw_re_boundary(call = call)
+    }
+  }
+
   check_ipw_binary_exposure_coding(
     outcome_mod,
     exposure_name,
@@ -553,9 +574,10 @@ ipw_spec_binary <- function(
       ps = list(
         X = ps_X,
         link = ps_link,
-        coefs = stats::coef(ps_mod),
+        coefs = ps_coefs,
         k = 2L,
-        penalty = ps_gam$penalty
+        penalty = ps_gam$penalty,
+        re = re_fns
       ),
       stab = list(
         stabilized = is_stabilized(wts),
@@ -591,6 +613,7 @@ ipw_spec_binary <- function(
         ),
         ps_gam$re,
         data = mm_data,
+        group = re_group,
         n = length(exposure),
         call = call
       ),
@@ -3285,8 +3308,11 @@ ipw_weights_at_init <- function(spec, layout, call = rlang::caller_env()) {
   switch(
     spec$exposure_type,
     binary = {
-      inv_ps <- ipw_inv_link(spec$ps$link)
-      e <- inv_ps(as.vector(spec$ps$X %*% th_ps))
+      e <- if (is.null(spec$ps$re)) {
+        ipw_inv_link(spec$ps$link)(as.vector(spec$ps$X %*% th_ps))
+      } else {
+        spec$ps$re$fitted(th_ps)
+      }
       check_ipw_ps_separation(sum(e == 0 | e == 1), call = call)
       stab_prob <- ipw_binary_stab_prob(spec$stab$model, th_stab)
       weight_fn(e, spec$exposure, list(stab_prob = stab_prob, score = score))

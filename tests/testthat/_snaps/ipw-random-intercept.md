@@ -344,3 +344,35 @@
       i The fit may have stopped early. Refit `wt_mod` with a tighter tolerance, such as `control = mgcv::gam.control(newton = list(conv.tol = 1e-10))`, and check that it converged.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
+# the predicted intercepts of large groups nearly all treated are found
+
+    Code
+      ipw_re_binary_modes(stats, beta, tau2, iterations = 3)
+    Condition <propensity_ipw_re_mode_error>
+      Error:
+      ! `ipw()` could not compute the predicted intercepts of `wt_mod`.
+      x The search for the intercept of group "1" of `g` did not converge in 3 iterations.
+      i This should not happen for a model that has converged. Please report it with an example.
+
+# binomial fits with too few groups or dependent columns are refused
+
+    Code
+      ipw(one_mod, one_outcome)
+    Condition <propensity_ipw_re_groups_error>
+      Error in `ipw()`:
+      ! `ipw()` needs at least two groups of `g` in `wt_mod`.
+      x Every unit `wt_mod` was fit to is in the same group of `g`.
+      i The groups of a random intercept are the independent clusters of the standard errors, and with a single cluster there is no variation between clusters to estimate a variance from. Fit `wt_mod` without the random intercept.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a binomial fit away from the optimum of its criterion is refused
+
+    Code
+      ipw(displaced, outcome_mod)
+    Condition <propensity_ipw_re_score_error>
+      Error in `ipw()`:
+      ! `wt_mod` is not at the optimum of the criterion it was fit with.
+      x Solving for the optimum would move a fitted value by 0.28 on the logit scale. `ipw()` accepts up to 0.01.
+      i The fit may have stopped early. Refit `wt_mod` with a tighter tolerance, such as `control = mgcv::gam.control(newton = list(conv.tol = 1e-10))`, and check that it converged.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+

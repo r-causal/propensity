@@ -2356,6 +2356,16 @@ ipw.glm <- function(
       data = .data
     )
     fit <- ipw_mestimation(spec, conf_level = conf_level)
+
+    # The derivative of the joint mode of a random intercept is a parameter of
+    # the stack that describes no part of the model, so the propensity score
+    # model's covariance leaves it out.
+    re_fns <- spec$ps$re
+    if (!is.null(re_fns) && length(re_fns$helpers) > 0L) {
+      keep <- setdiff(seq_len(nrow(fit$ps_vcov)), re_fns$helpers)
+      fit$ps_vcov <- fit$ps_vcov[keep, keep, drop = FALSE]
+    }
+
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
     result <- new_ipw(
       estimand = spec$estimand,
@@ -2366,6 +2376,17 @@ ipw.glm <- function(
       fit = fit$fit,
       effects = effects
     )
+
+    # A random intercept's variance is a parameter of the stack, so the result
+    # reports it beside the estimates.
+    if (!is.null(re_fns)) {
+      result$random_intercept <- ipw_re_record(
+        ps_gam$re,
+        re_fns,
+        fit$ps_theta,
+        fit$ps_vcov
+      )
+    }
     return(ipw_record_clusters(result, spec$cluster))
   }
 

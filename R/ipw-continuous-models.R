@@ -161,7 +161,7 @@ ipw_continuous_gam_entry <- function(
   # weights solves a weighted criterion, which is refused by name further
   # along, so it is not read as the unweighted one here.
   weights <- ipw_model_prior_weights(ps_mod)
-  scalar <- ipw_re_gaussian_scalar(re) &&
+  scalar <- ipw_re_scalar(re) &&
     (is.null(weights) || all(weights == 1))
   kind <- if (scalar) "gam_re" else "gam"
 

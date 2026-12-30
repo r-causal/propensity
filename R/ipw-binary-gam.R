@@ -46,7 +46,10 @@ ipw_binary_gam_links <- c("logit", "probit", "cloglog")
 # which a caller that has already read it hands over. A fit with a random
 # effect is read by `ipw_random_intercept()` as well, which refuses the
 # families, links, classes, and criteria the stacked system has no equations
-# for with one, and the result holds the reading as `re`.
+# for with one, and the result holds the reading as `re`. A fit with a single
+# random intercept is stacked by the rows of `ipw_re_binary_block()` instead
+# of the penalized score: its `kind` is `"gam_re"`, it has no penalty, and
+# `re` holds the block.
 ipw_binary_gam_model <- function(
   ps_mod,
   label = "wt_mod",
@@ -81,10 +84,30 @@ ipw_binary_gam_model <- function(
     call = call
   )
 
+  # A single random intercept is stacked with the cluster as the unit, by the
+  # scores of the criterion its variance was chosen by. Every other fit with a
+  # random effect keeps the penalized score, with its smoothing parameters
+  # held at the fit's, until its own rows are written. A fit made with case
+  # weights is refused by name further along, so it is not read here.
+  weights <- ipw_model_prior_weights(ps_mod)
+  scalar <- ipw_re_scalar(re) && (is.null(weights) || all(weights == 1))
+
+  # The penalized score is checked for every fit, a random intercept's
+  # included, which refuses a penalty the record does not describe. An offset
+  # is supported on the random-intercept route, so its score is read with the
+  # offset added to the linear predictor.
+  score <- ipw_binary_ps_score(link)
+  residual <- ipw_binary_ps_residual(link)
+  if (scalar) {
+    offset <- ipw_re_fit_offset(ps_mod)
+    score <- ipw_binary_ps_score(link, offset = offset)
+    residual <- ipw_binary_ps_residual(link, offset = offset)
+  }
+
   fit <- ipw_gam_penalized_fit(
     ps_mod,
-    score = ipw_binary_ps_score(link),
-    residual = ipw_binary_ps_residual(link),
+    score = score,
+    residual = residual,
     label = label,
     role = role,
     read_at_fit = read_at_fit
@@ -94,7 +117,46 @@ ipw_binary_gam_model <- function(
   # reason against the entry it was written for.
   check_ipw_continuous_model(fit, call = call)
 
-  fit$re <- re
+  if (!scalar) {
+    fit$re <- re
+    return(fit)
+  }
+
+  # The block records whether the fit is at the optimum of its criterion,
+  # whether it has two groups or more, and whether the fit and the stack agree
+  # about which shared columns are identified. A fit that fails any of these
+  # is refused.
+  block <- ipw_re_binary_block(ps_mod, re, fit$design, label, call)
+  if (!is.na(block$refusal)) {
+    entry <- ipw_continuous_entry(
+      kind = "gam_re",
+      classes = class(ps_mod),
+      link = link,
+      stackable = FALSE,
+      label = label,
+      role = role,
+      error_class = switch(
+        block$refusal,
+        groups = ipw_re_error_class("propensity_ipw_re_groups_error"),
+        rank = ,
+        conditioning = "propensity_ipw_rank_error",
+        score = ipw_re_error_class("propensity_ipw_re_score_error")
+      ),
+      reason = switch(
+        block$refusal,
+        groups = ipw_re_groups_reason(),
+        rank = ipw_re_rank_reason(),
+        conditioning = ipw_re_conditioning_reason(),
+        score = ipw_re_score_reason("on the logit scale")
+      )
+    )
+    entry$re <- block
+    check_ipw_continuous_model(entry, call = call)
+  }
+
+  fit$kind <- "gam_re"
+  fit$penalty <- NULL
+  fit$re <- block
   fit
 }
 
@@ -103,10 +165,18 @@ ipw_binary_gam_model <- function(
 # made under. The penalty is spread across the columns of the psi matrix the
 # way the gaussian route spreads it, so the column sums are the penalized score
 # and the bread picks up the penalized information divided by the sample size.
-ipw_binary_ps_score <- function(link, penalty = NULL) {
+# `offset` is added to the linear predictor of each unit.
+ipw_binary_ps_score <- function(link, penalty = NULL, offset = NULL) {
   fns <- list(
     score = function(alpha, X, y) {
-      deli::ee_glm(alpha, X = X, y = y, distribution = "binomial", link = link)
+      deli::ee_glm(
+        alpha,
+        X = X,
+        y = y,
+        distribution = "binomial",
+        link = link,
+        offset = offset
+      )
     }
   )
 
@@ -121,11 +191,15 @@ ipw_binary_ps_score <- function(link, penalty = NULL) {
 # at a unit: `(z - e) e' / (e (1 - e))`, where `e'` is the derivative of the
 # probability in the linear predictor, which is `z - e` for the logit link.
 # `ipw_gam_score_gap()` reads the scale of an additive fit's score from it.
-ipw_binary_ps_residual <- function(link) {
+# `offset` is added to the linear predictor of each unit.
+ipw_binary_ps_residual <- function(link, offset = NULL) {
   link_fns <- stats::make.link(link)
+  if (is.null(offset)) {
+    offset <- 0
+  }
 
   function(alpha, X, y) {
-    eta <- as.vector(X %*% alpha)
+    eta <- offset + as.vector(X %*% alpha)
     e <- link_fns$linkinv(eta)
     (y - e) * link_fns$mu.eta(eta) / (e * (1 - e))
   }
