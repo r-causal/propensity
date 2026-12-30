@@ -2359,12 +2359,11 @@ ipw.glm <- function(
 
     # The derivative of the joint mode of a random intercept is a parameter of
     # the stack that describes no part of the model, so it is left out of the
-    # propensity score model's covariance.
+    # propensity score model's covariance. The record of the random intercept
+    # reads the whole covariance.
     re_fns <- spec$ps$re
-    if (!is.null(re_fns) && length(re_fns$helpers) > 0L) {
-      keep <- setdiff(seq_len(nrow(fit$ps_vcov)), re_fns$helpers)
-      fit$ps_vcov <- fit$ps_vcov[keep, keep, drop = FALSE]
-    }
+    ps_vcov <- fit$ps_vcov
+    fit$ps_vcov <- ipw_re_drop_helpers(ps_vcov, re_fns)
 
     components <- ipw_component_models(wt_mod, outcome_mod, fit)
     result <- new_ipw(
@@ -2384,7 +2383,7 @@ ipw.glm <- function(
         ps_gam$re,
         re_fns,
         fit$ps_theta,
-        fit$ps_vcov
+        ps_vcov
       )
       check_ipw_re_shrinkage(
         result$random_intercept,
@@ -2926,6 +2925,12 @@ ipw_continuous_estimate <- function(
   }
 
   fit <- ipw_mestimation(spec, conf_level = conf_level, call = call)
+
+  # The helpers of a random intercept describe no part of the model, so they
+  # are left out of the propensity score model's covariance, and the record of
+  # the random intercept reads the whole covariance.
+  ps_vcov <- fit$ps_vcov
+  fit$ps_vcov <- ipw_re_drop_helpers(ps_vcov, spec$ps$re)
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
   # A dose-basis fit declares the one reading it has, so the result class
@@ -2949,7 +2954,7 @@ ipw_continuous_estimate <- function(
       ps_model$re,
       spec$ps$re,
       fit$ps_theta,
-      fit$ps_vcov
+      ps_vcov
     )
     check_ipw_re_shrinkage(
       result$random_intercept,

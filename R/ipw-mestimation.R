@@ -2977,7 +2977,12 @@ ipw_spec_continuous <- function(
     } else {
       re_group <- ipw_re_design_group(ps_X, re$intercept_columns)
       ps_X <- ps_X[, re$shared_columns, drop = FALSE]
-      re_fns <- ipw_re_gaussian_fns(re, ps_X, exposure, re_group, re_offset)
+      fns <- if (identical(re$criterion, "GCV")) {
+        ipw_re_gcv_fns
+      } else {
+        ipw_re_gaussian_fns
+      }
+      re_fns <- fns(re, ps_X, exposure, re_group, re_offset)
     }
     ps_coefs <- re$init
   }

@@ -350,6 +350,18 @@ ipw_re_criterion <- function(ps_mod, terms, label, call) {
         call = call
       )
     }
+
+    # The rows are written for GCV with the scale estimated from the data and
+    # for UBRE with the scale known, which is how mgcv chooses between them
+    # for these families unless `scale` says otherwise.
+    expected <- if (identical(ps_mod$family$family, "binomial")) {
+      "UBRE"
+    } else {
+      "GCV"
+    }
+    if (!identical(method, expected)) {
+      abort_ipw_re_default_scale(method, label, call)
+    }
   }
 
   gamma <- ipw_re_gamma(ps_mod)
@@ -611,12 +623,14 @@ ipw_re_judge_steps <- 25L
 
 # Whether a reading is the one the random-intercept stacks are written for: a
 # single random intercept on the grouping factor, estimated rather than fixed,
-# and a variance chosen by ML or REML or supplied through `sp`. Smooths whose
-# columns reach several groups, such as `s(x)`, may sit beside it: their
-# smoothing parameters are held at the fit's and their coefficients are
-# shared. `fREML`, the criterion of `mgcv::bam()`, is REML for a gaussian
-# model, and a binomial `bam()` is refused before this is asked. A default fit
-# with other smooths is refused when the criterion is read.
+# and a variance chosen by ML, REML, or mgcv's default criterion (GCV for a
+# gaussian model, UBRE for a binomial one) or supplied through `sp`. Smooths
+# whose columns reach several groups, such as `s(x)`, may sit beside it under
+# ML and REML: their smoothing parameters are held at the fit's and their
+# coefficients are shared. `fREML`, the criterion of `mgcv::bam()`, is REML
+# for a gaussian model, and a binomial `bam()` is refused before this is
+# asked. A default fit with other smooths is refused when the criterion is
+# read.
 ipw_re_scalar <- function(re) {
   if (is.null(re) || length(re$terms) != 1L) {
     return(FALSE)
@@ -625,7 +639,8 @@ ipw_re_scalar <- function(re) {
   term <- re$terms[[1]]
   identical(term$kind, "intercept") &&
     !term$fixed &&
-    (is.na(re$criterion) || re$criterion %in% c("REML", "ML", "fREML"))
+    (is.na(re$criterion) ||
+      re$criterion %in% c("REML", "ML", "fREML", "GCV", "UBRE"))
 }
 
 # The offset of a fitted model over the rows it was fit to, or 0 for a fit
@@ -710,6 +725,10 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
   reading <- ipw_re_columns(ps_mod, re, design)
   if (!is.null(reading$refusal)) {
     return(ipw_re_refused(re, reading))
+  }
+
+  if (identical(re$criterion, "GCV")) {
+    return(ipw_re_gcv_block(ps_mod, re, reading, design))
   }
 
   columns <- reading$columns
@@ -1582,6 +1601,10 @@ warn_ipw_re_held <- function(re, label = "wt_mod", call = rlang::caller_env()) {
   if (!any(boundary)) {
     return(invisible(FALSE))
   }
+  if (identical(re$end, "unshrunk")) {
+    warn_ipw_re_unshrunk(re$group_name, label, call)
+    return(invisible(TRUE))
+  }
   terms <- if (identical(re$route, "local")) names(re$held)[boundary]
   warn_ipw_re_boundary(label, terms, call)
   invisible(TRUE)
@@ -1922,14 +1945,31 @@ ipw_re_binary_fit_share <- function(ps_mod, terms) {
 # analyzed units. The share of a dose model is `n_j / (n_j + sigma2 / tau2)`,
 # and that of a binomial block is computed by `ipw_re_binary_fns()`. A held
 # variance has no standard error.
+#
+# A fit chosen by GCV or UBRE is stacked in its smoothing parameter, so its
+# variance is read through `fns$variance()`, with the standard error by the
+# delta method. `ps_vcov` then has to hold the helpers, whose covariance with
+# the smoothing parameter the variance of a GCV fit reads.
 ipw_re_record <- function(block, fns, ps_theta, ps_vcov) {
   if (identical(block$route, "local")) {
     return(ipw_re_local_record(block, fns, ps_theta, ps_vcov))
   }
   held <- !is.na(block$held)
-  variance <- if (held) block$variance_fit else ps_theta[["re_var"]]
+  smoothing <- !is.null(fns$variance)
+  th <- ps_theta[seq_len(fns$n_par)]
+  variance <- if (held) {
+    block$variance_fit
+  } else if (smoothing) {
+    fns$variance(th)$value
+  } else {
+    ps_theta[["re_var"]]
+  }
   std_error <- if (held) {
     NA_real_
+  } else if (smoothing) {
+    gradient <- fns$variance(th)$gradient
+    position <- seq_len(fns$n_par)
+    sqrt(sum(gradient * (ps_vcov[position, position] %*% gradient)))
   } else {
     sqrt(ps_vcov[["re_var", "re_var"]])
   }
@@ -1942,30 +1982,37 @@ ipw_re_record <- function(block, fns, ps_theta, ps_vcov) {
     std.error = std_error
   )
 
-  if (!is.null(fns$share)) {
+  if (!is.null(fns$share) && is.null(fns$residual_variance)) {
     return(c(
       record,
       list(
         criterion = block$criterion,
         held = block$held,
-        share = fns$share(ps_theta[seq_len(fns$n_par)])
+        share = fns$share(th)
       )
     ))
   }
 
   residual_variance <- if (held || block$scale_fixed) {
     block$residual_variance_fit
+  } else if (!is.null(fns$residual_variance)) {
+    fns$residual_variance(th)
   } else {
     ps_theta[["resid_var"]]
   }
   n_unit <- fns$n_j[fns$group]
+  share <- if (is.null(fns$share)) {
+    mean(n_unit / (n_unit + residual_variance / variance))
+  } else {
+    fns$share(th)
+  }
   c(
     record,
     list(
       residual_variance = residual_variance,
       criterion = block$criterion,
       held = block$held,
-      share = mean(n_unit / (n_unit + residual_variance / variance))
+      share = share
     )
   )
 }
@@ -2339,37 +2386,7 @@ ipw_re_binary_judge <- function(
     stats$offset + as.vector(X %*% b) + m[group]
   }
   eta_fit <- linear(beta, modes)
-
-  # The coefficients and the modes of the last positive variance, which the
-  # next profile starts from.
-  current <- new.env(parent = emptyenv())
-  current$beta <- beta
-  current$modes <- modes
-  profile <- function(v) {
-    b <- current$beta
-    m <- if (v > 0) current$modes else numeric(stats$n_groups)
-    for (step in seq_len(50L)) {
-      m <- ipw_re_binary_modes(stats, b, v, m, label = label, call = call)
-      if (p == 0L) {
-        break
-      }
-      parts <- ipw_re_binary_parts(stats, b, v, m)
-      move <- as.vector(ipw_re_solve(
-        parts$M + stats$penalty$S,
-        colSums(parts$u) - as.vector(stats$penalty$S %*% b)
-      ))
-      b <- b + move
-      if (max(abs(move) / (1 + abs(b))) < 1e-12) {
-        m <- ipw_re_binary_modes(stats, b, v, m, label = label, call = call)
-        break
-      }
-    }
-    if (v > 0) {
-      current$beta <- b
-      current$modes <- m
-    }
-    list(beta = b, modes = m)
-  }
+  profile <- ipw_re_binary_profiler(stats, beta, modes, label, call)
   summed <- function(v) {
     at <- profile(v)
     delta <- ipw_re_binary_delta(stats, at$beta, v, at$modes)
@@ -2423,6 +2440,51 @@ ipw_re_binary_judge <- function(
   )
 }
 
+# The joint mode of a logistic random intercept as a function of the variance,
+# `profile(v)`, which gives the shared coefficients and the modes at `v` by
+# Newton's method on the penalized score with the information `M + S`. At a
+# variance of zero that is the fit of the model without the random intercept,
+# penalized by the other smooths at their fitted smoothing parameters. Each
+# profile starts from the coefficients and the modes of the last positive
+# variance, and the first from `beta` and `modes`.
+ipw_re_binary_profiler <- function(
+  stats,
+  beta,
+  modes,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  p <- ncol(stats$X)
+  current <- new.env(parent = emptyenv())
+  current$beta <- beta
+  current$modes <- modes
+  function(v) {
+    b <- current$beta
+    m <- if (v > 0) current$modes else numeric(stats$n_groups)
+    for (step in seq_len(50L)) {
+      m <- ipw_re_binary_modes(stats, b, v, m, label = label, call = call)
+      if (p == 0L) {
+        break
+      }
+      parts <- ipw_re_binary_parts(stats, b, v, m)
+      move <- as.vector(ipw_re_solve(
+        parts$M + stats$penalty$S,
+        colSums(parts$u) - as.vector(stats$penalty$S %*% b)
+      ))
+      b <- b + move
+      if (max(abs(move) / (1 + abs(b))) < 1e-12) {
+        m <- ipw_re_binary_modes(stats, b, v, m, label = label, call = call)
+        break
+      }
+    }
+    if (v > 0) {
+      current$beta <- b
+      current$modes <- m
+    }
+    list(beta = b, modes = m)
+  }
+}
+
 # The block of a logistic propensity score model with one random intercept,
 # read from the fit over the rows it was fit to. It holds what the gaussian
 # block holds (see `ipw_re_gaussian_block()`) for the columns, the groups, and
@@ -2431,7 +2493,11 @@ ipw_re_binary_judge <- function(
 # `init` is the seed of the stack's propensity score block: the shared
 # coefficients, then, where the variance is estimated, `re_var` and the
 # derivative of the joint mode in it, `delta`, at its root. The rule of
-# `ipw_re_binary_judge()` is applied here.
+# `ipw_re_binary_judge()` is applied here. A fit chosen by UBRE is stacked in
+# its smoothing parameter instead, `re_sp`, with `delta` the derivative in
+# that, and judged by `ipw_re_ubre_judge()`, which records the end a held
+# fit is held at (`end`) and the groups that refuse a fit whose intercepts
+# are not shrunk (`single_exposure`).
 ipw_re_binary_block <- function(
   ps_mod,
   re,
@@ -2472,8 +2538,11 @@ ipw_re_binary_block <- function(
   )
 
   criterion <- re$criterion
+  ubre <- identical(criterion, "UBRE")
   judged <- if (is.na(criterion)) {
     list(kind = "fixed", move = NA_real_, root = tau2)
+  } else if (ubre) {
+    ipw_re_ubre_judge(stats, beta, lambda, modes, label, call)
   } else {
     ipw_re_binary_judge(stats, beta, tau2, criterion, modes, label, call)
   }
@@ -2486,15 +2555,21 @@ ipw_re_binary_block <- function(
   )
   estimated <- is.na(held)
   names_shared <- names(coefs)[shared]
+  delta_names <- paste0("delta_", names_shared, recycle0 = TRUE)
   init <- stats::setNames(beta, names_shared)
-  if (estimated) {
+  if (estimated && ubre) {
+    delta <- ipw_re_ubre_delta(stats, beta, lambda, modes)
+    init <- c(init, re_sp = lambda, stats::setNames(delta, delta_names))
+  } else if (estimated) {
     delta <- ipw_re_binary_delta(stats, beta, tau2, modes)
-    init <- c(
-      init,
-      re_var = tau2,
-      stats::setNames(delta, paste0("delta_", names_shared, recycle0 = TRUE))
-    )
+    init <- c(init, re_var = tau2, stats::setNames(delta, delta_names))
   }
+  refusal <- switch(
+    judged$kind,
+    refuse = "score",
+    single_exposure = "single_exposure",
+    NA_character_
+  )
 
   block <- list(
     criterion = criterion,
@@ -2507,11 +2582,19 @@ ipw_re_binary_block <- function(
     group_levels = levels,
     init = init,
     held = held,
+    end = if (is.null(judged$end)) NA_character_ else judged$end,
     move = judged$move,
     root = judged$root,
-    refusal = if (identical(judged$kind, "refuse")) "score" else NA_character_,
+    refusal = refusal,
     tolerance = ipw_re_move_tolerance
   )
+  if (identical(refusal, "single_exposure")) {
+    block <- c(
+      block,
+      list(single_exposure = judged$single_exposure),
+      ipw_re_single_exposure_names(judged$single_exposure)
+    )
+  }
   re[names(block)] <- block
   re
 }
@@ -2533,6 +2616,8 @@ ipw_re_group_labels <- function(frame, vars) {
 # residual its predicted intercept keeps. `th` holds the parameters in the
 # order of the block's `init`. `helpers` are the positions of `delta` in it,
 # which the result does not report. A held variance is read from the block.
+# Under UBRE, whose parameter is the smoothing parameter, `variance(th)` gives
+# the variance `1 / lambda` with its gradient in `th`, for the result.
 #
 # The modes are searched for from the fit's at the first evaluation and from
 # the previous evaluation's at each later one, and the last evaluation is kept,
@@ -2559,15 +2644,20 @@ ipw_re_binary_fns <- function(
   n_j <- stats$n_j
   estimated <- is.na(block$held)
   reml <- identical(block$criterion, "REML")
+  ubre <- identical(block$criterion, "UBRE")
   n_par <- if (estimated) 2L * p + 1L else p
 
+  # Under UBRE the stack's parameter is the smoothing parameter, and the
+  # variance is its inverse.
   unpack <- function(th) {
     if (!estimated) {
       return(list(beta = th[seq_len(p)], tau2 = block$variance_fit))
     }
+    variance <- th[[p + 1L]]
     list(
       beta = th[seq_len(p)],
-      tau2 = th[[p + 1L]],
+      tau2 = if (ubre) 1 / variance else variance,
+      lambda = if (ubre) variance else 1 / variance,
       delta = th[p + 1L + seq_len(p)]
     )
   }
@@ -2600,7 +2690,9 @@ ipw_re_binary_fns <- function(
     rows = function(th) {
       u <- unpack(th)
       modes <- modes_at(th)
-      rows <- if (estimated) {
+      rows <- if (estimated && ubre) {
+        ipw_re_ubre_rows(stats, u$beta, u$lambda, u$delta, modes)$rows
+      } else if (estimated) {
         ipw_re_binary_rows(stats, u$beta, u$tau2, u$delta, reml, modes)$rows
       } else {
         ipw_re_binary_held_rows(stats, u$beta, u$tau2, modes)
@@ -2619,6 +2711,13 @@ ipw_re_binary_fns <- function(
       W <- ipw_re_binary_parts(stats, u$beta, u$tau2, modes_at(th))$W
       kept <- u$tau2 * W / (u$tau2 * W + 1)
       mean(kept[group])
+    },
+    variance = if (ubre) {
+      function(th) {
+        gradient <- numeric(n_par)
+        gradient[[p + 1L]] <- -1 / th[[p + 1L]]^2
+        list(value = 1 / th[[p + 1L]], gradient = gradient)
+      }
     }
   )
 }

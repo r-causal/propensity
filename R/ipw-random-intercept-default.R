@@ -1,0 +1,758 @@
+# A random intercept whose smoothing parameter was chosen by mgcv's default
+# criterion.
+#
+# `mgcv::gam()` chooses smoothing parameters by GCV for a gaussian model with an
+# estimated scale and by UBRE for a binomial model unless it is told otherwise.
+# Neither is the root of a likelihood score, but each is the stationary point
+# of a function of sums over the groups, so the fit is stacked by the
+# derivative of that function in the smoothing parameter `lambda`. With
+# `lambda = sigma2 / tau2` the weights read the variances only through
+# `lambda`, so `lambda` is the parameter of the stack: it is finite at both
+# ends of what the criterion can choose, the variance of zero (`lambda` large)
+# and intercepts that are not shrunk at all (`lambda` near zero), where a
+# variance parameter would not be.
+#
+# The derivative of the criterion along the fit needs the derivative of the
+# shared coefficients in `lambda`, which is carried as helper parameters
+# `delta` with rows of their own, as the binomial rows of ML and REML carry
+# theirs. The GCV rows carry two more helpers, the residual sum of squares and
+# the effective degrees of freedom per unit.
+
+# The smallest shrinkage share, averaged over the units, at which a fit whose
+# Newton steps fail is read at the end where its intercepts are not shrunk
+# rather than at the end where its variance is zero. The two ends are a share
+# of 1 and a share of 0, and a fit sits close to one of them when its steps
+# fail, so the end is the one its share is nearer.
+ipw_re_end_share <- 0.5
+
+# Newton steps on the summed row of the smoothing parameter, `summed`, from
+# the fit's `lambda`, with the derivative taken by central differences. The
+# root, or `NULL` when a step leaves the positive values, when a step cannot
+# be computed, or when the steps do not converge.
+ipw_re_lambda_root <- function(summed, lambda) {
+  v <- lambda
+  for (step in seq_len(ipw_re_judge_steps)) {
+    change <- tryCatch(
+      summed(v) / ipw_re_jacobian(summed, v)[[1]],
+      error = function(cnd) NULL
+    )
+    if (is.null(change) || !is.finite(change)) {
+      return(NULL)
+    }
+    v_next <- v - change
+    if (!is.finite(v_next) || v_next <= 0) {
+      return(NULL)
+    }
+    v <- v_next
+    if (abs(change) / v < 1e-10) {
+      return(v)
+    }
+  }
+  NULL
+}
+
+# ---- GCV, gaussian ------------------------------------------------------------
+
+# The pieces of each group of a gaussian random intercept at the shared
+# coefficients `beta` and the smoothing parameter `lambda`. With `r` the
+# residuals about the shared part, `S1` and `S2` the sums of `r` and of `r^2`
+# over the group, `Xr` the sums of `x r`, `d = n_j + lambda`, and the
+# information of the shared coefficients with the intercepts profiled out
+# `H = sum_j (C_j - x_j+ x_j+' / d_j)`:
+#
+#   u_j     = Xr_j - x_j+ S1_j / d_j                  the shared coefficients
+#   RSS_j   = S2_j - S1_j^2 (n_j + 2 lambda) / d_j^2  the residual sum of squares
+#   trA_j   = p n_j / n + n_j / d_j - lambda q_j / d_j^2
+#
+# with `q_j = x_j+' H^-1 x_j+`. `RSS_j` and `trA_j` total the residual sum of
+# squares and the effective degrees of freedom of the fit at those values, and
+# `xNx` is `x_j+' N x_j+` with `N = H^-1 (sum_j x_j+ x_j+' / d_j^2) H^-1`, the
+# change of `q_j` in `lambda` with its sign reversed.
+ipw_re_gcv_parts <- function(stats, beta, lambda) {
+  X <- stats$X
+  group <- stats$group
+  n_j <- stats$n_j
+  X1 <- stats$X1
+  n <- sum(n_j)
+  p <- ncol(X)
+
+  r <- as.vector(stats$a - X %*% beta)
+  S1 <- as.vector(rowsum(r, group, reorder = TRUE))
+  S2 <- as.vector(rowsum(r^2, group, reorder = TRUE))
+  Xr <- rowsum(X * r, group, reorder = TRUE)
+  d <- n_j + lambda
+
+  q <- numeric(length(n_j))
+  xNx <- numeric(length(n_j))
+  H_inv <- matrix(0, p, p)
+  if (p > 0L) {
+    H_inv <- ipw_re_solve(stats$XtX - crossprod(X1, X1 / d))
+    q <- rowSums((X1 %*% H_inv) * X1)
+    N <- H_inv %*% crossprod(X1 / d) %*% H_inv
+    xNx <- rowSums((X1 %*% N) * X1)
+  }
+
+  list(
+    S1 = S1,
+    Xr = Xr,
+    d = d,
+    H_inv = H_inv,
+    q = q,
+    xNx = xNx,
+    u = Xr - X1 * (S1 / d),
+    rss = S2 - S1^2 * (n_j + 2 * lambda) / d^2,
+    trace = p * n_j / n + n_j / d - lambda * q / d^2
+  )
+}
+
+# The rows of each group of a gaussian random intercept chosen by GCV, one row
+# per group, in the columns `(beta, lambda, delta, rho, nu)`:
+#
+#   beta    u_j
+#   lambda  ((d RSS_j / d beta)' delta + d RSS_j / d lambda) (1 - nu)
+#             + 2 rho d trA_j / d lambda
+#   delta   -(C_j - x_j+ x_j+' / d_j) delta + x_j+ S1_j / d_j^2
+#   rho     RSS_j - n_j rho
+#   nu      trA_j - n_j nu
+#
+# in the notation of `ipw_re_gcv_parts()`, with
+#
+#   d RSS_j / d beta    = -2 Xr_j + 2 S1_j x_j+ (n_j + 2 lambda) / d_j^2
+#   d RSS_j / d lambda  = 2 lambda S1_j^2 / d_j^3
+#   d trA_j / d lambda  = -n_j / d_j^2 - q_j / d_j^2 + 2 lambda q_j / d_j^3
+#                         + lambda x_j+' N x_j+ / d_j^2
+#
+# GCV is `n RSS / (n - trA)^2`, and at the roots of the `delta`, `rho`, and
+# `nu` rows, with `rho = RSS / n` and `nu = trA / n`, the summed `lambda` row
+# is `(n - trA)^3 / n^2` times its derivative in `lambda` along the fit, the
+# shared coefficients moving with `lambda` by `delta`. `H` depends on every
+# group, so a group's share of `trA` is not a function of its own data alone,
+# but each share is O(1 / G) of a sum that is O(1).
+ipw_re_gcv_rows <- function(stats, beta, lambda, delta, rho, nu) {
+  X <- stats$X
+  X1 <- stats$X1
+  group <- stats$group
+  n_j <- stats$n_j
+  parts <- ipw_re_gcv_parts(stats, beta, lambda)
+  S1 <- parts$S1
+  d <- parts$d
+  q <- parts$q
+
+  X1_delta <- as.vector(X1 %*% delta)
+  C_delta <- rowsum(X * as.vector(X %*% delta), group, reorder = TRUE)
+  delta_rows <- -(C_delta - X1 * (X1_delta / d)) + X1 * (S1 / d^2)
+
+  rss_beta <- -2 *
+    as.vector(parts$Xr %*% delta) +
+    2 * S1 * X1_delta * (n_j + 2 * lambda) / d^2
+  rss_lambda <- 2 * lambda * S1^2 / d^3
+  trace_lambda <- -n_j /
+    d^2 -
+    q / d^2 +
+    2 * lambda * q / d^3 +
+    lambda * parts$xNx / d^2
+  lambda_row <- (rss_beta + rss_lambda) * (1 - nu) + 2 * rho * trace_lambda
+
+  cbind(
+    parts$u,
+    lambda_row,
+    delta_rows,
+    parts$rss - n_j * rho,
+    parts$trace - n_j * nu
+  )
+}
+
+# The helper parameters at the shared coefficients `beta` and the smoothing
+# parameter `lambda`: `delta`, the root of the summed `delta` rows,
+# `H delta = sum_j x_j+ S1_j / d_j^2`, and `rho` and `nu`, the residual sum of
+# squares and the effective degrees of freedom per unit.
+ipw_re_gcv_helpers <- function(stats, beta, lambda) {
+  parts <- ipw_re_gcv_parts(stats, beta, lambda)
+  n <- sum(stats$n_j)
+  delta <- as.vector(
+    parts$H_inv %*% colSums(stats$X1 * (parts$S1 / parts$d^2))
+  )
+  list(
+    delta = delta,
+    rho = sum(parts$rss) / n,
+    nu = sum(parts$trace) / n
+  )
+}
+
+# The fitted values of a gaussian model with an unpenalized intercept for each
+# group, which is the random intercept at `lambda = 0`: the mean of each group
+# plus the least squares fit of the deviations from the group means. A shared
+# column that is constant within groups, such as the intercept, has no
+# deviations and is absorbed by the group means.
+ipw_re_gaussian_fixed_effect_fitted <- function(stats) {
+  group <- stats$group
+  n_j <- stats$n_j
+  means <- as.vector(rowsum(stats$a, group, reorder = TRUE)) / n_j
+  fitted <- means[group]
+  if (ncol(stats$X) > 0L) {
+    X_within <- stats$X - (stats$X1 / n_j)[group, , drop = FALSE]
+    fitted <- fitted + qr.fitted(qr(X_within), stats$a - means[group])
+  }
+  as.vector(fitted)
+}
+
+# Whether a gaussian fit chosen by GCV is at the optimum of its criterion,
+# judged by what the weights read, as `ipw_re_judge()` judges a likelihood
+# criterion. Newton steps are taken in `lambda` on the summed `lambda` row
+# with the shared coefficients and the helpers profiled out.
+#
+# - The steps converge to a positive root. `move` is the largest change in a
+#   fitted value between the fit and the root, in residual standard deviations
+#   of the fit (`sd_fit`), and the fit is accepted (`"interior"`) when it is at
+#   most the tolerance.
+# - The steps fail. The fit is read at the end it is nearer, by its shrinkage
+#   share (see `ipw_re_end_share`). At the end where the variance is zero, the
+#   model without the random intercept is fit by least squares, and zero is
+#   the constrained optimum when the summed `lambda` row, scaled by
+#   `lambda^2`, is not positive in the limit of a large `lambda`:
+#
+#     (1 - p / n) sum_j S1_j^2 + (RSS / n) (sum_j x_j+' (X'X)^-1 x_j+ - n)
+#
+#   with the residuals of that model. At the end where the intercepts are not
+#   shrunk, the model with an unpenalized intercept for each group is the
+#   limit, and GCV has no condition there to check. Either way the fit is held
+#   (`"boundary"`) when its fitted values are within the tolerance of that
+#   model's, and `end` records which end it was held at.
+# - Otherwise the fit is refused (`"refuse"`).
+ipw_re_gcv_judge <- function(stats, beta, lambda, sd_fit) {
+  X <- stats$X
+  group <- stats$group
+  n_j <- stats$n_j
+  n <- sum(n_j)
+  p <- ncol(X)
+
+  fitted <- function(b, lam) {
+    parts <- ipw_re_gcv_parts(stats, b, lam)
+    as.vector(X %*% b) + (parts$S1 / parts$d)[group]
+  }
+  fitted_fit <- fitted(beta, lambda)
+  summed <- function(lam) {
+    b <- ipw_re_gaussian_gls(stats, 1, lam)
+    at <- ipw_re_gcv_helpers(stats, b, lam)
+    rows <- ipw_re_gcv_rows(stats, b, lam, at$delta, at$rho, at$nu)
+    sum(rows[, p + 1L])
+  }
+
+  root <- ipw_re_lambda_root(summed, lambda)
+  if (!is.null(root)) {
+    b <- ipw_re_gaussian_gls(stats, 1, root)
+    move <- max(abs(fitted(b, root) - fitted_fit)) / sd_fit
+    kind <- if (isTRUE(move <= ipw_re_move_tolerance)) "interior" else "refuse"
+    return(list(kind = kind, end = NA_character_, move = move, root = root))
+  }
+
+  share <- mean((n_j / (n_j + lambda))[group])
+  if (share >= ipw_re_end_share) {
+    fixed_effect <- ipw_re_gaussian_fixed_effect_fitted(stats)
+    move <- max(abs(fixed_effect - fitted_fit)) / sd_fit
+    held <- isTRUE(move <= ipw_re_move_tolerance)
+    return(list(
+      kind = if (held) "boundary" else "refuse",
+      end = "unshrunk",
+      move = move,
+      root = lambda
+    ))
+  }
+
+  fitted_zero <- numeric(n)
+  leverage <- 0
+  if (p > 0L) {
+    fitted_zero <- as.vector(qr.fitted(qr(X), stats$a))
+    leverage <- sum((stats$X1 %*% ipw_re_solve(stats$XtX)) * stats$X1)
+  }
+  residual <- stats$a - fitted_zero
+  S1 <- as.vector(rowsum(residual, group, reorder = TRUE))
+  limit <- (1 - p / n) * sum(S1^2) + sum(residual^2) / n * (leverage - n)
+  move <- max(abs(fitted_zero - fitted_fit)) / sd_fit
+  held <- isTRUE(limit <= 0) && isTRUE(move <= ipw_re_move_tolerance)
+
+  list(
+    kind = if (held) "boundary" else "refuse",
+    end = "zero",
+    move = move,
+    root = lambda
+  )
+}
+
+# The block of a gaussian dose model with one random intercept whose smoothing
+# parameter was chosen by GCV, from the columns `ipw_re_columns()` read
+# (`reading`). It holds what the block of `ipw_re_gaussian_block()` holds, with
+# the residual variance mgcv reports, `sig2 = RSS / (n - trA)`, and the
+# variance `sig2 / lambda`. `init` is the seed of the stack: the shared
+# coefficients, then, where the smoothing parameter is estimated, `re_sp`, the
+# smoothing parameter, and the helpers `delta`, `rss_per_unit`, and
+# `edf_per_unit` at their roots. Under GCV the other smooths are refused when
+# the criterion is read, so the shared columns carry no penalty.
+ipw_re_gcv_block <- function(ps_mod, re, reading, design) {
+  shared <- reading$shared
+  lambda <- reading$lambda
+  coefs <- stats::coef(ps_mod)
+  offset <- ipw_re_fit_offset(ps_mod)
+
+  stats <- ipw_re_gaussian_stats(
+    design[, shared, drop = FALSE],
+    as.double(ps_mod$y) - offset,
+    reading$group
+  )
+  beta <- unname(coefs[shared])
+  sigma2 <- as.double(ps_mod$sig2)
+  judged <- ipw_re_gcv_judge(stats, beta, lambda, sqrt(sigma2))
+
+  held <- if (identical(judged$kind, "boundary")) "boundary" else NA_character_
+  names_shared <- names(coefs)[shared]
+  init <- stats::setNames(beta, names_shared)
+  if (is.na(held)) {
+    at <- ipw_re_gcv_helpers(stats, beta, lambda)
+    init <- c(
+      init,
+      re_sp = lambda,
+      stats::setNames(
+        at$delta,
+        paste0("delta_", names_shared, recycle0 = TRUE)
+      ),
+      rss_per_unit = at$rho,
+      edf_per_unit = at$nu
+    )
+  }
+
+  block <- list(
+    criterion = "GCV",
+    intercept_columns = reading$columns,
+    shared_columns = shared,
+    aliased = 0L,
+    lambda = lambda,
+    penalty = reading$penalty,
+    scale_fixed = FALSE,
+    variance_fit = sigma2 / lambda,
+    residual_variance_fit = sigma2,
+    init = init,
+    held = held,
+    end = judged$end,
+    move = judged$move,
+    root = judged$root,
+    refusal = if (identical(judged$kind, "refuse")) "score" else NA_character_,
+    tolerance = ipw_re_move_tolerance
+  )
+  re[names(block)] <- block
+  re
+}
+
+# The functions the stacked system reads a GCV block through, as
+# `ipw_re_gaussian_fns()` describes them, with `helpers`, the positions of
+# `delta`, `rss_per_unit`, and `edf_per_unit` in `th`, which the result does
+# not report, and the readings of the result: `variance(th)`, the variance of
+# the random intercept `rho / ((1 - nu) lambda)` with its gradient in `th`,
+# `residual_variance(th)`, `rho / (1 - nu)`, and `share(th)`, the shrinkage
+# share `n_j / (n_j + lambda)` averaged over the units. A held smoothing
+# parameter is read from the block.
+ipw_re_gcv_fns <- function(block, X, exposure, group, offset) {
+  stats <- ipw_re_gaussian_stats(X, exposure - offset, group)
+  p <- ncol(X)
+  n_j <- stats$n_j
+  estimated <- is.na(block$held)
+  n_par <- if (estimated) 2L * p + 3L else p
+
+  unpack <- function(th) {
+    if (!estimated) {
+      return(list(beta = th[seq_len(p)], lambda = block$lambda))
+    }
+    list(
+      beta = th[seq_len(p)],
+      lambda = th[[p + 1L]],
+      delta = th[p + 1L + seq_len(p)],
+      rho = th[[2L * p + 2L]],
+      nu = th[[2L * p + 3L]]
+    )
+  }
+
+  list(
+    n_par = n_par,
+    group = group,
+    n_j = n_j,
+    helpers = if (estimated) p + 1L + seq_len(p + 2L) else integer(0),
+    rows = function(th) {
+      u <- unpack(th)
+      rows <- if (estimated) {
+        ipw_re_gcv_rows(stats, u$beta, u$lambda, u$delta, u$rho, u$nu)
+      } else {
+        ipw_re_gcv_parts(stats, u$beta, u$lambda)$u
+      }
+      t(rows[group, , drop = FALSE] / n_j[group])
+    },
+    fitted = function(th) {
+      u <- unpack(th)
+      parts <- ipw_re_gcv_parts(stats, u$beta, u$lambda)
+      offset + as.vector(X %*% u$beta) + (parts$S1 / parts$d)[group]
+    },
+    variance = function(th) {
+      u <- unpack(th)
+      gradient <- numeric(n_par)
+      gradient[[p + 1L]] <- -u$rho / ((1 - u$nu) * u$lambda^2)
+      gradient[[2L * p + 2L]] <- 1 / ((1 - u$nu) * u$lambda)
+      gradient[[2L * p + 3L]] <- u$rho / ((1 - u$nu)^2 * u$lambda)
+      list(value = u$rho / ((1 - u$nu) * u$lambda), gradient = gradient)
+    },
+    residual_variance = function(th) {
+      u <- unpack(th)
+      u$rho / (1 - u$nu)
+    },
+    share = function(th) {
+      u <- unpack(th)
+      mean((n_j / (n_j + u$lambda))[group])
+    }
+  )
+}
+
+# ---- UBRE, binomial -----------------------------------------------------------
+
+# The rows of each group of a logistic random intercept chosen by UBRE, one
+# row per group, in the columns `(beta, lambda, delta)`, at the modes `modes`,
+# which have to be those of `beta` and `lambda`. UBRE is
+# `deviance / n + 2 trA / n - 1` at the joint mode, with
+#
+#   trA = p + sum_j W_j / D_j - lambda sum_j q_j' M^-1 q_j / D_j^2,
+#
+# `W_j = sum w`, `q_j = sum w x`, `D_j = W_j + lambda`, and
+# `M = sum_j (C_j - q_j q_j' / D_j)`, the information of the shared
+# coefficients with the modes profiled out. The `lambda` row is half the
+# derivative of `deviance + 2 trA` along the joint mode:
+#
+#   t_j = lambda b_j (q_j' delta + b_j) / D_j + (lambda Wdot_j - W_j) / D_j^2
+#         - s_j / D_j^2 - 2 lambda qdot_j' M^-1 q_j / D_j^2
+#         + 2 lambda s_j Ddot_j / D_j^3
+#         + lambda (sum_i wdot_i x_i' N x_i - 2 qdot_j' N q_j / D_j
+#                   + q_j' N q_j Ddot_j / D_j^2)
+#
+# with `bdot_j = -(q_j' delta + b_j) / D_j` the change of the mode,
+# `wdot_i = w_i (1 - 2 e_i) (x_i' delta + bdot_j)` the change of the weight,
+# `Wdot_j` and `qdot_j` its sums, `Ddot_j = Wdot_j + 1`,
+# `s_j = q_j' M^-1 q_j`, and `N = M^-1 (sum_j q_j q_j' / D_j^2) M^-1`. The
+# deviance changes only through the modes, by the mode equations, and the last
+# line is the change of `M` inside its inverse. `delta`, the derivative of the
+# shared coefficients in `lambda`, has the rows
+# `-(C_j - q_j q_j' / D_j) delta + q_j b_j / D_j`. `M` depends on every group,
+# so a group's share of the row is not a function of its own data alone, but
+# each share is O(1 / G) of a sum that is O(1).
+ipw_re_ubre_rows <- function(stats, beta, lambda, delta, modes) {
+  X <- stats$X
+  group <- stats$group
+  n_groups <- stats$n_groups
+  p <- ncol(X)
+  parts <- ipw_re_binary_parts(stats, beta, 1 / lambda, modes)
+  W <- parts$W
+  q <- parts$q
+  b <- modes
+  D <- W + lambda
+
+  X_delta <- as.vector(X %*% delta)
+  q_delta <- as.vector(q %*% delta)
+  b_dot <- -(q_delta + b) / D
+  w_dot <- parts$w1 * (X_delta + b_dot[group])
+  W_dot <- ipw_re_group_sums(w_dot, group, n_groups)
+  q_dot <- ipw_re_group_sums(X * w_dot, group, n_groups)
+  D_dot <- W_dot + 1
+
+  lambda_row <- lambda * b * (q_delta + b) / D + (lambda * W_dot - W) / D^2
+  if (p > 0L) {
+    M_inv <- ipw_re_solve(parts$M)
+    qM <- q %*% M_inv
+    s <- rowSums(qM * q)
+    N <- M_inv %*% crossprod(q / D) %*% M_inv
+    qN <- q %*% N
+    xNx <- ipw_re_group_sums(w_dot * rowSums((X %*% N) * X), group, n_groups)
+    lambda_row <- lambda_row -
+      s / D^2 -
+      2 * lambda * rowSums(q_dot * qM) / D^2 +
+      2 * lambda * s * D_dot / D^3 +
+      lambda *
+        (xNx - 2 * rowSums(q_dot * qN) / D + rowSums(qN * q) * D_dot / D^2)
+  }
+
+  delta_rows <- -ipw_re_group_sums(X * (parts$w * X_delta), group, n_groups) +
+    q * ((q_delta + b) / D)
+
+  list(rows = cbind(parts$u, lambda_row, delta_rows), parts = parts)
+}
+
+# The derivative of the shared coefficients of the joint mode in `lambda`, the
+# root of the summed `delta` rows: `M delta = sum_j q_j b_j / D_j`.
+ipw_re_ubre_delta <- function(stats, beta, lambda, modes) {
+  if (ncol(stats$X) == 0L) {
+    return(numeric(0))
+  }
+  parts <- ipw_re_binary_parts(stats, beta, 1 / lambda, modes)
+  as.vector(ipw_re_solve(
+    parts$M,
+    colSums(parts$q * (modes / (parts$W + lambda)))
+  ))
+}
+
+# The linear predictors of a logistic model with an unpenalized intercept for
+# each group, which is the random intercept at `lambda = 0`, or `NULL` when
+# Newton's method does not reach a finite fit. A shared column that is
+# constant within groups, such as the intercept, is absorbed by the
+# intercepts of the groups, so only the columns that vary within groups and
+# are not combinations of one another are kept.
+ipw_re_binary_fixed_effect_linear <- function(stats) {
+  group <- stats$group
+  n_groups <- stats$n_groups
+  n_j <- stats$n_j
+  z <- stats$z
+  X <- stats$X
+  if (ncol(X) > 0L) {
+    means <- ipw_re_group_sums(X, group, n_groups) / n_j
+    decomposition <- qr(X - means[group, , drop = FALSE])
+    X <- X[, decomposition$pivot[seq_len(decomposition$rank)], drop = FALSE]
+  }
+  p <- ncol(X)
+
+  beta <- numeric(p)
+  b <- stats::qlogis((stats$sum_z + 0.5) / (n_j + 1))
+  for (iteration in seq_len(ipw_re_mode_iterations)) {
+    e <- stats::plogis(stats$offset + as.vector(X %*% beta) + b[group])
+    w <- e * (1 - e)
+    S <- ipw_re_group_sums(z - e, group, n_groups)
+    W <- ipw_re_group_sums(w, group, n_groups)
+    step_beta <- numeric(0)
+    step_b <- S / W
+    if (p > 0L) {
+      q <- ipw_re_group_sums(X * w, group, n_groups)
+      step_beta <- tryCatch(
+        as.vector(ipw_re_solve(
+          crossprod(X, w * X) - crossprod(q, q / W),
+          colSums(X * (z - e)) - colSums(q * (S / W))
+        )),
+        error = function(cnd) rep(NA_real_, p)
+      )
+      step_b <- step_b - as.vector(q %*% step_beta) / W
+    }
+    step <- c(step_beta, step_b)
+    if (!all(is.finite(step))) {
+      return(NULL)
+    }
+    # A step longer than a few units on the logit scale is shortened, so that
+    # an intercept far from its group's level is approached rather than
+    # passed.
+    size <- max(abs(step))
+    if (size > 5) {
+      step <- step * 5 / size
+    }
+    beta <- beta + step[seq_len(p)]
+    b <- b + step[p + seq_len(n_groups)]
+    if (size <= 1e-10 * (1 + max(abs(c(beta, b))))) {
+      return(stats$offset + as.vector(X %*% beta) + b[group])
+    }
+  }
+  NULL
+}
+
+# Whether a binomial fit chosen by UBRE is at the optimum of its criterion, by
+# the rule of `ipw_re_gcv_judge()`, read on the scale of the linear predictor.
+# At each `lambda` the shared coefficients and the modes are profiled out as
+# `ipw_re_binary_judge()` profiles them. At the end where the variance is zero
+# the model without the random intercept is the logistic fit, and zero is the
+# constrained optimum when the summed `lambda` row, scaled by `lambda^2`, is
+# not positive in the limit of a large `lambda`,
+#
+#   sum_j (S_j^2 - W_j + q_j' M^-1 q_j)
+#
+# with the sums and the information `M = sum_i w_i x_i x_i'` of that fit. At
+# the end where the intercepts are not shrunk, the model with an unpenalized
+# intercept for each group has no finite fit when a group has one exposure
+# level. Such a fit is a model with a fixed effect for each group in all but
+# name, and it is refused (`"single_exposure"`), with the labels of those
+# groups recorded as `single_exposure`.
+#
+# A failed search for the modes ends the Newton steps rather than raising its
+# error, since the modes run off as `lambda` approaches zero when a group has
+# one exposure level, which is the end the fit is then read at.
+ipw_re_ubre_judge <- function(
+  stats,
+  beta,
+  lambda,
+  modes,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  X <- stats$X
+  group <- stats$group
+  p <- ncol(X)
+  linear <- function(b, m) {
+    stats$offset + as.vector(X %*% b) + m[group]
+  }
+  eta_fit <- linear(beta, modes)
+  profile <- ipw_re_binary_profiler(stats, beta, modes, label, call)
+  summed <- function(lam) {
+    at <- profile(1 / lam)
+    delta <- ipw_re_ubre_delta(stats, at$beta, lam, at$modes)
+    rows <- ipw_re_ubre_rows(stats, at$beta, lam, delta, at$modes)$rows
+    sum(rows[, p + 1L])
+  }
+
+  W_fit <- ipw_re_binary_parts(stats, beta, 1 / lambda, modes)$W
+  unshrunk <- mean((W_fit / (W_fit + lambda))[group]) >= ipw_re_end_share
+  single <- stats$sum_z == 0 | stats$sum_z == stats$n_j
+
+  root <- ipw_re_lambda_root(summed, lambda)
+  move <- NA_real_
+  if (!is.null(root)) {
+    at <- profile(1 / root)
+    move <- max(abs(linear(at$beta, at$modes) - eta_fit))
+    if (isTRUE(move <= ipw_re_move_tolerance)) {
+      return(list(
+        kind = "interior",
+        end = NA_character_,
+        move = move,
+        root = root
+      ))
+    }
+  }
+
+  # A fit near the unshrunk end with a cluster of one exposure is a model with
+  # a fixed effect for such a cluster in all but name, whether or not the
+  # optimum lies elsewhere.
+  if (unshrunk && any(single)) {
+    return(list(
+      kind = "single_exposure",
+      end = "unshrunk",
+      move = NA_real_,
+      root = lambda,
+      single_exposure = stats$levels[single]
+    ))
+  }
+  if (!is.null(root)) {
+    return(list(kind = "refuse", end = NA_character_, move = move, root = root))
+  }
+
+  if (unshrunk) {
+    eta_fixed <- ipw_re_binary_fixed_effect_linear(stats)
+    move <- if (is.null(eta_fixed)) Inf else max(abs(eta_fixed - eta_fit))
+    held <- isTRUE(move <= ipw_re_move_tolerance)
+    return(list(
+      kind = if (held) "boundary" else "refuse",
+      end = "unshrunk",
+      move = move,
+      root = lambda
+    ))
+  }
+
+  at_zero <- profile(0)
+  parts <- ipw_re_binary_parts(stats, at_zero$beta, 0, at_zero$modes)
+  limit <- sum(parts$S^2 - parts$W)
+  if (p > 0L) {
+    limit <- limit + sum((parts$q %*% ipw_re_solve(parts$M)) * parts$q)
+  }
+  move <- max(abs(linear(at_zero$beta, at_zero$modes) - eta_fit))
+  held <- isTRUE(limit <= 0) && isTRUE(move <= ipw_re_move_tolerance)
+
+  list(
+    kind = if (held) "boundary" else "refuse",
+    end = "zero",
+    move = move,
+    root = lambda
+  )
+}
+
+# ---- conditions ---------------------------------------------------------------
+
+# The warning for a smoothing parameter held at or near zero, where the
+# intercepts are not shrunk.
+warn_ipw_re_unshrunk <- function(
+  group,
+  label = "wt_mod",
+  call = rlang::caller_env()
+) {
+  warn(
+    c(
+      "The intercepts of {.arg {label}} for the groups of {.code {group}} are \\
+      not shrunk: the smoothing parameter is estimated at or near zero.",
+      i = "The standard errors are computed as if it were known.",
+      i = "The weights are close to those of the same model with a fixed \\
+      effect for each group."
+    ),
+    warning_class = "propensity_ipw_re_boundary_warning",
+    call = call
+  )
+}
+
+# The refusal of a binomial fit whose smoothing parameter is at or near zero
+# with a group in which every unit has the same exposure, glued where
+# `check_ipw_continuous_model()` raises it. The block names at most five of
+# those groups and counts the rest (`single_exposure_shown` and
+# `single_exposure_rest`).
+ipw_re_single_exposure_reason <- function() {
+  c(
+    "{.arg {entry$label}} must not have a cluster in which every unit has the \\
+    same exposure when its random intercept is not shrunk.",
+    x = "Every unit has the same exposure in \\
+    {length(entry$re$single_exposure)} cluster{?s} of \\
+    {.code {entry$re$group_name}}: \\
+    {.val {entry$re$single_exposure_shown}}{entry$re$single_exposure_rest}.",
+    i = "The smoothing parameter of the random intercept is estimated at or \\
+    near zero, so the model is in effect one with a fixed effect for each \\
+    cluster.",
+    i = single_exposure_reason("cluster", binary = TRUE),
+    i = "Fit the model to the other clusters and report the estimate as \\
+    describing them, merge each such cluster with another in the model, or \\
+    use a model without a fixed effect per cluster, such as one with the \\
+    cluster means of the covariates (a Mundlak model)."
+  )
+}
+
+# The groups a refusal names, as `ipw_re_single_exposure_reason()` reads
+# them: the first five, and the count of the rest.
+ipw_re_single_exposure_names <- function(levels) {
+  rest <- length(levels) - 5L
+  list(
+    single_exposure_shown = utils::head(levels, 5L),
+    single_exposure_rest = if (rest > 0L) {
+      paste0(", and ", rest, " more")
+    } else {
+      ""
+    }
+  )
+}
+
+# The refusal of a default fit whose criterion is not the one the stacked
+# system has rows for: GCV for a gaussian model with a known scale, which
+# mgcv reads as UBRE, and UBRE for a binomial model with an estimated scale,
+# which it reads as GCV. `method` is the criterion mgcv recorded.
+abort_ipw_re_default_scale <- function(method, label, call) {
+  described <- if (identical(method, "UBRE")) {
+    "{.arg {label}} was fit with {.code method = \"GCV.Cp\"} and a known \\
+    scale, so mgcv chose its smoothing parameters by UBRE."
+  } else {
+    "{.arg {label}} was fit with {.code method = \"GCV.Cp\"} and an estimated \\
+    scale, so mgcv chose its smoothing parameters by GCV."
+  }
+
+  abort(
+    c(
+      "{.fun ipw} does not support the criterion {.arg {label}} was fit with \\
+      for this model.",
+      x = described,
+      i = "Refit {.arg {label}} without {.arg scale}, or with \\
+      {.code method = \"REML\"}.",
+      i = ipw_re_resample_hint()
+    ),
+    error_class = ipw_re_error_class("propensity_ipw_re_method_error"),
+    call = call
+  )
+}
+
+# ---- the result ---------------------------------------------------------------
+
+# The covariance of the propensity score model without the helper parameters
+# of a random intercept, `fns$helpers`, which describe no part of the model.
+ipw_re_drop_helpers <- function(ps_vcov, fns) {
+  if (is.null(fns) || length(fns$helpers) == 0L) {
+    return(ps_vcov)
+  }
+  keep <- setdiff(seq_len(nrow(ps_vcov)), fns$helpers)
+  ps_vcov[keep, keep, drop = FALSE]
+}

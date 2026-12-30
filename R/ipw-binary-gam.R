@@ -150,7 +150,8 @@ ipw_binary_gam_model <- function(
         groups = ipw_re_error_class("propensity_ipw_re_groups_error"),
         rank = ,
         conditioning = "propensity_ipw_rank_error",
-        score = ipw_re_error_class("propensity_ipw_re_score_error")
+        score = ipw_re_error_class("propensity_ipw_re_score_error"),
+        single_exposure = "propensity_ipw_single_exposure_cluster_error"
       ),
       reason = switch(
         block$refusal,
@@ -160,7 +161,8 @@ ipw_binary_gam_model <- function(
           block$penalized,
           block$smoothing
         ),
-        score = ipw_re_score_reason("on the logit scale")
+        score = ipw_re_score_reason("on the logit scale"),
+        single_exposure = ipw_re_single_exposure_reason()
       )
     )
     entry$re <- block
