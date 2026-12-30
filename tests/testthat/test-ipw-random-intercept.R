@@ -196,16 +196,24 @@ test_that("a default fit with more than a random intercept is refused", {
   )
   expect_match(conditionMessage(err), "nested random intercepts", fixed = TRUE)
 
+  # A factor-smooth carries a random intercept for each group of its own, so
+  # it is fit without a separate one, which mgcv warns about.
   factor_smooth <- mgcv::gam(
-    z ~ x + s(g, bs = "re") + s(x, g, bs = "fs", k = 4),
+    z ~ x + s(x, g, bs = "fs", k = 4),
     family = binomial(),
     data = dat
   )
+  factor_smooth_outcome <- re_outcome_model(factor_smooth, dat)
   err <- expect_re_refusal(
-    ipw(factor_smooth, re_outcome_model(factor_smooth, dat)),
+    ipw(factor_smooth, factor_smooth_outcome),
     "propensity_ipw_re_method_error"
   )
   expect_match(conditionMessage(err), "a factor-smooth term", fixed = TRUE)
+  expect_snapshot(
+    error = TRUE,
+    cnd_class = TRUE,
+    ipw(factor_smooth, factor_smooth_outcome)
+  )
 })
 
 # ---- the family and the link -------------------------------------------------

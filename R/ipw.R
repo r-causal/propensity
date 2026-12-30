@@ -2269,6 +2269,28 @@ ipw.glm <- function(
   # clusters are read here from the frame the fit or `.data` gives, so that the
   # levels can still be called clusters; where they cannot be read yet, the
   # refusal calls them levels.
+  #
+  # A fit with a random effect is read for the shape of its random effects
+  # under every method, since the units of a group are dependent whatever the
+  # standard errors are computed from: a shape that does not divide the data
+  # into independent clusters is refused here for all three. The linearization
+  # has no influence function for the profiled stack such a fit needs, so it is
+  # refused for every fit with one.
+  re_terms <- ipw_cluster_terms(wt_mod)
+  if (!is.null(re_terms) && identical(se_method, "linearization")) {
+    abort(
+      c(
+        "{.code se_method = \"linearization\"} is not available for a \\
+        propensity score model with a random effect.",
+        i = "Use {.code se_method = \"mestimation\"}."
+      ),
+      error_class = c(
+        "propensity_ipw_se_method_unavailable_error",
+        "propensity_method_error"
+      )
+    )
+  }
+
   if (inherits(wt_mod, "gam") && !identical(se_method, "robust")) {
     check_ipw_single_exposure_levels(
       wt_mod,
@@ -2283,7 +2305,8 @@ ipw.glm <- function(
   ps_gam <- if (!identical(se_method, "robust")) {
     ipw_binary_gam_model(
       wt_mod,
-      read_at_fit = identical(se_method, "linearization")
+      read_at_fit = identical(se_method, "linearization"),
+      terms = re_terms
     )
   }
 
@@ -2432,6 +2455,11 @@ ipw.glm <- function(
       model_name = "the propensity score model"
     )
   }
+
+  # The robust diagnostic reads the weights as known, but the units of a group
+  # of a random effect are as dependent under it as under the stacked system,
+  # so a `.cluster` that splits a group is refused here too.
+  cluster <- ipw_re_cluster(cluster, re_terms, data = extracted$mm_data)
 
   # A factor level at which every unit has the same exposure gives scores that
   # pass every guard below. The clusters are known by now, so the refusal can

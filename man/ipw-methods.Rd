@@ -574,18 +574,17 @@ model and uses its penalized score.
 The \code{default} method refuses a \code{wt_mod} of any other class with an error of
 class \code{propensity_method_error} naming the classes the other methods accept.
 
-The \code{merMod} method refuses a random-effects propensity score model, one fit
-with \code{\link[lme4:glmer]{lme4::glmer()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, with an error of class
+The \code{merMod} method refuses a propensity score model fit with
+\code{\link[lme4:glmer]{lme4::glmer()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, with an error of class
 \code{propensity_ipw_se_method_unavailable_error}, which also inherits from
-\code{propensity_method_error}. The stacked estimating equations have no
-equation for the random effects such a model predicts, so no standard error
-from \code{\link[=ipw]{ipw()}} would account for them. The weight functions accept a binomial
-\code{\link[lme4:glmer]{lme4::glmer()}} fit, so the weights themselves are available. For a
-standard error from \code{\link[=ipw]{ipw()}}, fit the propensity score model with
-\code{\link[stats:glm]{stats::glm()}} instead, with a fixed effect for each cluster or with the
-cluster means of the covariates (a Mundlak model), and pass the clusters to
-\code{.cluster}. To keep the random-effects model, bootstrap the whole analysis
-by resampling clusters. See \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.
+\code{propensity_method_error}. \code{\link[=ipw]{ipw()}} does not yet read the random effects of
+an lme4 fit. The weight functions accept a binomial \code{\link[lme4:glmer]{lme4::glmer()}} fit, so
+the weights themselves are available. For a standard error from \code{\link[=ipw]{ipw()}},
+fit the same model with \code{\link[mgcv:gam]{mgcv::gam()}}, writing each random intercept
+\code{(1 | g)} as \code{s(g, bs = "re")}: \code{method = "REML"} gives the fit of
+\code{\link[lme4:lmer]{lme4::lmer()}}, and \verb{family = binomial(), method = "ML"} the fit of
+\code{lme4::glmer(nAGQ = 0)}. To keep the lme4 model, bootstrap the whole
+analysis by resampling clusters. See \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.
 }
 \section{Workflow}{
 \code{ipw()} is designed around a three-step workflow:

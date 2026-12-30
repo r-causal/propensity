@@ -368,6 +368,7 @@ ipw_spec_binary <- function(
   if (is.null(ps_gam)) {
     ps_gam <- ipw_binary_gam_model(ps_mod, call = call)
   }
+  check_ipw_re_rows(ps_mod, outcome_mod, ps_gam$re, .data = .data, call = call)
 
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
@@ -579,12 +580,17 @@ ipw_spec_binary <- function(
       ),
       contrasts = contrasts,
       by = by,
-      cluster = ipw_resolve_cluster(
-        .cluster,
-        mm_data,
-        outcome_mod,
-        from_data = !is.null(.data),
-        data_rows = extracted$data_rows,
+      cluster = ipw_re_cluster(
+        ipw_resolve_cluster(
+          .cluster,
+          mm_data,
+          outcome_mod,
+          from_data = !is.null(.data),
+          data_rows = extracted$data_rows,
+          call = call
+        ),
+        ps_gam$re,
+        data = mm_data,
         call = call
       ),
       focal_level = NULL,
@@ -624,6 +630,7 @@ ipw_binary_numerator_block <- function(
 
   labels <- ipw_numerator_labels(component)
 
+  check_ipw_re_numerator(numerator_model, call = call)
   check_ipw_binary_gam(
     numerator_model,
     arg = "stabilize",
@@ -2828,6 +2835,15 @@ ipw_spec_continuous <- function(
       call = call
     )
   }
+  if (stacked) {
+    check_ipw_re_rows(
+      ps_mod,
+      outcome_mod,
+      ps_model$re,
+      .data = .data,
+      call = call
+    )
+  }
 
   exposure_name <- fmla_extract_left_chr(ps_mod)
 
@@ -3055,12 +3071,17 @@ ipw_spec_continuous <- function(
         out_link,
         call = call
       ),
-      cluster = ipw_resolve_cluster(
-        .cluster,
-        mm_data,
-        outcome_mod,
-        from_data = !is.null(.data),
-        data_rows = extracted$data_rows,
+      cluster = ipw_re_cluster(
+        ipw_resolve_cluster(
+          .cluster,
+          mm_data,
+          outcome_mod,
+          from_data = !is.null(.data),
+          data_rows = extracted$data_rows,
+          call = call
+        ),
+        ps_model$re,
+        data = mm_data,
         call = call
       ),
       focal_level = NULL,

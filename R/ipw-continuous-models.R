@@ -129,6 +129,16 @@ ipw_continuous_gam_entry <- function(
   role = "propensity score model",
   call = rlang::caller_env()
 ) {
+  # A fit with a random effect is refused first for a family, link, or
+  # criterion the stacked system has no equations for with one, so that its
+  # refusal names the random effect rather than a gap in the penalized score.
+  re <- ipw_random_intercept(
+    ps_mod,
+    route = "continuous",
+    label = label,
+    call = call
+  )
+
   check_ipw_continuous_ps_family(
     ps_mod,
     label = label,
@@ -172,7 +182,8 @@ ipw_continuous_gam_entry <- function(
     link = link,
     stackable = TRUE,
     penalty = fit$penalty,
-    design = fit$design
+    design = fit$design,
+    re = re
   )
 }
 
@@ -829,6 +840,9 @@ ipw_rlm_psi_name <- function(ps_mod) {
 # check the fit's score travels on it, and a reader holding an entry holds the
 # design as well. A fit of any other kind has a design that is a lookup, so
 # only the additive one carries one here.
+#
+# `re` is the reading `ipw_random_intercept()` gives an additive fit with a
+# random effect, and `NULL` for every other fit.
 ipw_continuous_entry <- function(
   kind,
   link,
@@ -841,6 +855,7 @@ ipw_continuous_entry <- function(
   psi_k = NULL,
   penalty = NULL,
   design = NULL,
+  re = NULL,
   label = "wt_mod",
   role = "propensity score model"
 ) {
@@ -858,6 +873,7 @@ ipw_continuous_entry <- function(
     psi_k = psi_k,
     penalty = penalty,
     design = design,
+    re = re,
     mean = NULL,
     score = NULL
   )
@@ -1236,6 +1252,7 @@ ipw_numerator_model_block <- function(
     return(NULL)
   }
 
+  check_ipw_re_numerator(numerator_model, call = call)
   entry <- ipw_continuous_model(
     numerator_model,
     label = "stabilize",

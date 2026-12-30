@@ -394,40 +394,113 @@ wt_cens.glmerMod <- function(
 }
 
 #' @description
-#' The `merMod` method refuses a random-effects propensity score model, one fit
-#' with [lme4::glmer()] or [lme4::lmer()], with an error of class
+#' The `merMod` method refuses a propensity score model fit with
+#' [lme4::glmer()] or [lme4::lmer()], with an error of class
 #' `propensity_ipw_se_method_unavailable_error`, which also inherits from
-#' `propensity_method_error`. The stacked estimating equations have no
-#' equation for the random effects such a model predicts, so no standard error
-#' from [ipw()] would account for them. The weight functions accept a binomial
-#' [lme4::glmer()] fit, so the weights themselves are available. For a
-#' standard error from [ipw()], fit the propensity score model with
-#' [stats::glm()] instead, with a fixed effect for each cluster or with the
-#' cluster means of the covariates (a Mundlak model), and pass the clusters to
-#' `.cluster`. To keep the random-effects model, bootstrap the whole analysis
-#' by resampling clusters. See **Clustered data** in [ipw()].
+#' `propensity_method_error`. [ipw()] does not yet read the random effects of
+#' an lme4 fit. The weight functions accept a binomial [lme4::glmer()] fit, so
+#' the weights themselves are available. For a standard error from [ipw()],
+#' fit the same model with [mgcv::gam()], writing each random intercept
+#' `(1 | g)` as `s(g, bs = "re")`: `method = "REML"` gives the fit of
+#' [lme4::lmer()], and `family = binomial(), method = "ML"` the fit of
+#' `lme4::glmer(nAGQ = 0)`. To keep the lme4 model, bootstrap the whole
+#' analysis by resampling clusters. See **Clustered data** in [ipw()].
 #'
 #' @name ipw-methods
 #' @exportS3Method causalgenerics::ipw merMod
 ipw.merMod <- function(wt_mod, outcome_mod, ...) {
+  gam_call <- ipw_mermod_gam_call(wt_mod)
+  remedy <- if (attr(gam_call, "same")) {
+    "Fit the same model with {.fun mgcv::gam}, which {.fun ipw} supports: \\
+    {.code {gam_call}}."
+  } else {
+    "Fit the model with {.fun mgcv::gam}, which {.fun ipw} supports, \\
+    writing each random intercept {.code (1 | g)} as \\
+    {.code s(g, bs = \"re\")}: {.code {gam_call}}."
+  }
+
   abort(
     c(
-      "{.fun ipw} has no standard error for a random-effects propensity \\
-      score model.",
-      x = "{.arg wt_mod} is {.cls {class(wt_mod)[[1]]}}, and the stacked \\
-      estimating equations have no equation for its predicted random \\
-      effects.",
-      i = "Fit the propensity score model with {.fun stats::glm}, with a \\
-      fixed effect for each cluster or with the cluster means of the \\
-      covariates (a Mundlak model), and pass the clusters to \\
-      {.arg .cluster}.",
-      i = "Or keep this model and bootstrap the whole fit by cluster: \\
-      resample the clusters, refit the propensity score model, rebuild the \\
-      weights, and refit the outcome model on each resample."
+      "{.fun ipw} does not support a propensity score model fit with \\
+      {.pkg lme4}.",
+      x = "{.arg wt_mod} is {.cls {class(wt_mod)[[1]]}}.",
+      i = remedy,
+      i = ipw_re_resample_hint()
     ),
     error_class = c(
       "propensity_ipw_se_method_unavailable_error",
       "propensity_method_error"
     )
   )
+}
+
+# The `mgcv::gam()` call that fits the model of an lme4 fit, for the remedy of
+# its refusal. `gam(a ~ x + s(g, bs = "re"), method = "REML")` gives the fit of
+# `lmer(a ~ x + (1 | g))`, and the binomial form with `method = "ML"` the fit
+# of `glmer(nAGQ = 0)`. A random intercept `(1 | g)` is written as
+# `s(g, bs = "re")`. A formula with any other random term is shown with the
+# random intercept of a generic grouping factor, since a correlated random
+# slope has no `gam()` equivalent to name, and the call carries the attribute
+# `same` as `FALSE` to say so.
+ipw_mermod_gam_call <- function(wt_mod) {
+  generalized <- inherits(wt_mod, "glmerMod")
+  family <- if (generalized) {
+    paste0(", family = ", stats::family(wt_mod)$family, "()")
+  } else {
+    ""
+  }
+  method <- if (generalized) "ML" else "REML"
+
+  model_formula <- tryCatch(stats::formula(wt_mod), error = function(e) NULL)
+  terms <- if (length(model_formula) == 3) {
+    mermod_formula_terms(model_formula[[3]])
+  }
+  is_bar <- vapply(terms, mermod_is_bar, logical(1))
+  bars <- terms[is_bar]
+  intercepts <- vapply(
+    bars,
+    function(bar) identical(bar[[2]], 1) && is.name(bar[[3]]),
+    logical(1)
+  )
+
+  same <- length(bars) > 0 && all(intercepts)
+  rhs <- if (same) {
+    fixed <- vapply(terms[!is_bar], deparse1, character(1))
+    if (length(fixed) == 0) {
+      fixed <- "1"
+    }
+    smooths <- vapply(
+      bars,
+      function(bar) paste0("s(", as.character(bar[[3]]), ", bs = \"re\")"),
+      character(1)
+    )
+    paste0(
+      deparse1(model_formula[[2]]),
+      " ~ ",
+      paste(c(fixed, smooths), collapse = " + ")
+    )
+  } else {
+    "a ~ x + s(g, bs = \"re\")"
+  }
+
+  structure(
+    paste0("mgcv::gam(", rhs, family, ", method = \"", method, "\")"),
+    same = same
+  )
+}
+
+# The terms a formula's right-hand side adds together, with the parentheses
+# around a random term removed.
+mermod_formula_terms <- function(rhs) {
+  if (is.call(rhs) && identical(rhs[[1]], as.name("+")) && length(rhs) == 3) {
+    return(c(mermod_formula_terms(rhs[[2]]), mermod_formula_terms(rhs[[3]])))
+  }
+  if (is.call(rhs) && identical(rhs[[1]], as.name("("))) {
+    return(mermod_formula_terms(rhs[[2]]))
+  }
+  list(rhs)
+}
+
+mermod_is_bar <- function(term) {
+  is.call(term) && identical(term[[1]], as.name("|"))
 }

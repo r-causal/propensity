@@ -1,0 +1,216 @@
+# a criterion the stacked system has no rows for is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the criterion `wt_mod` was fit with for this model.
+      x `wt_mod` was fit with `method = "P-REML"`.
+      i Refit `wt_mod` with `method = "REML"`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a criterion scaled by gamma is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the criterion `wt_mod` was fit with for this model.
+      x `wt_mod` was fit with `gamma = 1.4`, and `ipw()` supports the criterion only at its default.
+      i Refit `wt_mod` with the default, `gamma = 1`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a default fit with more than a random intercept is refused
+
+    Code
+      ipw(slope, slope_outcome)
+    Condition <propensity_ipw_re_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the criterion `wt_mod` was fit with for this model.
+      x `wt_mod` was fit with `method = "GCV.Cp"` and has a random slope beside the random intercept.
+      i Refit `wt_mod` with `method = "REML"`. `mgcv::gam()` uses `"GCV.Cp"` unless told otherwise.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(smooth, smooth_outcome)
+    Condition <propensity_ipw_re_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the criterion `wt_mod` was fit with for this model.
+      x `wt_mod` was fit with `method = "GCV.Cp"` and has other smooth terms beside the random intercept.
+      i Refit `wt_mod` with `method = "REML"`. `mgcv::gam()` uses `"GCV.Cp"` unless told otherwise.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(factor_smooth, factor_smooth_outcome)
+    Condition <propensity_ipw_re_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the criterion `wt_mod` was fit with for this model.
+      x `wt_mod` was fit with `method = "GCV.Cp"` and has a factor-smooth term.
+      i Refit `wt_mod` with `method = "REML"`. `mgcv::gam()` uses `"GCV.Cp"` unless told otherwise.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a link other than the canonical one is refused
+
+    Code
+      ipw(log_link, log_outcome)
+    Condition <propensity_ipw_re_link_error>
+      Error in `ipw()`:
+      ! `ipw()` supports a random effect in a propensity score model with the "identity" link.
+      x `wt_mod` was fit with the "log" link.
+      i Refit `wt_mod` with `family = gaussian(link = "identity")`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(probit, probit_outcome)
+    Condition <propensity_ipw_re_link_error>
+      Error in `ipw()`:
+      ! `ipw()` supports a random effect in a propensity score model with the "logit" link.
+      x `wt_mod` was fit with the "probit" link.
+      i Refit `wt_mod` with `family = binomial(link = "logit")`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a family without a likelihood or a 0/1 response is refused
+
+    Code
+      ipw(quasi, quasi_outcome)
+    Condition <propensity_ipw_re_family_error>
+      Error in `ipw()`:
+      ! `ipw()` supports a random effect in a "gaussian" model of a continuous exposure and a "binomial" model of a binary exposure.
+      x `wt_mod` was fit with the "quasibinomial" family.
+      i Refit `wt_mod` with `family = binomial()`. The "quasibinomial" family has no likelihood from which to estimate the variance of the random effect.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(proportion, quasi_outcome)
+    Condition <propensity_ipw_re_family_error>
+      Error in `ipw()`:
+      ! `ipw()` supports a random effect in a "gaussian" model of a continuous exposure and a "binomial" model of a binary exposure.
+      x The response of `wt_mod` is not a 0/1 exposure.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a binomial bam() with a random effect is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_class_error>
+      Error in `ipw()`:
+      ! `ipw()` supports a random effect in a binomial propensity score model fit with `mgcv::gam()`.
+      x `wt_mod` was fit with `mgcv::bam()`, which chooses the variance of the random effect by a different criterion.
+      i Refit `wt_mod` with `mgcv::gam()` and `method = "REML"`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# crossed random effects are refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_crossed_error>
+      Error in `ipw()`:
+      ! `ipw()` needs the random effects of a propensity score model to split the data into independent clusters.
+      x `wt_mod` has random effects for `g` and `h`, and neither is nested in the other.
+      i Units that share a level of either factor are dependent, so the data cannot be divided into independent clusters. Nested factors, such as wards within hospitals, are supported.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a penalty that links clusters is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_linked_error>
+      Error in `ipw()`:
+      ! `ipw()` needs the cluster effects of a propensity score model to be independent across clusters.
+      x The term `s(g)` of `wt_mod` ties the effects of neighboring clusters together.
+      i The standard error would have to allow for dependence between clusters, which `ipw()` does not do.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# an unpenalized random-effect smooth in a logistic model is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_fixed_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support a logistic propensity score model with an unpenalized smooth for each cluster.
+      x The term `s(g)` of `wt_mod` was fit with `fx = TRUE`.
+      i Drop `fx = TRUE`, fit the fixed effects with `glm(z ~ ... + factor(g), family = binomial())`, or fit the within-cluster model with `within_logit()`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# the linearization is refused for a model with a random effect
+
+    Code
+      ipw(ps_mod, outcome_mod, se_method = "linearization")
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `se_method = "linearization"` is not available for a propensity score model with a random effect.
+      i Use `se_method = "mestimation"`.
+
+# a .cluster that splits a group is an error
+
+    Code
+      ipw(ps_mod, outcome_mod, .data = dat, .cluster = ward)
+    Condition <propensity_ipw_re_cluster_error>
+      Error in `ipw()`:
+      ! `.cluster` must keep each group of `g` in one cluster.
+      x 20 groups of `g` have units in more than one cluster.
+      i Units in the same group are dependent under `wt_mod`. Omit `.cluster` to cluster on `g`, or name clusters that contain whole groups.
+
+# analyzing fewer rows than the model was fit to is refused
+
+    Code
+      ipw(ps_mod, subset_outcome, .data = dat[keep, ])
+    Condition <propensity_ipw_re_rows_error>
+      Error in `ipw()`:
+      ! `ipw()` needs every row `wt_mod` was fit to when the model has a random effect.
+      x `wt_mod` was fit to 240 rows, and 200 of them are analyzed.
+      i The predicted effect of a cluster depends on all of its units. Fit `wt_mod` to the rows you analyze.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a numerator model with a random effect is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_re_numerator_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support a random effect in the numerator model of `stabilize`.
+      x The numerator model has the term `s(g)`.
+      i Use a numerator model without random effects.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# a joint model component with a random effect is refused
+
+    Code
+      ipw(models, outcome_mod)
+    Condition <propensity_ipw_re_joint_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support a random effect in a model of `joint_wt_models()`.
+      x Model 2 has the term `s(g)`.
+      i Fit that model without random effects.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+# an lme4 propensity score model is refused with its gam equivalent
+
+    Code
+      ipw(glmer_mod, outcome_mod)
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support a propensity score model fit with lme4.
+      x `wt_mod` is <glmerMod>.
+      i Fit the same model with `mgcv::gam()`, which `ipw()` supports: `mgcv::gam(z ~ x + s(g, bs = "re"), family = binomial(), method = "ML")`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+
+---
+
+    Code
+      ipw(lmer_mod, outcome_mod)
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support a propensity score model fit with lme4.
+      x `wt_mod` is <lmerMod>.
+      i Fit the same model with `mgcv::gam()`, which `ipw()` supports: `mgcv::gam(dose ~ x + s(g, bs = "re"), method = "REML")`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
+

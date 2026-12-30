@@ -24,10 +24,10 @@
       expr
     Condition <propensity_ipw_se_method_unavailable_error>
       Error in `ipw()`:
-      ! `ipw()` has no standard error for a random-effects propensity score model.
-      x `wt_mod` is <glmerMod>, and the stacked estimating equations have no equation for its predicted random effects.
-      i Fit the propensity score model with `stats::glm()`, with a fixed effect for each cluster or with the cluster means of the covariates (a Mundlak model), and pass the clusters to `.cluster`.
-      i Or keep this model and bootstrap the whole fit by cluster: resample the clusters, refit the propensity score model, rebuild the weights, and refit the outcome model on each resample.
+      ! `ipw()` does not support a propensity score model fit with lme4.
+      x `wt_mod` is <glmerMod>.
+      i Fit the same model with `mgcv::gam()`, which `ipw()` supports: `mgcv::gam(z ~ x + s(cl, bs = "re"), family = binomial(), method = "ML")`.
+      i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
 # ps_refit() refuses a random-effects model
 

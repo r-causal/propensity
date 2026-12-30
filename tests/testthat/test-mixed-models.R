@@ -6,8 +6,8 @@
 # specific probabilities exactly as they read a binomial `glm`'s, so every
 # expectation here is the same function applied to the fitted vector and the
 # exposure. Anything other than a binomial `glmerMod` is refused, and `ipw()`
-# refuses every random-effects propensity score model, since the stacked
-# estimating equations have no equation for the predicted random effects.
+# refuses an lme4 propensity score model, naming the `mgcv::gam()` fit of the
+# same model, which it reads.
 
 sim_glmer <- function(seed = 5202, n_clusters = 30, size = 10) {
   withr::local_seed(seed)
