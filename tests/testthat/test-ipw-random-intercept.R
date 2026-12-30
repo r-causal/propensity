@@ -691,6 +691,20 @@ test_that("a numerator model with a random effect is refused", {
   dat$wr <- wt_ate(dose_mod, stabilize = ridge_num)
   ridge_outcome <- lm(y ~ dose + x, data = dat, weights = wr)
   expect_no_error(ipw(dose_mod, ridge_outcome))
+
+  # A numerator is refused for having a random effect at all, whatever the
+  # shape of its random effects.
+  crossed_num <- mgcv::gam(
+    dose ~ s(g, bs = "re") + s(h, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  dat$wc <- wt_ate(dose_mod, stabilize = crossed_num)
+  crossed_outcome <- lm(y ~ dose + g + h, data = dat, weights = wc)
+  expect_re_refusal(
+    ipw(dose_mod, crossed_outcome),
+    "propensity_ipw_re_numerator_error"
+  )
 })
 
 test_that("a joint model component with a random effect is refused", {
@@ -714,6 +728,24 @@ test_that("a joint model component with a random effect is refused", {
     "propensity_ipw_re_joint_error"
   )
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(models, outcome_mod))
+
+  # A component is refused for having a random effect at all, whatever the
+  # shape of its random effects.
+  crossed_dose <- mgcv::gam(
+    dose ~ z + x + s(g, bs = "re") + s(h, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  crossed_wts <- wt_joint(
+    wt_ate(ps_z),
+    wt_ate(crossed_dose, stabilize = TRUE),
+    exposure_type = c("binary", "continuous")
+  )
+  crossed_outcome <- lm(y ~ z * dose, data = dat, weights = crossed_wts)
+  expect_re_refusal(
+    ipw(joint_wt_models(z = ps_z, dose = crossed_dose), crossed_outcome),
+    "propensity_ipw_re_joint_error"
+  )
 })
 
 # ---- lme4 --------------------------------------------------------------------
@@ -751,14 +783,18 @@ test_that("an lme4 propensity score model is refused with its gam equivalent", {
   expect_match(conditionMessage(err), "method = \"ML\"", fixed = TRUE)
 
   # Models with no supported `gam()` equivalent get the general remedy.
-  crossed_mod <- lme4::lmer(dose ~ x + (1 | g) + (1 | h), data = dat)
+  # The simulated dose has no effect of `h` and the count none of `g`, so lme4
+  # reports both fits as singular, which is beside the point here.
+  crossed_mod <- suppressMessages(
+    lme4::lmer(dose ~ x + (1 | g) + (1 | h), data = dat)
+  )
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(crossed_mod, outcome_mod))
 
   dat$count <- withr::with_seed(3302, stats::rpois(nrow(dat), exp(0.2 * dat$x)))
-  poisson_mod <- lme4::glmer(
+  poisson_mod <- suppressMessages(lme4::glmer(
     count ~ x + (1 | g),
     data = dat,
     family = stats::poisson()
-  )
+  ))
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(poisson_mod, outcome_mod))
 })
