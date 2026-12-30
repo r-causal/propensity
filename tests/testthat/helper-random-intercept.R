@@ -184,6 +184,14 @@ re_hand_blup <- function(r, tau2, sigma2) {
 # each adds `0.5 log(sigma2)` to the criterion, and so `0.5 / sigma2` to the
 # residual variance's score, which is spread evenly over the units.
 #
+# `penalty` is the penalty `S` of the smooths beside the random intercept, on
+# the columns of `X` and at their fitted smoothing parameters. The criterion
+# loses `beta' S beta / (2 sigma2)` and gains `0.5 log |S / sigma2|_+`, and
+# its log-determinant is taken over `H + S / sigma2`, where `H` is the summed
+# information of `beta`: over every coefficient under REML, and over the
+# range of `S` under ML. The terms of the penalty belong to no group and are
+# spread evenly over the units, each group taking `n_j / n` of them.
+#
 # `init` holds the seeds: `beta`, `tau2`, `sigma2`, and `gamma`, the outcome
 # model's coefficients. The spread of the dose density and the marginal
 # moments are seeded at their own roots.
@@ -200,7 +208,8 @@ re_hand_dose_stack <- function(
   stabilize = TRUE,
   offset = 0,
   cluster = group,
-  aliased = 0
+  aliased = 0,
+  penalty = init$penalty
 ) {
   criterion <- match.arg(criterion)
   group <- as.integer(factor(group))
@@ -216,6 +225,9 @@ re_hand_dose_stack <- function(
   n <- length(dose)
   estimate_tau2 <- !identical(criterion, "held")
   estimate_sigma2 <- estimate_tau2 && is.null(scale)
+  S <- if (is.null(penalty)) matrix(0, p, p) else penalty
+  rank_S <- re_hand_penalty_rank(S)
+  share <- tabulate(group)[groups] / n
 
   unpack <- function(theta) {
     pos <- p
@@ -269,14 +281,30 @@ re_hand_dose_stack <- function(
       }
     }
     # A model with no shared column has no coefficients to integrate out, so
-    # its REML criterion is the marginal likelihood.
-    if (identical(criterion, "REML") && p > 0) {
-      Hinv <- solve(info)
+    # its REML criterion is the marginal likelihood, and ML integrates out
+    # only the coefficients a penalty reaches.
+    integrates <- p > 0 &&
+      (identical(criterion, "REML") ||
+        (identical(criterion, "ML") && rank_S > 0))
+    P <- matrix(0, p, p)
+    if (integrates) {
+      P <- re_hand_remainder(info + S / th$sigma2, S, criterion)
       for (k in seq_along(groups)) {
         Xj <- X[group == groups[[k]], , drop = FALSE]
         group_rows[k, p + 1:2] <- group_rows[k, p + 1:2] +
-          re_hand_group_reml(Xj, th$tau2, th$sigma2, Hinv)
+          re_hand_group_reml(Xj, th$tau2, th$sigma2, P)
       }
+    }
+    if (rank_S > 0) {
+      S_beta <- as.vector(S %*% th$beta)
+      group_rows[, seq_len(p)] <- group_rows[, seq_len(p), drop = FALSE] -
+        outer(share, S_beta) / th$sigma2
+      group_rows[, p + 2L] <- group_rows[, p + 2L] +
+        share *
+          (sum(th$beta * S_beta) /
+            (2 * th$sigma2^2) -
+            rank_S / (2 * th$sigma2) +
+            0.5 * sum(P * S) / th$sigma2^2)
     }
     if (identical(criterion, "REML") && aliased > 0) {
       n_j <- tabulate(group)[groups]
@@ -367,11 +395,13 @@ re_hand_dose_stack <- function(
 
 # The seeds of `re_hand_dose_stack()` read from a gaussian `mgcv::gam()` with
 # one random intercept: the shared coefficients, the variances in the form the
-# criterion's root is read in, and the outcome model's coefficients. `denom`
-# is `n - p - aliased` under REML and `n` under ML, with `p` the number of
-# shared coefficients and `aliased` the number of aliased columns the REML
-# criterion counts. `shared` names the shared coefficients, and defaults to
-# every coefficient of the fit outside the random intercept.
+# criterion's root is read in, the penalty of the shared coefficients from any
+# other smooth, and the outcome model's coefficients. The residual variance is
+# the penalized residual sum of squares over `n - p - aliased + r` under REML
+# and over `n` under ML, with `p` the number of shared coefficients,
+# `aliased` the number of aliased columns the REML criterion counts, and `r`
+# the rank of the penalty. `shared` names the shared coefficients, and
+# defaults to every coefficient of the fit outside the random intercept.
 re_hand_gam_init <- function(
   ps_mod,
   outcome_mod,
@@ -379,25 +409,33 @@ re_hand_gam_init <- function(
   shared = NULL,
   aliased = 0
 ) {
-  re <- ps_mod$smooth[[1]]
-  cols <- re$first.para:re$last.para
+  pieces <- re_hand_gam_pieces(ps_mod)
+  cols <- pieces$cols
+  coefs <- stats::coef(ps_mod)
   if (is.null(shared)) {
-    shared <- names(stats::coef(ps_mod))[-cols]
+    shared <- names(coefs)[-cols]
   }
-  lambda <- ps_mod$full.sp[[1]] * re$S[[1]][1, 1]
-  if (length(ps_mod$full.sp) == 0) {
-    lambda <- ps_mod$sp[[1]] * re$S[[1]][1, 1]
-  }
-  b <- stats::coef(ps_mod)[cols]
+  S <- pieces$S[shared, shared, drop = FALSE]
+  alpha <- coefs[shared]
+  lambda <- pieces$lambda
+  b <- coefs[cols]
   n <- length(ps_mod$y)
   p <- length(shared)
-  denom <- if (identical(criterion, "ML")) n else n - p - aliased
-  sigma2 <- (sum(stats::residuals(ps_mod)^2) + lambda * sum(b^2)) / denom
+  denom <- if (identical(criterion, "ML")) {
+    n
+  } else {
+    n - p - aliased + re_hand_penalty_rank(S)
+  }
+  penalized_rss <- sum(stats::residuals(ps_mod)^2) +
+    sum(alpha * (S %*% alpha)) +
+    lambda * sum(b^2)
+  sigma2 <- penalized_rss / denom
   list(
-    beta = unname(stats::coef(ps_mod)[shared]),
+    beta = unname(alpha),
     tau2 = sigma2 / lambda,
     sigma2 = sigma2,
     lambda = lambda,
+    penalty = unname(S),
     gamma = unname(stats::coef(outcome_mod))
   )
 }
@@ -500,6 +538,13 @@ re_hand_binary_modes <- function(eta0, z, group, tau2, start = NULL) {
 # `reml = NA` the variance is held, and the rows are those of `beta` alone.
 # Each group's pieces are written out one group at a time, with
 # `D = W + 1 / tau2`.
+#
+# `penalty` is the penalty `S` of the smooths beside the random intercept, on
+# the columns of `X` and at their fitted smoothing parameters. The joint mode
+# is that of the likelihood less `beta' S beta / 2`, and the log-determinant
+# of the criterion is taken over `M + S`: over every coefficient under REML,
+# and over the range of `S` under ML. The terms of the penalty belong to no
+# group and are spread evenly over the units.
 re_hand_binary_rows <- function(
   beta,
   tau2,
@@ -509,13 +554,18 @@ re_hand_binary_rows <- function(
   group,
   offset = 0,
   reml = FALSE,
-  start = NULL
+  start = NULL,
+  penalty = NULL
 ) {
   p <- ncol(X)
   eta0 <- offset + as.vector(X %*% beta)
   b <- re_hand_binary_modes(eta0, z, group, tau2, start)
   n_groups <- max(group)
   held <- is.na(reml)
+  S <- if (is.null(penalty)) matrix(0, p, p) else penalty
+  rank_S <- re_hand_penalty_rank(S)
+  share <- tabulate(group, n_groups) / length(z)
+  S_beta <- as.vector(S %*% beta)
 
   pieces <- lapply(seq_len(n_groups), function(j) {
     rows <- group == j
@@ -542,10 +592,15 @@ re_hand_binary_rows <- function(
 
   if (held) {
     out <- do.call(rbind, lapply(pieces, function(pc) pc$u))
-    return(list(rows = matrix(out, n_groups, p), modes = b))
+    out <- matrix(out, n_groups, p) - outer(share, S_beta)
+    return(list(rows = out, modes = b))
   }
 
   M <- -Reduce(`+`, lapply(pieces, function(pc) pc$A), matrix(0, p, p))
+  integrates <- p > 0 && (isTRUE(reml) || rank_S > 0)
+  P <- if (integrates) {
+    re_hand_remainder(M + S, S, if (isTRUE(reml)) "REML" else "ML")
+  }
   rows <- lapply(pieces, function(pc) {
     db_beta <- -pc$q / pc$D
     db_tau2 <- pc$b / (tau2^2 * pc$D)
@@ -555,7 +610,7 @@ re_hand_binary_rows <- function(
       (2 * tau2^2) -
       0.5 * (pc$W + pc$T * pc$b / (tau2 * pc$D)) / (tau2 * pc$D)
     tau_row <- l_tau2 + sum((pc$u + kappa) * delta)
-    if (isTRUE(reml) && p > 0) {
+    if (integrates) {
       deta <- as.vector(pc$Xj %*% delta) + sum(db_beta * delta) + db_tau2
       dw <- pc$w1 * deta
       dD <- sum(dw) - 1 / tau2^2
@@ -563,11 +618,19 @@ re_hand_binary_rows <- function(
       dM <- crossprod(pc$Xj, dw * pc$Xj) -
         (tcrossprod(dq, pc$q) + tcrossprod(pc$q, dq)) / pc$D +
         tcrossprod(pc$q) * dD / pc$D^2
-      tau_row <- tau_row - 0.5 * sum(diag(solve(M, dM)))
+      tau_row <- tau_row - 0.5 * sum(diag(P %*% dM))
     }
     c(pc$u, tau_row, as.vector(pc$A %*% delta) + c_j)
   })
-  list(rows = do.call(rbind, rows), modes = b)
+  rows <- do.call(rbind, rows)
+  if (rank_S > 0) {
+    rows[, seq_len(p)] <- rows[, seq_len(p), drop = FALSE] -
+      outer(share, S_beta)
+    rows[, p + 1L] <- rows[, p + 1L] - share * sum(S_beta * delta)
+    rows[, p + 1L + seq_len(p)] <- rows[, p + 1L + seq_len(p), drop = FALSE] -
+      outer(share, as.vector(S %*% delta))
+  }
+  list(rows = rows, modes = b)
 }
 
 # The stacked system of `ipw()` for a logistic random-intercept propensity
@@ -590,7 +653,8 @@ re_hand_binary_rows <- function(
 #
 # `init` holds the seeds: `beta`, `tau2`, `b` (the predicted intercepts to
 # start the modes from), and `gamma`. The derivative `delta` is seeded at the
-# root of its rows.
+# root of its rows. `penalty` is the penalty of any other smooth, as
+# `re_hand_binary_rows()` reads it.
 re_hand_binary_stack <- function(
   z,
   X,
@@ -604,7 +668,8 @@ re_hand_binary_stack <- function(
   extra = 0,
   X_out = cbind(1, z),
   X1 = cbind(1, rep(1, length(z))),
-  X0 = cbind(1, rep(0, length(z)))
+  X0 = cbind(1, rep(0, length(z))),
+  penalty = init$penalty
 ) {
   criterion <- match.arg(criterion)
   estimand <- match.arg(estimand)
@@ -655,7 +720,8 @@ re_hand_binary_stack <- function(
       group,
       offset = offset,
       reml = reml,
-      start = last$modes
+      start = last$modes,
+      penalty = penalty
     )
     last$modes <- model$modes
     e <- stats::plogis(
@@ -689,7 +755,8 @@ re_hand_binary_stack <- function(
         group,
         offset = offset,
         reml = FALSE,
-        start = init$b
+        start = init$b,
+        penalty = penalty
       )$rows[, p + 1L + seq_len(p), drop = FALSE]
     }
     c0 <- colSums(delta_rows(numeric(p)))
@@ -736,22 +803,22 @@ re_hand_binary_stack <- function(
 }
 
 # The seeds of `re_hand_binary_stack()` read from a binomial `mgcv::gam()`
-# whose first smooth is the random intercept: the shared coefficients, the
-# variance `1 / lambda`, the predicted intercepts, and the outcome model's
-# coefficients. `shared` names the shared coefficients, and defaults to every
-# coefficient of the fit outside the random intercept.
+# with one random intercept: the shared coefficients, the variance
+# `1 / lambda`, the predicted intercepts, the penalty of the shared
+# coefficients from any other smooth, and the outcome model's coefficients.
+# `shared` names the shared coefficients, and defaults to every coefficient
+# of the fit outside the random intercept.
 re_hand_binary_gam_init <- function(ps_mod, outcome_mod, shared = NULL) {
-  re <- ps_mod$smooth[[1]]
-  cols <- re$first.para:re$last.para
+  pieces <- re_hand_gam_pieces(ps_mod)
+  cols <- pieces$cols
   if (is.null(shared)) {
     shared <- names(stats::coef(ps_mod))[-cols]
   }
-  sp <- if (length(ps_mod$full.sp) > 0) ps_mod$full.sp else ps_mod$sp
-  lambda <- sp[[1]] * re$S[[1]][1, 1]
   list(
     beta = unname(stats::coef(ps_mod)[shared]),
-    tau2 = 1 / lambda,
+    tau2 = 1 / pieces$lambda,
     b = unname(stats::coef(ps_mod)[cols]),
+    penalty = unname(pieces$S[shared, shared, drop = FALSE]),
     gamma = unname(stats::coef(outcome_mod))
   )
 }
@@ -791,4 +858,152 @@ re_hand_binary_fit <- function(
 re_effect_row <- function(result) {
   est <- result$estimates
   est[est$effect == "diff", , drop = FALSE][1, ]
+}
+
+# ---- other smooths beside the random intercept -----------------------------
+
+# Clustered data with a second covariate `x2` whose effect on both exposures
+# and on the outcome is not linear, for propensity score models with a smooth
+# of it beside the random intercept.
+sim_re_smooth <- function(seed = 3311, n_clusters = 20, size = 12) {
+  withr::with_seed(seed, {
+    n <- n_clusters * size
+    g <- factor(rep(seq_len(n_clusters), each = size))
+    u <- stats::rnorm(n_clusters, sd = 0.8)
+    x <- stats::rnorm(n)
+    x2 <- stats::runif(n, -2, 2)
+    z <- stats::rbinom(n, 1, stats::plogis(-0.2 + 0.6 * x + sin(2 * x2) + u[g]))
+    dose <- 1 + 0.3 * x + 0.8 * sin(2 * x2) + 0.4 * u[g] + stats::rnorm(n)
+    y <- 1 +
+      0.5 * z +
+      0.3 * dose +
+      0.3 * x +
+      0.3 * sin(2 * x2) +
+      u[g] +
+      stats::rnorm(n)
+    data.frame(g, x, x2, z, dose, y)
+  })
+}
+
+# The pieces of a fitted `mgcv::gam()` with one random intercept, read from
+# the fit: the columns of the random intercept, its smoothing parameter on the
+# scale of its penalty, the design of every other column, and the penalty of
+# those columns, with each smooth's penalty matrices scaled by their
+# smoothing parameters. The penalty and the design are named by coefficient.
+re_hand_gam_pieces <- function(ps_mod) {
+  is_re <- vapply(ps_mod$smooth, inherits, logical(1), "random.effect")
+  re <- ps_mod$smooth[[which(is_re)]]
+  cols <- re$first.para:re$last.para
+  sp <- if (length(ps_mod$full.sp) > 0) ps_mod$full.sp else ps_mod$sp
+  coef_names <- names(stats::coef(ps_mod))
+  full <- matrix(0, length(coef_names), length(coef_names))
+  dimnames(full) <- list(coef_names, coef_names)
+  k <- 0
+  for (smooth in ps_mod$smooth) {
+    idx <- smooth$first.para:smooth$last.para
+    for (S in smooth$S) {
+      k <- k + 1
+      full[idx, idx] <- full[idx, idx] + sp[[k]] * S
+    }
+  }
+  X <- stats::model.matrix(ps_mod)
+  colnames(X) <- coef_names
+  list(
+    cols = cols,
+    lambda = full[cols[[1]], cols[[1]]],
+    X = X[, -cols, drop = FALSE],
+    S = full[-cols, -cols, drop = FALSE]
+  )
+}
+
+# The rank of a penalty, from its eigenvalues.
+re_hand_penalty_rank <- function(S) {
+  if (!any(S != 0)) {
+    return(0L)
+  }
+  values <- eigen(S, symmetric = TRUE, only.values = TRUE)$values
+  sum(values > 1e-10 * max(values))
+}
+
+# The matrix the derivative of a criterion's log-determinant is traced
+# against, for the information `Hs` with the penalty `S` added: its inverse
+# under REML, which integrates every coefficient out, and under ML, which
+# integrates out the range of `S` alone, `Q (Q' Hs Q)^-1 Q'` with `Q` a basis
+# of that range.
+re_hand_remainder <- function(Hs, S, criterion) {
+  if (identical(criterion, "REML")) {
+    return(solve(Hs))
+  }
+  if (!any(S != 0)) {
+    return(matrix(0, nrow(S), ncol(S)))
+  }
+  decomposition <- eigen(S, symmetric = TRUE)
+  values <- decomposition$values
+  Q <- decomposition$vectors[, values > 1e-10 * max(values), drop = FALSE]
+  Q %*% solve(crossprod(Q, Hs %*% Q), t(Q))
+}
+
+# The stack of `re_hand_dose_stack()` for a dose model with other smooths
+# beside its random intercept, read on the model's own design, with the
+# outcome `y ~ dose`.
+re_hand_smooth_dose_fit <- function(
+  ps_mod,
+  outcome_mod,
+  dat,
+  criterion = "REML",
+  shared = NULL,
+  aliased = 0,
+  ...
+) {
+  pieces <- re_hand_gam_pieces(ps_mod)
+  init <- re_hand_gam_init(
+    ps_mod,
+    outcome_mod,
+    if (identical(criterion, "held")) "REML" else criterion,
+    shared = shared,
+    aliased = aliased
+  )
+  if (is.null(shared)) {
+    shared <- colnames(pieces$X)
+  }
+  re_hand_dose_stack(
+    dose = dat$dose,
+    X = pieces$X[, shared, drop = FALSE],
+    group = dat$g,
+    y = dat$y,
+    X_out = stats::model.matrix(~dose, dat),
+    init = init,
+    criterion = criterion,
+    aliased = aliased,
+    ...
+  )
+}
+
+# The stack of `re_hand_binary_stack()` for a binomial model with other
+# smooths beside its random intercept, read on the model's own design.
+re_hand_smooth_binary_fit <- function(
+  ps_mod,
+  outcome_mod,
+  dat,
+  criterion = "REML",
+  ...
+) {
+  pieces <- re_hand_gam_pieces(ps_mod)
+  outcome <- stats::delete.response(stats::terms(outcome_mod))
+  design_at <- function(value) {
+    dat$z <- value
+    stats::model.matrix(outcome, dat)
+  }
+  re_hand_binary_stack(
+    z = dat$z,
+    X = unname(pieces$X),
+    group = dat$g,
+    y = dat$y,
+    init = re_hand_binary_gam_init(ps_mod, outcome_mod),
+    criterion = criterion,
+    X_out = design_at(dat$z),
+    X1 = design_at(1),
+    X0 = design_at(0),
+    ...
+  )
 }

@@ -109,6 +109,11 @@ test_that("the supported random-effect models are accepted", {
       data = dat,
       method = "REML",
       scale = 1
+    ),
+    other_smooth = mgcv::gam(
+      dose ~ s(x) + s(g, bs = "re"),
+      data = dat,
+      method = "REML"
     )
   )
   for (name in names(dose_fits)) {
@@ -140,6 +145,20 @@ test_that("a criterion the stacked system has no rows for is refused", {
   )
   outcome_mod <- re_outcome_model(ps_mod, dat)
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+
+  # A smooth beside the random intercept does not change that.
+  for (method in c("P-REML", "P-ML")) {
+    smooth <- mgcv::gam(
+      dose ~ s(x) + s(g, bs = "re"),
+      data = dat,
+      method = method
+    )
+    err <- expect_re_refusal(
+      ipw(smooth, re_outcome_model(smooth, dat)),
+      "propensity_ipw_re_method_error"
+    )
+    expect_match(conditionMessage(err), method, fixed = TRUE)
+  }
 })
 
 test_that("a criterion scaled by gamma is refused", {
@@ -181,6 +200,19 @@ test_that("a criterion scaled by gamma is refused", {
     error = TRUE,
     cnd_class = TRUE,
     ipw(unresolved, unresolved_outcome)
+  )
+
+  # A smooth beside the random intercept does not change that.
+  smooth <- mgcv::gam(
+    z ~ s(x) + s(g, bs = "re"),
+    family = binomial(),
+    data = dat,
+    method = "REML",
+    gamma = 1.4
+  )
+  expect_re_refusal(
+    ipw(smooth, re_outcome_model(smooth, dat)),
+    "propensity_ipw_re_method_error"
   )
 })
 
@@ -224,6 +256,17 @@ test_that("a default fit with more than a random intercept is refused", {
   )
   expect_match(conditionMessage(err), "other smooth terms", fixed = TRUE)
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(smooth, smooth_outcome))
+
+  binary_smooth <- mgcv::gam(
+    z ~ s(x) + s(g, bs = "re"),
+    family = binomial(),
+    data = dat
+  )
+  err <- expect_re_refusal(
+    ipw(binary_smooth, re_outcome_model(binary_smooth, dat)),
+    "propensity_ipw_re_method_error"
+  )
+  expect_match(conditionMessage(err), "other smooth terms", fixed = TRUE)
 
   nested <- mgcv::gam(
     z ~ x + s(g, bs = "re") + s(ward, bs = "re"),
@@ -2301,8 +2344,8 @@ test_that("binomial fits beyond one random intercept keep the penalized route", 
   dat <- sim_re_clusters()
   fits <- list(
     default = re_binary_gam(dat, "GCV.Cp"),
-    other_smooth = mgcv::gam(
-      z ~ s(x) + s(g, bs = "re"),
+    slope_and_smooth = mgcv::gam(
+      z ~ s(x) + s(g, bs = "re") + s(g, x, bs = "re"),
       family = binomial(),
       data = dat,
       method = "REML"
@@ -2325,6 +2368,632 @@ test_that("binomial fits beyond one random intercept keep the penalized route", 
     expect_identical(model$kind, "gam", label = name)
     expect_false(is.null(model$penalty), label = name)
   }
+})
+
+# ---- other smooths beside the random intercept -------------------------------
+
+# A random intercept beside other penalized smooths is stacked as the random
+# intercept alone is, with the coefficients of the other smooths among the
+# shared ones and their smoothing parameters held at the fit's. The criterion
+# loses the penalty of those coefficients and takes its log-determinant with
+# the penalty added, and the terms the penalty adds to the rows belong to no
+# group and are spread evenly over the units. The tests compare the package
+# with `re_hand_dose_stack()` and `re_hand_binary_stack()` given the penalty.
+
+# A fit to a tight tolerance, so that the rows at the seed are at their root
+# to within the precision the tests ask of them.
+re_smooth_control <- function() {
+  mgcv::gam.control(newton = list(conv.tol = 1e-10))
+}
+
+# A gaussian or binomial gam with `s(x2)` and a random intercept on `g`.
+re_smooth_gam <- function(
+  dat,
+  method = "REML",
+  formula = dose ~ x,
+  control = re_smooth_control(),
+  ...
+) {
+  mgcv::gam(
+    stats::update(formula, . ~ . + s(x2) + s(g, bs = "re")),
+    data = dat,
+    method = method,
+    control = control,
+    ...
+  )
+}
+
+re_smooth_binary <- function(dat, method = "REML", formula = z ~ x, ...) {
+  re_smooth_gam(dat, method, formula, family = binomial(), ...)
+}
+
+test_that("a dose model with a smooth beside the random intercept is stacked", {
+  dat <- sim_re_smooth()
+  n <- nrow(dat)
+  fits <- list(
+    REML = re_smooth_gam(dat, "REML"),
+    ML = re_smooth_gam(dat, "ML"),
+    fREML = mgcv::bam(
+      dose ~ x + s(x2) + s(g, bs = "re"),
+      data = dat,
+      control = re_smooth_control()
+    )
+  )
+  for (name in names(fits)) {
+    ps_mod <- fits[[name]]
+    criterion <- if (identical(name, "ML")) "ML" else "REML"
+    block <- ipw_continuous_model(ps_mod)$re
+    expect_identical(ipw_continuous_model(ps_mod)$kind, "gam_re", label = name)
+    expect_identical(block$criterion, criterion, label = name)
+    expect_true(is.na(block$held), label = name)
+    expect_lt(block$move, 1e-4, label = name)
+    # A thin plate spline of ten basis functions has nine columns once its
+    # sum-to-zero constraint has removed one, and its penalty leaves the
+    # linear one of them unpenalized.
+    expect_identical(block$penalty$rank, 8L, label = name)
+    if (identical(criterion, "REML")) {
+      expect_equal(
+        block$init[["resid_var"]],
+        ps_mod$sig2,
+        tolerance = 1e-8,
+        label = name
+      )
+    }
+
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+    result <- re_ipw(ps_mod, outcome_mod)
+    expect_equal(
+      result$estimates$estimate[[1]],
+      unname(stats::coef(outcome_mod)[["dose"]]),
+      tolerance = 1e-6,
+      label = name
+    )
+    expect_re_matches_hand(
+      result,
+      re_hand_smooth_dose_fit(ps_mod, outcome_mod, dat, criterion)
+    )
+    smooth_names <- grep("^s\\(x2\\)", names(stats::coef(ps_mod)), value = TRUE)
+    expect_identical(
+      rownames(stats::vcov(result$wt_mod)),
+      c("(Intercept)", "x", smooth_names, "re_var", "resid_var", "sigma2_d"),
+      label = name
+    )
+
+    # The summed rows are zero at the seed.
+    spec <- ipw_spec_continuous(ps_mod, outcome_mod)
+    layout <- ipw_theta_layout(spec)
+    rows <- spec$ps$re$rows(layout$init[layout$idx$ps])
+    expect_identical(dim(rows), c(length(block$init), n), label = name)
+    expect_lt(max(abs(rowSums(rows))), 1e-6, label = name)
+  }
+})
+
+test_that("the dose rows beside a smooth are the derivatives of mgcv's criterion", {
+  # With the scale and every smoothing parameter supplied, mgcv's REML and ML
+  # scores are the criterion at those variances, the smoothing parameter of
+  # `s(x2)` held, and its coefficients at their penalized estimates. The
+  # summed variance rows there are its derivatives in the two variances,
+  # read here by central differences of fits made around them.
+  dat <- sim_re_smooth()
+  group <- as.integer(dat$g)
+
+  for (method in c("REML", "ML")) {
+    ps_mod <- re_smooth_gam(dat, method)
+    block <- ipw_continuous_model(ps_mod)$re
+    pieces <- re_hand_gam_pieces(ps_mod)
+    X <- unname(pieces$X)
+    sp_smooth <- ps_mod$sp[[1]]
+    fit_at <- function(tau2, sigma2) {
+      re_smooth_gam(
+        dat,
+        method,
+        sp = c(sp_smooth, sigma2 / tau2),
+        scale = sigma2
+      )
+    }
+    score_at <- function(tau2, sigma2) -fit_at(tau2, sigma2)$gcv.ubre
+    tau2_fit <- block$init[["re_var"]]
+    sigma2_fit <- block$init[["resid_var"]]
+
+    for (at in list(c(0.7, 1.2), c(1.3, 0.9))) {
+      tau2 <- at[[1]] * tau2_fit
+      sigma2 <- at[[2]] * sigma2_fit
+      h_tau2 <- 1e-5 * tau2
+      h_sigma2 <- 1e-5 * sigma2
+      numeric_rows <- c(
+        score_at(tau2 + h_tau2, sigma2) - score_at(tau2 - h_tau2, sigma2),
+        score_at(tau2, sigma2 + h_sigma2) - score_at(tau2, sigma2 - h_sigma2)
+      ) /
+        (2 * c(h_tau2, h_sigma2))
+
+      fit <- fit_at(tau2, sigma2)
+      beta <- unname(stats::coef(fit)[-pieces$cols])
+      stats <- ipw_re_gaussian_stats(X, dat$dose, group, 0L, block$penalty)
+      rows <- ipw_re_gaussian_scores(stats, beta, tau2, sigma2, method)$rows
+      summed <- unname(colSums(rows))
+      p <- ncol(X)
+
+      label <- paste(method, at[[1]], at[[2]])
+      expect_equal(
+        summed[p + 1:2],
+        unname(numeric_rows),
+        tolerance = 1e-6,
+        label = label
+      )
+      # The rows of the shared coefficients are at their roots at the fit.
+      expect_lt(max(abs(summed[seq_len(p)])), 1e-6)
+    }
+  }
+})
+
+test_that("a binomial model with a smooth beside the random intercept is stacked", {
+  dat <- sim_re_smooth()
+  n <- nrow(dat)
+  for (method in c("REML", "ML")) {
+    ps_mod <- re_smooth_binary(dat, method)
+    model <- ipw_binary_gam_model(ps_mod)
+    block <- model$re
+    expect_identical(model$kind, "gam_re", label = method)
+    expect_identical(block$criterion, method, label = method)
+    expect_true(is.na(block$held), label = method)
+    expect_true(is.na(block$refusal), label = method)
+    expect_lt(block$move, 1e-4, label = method)
+    expect_identical(block$penalty$rank, 8L, label = method)
+
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+    result <- re_ipw(ps_mod, outcome_mod)
+    expect_equal(
+      re_effect_row(result)$estimate,
+      unname(stats::coef(outcome_mod)[["z"]]),
+      tolerance = 1e-6,
+      label = method
+    )
+    expect_re_binary_matches_hand(
+      result,
+      re_hand_smooth_binary_fit(ps_mod, outcome_mod, dat, method)
+    )
+    smooth_names <- grep("^s\\(x2\\)", names(stats::coef(ps_mod)), value = TRUE)
+    expect_identical(
+      rownames(stats::vcov(result$wt_mod)),
+      c("(Intercept)", "x", smooth_names, "re_var"),
+      label = method
+    )
+
+    spec <- ipw_spec_binary(ps_mod, outcome_mod)
+    layout <- ipw_theta_layout(spec)
+    rows <- spec$ps$re$rows(layout$init[layout$idx$ps])
+    expect_identical(dim(rows), c(spec$ps$re$n_par, n), label = method)
+    expect_lt(max(abs(rowSums(rows))), 1e-6, label = method)
+  }
+})
+
+test_that("the binomial rows beside a smooth are the derivatives of mgcv's criterion", {
+  # As for the dose, at the joint mode for the smoothing parameters supplied,
+  # with that of `s(x2)` held at the fit's.
+  dat <- sim_re_smooth()
+  group <- as.integer(dat$g)
+
+  for (method in c("REML", "ML")) {
+    reml <- identical(method, "REML")
+    ps_mod <- re_smooth_binary(dat, method)
+    block <- ipw_binary_gam_model(ps_mod)$re
+    pieces <- re_hand_gam_pieces(ps_mod)
+    X <- unname(pieces$X)
+    p <- ncol(X)
+    sp_smooth <- ps_mod$sp[[1]]
+    scale_re <- ps_mod$smooth[[2]]$S[[1]][1, 1]
+    fit_at <- function(tau2) {
+      re_smooth_binary(
+        dat,
+        method,
+        sp = c(sp_smooth, 1 / (tau2 * scale_re)),
+        control = mgcv::gam.control(epsilon = 1e-14)
+      )
+    }
+    for (at in c(0.7, 1.3)) {
+      tau2 <- at * block$init[["re_var"]]
+      h <- 1e-4 * tau2
+      numeric_row <- (fit_at(tau2 - h)$gcv.ubre - fit_at(tau2 + h)$gcv.ubre) /
+        (2 * h)
+      numeric_row <- as.double(numeric_row)
+
+      fit <- fit_at(tau2)
+      beta <- unname(stats::coef(fit)[-pieces$cols])
+      stats <- ipw_re_binary_stats(X, dat$z, group, penalty = block$penalty)
+      modes <- ipw_re_binary_modes(stats, beta, tau2)
+      delta <- ipw_re_binary_delta(stats, beta, tau2, modes)
+      rows <- ipw_re_binary_rows(stats, beta, tau2, delta, reml, modes)$rows
+      summed <- unname(colSums(rows))
+
+      label <- paste(method, at)
+      expect_equal(
+        summed[[p + 1]],
+        numeric_row,
+        tolerance = 1e-6,
+        label = label
+      )
+      expect_lt(max(abs(summed[-(p + 1)])), 1e-6)
+
+      hand <- re_hand_binary_rows(
+        beta,
+        tau2,
+        delta,
+        X,
+        dat$z,
+        group,
+        reml = reml,
+        penalty = unname(pieces$S)
+      )
+      expect_equal(
+        unname(colSums(hand$rows)),
+        summed,
+        tolerance = 1e-8,
+        label = label
+      )
+    }
+  }
+})
+
+test_that("the stacked route beside a smooth gives the penalized route's estimate", {
+  # Both routes solve the fit's own equations for the coefficients, so their
+  # estimates agree. Their standard errors do not, even with every smoothing
+  # parameter supplied: the penalized route spreads the penalty of the random
+  # intercept evenly over the units and counts each predicted intercept as a
+  # parameter in the CR1 factor, and the stack profiles the intercepts out.
+  dat <- sim_re_smooth()
+  penalized <- function(ps_mod, outcome_mod) {
+    testthat::with_mocked_bindings(
+      re_ipw(ps_mod, outcome_mod),
+      ipw_re_scalar = function(re) FALSE
+    )
+  }
+
+  fits <- list(gaussian = re_smooth_gam(dat), binomial = re_smooth_binary(dat))
+  for (family in names(fits)) {
+    ps_mod <- fits[[family]]
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+    reported <- function(result) {
+      if (identical(family, "gaussian")) {
+        result$estimates[1, ]
+      } else {
+        re_effect_row(result)
+      }
+    }
+    stacked <- re_ipw(ps_mod, outcome_mod)
+    route <- penalized(ps_mod, outcome_mod)
+    expect_false(is.null(stacked$random_intercept), label = family)
+    expect_null(route$random_intercept, label = family)
+    expect_equal(
+      reported(stacked)$estimate,
+      reported(route)$estimate,
+      tolerance = 1e-6,
+      label = family
+    )
+  }
+
+  # With every smoothing parameter supplied, the stack holds the variance and
+  # stacks the rows of the shared coefficients alone.
+  fit <- re_smooth_gam(dat)
+  held <- re_smooth_gam(dat, sp = fit$sp)
+  held_outcome <- re_outcome_model(held, dat)
+  expect_identical(ipw_continuous_model(held)$re$held, "fixed")
+  expect_re_matches_hand(
+    re_ipw(held, held_outcome),
+    re_hand_smooth_dose_fit(held, held_outcome, dat, "held")
+  )
+
+  binary_fit <- re_smooth_binary(dat)
+  binary_held <- re_smooth_binary(dat, sp = binary_fit$sp)
+  binary_outcome <- re_outcome_model(binary_held, dat)
+  expect_identical(ipw_binary_gam_model(binary_held)$re$held, "fixed")
+  expect_re_binary_matches_hand(
+    re_ipw(binary_held, binary_outcome),
+    re_hand_smooth_binary_fit(binary_held, binary_outcome, dat, "held")
+  )
+})
+
+test_that("a smooth column aliased with a shared one is left out of the stack", {
+  # The linear column of `s(x)` is `x`, so the fit holds it at zero and the
+  # stack drops it. The REML of `gam()` counts the column; ML does not.
+  dat <- sim_re_clusters()
+  for (method in c("REML", "ML")) {
+    ps_mod <- mgcv::gam(
+      dose ~ x + s(x, k = 5) + s(g, bs = "re"),
+      data = dat,
+      method = method,
+      control = re_smooth_control()
+    )
+    coefs <- stats::coef(ps_mod)
+    intercepts <- grepl("^s\\(g\\)", names(coefs))
+    held_zero <- names(coefs)[!intercepts & abs(coefs) < 1e-12]
+    expect_length(held_zero, 1)
+    shared <- setdiff(names(coefs)[!intercepts], held_zero)
+    aliased <- if (identical(method, "REML")) 1 else 0
+
+    block <- ipw_continuous_model(ps_mod)$re
+    expect_true(is.na(block$refusal), label = method)
+    expect_identical(block$aliased, as.integer(aliased), label = method)
+    expect_lt(block$move, 1e-4, label = method)
+
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+    result <- re_ipw(ps_mod, outcome_mod)
+    expect_identical(
+      rownames(stats::vcov(result$wt_mod)),
+      c(shared, "re_var", "resid_var", "sigma2_d")
+    )
+    expect_equal(
+      result$estimates$estimate[[1]],
+      unname(stats::coef(outcome_mod)[["dose"]]),
+      tolerance = 1e-6
+    )
+    expect_re_matches_hand(
+      result,
+      re_hand_smooth_dose_fit(
+        ps_mod,
+        outcome_mod,
+        dat,
+        method,
+        shared = shared,
+        aliased = aliased
+      )
+    )
+  }
+})
+
+test_that("a smooth whose columns its penalty identifies is stacked", {
+  # A P-spline of fifteen columns on nine distinct values has a design of
+  # lower rank than its columns, and its penalty identifies the rest, as it
+  # does in the fit.
+  dat <- sim_re_smooth()
+  dat$x5 <- round(dat$x2 * 2) / 2
+  expect_warning(
+    ps_mod <- mgcv::gam(
+      dose ~ x + s(x5, bs = "ps", k = 15) + s(g, bs = "re"),
+      data = dat,
+      method = "REML"
+    ),
+    "basis dimension is larger than number of unique covariates"
+  )
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_true(is.na(block$refusal))
+  expect_lt(block$move, 1e-4)
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  result <- re_ipw(ps_mod, outcome_mod)
+  expect_equal(
+    result$estimates$estimate[[1]],
+    unname(stats::coef(outcome_mod)[["dose"]]),
+    tolerance = 1e-4
+  )
+})
+
+test_that("a shared column dependent on the others beside a smooth is refused", {
+  dat <- sim_re_smooth()
+  dat$x3 <- dat$x + 1e-7 * withr::with_seed(4, stats::rnorm(nrow(dat)))
+  ps_mod <- re_smooth_gam(dat, formula = dose ~ x + x3)
+  expect_true(all(stats::coef(ps_mod)[c("x", "x3")] != 0))
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(ipw(ps_mod, outcome_mod), class = "propensity_ipw_rank_error")
+})
+
+test_that("a shared design close to a dependent one beside a smooth is refused", {
+  dat <- re_scaled_data()
+  dat$x2 <- withr::with_seed(13, stats::runif(nrow(dat), -2, 2))
+  ps_mod <- re_smooth_gam(dat, formula = dose ~ x + year + I(year^2))
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(ipw(ps_mod, outcome_mod), class = "propensity_ipw_rank_error")
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+})
+
+test_that("a random intercept on one group beside a smooth is refused", {
+  dat <- sim_re_dose(1, n_clusters = 1, sizes = 60)
+  dat$g <- factor(dat$g, levels = c("1", "2"))
+  dat$x2 <- withr::with_seed(13, stats::runif(nrow(dat), -2, 2))
+  ps_mod <- re_smooth_gam(dat, drop.unused.levels = FALSE)
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_re_refusal(
+    ipw(ps_mod, outcome_mod),
+    "propensity_ipw_re_groups_error"
+  )
+
+  binary <- sim_re_binary(3323, n_clusters = 1, sizes = 80)
+  binary$g <- factor(binary$g, levels = c("1", "2"))
+  binary$x2 <- withr::with_seed(13, stats::runif(nrow(binary), -2, 2))
+  binary_mod <- re_smooth_binary(
+    binary,
+    control = mgcv::gam.control(),
+    drop.unused.levels = FALSE
+  )
+  expect_re_refusal(
+    ipw(binary_mod, re_outcome_model(binary_mod, binary)),
+    "propensity_ipw_re_groups_error"
+  )
+})
+
+# The data of `sim_re_dose()` or `sim_re_binary()` with a second covariate
+# `x2` whose effect on the exposure is not linear, and no random intercept.
+re_smooth_boundary_data <- function(seed, binary = FALSE) {
+  if (binary) {
+    dat <- sim_re_binary(seed, tau = 0)
+  } else {
+    dat <- sim_re_dose(seed, n_clusters = 20, sizes = 8, tau = 0)
+  }
+  dat$x2 <- withr::with_seed(seed + 100, stats::runif(nrow(dat), -2, 2))
+  if (binary) {
+    dat$z <- withr::with_seed(
+      seed + 200,
+      stats::rbinom(
+        nrow(dat),
+        1,
+        stats::plogis(-0.2 + 0.6 * dat$x + sin(dat$x2))
+      )
+    )
+  } else {
+    dat$dose <- dat$dose + 0.5 * sin(dat$x2)
+  }
+  dat
+}
+
+test_that("a variance at the boundary beside a smooth is held", {
+  # The held fit's weights are within rounding of those of the model without
+  # the random intercept at the same smoothing parameter, so its standard
+  # errors are close to that model's. Over the seeds from 1 to 10 at which
+  # the variance was at the boundary (1, 2, 3, 4, and 8 for the dose, and 1,
+  # 3, 5, 8, and 10 for the binary exposure), the largest relative
+  # difference was 9.3e-5 for the dose and 3.7e-5 for the binary exposure.
+  dat <- re_smooth_boundary_data(1)
+  ps_mod <- mgcv::gam(
+    dose ~ x + s(x2) + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_warning(
+    result <- ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  expect_identical(result$random_intercept$held, "boundary")
+
+  plain <- mgcv::gam(dose ~ x + s(x2), data = dat, sp = ps_mod$sp[[1]])
+  plain_outcome <- re_outcome_model(plain, dat)
+  plain_result <- ipw(plain, plain_outcome, .data = dat, .cluster = g)
+  expect_equal(
+    result$estimates$std.err,
+    plain_result$estimates$std.err,
+    tolerance = 2e-4
+  )
+
+  binary <- re_smooth_boundary_data(1, binary = TRUE)
+  binary_mod <- mgcv::gam(
+    z ~ x + s(x2) + s(g, bs = "re"),
+    family = binomial(),
+    data = binary,
+    method = "REML"
+  )
+  binary_outcome <- re_outcome_model(binary_mod, binary)
+  expect_warning(
+    binary_result <- ipw(binary_mod, binary_outcome),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  expect_identical(binary_result$random_intercept$held, "boundary")
+
+  binary_plain <- mgcv::gam(
+    z ~ x + s(x2),
+    family = binomial(),
+    data = binary,
+    sp = binary_mod$sp[[1]]
+  )
+  binary_plain_result <- ipw(
+    binary_plain,
+    re_outcome_model(binary_plain, binary),
+    .data = binary,
+    .cluster = g
+  )
+  expect_equal(
+    binary_result$estimates$std.err,
+    binary_plain_result$estimates$std.err,
+    tolerance = 2e-4
+  )
+})
+
+test_that("a fit beside a smooth away from the optimum of its criterion is refused", {
+  dat <- sim_re_smooth()
+  ps_mod <- re_smooth_gam(dat)
+
+  # The fit made at three times the chosen smoothing parameter of the random
+  # intercept, read as though REML had chosen both.
+  displaced <- re_smooth_gam(dat, sp = c(1, 3) * ps_mod$sp)
+  displaced$smooth[[1]]$sp <- -1
+  displaced$smooth[[2]]$sp <- -1
+  outcome_mod <- re_outcome_model(displaced, dat)
+  expect_re_refusal(
+    ipw(displaced, outcome_mod),
+    "propensity_ipw_re_score_error"
+  )
+
+  binary <- re_smooth_binary(dat)
+  binary_displaced <- re_smooth_binary(dat, sp = c(1, 3) * binary$sp)
+  binary_displaced$smooth[[1]]$sp <- -1
+  binary_displaced$smooth[[2]]$sp <- -1
+  expect_re_refusal(
+    ipw(binary_displaced, re_outcome_model(binary_displaced, dat)),
+    "propensity_ipw_re_score_error"
+  )
+})
+
+test_that("dose fits beyond one random intercept beside a smooth keep their route", {
+  dat <- sim_re_clusters()
+  fits <- list(
+    slope = mgcv::gam(
+      dose ~ s(x) + s(g, bs = "re") + s(g, x, bs = "re"),
+      data = dat,
+      method = "REML"
+    ),
+    nested = mgcv::gam(
+      dose ~ s(x) + s(g, bs = "re") + s(ward, bs = "re"),
+      data = dat,
+      method = "REML"
+    )
+  )
+  for (name in names(fits)) {
+    entry <- ipw_continuous_model(fits[[name]])
+    expect_identical(entry$kind, "gam", label = name)
+  }
+})
+
+test_that("ipw() warns about shrunk intercepts beside a smooth", {
+  dat <- sim_re_smooth()
+
+  ps_mod <- re_smooth_gam(dat)
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  cnd <- expect_warning(
+    result <- ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+  # The share is that of the random intercept alone, with the coefficients
+  # of the smooth held: each group keeps `n_j tau2 / (sigma2 + n_j tau2)` of
+  # its mean residual.
+  tau2 <- ps_mod$sig2 / re_hand_gam_pieces(ps_mod)$lambda
+  n_j <- as.vector(table(dat$g)[dat$g])
+  share <- result$random_intercept$share
+  expect_equal(
+    share,
+    mean(n_j * tau2 / (ps_mod$sig2 + n_j * tau2)),
+    tolerance = 1e-6
+  )
+  message <- cli::ansi_strip(conditionMessage(cnd))
+  expect_match(
+    message,
+    "mgcv::gam(dose ~ x + s(x2) + factor(g))",
+    fixed = TRUE
+  )
+  expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
+
+  binary <- re_smooth_binary(dat)
+  binary_outcome <- re_outcome_model(binary, dat)
+  cnd <- expect_warning(
+    binary_result <- ipw(binary, binary_outcome),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+  tau2 <- 1 / re_hand_gam_pieces(binary)$lambda
+  e <- stats::fitted(binary)
+  W <- as.vector(tapply(e * (1 - e), dat$g, sum))[dat$g]
+  expect_equal(
+    binary_result$random_intercept$share,
+    mean(tau2 * W / (tau2 * W + 1)),
+    tolerance = 1e-6
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(cnd)),
+    "within_logit(z ~ x + s(x2), cluster = g)",
+    fixed = TRUE
+  )
+  expect_snapshot(invisible(ipw(binary, binary_outcome)))
+
+  expect_identical(
+    re_warning_classes(ipw(binary, binary_outcome, se_method = "robust")),
+    "propensity_ipw_re_shrinkage_warning"
+  )
 })
 
 # ---- the shrinkage warning ---------------------------------------------------

@@ -386,6 +386,39 @@
       i The fit may have stopped early. Refit `wt_mod` with a tighter tolerance, such as `control = mgcv::gam.control(newton = list(conv.tol = 1e-10))`, and check that it converged.
       i propensity has no resampling method; bootstrap the whole fit yourself: resample whole clusters, refit the propensity score model, rebuild the weights with `wt_ate()`, and refit the outcome model on each resample.
 
+# a shared design close to a dependent one beside a smooth is refused
+
+    Code
+      ipw(ps_mod, outcome_mod)
+    Condition <propensity_ipw_rank_error>
+      Error in `ipw()`:
+      ! The columns of `wt_mod` outside its random intercept are too close to a combination of one another for `ipw()` to compute standard errors.
+      x Scaled to unit length, their cross-product with the penalty of the other smooths added has a reciprocal condition number of 2.1e-12. `ipw()` needs at least 1e-08.
+      i A covariate whose values are far from zero and close together, such as a calendar year, is close to a multiple of the intercept, and its raw powers are close to combinations of one another. Center the covariate before using it or taking its powers, or use `poly()`.
+      i A column that nearly duplicates another, or a combination of others, is refused for the same reason. Refit `wt_mod` without it.
+
+# ipw() warns about shrunk intercepts beside a smooth
+
+    Code
+      invisible(ipw(ps_mod, outcome_mod))
+    Condition
+      Warning in `ipw()`:
+      The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
+      i On average 54% of a group's departure from the average is kept, so 46% or more of such confounding remains, however many groups there are.
+      i To remove it, fit the within-cluster model: `mgcv::gam(dose ~ x + s(x2) + factor(g))` with `.cluster = g`.
+      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?propensity::ipw.glm()` for how to silence this warning.
+
+---
+
+    Code
+      invisible(ipw(binary, binary_outcome))
+    Condition
+      Warning in `ipw()`:
+      The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
+      i On average 47% of a group's departure from the average is kept, so 53% or more of such confounding remains, however many groups there are.
+      i To remove it, fit the within-cluster model: `within_logit(z ~ x + s(x2), cluster = g)`.
+      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?propensity::ipw.glm()` for how to silence this warning.
+
 # ipw() warns once about a dose model with shrunk intercepts
 
     Code
