@@ -983,7 +983,7 @@ test_that("without .cluster the stack clusters on the grouping factor", {
   )
   expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
 
-  # Naming the grouping factor says nothing.
+  # `ipw()` gives no message when `.cluster` names the grouping factor.
   expect_no_message(
     ipw(ps_mod, outcome_mod, .data = dat, .cluster = g),
     class = "propensity_ipw_re_cluster_message"
@@ -1120,7 +1120,9 @@ test_that("the order of the rows does not change the result", {
 
 test_that("an offset in the dose model is subtracted from the dose", {
   dat <- sim_re_clusters()
-  dat$off <- 0.2 * dat$x
+  # Outside the span of the design, so that the fit differs from the one
+  # without the offset.
+  dat$off <- 0.2 * dat$x^2
   ps_mod <- mgcv::gam(
     dose ~ x + s(g, bs = "re") + offset(off),
     data = dat,
@@ -1136,6 +1138,92 @@ test_that("an offset in the dose model is subtracted from the dose", {
     ipw(ps_mod, outcome_mod, .data = dat),
     re_hand_dose_fit(ps_mod, outcome_mod, dat, "REML", offset = dat$off)
   )
+})
+
+test_that("an aliased column of the shared design is left out of the stack", {
+  # Two factors with an empty cell alias a column of their interaction, which
+  # the fit keeps in its design with a coefficient of zero.
+  dat <- sim_re_dose(5, n_clusters = 20, sizes = c(5, 8, 11), tau = 0.5)
+  withr::with_seed(3, {
+    dat$f1 <- factor(sample(c("a", "b", "c"), nrow(dat), replace = TRUE))
+    dat$f2 <- factor(sample(c("u", "v"), nrow(dat), replace = TRUE))
+  })
+  dat$f2[dat$f1 == "c"] <- "u"
+  ps_mod <- mgcv::gam(
+    dose ~ x + f1 * f2 + s(g, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  coefs <- stats::coef(ps_mod)
+  intercepts <- grepl("^s\\(g\\)", names(coefs))
+  aliased <- names(coefs)[!intercepts & coefs == 0]
+  expect_length(aliased, 1)
+  shared <- setdiff(names(coefs)[!intercepts], aliased)
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_lt(block$move, 1e-4)
+
+  result <- ipw(ps_mod, outcome_mod)
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c(shared, "re_var", "resid_var", "sigma2_d")
+  )
+  hand <- re_hand_dose_stack(
+    dose = dat$dose,
+    X = stats::model.matrix(ps_mod)[, shared],
+    group = dat$g,
+    y = dat$y,
+    X_out = stats::model.matrix(~dose, dat),
+    init = re_hand_gam_init(ps_mod, outcome_mod, shared = shared)
+  )
+  expect_re_matches_hand(result, hand)
+})
+
+test_that("a dose model with no shared column is stacked", {
+  dat <- sim_re_dose(5, n_clusters = 20, sizes = c(5, 8, 11), tau = 0.5)
+  dat$dose <- dat$dose - mean(dat$dose)
+  ps_mod <- mgcv::gam(dose ~ 0 + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_lt(block$move, 1e-4)
+
+  result <- ipw(ps_mod, outcome_mod)
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("re_var", "resid_var", "sigma2_d")
+  )
+  hand <- re_hand_dose_stack(
+    dose = dat$dose,
+    X = matrix(0, nrow(dat), 0),
+    group = dat$g,
+    y = dat$y,
+    X_out = stats::model.matrix(~dose, dat),
+    init = re_hand_gam_init(ps_mod, outcome_mod)
+  )
+  expect_re_matches_hand(result, hand)
+})
+
+test_that("a random intercept on one group is refused", {
+  # `mgcv::gam()` fits a factor with one used level when its unused levels
+  # are kept. The groups are the clusters, and one cluster leaves no variance
+  # between clusters to estimate.
+  dat <- sim_re_dose(1, n_clusters = 1, sizes = 60)
+  dat$g <- factor(dat$g, levels = c("1", "2"))
+  ps_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dat,
+    method = "REML",
+    drop.unused.levels = FALSE
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_re_refusal(
+    ipw(ps_mod, outcome_mod),
+    "propensity_ipw_re_groups_error"
+  )
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
 })
 
 test_that("a supplied smoothing parameter holds the variance", {

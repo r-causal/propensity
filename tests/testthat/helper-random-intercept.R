@@ -233,7 +233,9 @@ re_hand_dose_stack <- function(
       blup[rows] <- re_hand_blup(r[rows], th$tau2, th$sigma2)
       info <- info + re_hand_group_info(Xj, th$tau2, th$sigma2)
     }
-    if (identical(criterion, "REML")) {
+    # A model with no shared column has no coefficients to integrate out, so
+    # its REML criterion is the marginal likelihood.
+    if (identical(criterion, "REML") && p > 0) {
       Hinv <- solve(info)
       for (k in seq_along(groups)) {
         Xj <- X[group == groups[[k]], , drop = FALSE]
@@ -326,21 +328,31 @@ re_hand_dose_stack <- function(
 # The seeds of `re_hand_dose_stack()` read from a gaussian `mgcv::gam()` with
 # one random intercept: the shared coefficients, the variances in the form the
 # criterion's root is read in, and the outcome model's coefficients. `denom`
-# is `n - p` under REML and `n` under ML.
-re_hand_gam_init <- function(ps_mod, outcome_mod, criterion = "REML") {
+# is `n - p` under REML and `n` under ML, with `p` the number of shared
+# coefficients. `shared` names them, and defaults to every coefficient of the
+# fit outside the random intercept.
+re_hand_gam_init <- function(
+  ps_mod,
+  outcome_mod,
+  criterion = "REML",
+  shared = NULL
+) {
   re <- ps_mod$smooth[[1]]
   cols <- re$first.para:re$last.para
+  if (is.null(shared)) {
+    shared <- names(stats::coef(ps_mod))[-cols]
+  }
   lambda <- ps_mod$full.sp[[1]] * re$S[[1]][1, 1]
   if (length(ps_mod$full.sp) == 0) {
     lambda <- ps_mod$sp[[1]] * re$S[[1]][1, 1]
   }
   b <- stats::coef(ps_mod)[cols]
   n <- length(ps_mod$y)
-  p <- length(stats::coef(ps_mod)) - length(cols)
+  p <- length(shared)
   denom <- if (identical(criterion, "ML")) n else n - p
   sigma2 <- (sum(stats::residuals(ps_mod)^2) + lambda * sum(b^2)) / denom
   list(
-    beta = unname(stats::coef(ps_mod)[-cols]),
+    beta = unname(stats::coef(ps_mod)[shared]),
     tau2 = sigma2 / lambda,
     sigma2 = sigma2,
     lambda = lambda,
