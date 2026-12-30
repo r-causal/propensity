@@ -164,7 +164,13 @@ test_that("a default gaussian fit is stacked at a root its row resolves", {
   expect_equal(block$root, root, tolerance = 1e-6)
   expect_lt(block$move, 0.01)
 
-  outcome_mod <- re_outcome_model(ps_mod, dat)
+  # The dose varies far more between the groups than within them, so
+  # stabilized normal weights have no finite variance, which the weights
+  # report.
+  expect_message(
+    outcome_mod <- re_outcome_model(ps_mod, dat),
+    class = "propensity_density_variance_message"
+  )
   expect_no_warning(result <- re_ipw(ps_mod, outcome_mod))
   expect_true(is.na(result$random_intercept$held))
   hand <- re_hand_gcv_dose_fit(ps_mod, outcome_mod, dat)
@@ -206,6 +212,55 @@ test_that("a default gaussian fit far from its root is stacked at the root", {
   expect_true(is.na(block$refusal))
   expect_equal(block$root, root, tolerance = 1e-6)
   expect_lt(block$move, 0.01)
+})
+
+test_that("a default gaussian fit solved directly has the standard errors of the hand-built stack", {
+  # mgcv stops this fit at about a third of its root, and the solve in
+  # balanced coordinates from the fit takes the smoothing parameter below
+  # zero, so the system is solved directly. Its variance is then built again
+  # in balanced coordinates at the root, with the columns of the bread for the
+  # random intercept's block taken one parameter at a time.
+  dat <- sim_re_dose(62024, n_clusters = 20, sizes = 500, tau = 10)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
+  expect_message(
+    outcome_mod <- re_outcome_model(ps_mod, dat),
+    class = "propensity_density_variance_message"
+  )
+  balanced <- ipw_solve_balanced
+  seen <- new.env(parent = emptyenv())
+  seen$kept <- logical(0)
+  local_mocked_bindings(
+    ipw_solve_balanced = function(...) {
+      out <- balanced(...)
+      seen$kept <- c(seen$kept, !is.null(out))
+      out
+    }
+  )
+  expect_no_warning(result <- re_ipw(ps_mod, outcome_mod))
+  expect_false(seen$kept[[1]])
+  expect_true(is.na(result$random_intercept$held))
+
+  hand <- re_hand_gcv_dose_fit(ps_mod, outcome_mod, dat)
+  expect_re_default_matches_hand(result, hand, tolerance = 1e-5)
+  expect_equal(
+    sqrt(stats::vcov(result$wt_mod)[["re_sp", "re_sp"]]),
+    hand$lambda_se,
+    tolerance = 1e-3
+  )
+  p <- 2
+  position <- c(2 * p + 1, 2 * p + 2, 2 * p + 3)
+  residual <- hand$rho / (1 - hand$nu)
+  gradient <- c(
+    1 / (hand$lambda * (1 - hand$nu)),
+    hand$rho / (hand$lambda * (1 - hand$nu)^2),
+    -residual / hand$lambda^2
+  )
+  V <- hand$vcov[position, position]
+  expect_equal(
+    result$random_intercept$std.error,
+    sqrt(sum(gradient * (V %*% gradient))),
+    tolerance = 1e-3
+  )
 })
 
 test_that("a large gaussian smoothing parameter is held at the boundary", {
@@ -354,6 +409,24 @@ test_that("a default binomial fit is stacked in its smoothing parameter", {
   )
 })
 
+test_that("a default binomial fit has standard errors that do not depend on where its covariate is centered", {
+  # With the covariate shifted far from zero beside its spread, the solve in
+  # balanced coordinates from the fit leaves the equations unsolved, so the
+  # system is solved directly and its variance built again in balanced
+  # coordinates at the root. The rows of the random intercept's block cancel
+  # badly at the ladder's short steps there, and they are taken one parameter
+  # at a time at every step of the ladder.
+  dat <- sim_re_binary(4242, sizes = 30, tau = 1)
+  shifted <- dat
+  shifted$x <- shifted$x + 2500
+  effects <- lapply(list(dat, shifted), function(d) {
+    ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = d, family = binomial())
+    re_effect_row(re_ipw(ps_mod, re_outcome_model(ps_mod, d)))
+  })
+  expect_equal(effects[[2]]$estimate, effects[[1]]$estimate, tolerance = 1e-6)
+  expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
+})
+
 test_that("a large binomial smoothing parameter is held at the boundary", {
   dat <- sim_re_binary(3, tau = 0)
   ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = dat, family = binomial())
@@ -470,6 +543,87 @@ test_that("a binomial fit with a cluster of one exposure and a root away from it
   }
 })
 
+test_that("a binomial fit well above its root with clusters of one exposure is judged by its move to the root", {
+  # The summed row of the smoothing parameter is much flatter at this fit than
+  # near its root, so the first Newton step passes zero. The root is found
+  # below the fit by halving toward zero and bisection, and the fit is refused
+  # for its move to the root, whose remedy is a tighter tolerance, rather than
+  # for its clusters of one exposure.
+  dat <- sim_re_binary(7, sizes = 30)
+  dat$z[dat$g %in% c("3", "8")] <- 1
+  ps_mod <- re_pushed_gam(
+    z ~ x + s(g, bs = "re"),
+    dat,
+    sp = 1e-2,
+    family = binomial()
+  )
+  X <- stats::model.matrix(~x, dat)
+  group <- as.integer(dat$g)
+  optimum <- stats::optimize(
+    function(l) re_hand_ubre_score(l, X, dat$z, group),
+    c(1e-3, 1e-2),
+    tol = 1e-12
+  )$minimum
+
+  intercepts <- grepl("^s\\(g\\)", names(stats::coef(ps_mod)))
+  judged <- ipw_re_ubre_judge(
+    ipw_re_binary_stats(X, dat$z, group),
+    unname(stats::coef(ps_mod)[!intercepts]),
+    re_hand_lambda(ps_mod),
+    unname(stats::coef(ps_mod)[intercepts])
+  )
+  expect_identical(judged$kind, "refuse")
+  expect_equal(judged$root, optimum, tolerance = 1e-5)
+  expect_gt(judged$move, 0.01)
+
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_error(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_score_error"
+  )
+})
+
+test_that("a default binomial fit stopped well above its root is refused for its move", {
+  # With mgcv's default tolerance this fit stops at about three times the
+  # root of its row, where a Newton step passes zero. The root is found below
+  # the fit, so the fit is refused for its move to the root rather than for
+  # its cluster of one exposure, and the remedy that refusal names, a tighter
+  # tolerance, gives a fit that is stacked at that root.
+  dat <- sim_re_binary(90105, sizes = 1000, tau = 3)
+  single <- tapply(dat$z, dat$g, function(z) length(unique(z)) == 1)
+  expect_gt(sum(single), 0L)
+
+  ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = dat, family = binomial())
+  expect_error(
+    ipw(ps_mod, re_outcome_model(ps_mod, dat)),
+    class = "propensity_ipw_re_score_error"
+  )
+
+  tight <- mgcv::gam(
+    z ~ x + s(g, bs = "re"),
+    data = dat,
+    family = binomial(),
+    control = mgcv::gam.control(newton = list(conv.tol = 1e-10))
+  )
+  expect_lt(re_hand_lambda(tight), re_hand_lambda(ps_mod) / 2)
+  X <- stats::model.matrix(~x, dat)
+  intercepts <- grepl("^s\\(g\\)", names(stats::coef(ps_mod)))
+  judged <- ipw_re_ubre_judge(
+    ipw_re_binary_stats(X, dat$z, as.integer(dat$g)),
+    unname(stats::coef(ps_mod)[!intercepts]),
+    re_hand_lambda(ps_mod),
+    unname(stats::coef(ps_mod)[intercepts])
+  )
+  expect_identical(judged$kind, "refuse")
+  expect_equal(judged$root, re_hand_lambda(tight), tolerance = 1e-3)
+
+  block <- ipw_binary_gam_model(tight)$re
+  expect_true(is.na(block$held))
+  expect_true(is.na(block$refusal))
+  expect_no_warning(result <- re_ipw(tight, re_outcome_model(tight, dat)))
+  expect_true(is.na(result$random_intercept$held))
+})
+
 test_that("a default binomial fit with clusters of one exposure is stacked at its root", {
   # Clusters 3 and 8 have one exposure, and the fit's smoothing parameter is
   # small. The standard errors of the smoothing parameter and of the variance
@@ -573,4 +727,65 @@ test_that("a binomial default fit with an estimated scale is refused", {
     class = "propensity_ipw_re_method_error"
   )
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(ps_mod, outcome_mod))
+})
+
+# ---- the columns of the bread ------------------------------------------------
+
+test_that("columns of the bread that cannot be computed give no replacement", {
+  # A derivative that cannot be computed leaves the bread with the short
+  # steps, which the replacement exists to correct, so none is returned.
+  x <- c(0.3, 1.2, -0.4, 2.1, 0.8)
+  fit <- deli::estimate(deli::MEstimator(
+    stacked_equations = function(theta) rbind(x - theta[[1]]),
+    init = c(mu = 0)
+  ))
+  coordinates <- list(row_scale = 1, T = matrix(1), T_inv = matrix(1))
+  columns <- list(positions = 1L, steps = function(theta) 1e-3)
+  expect_null(ipw_solve_columns(
+    fit,
+    function(theta) stop("cannot be evaluated"),
+    mean(x),
+    columns,
+    coordinates
+  ))
+  expect_null(ipw_solve_columns(
+    fit,
+    function(theta) NaN,
+    mean(x),
+    columns,
+    coordinates
+  ))
+})
+
+test_that("columns of the bread that leave it singular resolve no step of the ladder", {
+  x <- c(0.3, 1.2, -0.4, 2.1, 0.8)
+  psi <- function(theta) rbind(x - theta[[1]], (x - theta[[1]])^2 - theta[[2]])
+  fit <- deli::estimate(deli::MEstimator(
+    stacked_equations = psi,
+    init = c(mu = 0, sigma2 = 1)
+  ))
+  summed <- function(phi) rowSums(psi(phi))
+  singular <- function(bread) {
+    bread[, 1] <- 0
+    bread
+  }
+  expect_null(ipw_solve_variance(
+    summed,
+    fit,
+    diag(2),
+    fit@theta,
+    patch = singular
+  ))
+  expect_false(is.null(ipw_solve_variance(summed, fit, diag(2), fit@theta)))
+})
+
+test_that("a default fit whose columns of the bread cannot be replaced is refused as imprecise", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  local_mocked_bindings(ipw_solve_columns = function(...) NULL)
+  expect_error(
+    re_ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_precision_error"
+  )
 })
