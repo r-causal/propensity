@@ -798,3 +798,535 @@ test_that("an lme4 propensity score model is refused with its gam equivalent", {
   ))
   expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(poisson_mod, outcome_mod))
 })
+
+# ---- the gaussian random intercept --------------------------------------------
+
+# A dose model with one random intercept is stacked with the cluster as the
+# unit: the score of each group's marginal likelihood in the shared
+# coefficients and the two variances, the group's share of the REML term under
+# REML, and the predicted intercepts profiled out as functions of those
+# parameters. Each test compares the package with `re_hand_dose_stack()`,
+# which builds the same system from the general forms with no code in common.
+
+# The reported slope and its standard error beside the hand-built stack's.
+expect_re_matches_hand <- function(result, hand, tolerance = 1e-6) {
+  expect_equal(
+    result$estimates$estimate[[1]],
+    hand$slope,
+    tolerance = tolerance
+  )
+  expect_equal(
+    result$estimates$std.err[[1]],
+    hand$slope_se,
+    tolerance = tolerance
+  )
+}
+
+test_that("a REML dose model with a random intercept is stacked by cluster", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  result <- ipw(ps_mod, outcome_mod)
+  hand <- re_hand_dose_fit(ps_mod, outcome_mod, dat, "REML")
+
+  # The fit is at its criterion's optimum, so the stack's root is the outcome
+  # model the caller fit.
+  expect_equal(
+    result$estimates$estimate[[1]],
+    unname(stats::coef(outcome_mod)[["dose"]]),
+    tolerance = 1e-6
+  )
+  expect_re_matches_hand(result, hand)
+  expect_s3_class(result, "ipw_clustered")
+  expect_identical(result$n_clusters, 20L)
+})
+
+test_that("an ML dose model and a bam() dose model are stacked by cluster", {
+  dat <- sim_re_clusters()
+
+  ml_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "ML")
+  ml_outcome <- re_outcome_model(ml_mod, dat)
+  expect_re_matches_hand(
+    ipw(ml_mod, ml_outcome),
+    re_hand_dose_fit(ml_mod, ml_outcome, dat, "ML")
+  )
+
+  # `bam()` chooses the variance by fREML, which for a gaussian model is REML.
+  bam_mod <- mgcv::bam(dose ~ x + s(g, bs = "re"), data = dat)
+  bam_outcome <- re_outcome_model(bam_mod, dat)
+  bam_result <- ipw(bam_mod, bam_outcome)
+  expect_re_matches_hand(
+    bam_result,
+    re_hand_dose_fit(bam_mod, bam_outcome, dat, "REML")
+  )
+  expect_identical(bam_result$random_intercept$criterion, "REML")
+
+  # `bam(method = "ML")` is read as ML.
+  bam_ml <- mgcv::bam(dose ~ x + s(g, bs = "re"), data = dat, method = "ML")
+  bam_ml_outcome <- re_outcome_model(bam_ml, dat)
+  expect_re_matches_hand(
+    ipw(bam_ml, bam_ml_outcome),
+    re_hand_dose_fit(bam_ml, bam_ml_outcome, dat, "ML")
+  )
+})
+
+test_that("the cluster rows are seeded at the fit and settle at its optimum", {
+  dat <- sim_re_clusters()
+  n <- nrow(dat)
+
+  for (method in c("REML", "ML")) {
+    ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = method)
+    block <- ipw_continuous_model(ps_mod)$re
+    expect_identical(block$criterion, method)
+    expect_true(is.na(block$held))
+    expect_lt(block$move, 1e-4)
+
+    # The residual variance is read from the fit's smoothing parameter and
+    # its penalized residual sum of squares. Under REML that is mgcv's `sig2`;
+    # under ML mgcv reports a `sig2` that is not the ML root.
+    lambda <- ps_mod$sp[[1]]
+    b <- stats::coef(ps_mod)[-(1:2)]
+    rss <- sum(stats::residuals(ps_mod)^2) + lambda * sum(b^2)
+    denom <- if (identical(method, "REML")) n - 2 else n
+    expect_equal(block$init[["resid_var"]], rss / denom, tolerance = 1e-10)
+    expect_equal(
+      block$init[["re_var"]],
+      block$init[["resid_var"]] / lambda,
+      tolerance = 1e-10
+    )
+    if (identical(method, "ML")) {
+      expect_gt(abs(block$init[["resid_var"]] / ps_mod$sig2 - 1), 1e-4)
+    } else {
+      expect_equal(block$init[["resid_var"]], ps_mod$sig2, tolerance = 1e-8)
+    }
+  }
+})
+
+test_that("the stack's weights at the seed are the weights the caller has", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  dat$w <- wt_ate(ps_mod, stabilize = TRUE)
+  outcome_mod <- lm(y ~ dose, data = dat, weights = w)
+
+  spec <- ipw_spec_continuous(ps_mod, outcome_mod)
+  layout <- ipw_theta_layout(spec)
+  expect_equal(
+    as.double(ipw_weights_at_init(spec, layout)),
+    as.double(dat$w),
+    tolerance = 1e-10
+  )
+
+  # The fitted values the weights read are the gam's, predicted intercepts
+  # included.
+  inputs <- ipw_continuous_inputs(
+    spec,
+    layout$init[layout$idx$ps],
+    layout$init[layout$idx$stab]
+  )
+  expect_equal(inputs$mu, as.double(stats::fitted(ps_mod)), tolerance = 1e-12)
+})
+
+test_that("the result reports the variance of the random intercept", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  result <- ipw(ps_mod, outcome_mod)
+
+  # The propensity score block names the shared coefficients and the two
+  # variances, and has no row for a predicted intercept.
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x", "re_var", "resid_var", "sigma2_d")
+  )
+
+  record <- result$random_intercept
+  expect_identical(record$group, "g")
+  expect_identical(record$n_groups, 20L)
+  expect_identical(record$criterion, "REML")
+  expect_true(is.na(record$held))
+  expect_equal(
+    record$variance_fit,
+    ps_mod$sig2 / ps_mod$sp[[1]],
+    tolerance = 1e-8
+  )
+  expect_equal(record$variance, record$variance_fit, tolerance = 1e-6)
+  expect_equal(record$residual_variance, ps_mod$sig2, tolerance = 1e-6)
+  expect_gt(record$std.error, 0)
+  expect_equal(
+    record$std.error,
+    sqrt(stats::vcov(result$wt_mod)[["re_var", "re_var"]])
+  )
+
+  # The shrinkage share is averaged over units: the fraction of a group's mean
+  # residual its predicted intercept keeps, n_j / (n_j + lambda).
+  n_j <- as.vector(table(dat$g)[dat$g])
+  lambda <- record$residual_variance / record$variance
+  expect_equal(record$share, mean(n_j / (n_j + lambda)), tolerance = 1e-10)
+})
+
+test_that("without .cluster the stack clusters on the grouping factor", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  inferred <- ipw(ps_mod, outcome_mod)
+  named <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = g)
+  expect_s3_class(inferred, "ipw_clustered")
+  expect_identical(inferred$n_clusters, nlevels(dat$g))
+  expect_equal(inferred$estimates, named$estimates)
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_message(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_cluster_message"
+  )
+  expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
+
+  # Naming the grouping factor says nothing.
+  expect_no_message(
+    ipw(ps_mod, outcome_mod, .data = dat, .cluster = g),
+    class = "propensity_ipw_re_cluster_message"
+  )
+})
+
+test_that("omitting .cluster after a split refusal clusters on the groups", {
+  # The refusal of a `.cluster` that splits a group says to omit `.cluster`
+  # to cluster on the grouping factor. That holds on both routes.
+  dat <- sim_re_clusters()
+
+  binary_mod <- mgcv::gam(
+    z ~ x + s(g, bs = "re"),
+    family = binomial(),
+    data = dat,
+    method = "REML"
+  )
+  binary_outcome <- re_outcome_model(binary_mod, dat)
+  expect_error(
+    ipw(binary_mod, binary_outcome, .data = dat, .cluster = ward),
+    class = "propensity_ipw_re_cluster_error"
+  )
+  binary <- ipw(binary_mod, binary_outcome)
+  expect_s3_class(binary, "ipw_clustered")
+  expect_identical(binary$n_clusters, 20L)
+  expect_equal(
+    binary$estimates,
+    ipw(binary_mod, binary_outcome, .data = dat, .cluster = g)$estimates
+  )
+
+  dose_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  dose_outcome <- re_outcome_model(dose_mod, dat)
+  expect_error(
+    ipw(dose_mod, dose_outcome, .data = dat, .cluster = ward),
+    class = "propensity_ipw_re_cluster_error"
+  )
+  dose <- ipw(dose_mod, dose_outcome)
+  expect_s3_class(dose, "ipw_clustered")
+  expect_identical(dose$n_clusters, 20L)
+
+  # The robust diagnostic clusters on the groups as well.
+  robust <- ipw(binary_mod, binary_outcome, se_method = "robust")
+  expect_s3_class(robust, "ipw_clustered")
+  expect_identical(robust$n_clusters, 20L)
+})
+
+test_that("a .cluster coarser than the groups sums the groups' scores", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(
+    dose ~ x + s(ward, bs = "re"),
+    data = dat,
+    method = "REML"
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = g)
+  expect_identical(result$n_clusters, 20L)
+  expect_identical(result$random_intercept$n_groups, 40L)
+  expect_re_matches_hand(
+    result,
+    re_hand_dose_fit(
+      ps_mod,
+      outcome_mod,
+      dat,
+      "REML",
+      group = dat$ward,
+      cluster = dat$g
+    )
+  )
+})
+
+test_that("the dose density's options are stacked with the random intercept", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+
+  dat$w_plain <- wt_ate(ps_mod)
+  plain_outcome <- lm(y ~ dose, data = dat, weights = w_plain)
+  expect_re_matches_hand(
+    ipw(ps_mod, plain_outcome),
+    re_hand_dose_fit(ps_mod, plain_outcome, dat, "REML", stabilize = FALSE)
+  )
+
+  dat$w_sigma <- wt_ate(ps_mod, stabilize = TRUE, .sigma = 1.1)
+  sigma_outcome <- lm(y ~ dose, data = dat, weights = w_sigma)
+  sigma_result <- ipw(ps_mod, sigma_outcome)
+  expect_re_matches_hand(
+    sigma_result,
+    re_hand_dose_fit(ps_mod, sigma_outcome, dat, "REML", sigma = 1.1)
+  )
+  expect_false("sigma2_d" %in% rownames(stats::vcov(sigma_result$wt_mod)))
+
+  dat$w_t <- wt_ate(ps_mod, stabilize = TRUE, .density = dens_t(5))
+  t_outcome <- lm(y ~ dose, data = dat, weights = w_t)
+  expect_s3_class(ipw(ps_mod, t_outcome), "ipw")
+
+  dat$w_num <- wt_ate(ps_mod, stabilize = lm(dose ~ 1, data = dat))
+  num_outcome <- lm(y ~ dose, data = dat, weights = w_num)
+  expect_s3_class(ipw(ps_mod, num_outcome), "ipw")
+})
+
+test_that("unbalanced groups and a group of one unit are stacked", {
+  dat <- sim_re_dose(3311, n_clusters = 18, sizes = c(1, 3, 9, 20, 6, 14), 0.6)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  result <- ipw(ps_mod, outcome_mod)
+  expect_identical(result$n_clusters, 18L)
+  expect_re_matches_hand(
+    result,
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "REML")
+  )
+})
+
+test_that("the order of the rows does not change the result", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  result <- ipw(ps_mod, re_outcome_model(ps_mod, dat))
+
+  shuffled <- dat[withr::with_seed(3312, sample(nrow(dat))), ]
+  ps_shuffled <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = shuffled,
+    method = "REML"
+  )
+  result_shuffled <- ipw(ps_shuffled, re_outcome_model(ps_shuffled, shuffled))
+
+  expect_equal(result_shuffled$estimates, result$estimates, tolerance = 1e-6)
+  expect_equal(
+    result_shuffled$random_intercept$variance,
+    result$random_intercept$variance,
+    tolerance = 1e-6
+  )
+})
+
+test_that("an offset in the dose model is subtracted from the dose", {
+  dat <- sim_re_clusters()
+  dat$off <- 0.2 * dat$x
+  ps_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "re") + offset(off),
+    data = dat,
+    method = "REML"
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_re_matches_hand(
+    ipw(ps_mod, outcome_mod),
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "REML", offset = dat$off)
+  )
+  expect_re_matches_hand(
+    ipw(ps_mod, outcome_mod, .data = dat),
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "REML", offset = dat$off)
+  )
+})
+
+test_that("a supplied smoothing parameter holds the variance", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dat,
+    method = "REML",
+    sp = 4
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  result <- ipw(ps_mod, outcome_mod)
+
+  record <- result$random_intercept
+  expect_identical(record$held, "fixed")
+  expect_true(is.na(record$std.error))
+  expect_equal(record$variance, ps_mod$sig2 / 4, tolerance = 1e-8)
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x", "sigma2_d")
+  )
+  expect_re_matches_hand(
+    result,
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "held")
+  )
+})
+
+test_that("a fixed scale holds the residual variance at its value", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dat,
+    method = "REML",
+    scale = 1
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  # The fit is at the root of the rows that remain.
+  block <- ipw_continuous_model(ps_mod)$re
+  expect_lt(block$move, 1e-4)
+  expect_false("resid_var" %in% names(block$init))
+  expect_equal(block$init[["re_var"]], 1 / ps_mod$sp[[1]], tolerance = 1e-10)
+
+  result <- ipw(ps_mod, outcome_mod)
+  expect_identical(result$random_intercept$residual_variance, 1)
+  init <- re_hand_gam_init(ps_mod, outcome_mod, "REML")
+  init$tau2 <- 1 / init$lambda
+  hand <- re_hand_dose_stack(
+    dose = dat$dose,
+    X = stats::model.matrix(~x, dat),
+    group = dat$g,
+    y = dat$y,
+    X_out = stats::model.matrix(~dose, dat),
+    init = init,
+    criterion = "REML",
+    scale = 1
+  )
+  expect_re_matches_hand(result, hand)
+})
+
+test_that("the REML stack agrees with one seeded from lme4", {
+  skip_if_not_installed("lme4")
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  lmer_mod <- lme4::lmer(dose ~ x + (1 | g), data = dat)
+  components <- as.data.frame(lme4::VarCorr(lmer_mod))
+  hand <- re_hand_dose_stack(
+    dose = dat$dose,
+    X = stats::model.matrix(~x, dat),
+    group = dat$g,
+    y = dat$y,
+    X_out = stats::model.matrix(~dose, dat),
+    init = list(
+      beta = unname(lme4::fixef(lmer_mod)),
+      tau2 = components$vcov[[1]],
+      sigma2 = components$vcov[[2]],
+      gamma = unname(stats::coef(outcome_mod))
+    ),
+    criterion = "REML"
+  )
+  expect_re_matches_hand(ipw(ps_mod, outcome_mod), hand, tolerance = 1e-4)
+})
+
+# ---- when the fit is at the optimum of its criterion --------------------------
+
+test_that("a converged fit with large groups is accepted without a condition", {
+  dat <- sim_re_dose(1, n_clusters = 10, sizes = 3000, tau = 0.5)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_no_condition(result <- ipw(ps_mod, outcome_mod))
+  record <- result$random_intercept
+  expect_true(is.na(record$held))
+  expect_lt(abs(record$variance / record$variance_fit - 1), 0.02)
+})
+
+test_that("a variance at the boundary with small groups is held", {
+  dat <- sim_re_dose(1, n_clusters = 20, sizes = 8, tau = 0)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_warning(
+    result <- ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
+  record <- result$random_intercept
+  expect_identical(record$held, "boundary")
+  expect_true(is.na(record$std.error))
+
+  # The held fit's weights are within rounding of those of the model without
+  # the random intercept, so its standard error is close to that model's.
+  # Over seeds 1, 2, 3, 4, and 6 of `sim_re_dose()`, all at the boundary, the
+  # relative difference between the held stack and the model without the
+  # random intercept was at most 3.8e-5.
+  lm_mod <- lm(dose ~ x, data = dat)
+  dat$w_lm <- wt_ate(lm_mod, stabilize = TRUE)
+  lm_outcome <- lm(y ~ dose, data = dat, weights = w_lm)
+  lm_result <- ipw(lm_mod, lm_outcome, .data = dat, .cluster = g)
+  expect_equal(
+    result$estimates$std.err,
+    lm_result$estimates$std.err,
+    tolerance = 2e-4
+  )
+  expect_re_matches_hand(
+    result,
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "held")
+  )
+})
+
+test_that("a variance at the boundary with large groups is held", {
+  dat <- sim_re_dose(1, n_clusters = 20, sizes = 2000, tau = 0)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_warning(
+    result <- ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  expect_identical(result$random_intercept$held, "boundary")
+})
+
+test_that("a small variance in the interior is estimated", {
+  dat <- sim_re_dose(3, n_clusters = 20, sizes = 10, tau = 0.15)
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_no_warning(result <- ipw(ps_mod, outcome_mod))
+  expect_true(is.na(result$random_intercept$held))
+  expect_re_matches_hand(
+    result,
+    re_hand_dose_fit(ps_mod, outcome_mod, dat, "REML")
+  )
+})
+
+test_that("a fit away from the optimum of its criterion is refused", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+
+  # The fit made at three times the chosen smoothing parameter, read as
+  # though REML had chosen it.
+  displaced <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dat,
+    method = "REML",
+    sp = 3 * ps_mod$sp
+  )
+  displaced$smooth[[1]]$sp <- -1
+  outcome_mod <- re_outcome_model(displaced, dat)
+
+  err <- expect_re_refusal(
+    ipw(displaced, outcome_mod),
+    "propensity_ipw_re_score_error"
+  )
+  expect_match(conditionMessage(err), "residual standard deviations")
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(displaced, outcome_mod))
+})
+
+# ---- other fits ---------------------------------------------------------------
+
+test_that("an additive dose model without a random effect keeps its route", {
+  # The penalized route's standard errors are pinned in test-ipw-gam.R.
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ s(x), data = dat, method = "REML")
+  entry <- ipw_continuous_model(ps_mod)
+  expect_identical(entry$kind, "gam")
+  expect_null(entry$re)
+
+  result <- ipw(ps_mod, re_outcome_model(ps_mod, dat))
+  expect_false(inherits(result, "ipw_clustered"))
+  expect_null(result$random_intercept)
+})
