@@ -2310,3 +2310,246 @@ test_that("binomial fits beyond one random intercept keep the penalized route", 
     expect_false(is.null(model$penalty), label = name)
   }
 })
+
+# ---- the shrinkage warning ---------------------------------------------------
+
+# The classes of every warning `expr` raises, in order, with each muffled.
+re_warning_classes <- function(expr) {
+  classes <- character(0)
+  withCallingHandlers(
+    expr,
+    warning = function(w) {
+      classes <<- c(classes, class(w)[[1]])
+      invokeRestart("muffleWarning")
+    }
+  )
+  classes
+}
+
+# The shrinkage share of a gaussian random-intercept fit, read from the fit
+# alone and averaged over units: each group keeps `n_j tau2 / d_j` of its mean
+# residual, with `d_j = sigma2 + n_j tau2`.
+re_hand_dose_share <- function(ps_mod, dat) {
+  sigma2 <- ps_mod$sig2
+  tau2 <- sigma2 / ps_mod$sp[[1]]
+  n_j <- as.vector(table(dat$g)[dat$g])
+  n_j * tau2 / (sigma2 + n_j * tau2)
+}
+
+# The same for a binomial fit: each group keeps `tau2 W_j / (tau2 W_j + 1)`,
+# with `W_j` the group's summed binomial variance at the predicted intercepts.
+re_hand_binary_share <- function(ps_mod, dat) {
+  tau2 <- 1 / (ps_mod$sp[[1]] * ps_mod$smooth[[1]]$S[[1]][1, 1])
+  e <- stats::fitted(ps_mod)
+  W <- as.vector(tapply(e * (1 - e), dat$g, sum))[dat$g]
+  tau2 * W / (tau2 * W + 1)
+}
+
+test_that("a dose model that shrinks its intercepts warns once", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  cnd <- expect_warning(
+    result <- ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+  share <- result$random_intercept$share
+  expect_equal(
+    share,
+    mean(re_hand_dose_share(ps_mod, dat)),
+    tolerance = 1e-6
+  )
+  expect_lt(share, 0.95)
+
+  # The message names the share, the confounding it leaves, and the
+  # within-cluster model for the exposure.
+  message <- cli::ansi_strip(conditionMessage(cnd))
+  expect_match(message, paste0(floor(100 * share), "%"), fixed = TRUE)
+  expect_match(message, paste0(100 - floor(100 * share), "% or more"))
+  expect_match(message, "lm(dose ~ x + factor(g))", fixed = TRUE)
+  expect_match(message, ".cluster = g", fixed = TRUE)
+  expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
+
+  expect_identical(
+    re_warning_classes(ipw(ps_mod, outcome_mod)),
+    "propensity_ipw_re_shrinkage_warning"
+  )
+})
+
+test_that("a binomial model that shrinks its intercepts warns once", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(
+    dat,
+    "REML",
+    control = mgcv::gam.control(newton = list(conv.tol = 1e-10))
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  cnd <- expect_warning(
+    result <- ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+  share <- result$random_intercept$share
+  expect_equal(
+    share,
+    mean(re_hand_binary_share(ps_mod, dat)),
+    tolerance = 1e-6
+  )
+  expect_lt(share, 0.95)
+
+  message <- cli::ansi_strip(conditionMessage(cnd))
+  expect_match(message, paste0(floor(100 * share), "%"), fixed = TRUE)
+  expect_match(message, "within_logit(z ~ x, cluster = g)", fixed = TRUE)
+  expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
+
+  expect_identical(
+    re_warning_classes(ipw(ps_mod, outcome_mod)),
+    "propensity_ipw_re_shrinkage_warning"
+  )
+})
+
+test_that("a share of 0.95 or more raises no shrinkage warning", {
+  dose_dat <- sim_re_dose(11, n_clusters = 10, sizes = 200, tau = 0.6)
+  dose_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dose_dat,
+    method = "REML"
+  )
+  dose_outcome <- re_outcome_model(dose_mod, dose_dat)
+  expect_identical(
+    re_warning_classes(dose_result <- ipw(dose_mod, dose_outcome)),
+    character(0)
+  )
+  expect_gte(dose_result$random_intercept$share, 0.95)
+  expect_equal(
+    dose_result$random_intercept$share,
+    mean(re_hand_dose_share(dose_mod, dose_dat)),
+    tolerance = 1e-6
+  )
+
+  binary_dat <- sim_re_binary(12, n_clusters = 10, sizes = 300, tau = 1.5)
+  binary_mod <- re_binary_gam(binary_dat, "REML")
+  binary_outcome <- re_outcome_model(binary_mod, binary_dat)
+  expect_identical(
+    re_warning_classes(binary_result <- ipw(binary_mod, binary_outcome)),
+    character(0)
+  )
+  expect_gte(binary_result$random_intercept$share, 0.95)
+})
+
+test_that("the share is averaged over units, not over clusters", {
+  # 80% of the clusters have 3 units and 20% have 100, so most clusters are
+  # small while most units are in large ones.
+  sizes <- rep(c(3, 100), times = c(40, 10))
+
+  dose_dat <- sim_re_dose(13, n_clusters = 50, sizes = sizes, tau = 0.5)
+  dose_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dose_dat,
+    method = "REML"
+  )
+  dose_outcome <- re_outcome_model(dose_mod, dose_dat)
+  expect_warning(
+    dose_result <- ipw(dose_mod, dose_outcome),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+  per_unit <- re_hand_dose_share(dose_mod, dose_dat)
+  per_cluster <- as.vector(tapply(per_unit, dose_dat$g, `[`, 1))
+  share <- dose_result$random_intercept$share
+  expect_equal(share, mean(per_unit), tolerance = 1e-6)
+  expect_gt(share - stats::median(per_cluster), 0.3)
+  expect_gt(share - mean(per_cluster), 0.2)
+
+  binary_dat <- sim_re_binary(14, n_clusters = 50, sizes = sizes, tau = 1.5)
+  binary_mod <- re_binary_gam(
+    binary_dat,
+    "REML",
+    control = mgcv::gam.control(newton = list(conv.tol = 1e-10))
+  )
+  binary_outcome <- re_outcome_model(binary_mod, binary_dat)
+  expect_warning(
+    binary_result <- ipw(binary_mod, binary_outcome),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+  per_unit <- re_hand_binary_share(binary_mod, binary_dat)
+  per_cluster <- as.vector(tapply(per_unit, binary_dat$g, mean))
+  share <- binary_result$random_intercept$share
+  expect_equal(share, mean(per_unit), tolerance = 1e-6)
+  expect_gt(share - stats::median(per_cluster), 0.3)
+})
+
+test_that("the shrinkage warning is silenced by its class", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_identical(
+    re_warning_classes(
+      result <- suppressWarnings(
+        ipw(ps_mod, outcome_mod),
+        classes = "propensity_ipw_re_shrinkage_warning"
+      )
+    ),
+    character(0)
+  )
+  expect_lt(result$random_intercept$share, 0.95)
+})
+
+test_that("the robust diagnostic raises the shrinkage warning", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_identical(
+    re_warning_classes(ipw(ps_mod, outcome_mod, se_method = "robust")),
+    "propensity_ipw_re_shrinkage_warning"
+  )
+  cnd <- expect_warning(
+    ipw(ps_mod, outcome_mod, se_method = "robust"),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+
+  # The share is read at the fit, which is where the stack's root is.
+  share <- mean(re_hand_binary_share(ps_mod, dat))
+  expect_match(
+    cli::ansi_strip(conditionMessage(cnd)),
+    paste0(floor(100 * share), "%"),
+    fixed = TRUE
+  )
+})
+
+test_that("a variance at the boundary raises no shrinkage warning", {
+  dose_dat <- sim_re_dose(1, n_clusters = 20, sizes = 8, tau = 0)
+  dose_mod <- mgcv::gam(
+    dose ~ x + s(g, bs = "re"),
+    data = dose_dat,
+    method = "REML"
+  )
+  dose_outcome <- re_outcome_model(dose_mod, dose_dat)
+  expect_identical(
+    re_warning_classes(ipw(dose_mod, dose_outcome)),
+    "propensity_ipw_re_boundary_warning"
+  )
+
+  binary_dat <- sim_re_binary(1, n_clusters = 20, sizes = 8, tau = 0)
+  binary_mod <- re_binary_gam(binary_dat, "REML")
+  binary_outcome <- re_outcome_model(binary_mod, binary_dat)
+  expect_identical(
+    re_warning_classes(ipw(binary_mod, binary_outcome)),
+    "propensity_ipw_re_boundary_warning"
+  )
+})
+
+test_that("the robust diagnostic warns about shrinkage at the boundary", {
+  # The robust diagnostic stacks nothing about the model, so it has no
+  # boundary rule and no boundary warning, and the shrinkage warning is what
+  # says that the fit removes almost none of the confounding by cluster.
+  dat <- sim_re_binary(1, n_clusters = 20, sizes = 8, tau = 0)
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  expect_identical(
+    re_warning_classes(ipw(ps_mod, outcome_mod, se_method = "robust")),
+    "propensity_ipw_re_shrinkage_warning"
+  )
+})
