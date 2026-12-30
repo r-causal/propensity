@@ -360,7 +360,7 @@ ipw_re_criterion <- function(ps_mod, terms, label, call) {
       "GCV"
     }
     if (!identical(method, expected)) {
-      abort_ipw_re_default_scale(method, label, call)
+      abort_ipw_re_default_scale(ps_mod$scale.estimated, label, call)
     }
   }
 
@@ -2496,8 +2496,8 @@ ipw_re_binary_profiler <- function(
 # `ipw_re_binary_judge()` is applied here. A fit chosen by UBRE is stacked in
 # its smoothing parameter instead, `re_sp`, with `delta` the derivative in
 # that, and judged by `ipw_re_ubre_judge()`, which records the end a held
-# fit is held at (`end`) and the groups that refuse a fit whose intercepts
-# are not shrunk (`single_exposure`).
+# fit is held at (`end`) and, for a fit refused because a group has one
+# exposure, those groups (`single_exposure`).
 ipw_re_binary_block <- function(
   ps_mod,
   re,
@@ -2592,7 +2592,8 @@ ipw_re_binary_block <- function(
     block <- c(
       block,
       list(single_exposure = judged$single_exposure),
-      ipw_re_single_exposure_names(judged$single_exposure)
+      ipw_re_single_exposure_names(judged$single_exposure),
+      list(single_exposure_shrinkage = ipw_re_percent(1 - judged$share))
     )
   }
   re[names(block)] <- block
@@ -2617,7 +2618,9 @@ ipw_re_group_labels <- function(frame, vars) {
 # order of the block's `init`. `helpers` are the positions of `delta` in it,
 # which the result does not report. A held variance is read from the block.
 # Under UBRE, whose parameter is the smoothing parameter, `variance(th)` gives
-# the variance `1 / lambda` with its gradient in `th`, for the result.
+# the variance `1 / lambda` with its gradient in `th`, for the result. Where
+# the variance is estimated, `steps(th)` gives the steps the bread's columns of
+# the block are taken with (see `ipw_re_steps()`).
 #
 # The modes are searched for from the fit's at the first evaluation and from
 # the previous evaluation's at each later one, and the last evaluation is kept,
@@ -2687,6 +2690,9 @@ ipw_re_binary_fns <- function(
     group = group,
     n_j = n_j,
     helpers = if (estimated) p + 1L + seq_len(p) else integer(0),
+    steps = if (estimated) {
+      function(th) ipw_re_steps(th, X, p + 1L + seq_len(p))
+    },
     rows = function(th) {
       u <- unpack(th)
       modes <- modes_at(th)

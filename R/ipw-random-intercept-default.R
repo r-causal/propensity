@@ -6,16 +6,16 @@
 # Neither is the root of a likelihood score, but each is the stationary point
 # of a function of sums over the groups, so the fit is stacked by the
 # derivative of that function in the smoothing parameter `lambda`. With
-# `lambda = sigma2 / tau2` the weights read the variances only through
+# `lambda = sigma2 / tau2`, the weights depend on the variances only through
 # `lambda`, so `lambda` is the parameter of the stack: it is finite at both
-# ends of what the criterion can choose, the variance of zero (`lambda` large)
-# and intercepts that are not shrunk at all (`lambda` near zero), where a
-# variance parameter would not be.
+# ends of its range, the variance of zero (`lambda` large) and intercepts that
+# are not shrunk at all (`lambda` near zero), where a variance parameter would
+# not be.
 #
 # The derivative of the criterion along the fit needs the derivative of the
 # shared coefficients in `lambda`, which is carried as helper parameters
 # `delta` with rows of their own, as the binomial rows of ML and REML carry
-# theirs. The GCV rows carry two more helpers, the residual sum of squares and
+# theirs. The GCV rows have two more helpers, the residual sum of squares and
 # the effective degrees of freedom per unit.
 
 # The smallest shrinkage share, averaged over the units, at which a fit whose
@@ -25,12 +25,32 @@
 # fail, so the end is the one its share is nearer.
 ipw_re_end_share <- 0.5
 
+# The relative size of a Newton step on the smoothing parameter at which the
+# steps have converged. The summed row is a sum over the groups of terms that
+# cancel. With large groups its rounding error is large enough that the root
+# is only determined to about 1e-7 of its value, so a tighter test can fail at
+# steps that are already at the root.
+ipw_re_root_tolerance <- 1e-7
+
+# The relative distance from a point the Newton steps stall at within which
+# the root is searched for by bisection.
+ipw_re_root_reach <- 1e-4
+
 # Newton steps on the summed row of the smoothing parameter, `summed`, from
 # the fit's `lambda`, with the derivative taken by central differences. The
-# root, or `NULL` when a step leaves the positive values, when a step cannot
-# be computed, or when the steps do not converge.
+# steps have converged when one is within `ipw_re_root_tolerance` of the
+# smoothing parameter. Where the rounding error of the row is larger, the
+# steps no longer get smaller once the root is reached: they are of similar
+# size and change sign at random. When a step is no smaller than the one
+# before it and within `ipw_re_root_reach` of the smoothing parameter, or the
+# last step is that small, the root is taken to be near, and it is found by
+# bisection between two points on either side of it (see
+# `ipw_re_lambda_bracket()`). The root, or `NULL` when a step leaves the
+# positive values, when a step cannot be computed, when the steps neither
+# converge nor get that small, or when no root lies within that reach.
 ipw_re_lambda_root <- function(summed, lambda) {
   v <- lambda
+  previous <- Inf
   for (step in seq_len(ipw_re_judge_steps)) {
     change <- tryCatch(
       summed(v) / ipw_re_jacobian(summed, v)[[1]],
@@ -39,14 +59,66 @@ ipw_re_lambda_root <- function(summed, lambda) {
     if (is.null(change) || !is.finite(change)) {
       return(NULL)
     }
+    near <- abs(change) <= ipw_re_root_reach * v
+    if (near && abs(change) >= abs(previous)) {
+      return(ipw_re_lambda_bracket(summed, v, abs(change)))
+    }
     v_next <- v - change
     if (!is.finite(v_next) || v_next <= 0) {
       return(NULL)
     }
-    v <- v_next
-    if (abs(change) / v < 1e-10) {
-      return(v)
+    if (abs(change) <= ipw_re_root_tolerance * v_next) {
+      return(v_next)
     }
+    v <- v_next
+    previous <- change
+  }
+  if (abs(previous) <= ipw_re_root_reach * v) {
+    return(ipw_re_lambda_bracket(summed, v, abs(previous)))
+  }
+  NULL
+}
+
+# The root of the summed row `summed` near the smoothing parameter `v`, found
+# by bisection between two points on either side of `v` at which the row has
+# opposite signs. The points are first `width` from `v`, and no closer than
+# `ipw_re_root_tolerance` of it, and their distance from `v` is multiplied by
+# four until the row has opposite signs at them or the distance passes
+# `ipw_re_root_reach` of `v`. The root, or `NULL` when the row has the same
+# sign at every pair of points or cannot be computed at one of them.
+ipw_re_lambda_bracket <- function(summed, v, width) {
+  width <- max(width, ipw_re_root_tolerance * v)
+  value <- function(at) {
+    tryCatch(summed(at), error = function(cnd) NA_real_)
+  }
+  while (width <= ipw_re_root_reach * v) {
+    lower <- v - width
+    upper <- v + width
+    at_lower <- value(lower)
+    at_upper <- value(upper)
+    if (!is.finite(at_lower) || !is.finite(at_upper)) {
+      return(NULL)
+    }
+    if (at_lower == 0) {
+      return(lower)
+    }
+    if (at_upper == 0) {
+      return(upper)
+    }
+    if (sign(at_lower) != sign(at_upper)) {
+      found <- tryCatch(
+        stats::uniroot(
+          summed,
+          c(lower, upper),
+          f.lower = at_lower,
+          f.upper = at_upper,
+          tol = ipw_re_root_tolerance * v * 1e-3
+        )$root,
+        error = function(cnd) NULL
+      )
+      return(found)
+    }
+    width <- 4 * width
   }
   NULL
 }
@@ -197,9 +269,10 @@ ipw_re_gaussian_fixed_effect_fitted <- function(stats) {
 }
 
 # Whether a gaussian fit chosen by GCV is at the optimum of its criterion,
-# judged by what the weights read, as `ipw_re_judge()` judges a likelihood
-# criterion. Newton steps are taken in `lambda` on the summed `lambda` row
-# with the shared coefficients and the helpers profiled out.
+# judged by the fitted values the weights depend on, as `ipw_re_judge()`
+# judges a likelihood criterion. Newton steps are taken in `lambda` on the
+# summed `lambda` row with the shared coefficients and the helpers profiled
+# out.
 #
 # - The steps converge to a positive root. `move` is the largest change in a
 #   fitted value between the fit and the root, in residual standard deviations
@@ -217,7 +290,7 @@ ipw_re_gaussian_fixed_effect_fitted <- function(stats) {
 #   shrunk, the model with an unpenalized intercept for each group is the
 #   limit, and GCV has no condition there to check. Either way the fit is held
 #   (`"boundary"`) when its fitted values are within the tolerance of that
-#   model's, and `end` records which end it was held at.
+#   model's, and `end` is the end it was held at.
 # - Otherwise the fit is refused (`"refuse"`).
 ipw_re_gcv_judge <- function(stats, beta, lambda, sd_fit) {
   X <- stats$X
@@ -349,7 +422,9 @@ ipw_re_gcv_block <- function(ps_mod, re, reading, design) {
 # the random intercept `rho / ((1 - nu) lambda)` with its gradient in `th`,
 # `residual_variance(th)`, `rho / (1 - nu)`, and `share(th)`, the shrinkage
 # share `n_j / (n_j + lambda)` averaged over the units. A held smoothing
-# parameter is read from the block.
+# parameter is read from the block. Where it is estimated, `steps(th)` gives
+# the steps the bread's columns of the block are taken with (see
+# `ipw_re_steps()`).
 ipw_re_gcv_fns <- function(block, X, exposure, group, offset) {
   stats <- ipw_re_gaussian_stats(X, exposure - offset, group)
   p <- ncol(X)
@@ -375,6 +450,9 @@ ipw_re_gcv_fns <- function(block, X, exposure, group, offset) {
     group = group,
     n_j = n_j,
     helpers = if (estimated) p + 1L + seq_len(p + 2L) else integer(0),
+    steps = if (estimated) {
+      function(th) ipw_re_steps(th, X, p + 1L + seq_len(p + 2L))
+    },
     rows = function(th) {
       u <- unpack(th)
       rows <- if (estimated) {
@@ -564,13 +642,18 @@ ipw_re_binary_fixed_effect_linear <- function(stats) {
 # with the sums and the information `M = sum_i w_i x_i x_i'` of that fit. At
 # the end where the intercepts are not shrunk, the model with an unpenalized
 # intercept for each group has no finite fit when a group has one exposure
-# level. Such a fit is a model with a fixed effect for each group in all but
-# name, and it is refused (`"single_exposure"`), with the labels of those
-# groups recorded as `single_exposure`.
+# level. A fit read at that end with such a group is a model with a fixed
+# effect for each group in all but name, and it is refused
+# (`"single_exposure"`), with the labels of those groups recorded as
+# `single_exposure` and the fit's shrinkage share as `share`. A fit whose
+# Newton steps reach a positive root is judged by its move to that root
+# whatever its groups, as every other fit is, so a fit is refused for a group
+# of one exposure only when no root is found.
 #
-# A failed search for the modes ends the Newton steps rather than raising its
-# error, since the modes run off as `lambda` approaches zero when a group has
-# one exposure level, which is the end the fit is then read at.
+# When the search for the modes fails, the Newton steps end there and its
+# error is not raised, since the modes have no finite limit as `lambda`
+# approaches zero when a group has one exposure level, which is the end the
+# fit is then read at.
 ipw_re_ubre_judge <- function(
   stats,
   beta,
@@ -595,41 +678,28 @@ ipw_re_ubre_judge <- function(
   }
 
   W_fit <- ipw_re_binary_parts(stats, beta, 1 / lambda, modes)$W
-  unshrunk <- mean((W_fit / (W_fit + lambda))[group]) >= ipw_re_end_share
+  share <- mean((W_fit / (W_fit + lambda))[group])
   single <- stats$sum_z == 0 | stats$sum_z == stats$n_j
 
   root <- ipw_re_lambda_root(summed, lambda)
-  move <- NA_real_
   if (!is.null(root)) {
     at <- profile(1 / root)
     move <- max(abs(linear(at$beta, at$modes) - eta_fit))
-    if (isTRUE(move <= ipw_re_move_tolerance)) {
+    kind <- if (isTRUE(move <= ipw_re_move_tolerance)) "interior" else "refuse"
+    return(list(kind = kind, end = NA_character_, move = move, root = root))
+  }
+
+  if (share >= ipw_re_end_share) {
+    if (any(single)) {
       return(list(
-        kind = "interior",
-        end = NA_character_,
-        move = move,
-        root = root
+        kind = "single_exposure",
+        end = "unshrunk",
+        move = NA_real_,
+        root = lambda,
+        share = share,
+        single_exposure = stats$levels[single]
       ))
     }
-  }
-
-  # A fit near the unshrunk end with a cluster of one exposure is a model with
-  # a fixed effect for such a cluster in all but name, whether or not the
-  # optimum lies elsewhere.
-  if (unshrunk && any(single)) {
-    return(list(
-      kind = "single_exposure",
-      end = "unshrunk",
-      move = NA_real_,
-      root = lambda,
-      single_exposure = stats$levels[single]
-    ))
-  }
-  if (!is.null(root)) {
-    return(list(kind = "refuse", end = NA_character_, move = move, root = root))
-  }
-
-  if (unshrunk) {
     eta_fixed <- ipw_re_binary_fixed_effect_linear(stats)
     move <- if (is.null(eta_fixed)) Inf else max(abs(eta_fixed - eta_fit))
     held <- isTRUE(move <= ipw_re_move_tolerance)
@@ -680,28 +750,39 @@ warn_ipw_re_unshrunk <- function(
   )
 }
 
-# The refusal of a binomial fit whose smoothing parameter is at or near zero
-# with a group in which every unit has the same exposure, glued where
+# The refusal of a binomial fit read at the end where its intercepts are not
+# shrunk, with a group in which every unit has the same exposure, glued where
 # `check_ipw_continuous_model()` raises it. The block names at most five of
 # those groups and counts the rest (`single_exposure_shown` and
-# `single_exposure_rest`).
+# `single_exposure_rest`), and gives how far the fit shrinks its intercepts,
+# one minus its shrinkage share, as a percentage
+# (`single_exposure_shrinkage`).
 ipw_re_single_exposure_reason <- function() {
   c(
     "{.arg {entry$label}} must not have a cluster in which every unit has the \\
-    same exposure when its random intercept is not shrunk.",
+    same exposure when its random intercept is read as a fixed effect for each \\
+    cluster.",
     x = "Every unit has the same exposure in \\
     {length(entry$re$single_exposure)} cluster{?s} of \\
     {.code {entry$re$group_name}}: \\
     {.val {entry$re$single_exposure_shown}}{entry$re$single_exposure_rest}.",
-    i = "The smoothing parameter of the random intercept is estimated at or \\
-    near zero, so the model is in effect one with a fixed effect for each \\
-    cluster.",
+    i = "No smoothing parameter above zero was found at which UBRE is at its \\
+    optimum, and the predicted intercepts are shrunk toward zero by about \\
+    {entry$re$single_exposure_shrinkage} on average, so the model is read at \\
+    the limit of no shrinkage, which has a fixed effect for each cluster.",
     i = single_exposure_reason("cluster", binary = TRUE),
-    i = "Fit the model to the other clusters and report the estimate as \\
-    describing them, merge each such cluster with another in the model, or \\
-    use a model without a fixed effect per cluster, such as one with the \\
-    cluster means of the covariates (a Mundlak model)."
+    i = "Refit {.arg {entry$label}} with {.code method = \"REML\"}, fit the \\
+    model to the other clusters and report the estimate as describing them, \\
+    merge each such cluster with another in the model, or use a model without \\
+    a fixed effect per cluster, such as one with the cluster means of the \\
+    covariates (a Mundlak model)."
   )
+}
+
+# A proportion `x` as a percentage to two significant digits.
+ipw_re_percent <- function(x) {
+  digits <- format(signif(100 * x, 2), scientific = FALSE, trim = TRUE)
+  paste0(digits, "%")
 }
 
 # The groups a refusal names, as `ipw_re_single_exposure_reason()` reads
@@ -721,9 +802,10 @@ ipw_re_single_exposure_names <- function(levels) {
 # The refusal of a default fit whose criterion is not the one the stacked
 # system has rows for: GCV for a gaussian model with a known scale, which
 # mgcv reads as UBRE, and UBRE for a binomial model with an estimated scale,
-# which it reads as GCV. `method` is the criterion mgcv recorded.
-abort_ipw_re_default_scale <- function(method, label, call) {
-  described <- if (identical(method, "UBRE")) {
+# which it reads as GCV. `scale_estimated` is whether the scale of the fit
+# was estimated: mgcv uses GCV when it was and UBRE when it was not.
+abort_ipw_re_default_scale <- function(scale_estimated, label, call) {
+  described <- if (!isTRUE(scale_estimated)) {
     "{.arg {label}} was fit with {.code method = \"GCV.Cp\"} and a known \\
     scale, so mgcv chose its smoothing parameters by UBRE."
   } else {
@@ -755,4 +837,37 @@ ipw_re_drop_helpers <- function(ps_vcov, fns) {
   }
   keep <- setdiff(seq_len(nrow(ps_vcov)), fns$helpers)
   ps_vcov[keep, keep, drop = FALSE]
+}
+
+# The columns of the bread a random effect, `fns`, has taken one parameter at
+# a time (see `ipw_solve_columns()`): those of its block, at their positions
+# in the stacked system, with the steps `fns$steps()` gives. `NULL` for a
+# block that gives no steps, which is one whose variance is held or one of a
+# route that has not needed them.
+ipw_re_bread_columns <- function(fns, layout) {
+  if (is.null(fns) || is.null(fns$steps)) {
+    return(NULL)
+  }
+  positions <- layout$idx$ps[seq_len(fns$n_par)]
+  list(
+    positions = positions,
+    steps = function(theta) fns$steps(theta[positions])
+  )
+}
+
+# The steps of the derivatives of a random intercept's block at `th`: a
+# ten-thousandth of each parameter, and for a shared coefficient, of the
+# larger of it and the change in it that moves the linear predictor by about
+# one at its column's root mean square in `X`. A helper's rows are linear in
+# it, so its differences are exact at any step, and its step is a
+# ten-thousandth of the larger of it and 1. The variance parameters are
+# positive, so their steps keep them positive.
+ipw_re_steps <- function(th, X, helpers) {
+  size <- sqrt(colMeans(X^2))
+  unit <- ifelse(size > 0, 1 / size, 1)
+  shared <- seq_len(ncol(X))
+  steps <- 1e-4 * abs(th)
+  steps[shared] <- 1e-4 * pmax(abs(th[shared]), unit)
+  steps[helpers] <- 1e-4 * pmax(abs(th[helpers]), 1)
+  steps
 }

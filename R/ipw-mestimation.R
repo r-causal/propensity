@@ -3658,7 +3658,8 @@ ipw_mestimation <- function(
   solved <- ipw_solve_scaled(
     build_psi,
     layout$init,
-    resolve = ipw_cluster_resolve(spec$cluster, layout)
+    resolve = ipw_cluster_resolve(spec$cluster, layout),
+    columns = ipw_re_bread_columns(spec$ps$re, layout)
   )
 
   # Before the estimates are read, because reading them is where a fit with no
@@ -3751,8 +3752,16 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
 # what it always reported about such a system.
 #
 # `resolve` names the parameters whose standard errors the solve has to resolve
-# (see `ipw_solve_variance()`), and `NULL` names every one of them.
-ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
+# (see `ipw_solve_variance()`), and `NULL` names every one of them. `columns`
+# gives the steps of the derivatives of the parameters whose columns of the
+# bread are taken in the coordinates the equations were written in (see
+# `ipw_solve_columns()`), and `NULL` gives none.
+ipw_solve_scaled <- function(
+  build_psi,
+  init,
+  resolve = NULL,
+  columns = NULL
+) {
   solve_directly <- function() {
     psi <- build_psi()
     solved <- ipw_solve(deli::MEstimator(
@@ -3812,7 +3821,12 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
     })
   }
 
-  attempt <- hold(ipw_solve_balanced(psi, init, resolve = resolve))
+  attempt <- hold(ipw_solve_balanced(
+    psi,
+    init,
+    resolve = resolve,
+    columns = columns
+  ))
   if (is.null(attempt$value)) {
     return(solve_directly())
   }
@@ -3825,7 +3839,7 @@ ipw_solve_scaled <- function(build_psi, init, resolve = NULL) {
 # the equations unsolved, wandered to values that are not finite, or built no
 # variance. Those are systems whose equations leave a direction undetermined,
 # which the direct solve diagnoses and reports in the terms the user reads.
-ipw_solve_balanced <- function(psi, init, resolve = NULL) {
+ipw_solve_balanced <- function(psi, init, resolve = NULL, columns = NULL) {
   p <- length(init)
   # The sums of the equations over the units, which are all the solver and the
   # derivatives read. A system with structure to exploit carries its own; see
@@ -3897,6 +3911,16 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL) {
     return(solved)
   }
   theta <- base + drop(Tm %*% fit@theta)
+  if (!is.null(columns)) {
+    resolved <- ipw_solve_columns(
+      resolved,
+      fit,
+      summed,
+      theta,
+      columns,
+      coordinates
+    )
+  }
   names(theta) <- names(init)
   dims <- list(names(init), names(init))
   row_unscale <- 1 / row_scale
@@ -4276,6 +4300,66 @@ ipw_solve_variance <- function(
     previous <- current
   }
   NULL
+}
+
+# The bread and variance of a solve in balanced coordinates, `resolved`, with
+# the columns of the bread for some parameters taken again in the coordinates
+# the equations were written in, by central differences with one Richardson
+# step along each of those parameters. `columns` holds their positions,
+# `positions`, and `steps(theta)`, the step for each of them at `theta`.
+#
+# The steps of `ipw_solve_variance()` are short and move every parameter at
+# once, which suits equations whose rounding error is small beside their
+# change over such a step. The rows of a random intercept chosen by GCV or
+# UBRE are sums over the groups of terms that cancel, and with a small
+# smoothing parameter their rounding error is too large for those steps, so
+# the standard error of the smoothing parameter can be off by a factor of
+# several while those of the outcome model, which the solve compares, agree.
+# Steps of a fixed fraction of each parameter, taken one parameter at a time,
+# are long enough for that rounding error, and the Richardson step keeps the
+# error of the difference itself small. Only those columns change. The
+# equations of these parameters do not depend on the others, so the
+# directions of the balanced coordinates that move the others move none of
+# these, and the other columns are free of that rounding error. The bread is
+# inverted in the balanced coordinates, as before.
+ipw_solve_columns <- function(
+  resolved,
+  fit,
+  summed,
+  theta,
+  columns,
+  coordinates
+) {
+  row_scale <- coordinates$row_scale
+  Tm <- coordinates$T
+  positions <- columns$positions
+  steps <- columns$steps(theta)
+  n <- fit@n_obs
+
+  bread <- ipw_scale_rows(resolved$bread, 1 / row_scale) %*% coordinates$T_inv
+  difference <- function(k, step) {
+    upper <- theta
+    upper[[k]] <- upper[[k]] + step
+    lower <- theta
+    lower[[k]] <- lower[[k]] - step
+    (summed(upper) - summed(lower)) / (2 * step)
+  }
+  for (i in seq_along(positions)) {
+    k <- positions[[i]]
+    step <- steps[[i]]
+    derivative <- (4 * difference(k, step / 2) - difference(k, step)) / 3
+    bread[, k] <- -derivative / n
+  }
+
+  balanced <- ipw_scale_rows(bread, row_scale) %*% Tm
+  inverse <- tryCatch(solve(balanced), error = function(e) NULL)
+  if (is.null(inverse) || !all(is.finite(inverse))) {
+    return(resolved)
+  }
+  list(
+    bread = balanced,
+    asymptotic_variance = inverse %*% fit@meat %*% t(inverse)
+  )
 }
 
 # Settle the variances of the parameters a solve did not compare, at the
