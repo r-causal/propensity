@@ -1841,33 +1841,52 @@ test_that("a group in which every unit is treated is stacked", {
   )
 })
 
-test_that("the predicted intercepts of large groups nearly all treated are found", {
-  # Ten groups of 500 with an intercept of standard deviation 3, and one group
-  # with 498 of its 500 units treated. A Newton step from zero on that group
-  # passes the mode and, without the halving, does not come back.
-  dat <- sim_re_binary(3320, n_clusters = 10, sizes = 500, tau = 3)
+# Ten groups of 500 with an intercept of standard deviation 2 and a low
+# intercept in the exposure's linear predictor, and one group with 498 of its
+# 500 units treated, with the logistic fit, the statistics of its groups, its
+# shared coefficients, variance, and predicted intercepts.
+re_nearly_treated <- function(seed) {
+  dat <- sim_re_binary(
+    seed,
+    n_clusters = 10,
+    sizes = 500,
+    tau = 2,
+    intercept = -3
+  )
   in_first <- which(dat$g == "1")
   dat$z[in_first] <- 1
   dat$z[in_first[1:2]] <- 0
   ps_mod <- re_binary_gam(dat, "REML")
 
-  X <- stats::model.matrix(~x, dat)
-  stats <- ipw_re_binary_stats(
-    X,
-    dat$z,
-    as.integer(dat$g),
-    levels = levels(dat$g),
-    group_name = "g"
-  )
   coefs <- stats::coef(ps_mod)
   intercepts <- grepl("^s\\(g\\)", names(coefs))
-  beta <- unname(coefs[!intercepts])
-  tau2 <- 1 / (ps_mod$sp[[1]] * ps_mod$smooth[[1]]$S[[1]][1, 1])
+  list(
+    stats = ipw_re_binary_stats(
+      stats::model.matrix(~x, dat),
+      dat$z,
+      as.integer(dat$g),
+      levels = levels(dat$g),
+      group_name = "g"
+    ),
+    beta = unname(coefs[!intercepts]),
+    tau2 = 1 / (ps_mod$sp[[1]] * ps_mod$smooth[[1]]$S[[1]][1, 1]),
+    modes = unname(coefs[intercepts])
+  )
+}
+
+test_that("the predicted intercepts of large groups nearly all treated are found", {
+  # The shared coefficients put the probabilities of the nearly treated group
+  # low, so a Newton step from zero on that group passes its mode, and without
+  # the halving the steps after it do not converge.
+  fit <- re_nearly_treated(3328)
+  stats <- fit$stats
+  beta <- fit$beta
+  tau2 <- fit$tau2
 
   from_zero <- ipw_re_binary_modes(stats, beta, tau2)
-  from_fit <- ipw_re_binary_modes(stats, beta, tau2, unname(coefs[intercepts]))
-  expect_equal(from_zero, unname(coefs[intercepts]), tolerance = 1e-10)
-  expect_equal(from_fit, unname(coefs[intercepts]), tolerance = 1e-10)
+  from_fit <- ipw_re_binary_modes(stats, beta, tau2, fit$modes)
+  expect_equal(from_zero, fit$modes, tolerance = 1e-10)
+  expect_equal(from_fit, fit$modes, tolerance = 1e-10)
 
   expect_re_refusal(
     ipw_re_binary_modes(stats, beta, tau2, iterations = 3),
@@ -1877,6 +1896,115 @@ test_that("the predicted intercepts of large groups nearly all treated are found
     error = TRUE,
     cnd_class = TRUE,
     ipw_re_binary_modes(stats, beta, tau2, iterations = 3)
+  )
+})
+
+test_that("a search that steps to probabilities that round to 1 comes back", {
+  # From zero, the first step on the nearly treated group takes its linear
+  # predictor past 37, where its probabilities round to 1, and the step back
+  # is judged from the probabilities of not being treated.
+  fit <- re_nearly_treated(3322)
+  expect_equal(
+    ipw_re_binary_modes(fit$stats, fit$beta, fit$tau2),
+    fit$modes,
+    tolerance = 1e-10
+  )
+
+  # Starts far on either side of every mode.
+  fit <- re_nearly_treated(3328)
+  for (start in c(-40, 40)) {
+    expect_equal(
+      ipw_re_binary_modes(fit$stats, fit$beta, fit$tau2, rep(start, 10)),
+      fit$modes,
+      tolerance = 1e-10
+    )
+  }
+})
+
+test_that("a search for the predicted intercepts that is not finite says so", {
+  fit <- re_nearly_treated(3328)
+  huge <- .Machine$double.xmax
+
+  expect_re_refusal(
+    ipw_re_binary_modes(fit$stats, fit$beta, huge),
+    "propensity_ipw_re_mode_error"
+  )
+  expect_snapshot(
+    error = TRUE,
+    cnd_class = TRUE,
+    ipw_re_binary_modes(fit$stats, fit$beta, huge)
+  )
+})
+
+test_that("a failed search for the predicted intercepts at the fit is an error", {
+  # With one step allowed, the search at the fit's own variance does not
+  # finish, which is an error of its own and not a fit away from its optimum.
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  local_mocked_bindings(ipw_re_mode_iterations = 1L)
+  expect_re_refusal(
+    ipw(ps_mod, outcome_mod),
+    "propensity_ipw_re_mode_error"
+  )
+})
+
+test_that("a binomial model with no shared column is stacked", {
+  dat <- sim_re_binary(
+    3325,
+    n_clusters = 24,
+    sizes = c(6, 8, 10, 12),
+    intercept = 0
+  )
+  control <- mgcv::gam.control(newton = list(conv.tol = 1e-10))
+  for (method in c("ML", "REML")) {
+    ps_mod <- re_binary_gam(dat, method, formula = z ~ 0, control = control)
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+
+    result <- ipw(ps_mod, outcome_mod)
+    expect_identical(rownames(stats::vcov(result$wt_mod)), "re_var")
+    expect_equal(
+      re_effect_row(result)$estimate,
+      unname(stats::coef(outcome_mod)[["z"]]),
+      tolerance = 1e-6
+    )
+    expect_re_binary_matches_hand(
+      result,
+      re_hand_binary_fit(
+        ps_mod,
+        outcome_mod,
+        dat,
+        criterion = method,
+        covariates = ~0
+      )
+    )
+  }
+})
+
+test_that("a binomial .cluster coarser than the groups sums their scores", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(
+    z ~ x + s(ward, bs = "re"),
+    family = binomial(),
+    data = dat,
+    method = "REML"
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  result <- ipw(ps_mod, outcome_mod, .data = dat, .cluster = g)
+  expect_identical(result$n_clusters, 20L)
+  expect_identical(result$random_intercept$n_groups, 40L)
+  expect_re_binary_matches_hand(
+    result,
+    re_hand_binary_fit(
+      ps_mod,
+      outcome_mod,
+      dat,
+      criterion = "REML",
+      group = dat$ward,
+      cluster = dat$g
+    )
   )
 })
 
