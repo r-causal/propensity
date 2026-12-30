@@ -2918,9 +2918,10 @@ test_that("a tensor product with very large smoothing parameters is refused, and
 
 test_that("a smooth identified only by its penalty is refused for its smoothing parameter", {
   # The design of a P-spline of 14 columns after its constraint, on nine
-  # distinct values, is singular on its own. At a smaller smoothing parameter the columns are
-  # identified by its penalty and the cross-product is far from singular, so
-  # the cause is the smoothing parameter and not a duplicated column.
+  # distinct values, is singular on its own. At a smaller smoothing parameter
+  # the columns are identified by its penalty and the cross-product is far
+  # from singular, so the cause is the smoothing parameter and not a
+  # duplicated column.
   dat <- sim_re_smooth()
   dat$x5 <- round(dat$x2 * 2) / 2
   expect_warning(

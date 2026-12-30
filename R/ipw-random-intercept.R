@@ -780,8 +780,8 @@ ipw_re_gaussian_block <- function(ps_mod, re, design) {
 # conditioning is that of the cross-product with the penalty added. A model
 # with no other smooth has no penalty, and both are read from the design
 # alone. For a fit refused for its conditioning, `smoothing` is whether the
-# size of the smoothing parameters is the cause: whether the conditioning is
-# above the floor with each smoothing parameter capped, as
+# size of the smoothing parameters is taken as the likely cause: whether the
+# conditioning is above the floor with each smoothing parameter capped, as
 # `ipw_re_penalty()` describes.
 ipw_re_columns <- function(ps_mod, re, design) {
   term <- re$terms[[1]]
@@ -859,17 +859,18 @@ ipw_re_rank_tolerance <- 1e-10
 # `capped` is `S` with each smoothing parameter capped at the ratio of the
 # trace of the cross-product of its smooth's columns in `design` to the trace
 # of its penalty. At the cap, the penalty is no larger than the information
-# about those columns in the data. The capped reading chooses the advice of a
-# refusal for conditioning: below the floor, the advice is about the design;
-# at or above it, about the size of the smoothing parameters. Columns
-# identified by a penalty at the fit are identified by it at the cap too, so a
-# design identified only by the penalty is read as it is in the fit. The rule
-# relies on the columns of each smooth being of similar size: a column far
-# larger than the others of its smooth raises the cap, and the capped reading
-# can then fall below the floor although the design is not the cause. It gave
-# the expected advice for the cases in the tests, a design near the floor,
-# columns of unequal scales, several smooths, and binomial fits. The rule
-# changes only the advice, and neither the refusal nor the reading it reports.
+# about those columns in the data. The advice of a refusal for conditioning
+# is chosen from the conditioning read with the capped penalty: below the
+# floor, the advice is about the design; at or above it, about the size of
+# the smoothing parameters. Columns identified by a penalty at the fit are
+# identified by it at the cap too, so a design identified only by the penalty
+# is read as it is in the fit. The rule relies on the columns of each smooth
+# being of similar size: with one column far larger than the others of its
+# smooth, the cap is higher, and the capped reading can be below the floor
+# although the design is not the cause. Under the rule, the advice was as
+# expected for the cases in the tests, a design near the floor, columns of
+# unequal scales, several smooths, and binomial fits. Only the advice depends
+# on the rule. The refusal and the reading it reports do not.
 ipw_re_penalty <- function(ps_mod, candidates, design) {
   smoothing <- ipw_gam_smoothing_parameters(ps_mod)
   full <- ipw_gam_penalty(ps_mod, smoothing)
@@ -978,7 +979,7 @@ ipw_re_remainder_matrix <- function(Hs, penalty, reml) {
 # The block of a fit refused for what `ipw_re_columns()` read, which records
 # what the refusal names. `penalized` is whether the conditioning was read
 # with the penalty of another smooth added, and `smoothing` whether that
-# penalty is why it is below the floor.
+# penalty is taken as the likely reason it is below the floor.
 ipw_re_refused <- function(re, reading) {
   re[c(
     "refusal",
@@ -1074,15 +1075,16 @@ ipw_re_balanced_rcond <- function(A) {
 # straight line, whose smoothing parameter is very large, can be below the
 # floor. For an `s()` smooth with a thin plate basis it is bounded however
 # large the smoothing parameter is, but not for a tensor product of thin plate
-# marginals, for which it falls in the same way. For a basis with shrinkage, such as
-# `bs = "cs"`, whose penalty has full rank, it is bounded for `s()` and for
-# tensor products alike.
+# marginals, for which it falls in the same way. For a basis with shrinkage,
+# such as `bs = "cs"`, whose penalty has full rank, it is bounded for `s()`
+# and for tensor products alike.
 ipw_re_rcond_floor <- 1e-8
 
 # `solve(A, b)` for a symmetric positive definite `A`, with its rows and
 # columns scaled to a unit diagonal first, so that a design whose columns are
 # far from zero, such as an income in cents beside a calendar year, is
-# inverted as precisely as the same design in other units. Without `b`, the inverse of `A`.
+# inverted as precisely as the same design in other units. Without `b`, the
+# inverse of `A`.
 ipw_re_solve <- function(A, b) {
   scale <- 1 / sqrt(diag(A))
   scaled <- scale * t(scale * A)
