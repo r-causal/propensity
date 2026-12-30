@@ -1576,3 +1576,578 @@ test_that("an additive dose model without a random effect keeps its route", {
   expect_false(inherits(result, "ipw_clustered"))
   expect_null(result$random_intercept)
 })
+
+# ---- the binomial random intercept --------------------------------------------
+
+# A logistic propensity score model with one random intercept is stacked with
+# the cluster as the unit: the score of each group's Laplace approximation to
+# its marginal (ML) or restricted (REML) likelihood in the shared coefficients
+# and the variance, with the predicted intercepts the modes of their groups at
+# those parameters. Each test compares the package with
+# `re_hand_binary_stack()`, which builds the same system one group at a time
+# with no code in common.
+
+# The reported difference of the counterfactual means and its standard error
+# beside the hand-built stack's.
+expect_re_binary_matches_hand <- function(result, hand, tolerance = 1e-6) {
+  effect <- re_effect_row(result)
+  expect_equal(effect$estimate, hand$effect, tolerance = tolerance)
+  expect_equal(effect$std.err, hand$effect_se, tolerance = tolerance)
+}
+
+# A binomial gam with a random intercept on `g`, fit by `method`.
+re_binary_gam <- function(dat, method = "REML", formula = z ~ x, ...) {
+  mgcv::gam(
+    stats::update(formula, . ~ . + s(g, bs = "re")),
+    family = binomial(),
+    data = dat,
+    method = method,
+    ...
+  )
+}
+
+test_that("a binomial random intercept is stacked by cluster under ML and REML", {
+  dat <- sim_re_clusters()
+
+  for (method in c("ML", "REML")) {
+    ps_mod <- re_binary_gam(dat, method)
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+
+    result <- ipw(ps_mod, outcome_mod)
+
+    # The fit is at its criterion's optimum, so the stack's root is the
+    # outcome model the caller fit.
+    expect_equal(
+      re_effect_row(result)$estimate,
+      unname(stats::coef(outcome_mod)[["z"]]),
+      tolerance = 1e-6,
+      label = method
+    )
+    expect_re_binary_matches_hand(
+      result,
+      re_hand_binary_fit(ps_mod, outcome_mod, dat, criterion = method)
+    )
+    expect_s3_class(result, "ipw_clustered")
+    expect_identical(result$n_clusters, 20L)
+  }
+})
+
+test_that("the binomial cluster rows are the derivatives of mgcv's criterion", {
+  # mgcv's REML and ML scores for a binomial fit are the Laplace
+  # approximations, with the coefficients at the joint mode for the
+  # smoothing parameter supplied. The summed variance row at that mode is
+  # their derivative in the variance, read here by central differences of
+  # fits made at variances around it.
+  dat <- sim_re_clusters()
+  X <- stats::model.matrix(~x, dat)
+  group <- as.integer(dat$g)
+  control <- mgcv::gam.control(epsilon = 1e-14)
+
+  for (method in c("ML", "REML")) {
+    reml <- identical(method, "REML")
+    fit_at <- function(tau2) {
+      re_binary_gam(dat, method, sp = 1 / tau2, control = control)
+    }
+    for (tau2 in c(0.3, 0.8)) {
+      h <- 1e-4 * tau2
+      numeric_row <- (fit_at(tau2 - h)$gcv.ubre - fit_at(tau2 + h)$gcv.ubre) /
+        (2 * h)
+
+      fit <- fit_at(tau2)
+      beta <- unname(stats::coef(fit)[1:2])
+      stats <- ipw_re_binary_stats(X, dat$z, group)
+      modes <- ipw_re_binary_modes(stats, beta, tau2)
+      delta <- ipw_re_binary_delta(stats, beta, tau2, modes)
+      rows <- ipw_re_binary_rows(stats, beta, tau2, delta, reml, modes)$rows
+      summed <- colSums(rows)
+
+      label <- paste(method, tau2)
+      expect_equal(summed[[3]], numeric_row, tolerance = 1e-6, label = label)
+      # The rows of the shared coefficients and of the derivative of the
+      # joint mode are at their roots at the fit.
+      expect_lt(max(abs(summed[-3])), 1e-6)
+
+      hand <- re_hand_binary_rows(
+        beta,
+        tau2,
+        delta,
+        X,
+        dat$z,
+        group,
+        reml = reml
+      )
+      expect_equal(colSums(hand$rows), summed, tolerance = 1e-8, label = label)
+    }
+  }
+})
+
+test_that("the binomial cluster rows are seeded at the fit and settle there", {
+  dat <- sim_re_clusters()
+
+  for (method in c("REML", "ML")) {
+    ps_mod <- re_binary_gam(dat, method)
+    model <- ipw_binary_gam_model(ps_mod)
+    expect_identical(model$kind, "gam_re")
+    block <- model$re
+    expect_identical(block$criterion, method)
+    expect_true(is.na(block$held))
+    expect_true(is.na(block$refusal))
+    expect_lt(block$move, 1e-4)
+
+    lambda <- ps_mod$sp[[1]] * ps_mod$smooth[[1]]$S[[1]][1, 1]
+    expect_equal(block$init[["re_var"]], 1 / lambda, tolerance = 1e-12)
+    expect_identical(
+      names(block$init),
+      c("(Intercept)", "x", "re_var", "delta_(Intercept)", "delta_x")
+    )
+  }
+})
+
+test_that("the binomial predicted intercepts in psi are the fit's at the seed", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+  dat$w <- wt_ate(ps_mod)
+  outcome_mod <- lm(y ~ z, data = dat, weights = w)
+
+  spec <- ipw_spec_binary(ps_mod, outcome_mod)
+  layout <- ipw_theta_layout(spec)
+  th_ps <- layout$init[layout$idx$ps]
+
+  intercepts <- grepl("^s\\(g\\)", names(stats::coef(ps_mod)))
+  expect_equal(
+    spec$ps$re$modes(th_ps),
+    unname(stats::coef(ps_mod)[intercepts]),
+    tolerance = 1e-10
+  )
+  expect_equal(
+    spec$ps$re$fitted(th_ps),
+    as.double(stats::fitted(ps_mod)),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    as.double(ipw_weights_at_init(spec, layout)),
+    as.double(dat$w),
+    tolerance = 1e-10
+  )
+
+  # The summed rows are zero at the seed.
+  rows <- spec$ps$re$rows(th_ps)
+  expect_identical(dim(rows), c(spec$ps$re$n_par, nrow(dat)))
+  expect_lt(max(abs(rowSums(rows))), 1e-6)
+})
+
+test_that("the result reports the variance of the binomial random intercept", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  result <- ipw(ps_mod, outcome_mod)
+
+  # The propensity score block names the shared coefficients and the
+  # variance, and has no row for a predicted intercept or for the derivative
+  # of the joint mode.
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x", "re_var")
+  )
+
+  record <- result$random_intercept
+  expect_identical(record$group, "g")
+  expect_identical(record$n_groups, 20L)
+  expect_identical(record$criterion, "REML")
+  expect_true(is.na(record$held))
+  expect_null(record$residual_variance)
+  lambda <- ps_mod$sp[[1]] * ps_mod$smooth[[1]]$S[[1]][1, 1]
+  expect_equal(record$variance_fit, 1 / lambda, tolerance = 1e-12)
+  expect_equal(record$variance, record$variance_fit, tolerance = 1e-6)
+  expect_gt(record$std.error, 0)
+  expect_equal(
+    record$std.error,
+    sqrt(stats::vcov(result$wt_mod)[["re_var", "re_var"]])
+  )
+
+  # The shrinkage share is averaged over units: the fraction of a group's
+  # summed residual its predicted intercept keeps, tau2 W_j / (tau2 W_j + 1),
+  # with W_j the group's summed binomial variance at the fit.
+  e <- stats::fitted(ps_mod)
+  W <- as.vector(tapply(e * (1 - e), dat$g, sum))[dat$g]
+  tau2 <- record$variance
+  expect_equal(record$share, mean(tau2 * W / (tau2 * W + 1)), tolerance = 1e-6)
+})
+
+test_that("binomial ATT, ATO, and .by fits match the hand-built stack", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+
+  dat$w_att <- wt_att(ps_mod)
+  att_outcome <- lm(y ~ z, data = dat, weights = w_att)
+  expect_re_binary_matches_hand(
+    ipw(ps_mod, att_outcome),
+    re_hand_binary_fit(ps_mod, att_outcome, dat, estimand = "att")
+  )
+
+  dat$w_ato <- wt_ato(ps_mod)
+  ato_outcome <- lm(y ~ z, data = dat, weights = w_ato)
+  expect_re_binary_matches_hand(
+    ipw(ps_mod, ato_outcome),
+    re_hand_binary_fit(ps_mod, ato_outcome, dat, estimand = "ato")
+  )
+
+  # Three strata of `h` add a mean per exposure level, a contrast, and the
+  # differences of the contrasts from the reference stratum's: 11 parameters
+  # that enter the count of the CR1 factor.
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  by_result <- ipw(ps_mod, outcome_mod, .data = dat, .by = h)
+  expect_re_binary_matches_hand(
+    by_result,
+    re_hand_binary_fit(ps_mod, outcome_mod, dat, extra = 11)
+  )
+})
+
+test_that("a group in which every unit is treated is stacked", {
+  dat <- sim_re_clusters()
+  dat$z[dat$g == "1"] <- 1
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  result <- ipw(ps_mod, outcome_mod)
+  expect_true(all(is.finite(result$estimates$std.err)))
+  expect_re_binary_matches_hand(
+    result,
+    re_hand_binary_fit(ps_mod, outcome_mod, dat, criterion = "REML")
+  )
+})
+
+test_that("the predicted intercepts of large groups nearly all treated are found", {
+  # Ten groups of 500 with an intercept of standard deviation 3, and one group
+  # with 498 of its 500 units treated. A Newton step from zero on that group
+  # passes the mode and, without the halving, does not come back.
+  dat <- sim_re_binary(3320, n_clusters = 10, sizes = 500, tau = 3)
+  in_first <- which(dat$g == "1")
+  dat$z[in_first] <- 1
+  dat$z[in_first[1:2]] <- 0
+  ps_mod <- re_binary_gam(dat, "REML")
+
+  X <- stats::model.matrix(~x, dat)
+  stats <- ipw_re_binary_stats(
+    X,
+    dat$z,
+    as.integer(dat$g),
+    levels = levels(dat$g),
+    group_name = "g"
+  )
+  coefs <- stats::coef(ps_mod)
+  intercepts <- grepl("^s\\(g\\)", names(coefs))
+  beta <- unname(coefs[!intercepts])
+  tau2 <- 1 / (ps_mod$sp[[1]] * ps_mod$smooth[[1]]$S[[1]][1, 1])
+
+  from_zero <- ipw_re_binary_modes(stats, beta, tau2)
+  from_fit <- ipw_re_binary_modes(stats, beta, tau2, unname(coefs[intercepts]))
+  expect_equal(from_zero, unname(coefs[intercepts]), tolerance = 1e-10)
+  expect_equal(from_fit, unname(coefs[intercepts]), tolerance = 1e-10)
+
+  expect_re_refusal(
+    ipw_re_binary_modes(stats, beta, tau2, iterations = 3),
+    "propensity_ipw_re_mode_error"
+  )
+  expect_snapshot(
+    error = TRUE,
+    cnd_class = TRUE,
+    ipw_re_binary_modes(stats, beta, tau2, iterations = 3)
+  )
+})
+
+test_that("the robust diagnostic of a binomial random intercept is clustered", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  robust <- ipw(ps_mod, outcome_mod, se_method = "robust")
+  expect_s3_class(robust, "ipw_clustered")
+  expect_identical(robust$n_clusters, 20L)
+  expect_equal(
+    robust$estimates,
+    ipw(
+      ps_mod,
+      outcome_mod,
+      se_method = "robust",
+      .data = dat,
+      .cluster = g
+    )$estimates
+  )
+
+  expect_re_refusal(
+    ipw(ps_mod, outcome_mod, se_method = "linearization"),
+    "propensity_ipw_se_method_unavailable_error"
+  )
+})
+
+test_that("the binomial ML stack agrees with one seeded from lme4", {
+  skip_if_not_installed("lme4")
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "ML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  # `nAGQ = 0` fits the same Laplace system with the fixed effects in the
+  # penalized iterations, which leaves it off mgcv's optimum by the tolerance
+  # of each fit's iterations.
+  glmer_mod <- lme4::glmer(
+    z ~ x + (1 | g),
+    data = dat,
+    family = binomial(),
+    nAGQ = 0
+  )
+  hand <- re_hand_binary_stack(
+    z = dat$z,
+    X = stats::model.matrix(~x, dat),
+    group = dat$g,
+    y = dat$y,
+    init = list(
+      beta = unname(lme4::fixef(glmer_mod)),
+      tau2 = as.data.frame(lme4::VarCorr(glmer_mod))$vcov[[1]],
+      b = unname(lme4::ranef(glmer_mod)$g[[1]]),
+      gamma = unname(stats::coef(outcome_mod))
+    ),
+    criterion = "ML"
+  )
+  expect_re_binary_matches_hand(
+    ipw(ps_mod, outcome_mod),
+    hand,
+    tolerance = 1e-4
+  )
+})
+
+test_that("a supplied smoothing parameter holds the binomial variance", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML", sp = 2)
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+  result <- ipw(ps_mod, outcome_mod)
+
+  record <- result$random_intercept
+  expect_identical(record$held, "fixed")
+  expect_true(is.na(record$std.error))
+  expect_equal(record$variance, 1 / 2, tolerance = 1e-12)
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x")
+  )
+  expect_re_binary_matches_hand(
+    result,
+    re_hand_binary_fit(ps_mod, outcome_mod, dat, criterion = "held")
+  )
+})
+
+test_that("unbalanced binomial groups and a group of one unit are stacked", {
+  dat <- sim_re_binary(3321, n_clusters = 18, sizes = c(1, 3, 9, 20, 6, 14))
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  result <- ipw(ps_mod, outcome_mod)
+  expect_identical(result$n_clusters, 18L)
+  expect_re_binary_matches_hand(
+    result,
+    re_hand_binary_fit(ps_mod, outcome_mod, dat, criterion = "REML")
+  )
+})
+
+test_that("the order of the rows does not change the binomial result", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+  result <- ipw(ps_mod, re_outcome_model(ps_mod, dat))
+
+  shuffled <- dat[withr::with_seed(3322, sample(nrow(dat))), ]
+  ps_shuffled <- re_binary_gam(shuffled, "REML")
+  result_shuffled <- ipw(ps_shuffled, re_outcome_model(ps_shuffled, shuffled))
+
+  expect_equal(result_shuffled$estimates, result$estimates, tolerance = 1e-6)
+  expect_equal(
+    result_shuffled$random_intercept$variance,
+    result$random_intercept$variance,
+    tolerance = 1e-6
+  )
+})
+
+test_that("an offset in the binomial model is added to its linear predictor", {
+  dat <- sim_re_clusters()
+  dat$off <- 0.2 * dat$x^2
+  ps_mod <- mgcv::gam(
+    z ~ x + s(g, bs = "re") + offset(off),
+    family = binomial(),
+    data = dat,
+    method = "REML"
+  )
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  hand <- re_hand_binary_fit(
+    ps_mod,
+    outcome_mod,
+    dat,
+    criterion = "REML",
+    offset = dat$off
+  )
+  expect_re_binary_matches_hand(ipw(ps_mod, outcome_mod), hand)
+  expect_re_binary_matches_hand(ipw(ps_mod, outcome_mod, .data = dat), hand)
+})
+
+test_that("an aliased column of a binomial shared design is left out", {
+  # A binomial fit has a known scale, so neither ML nor the REML of `gam()`
+  # has a term for the aliased columns: the rows of the identified columns
+  # are at their root at the fit.
+  dat <- sim_re_clusters()
+  withr::with_seed(3, {
+    dat$f1 <- factor(sample(c("a", "b", "c"), nrow(dat), replace = TRUE))
+    dat$f2 <- factor(sample(c("u", "v"), nrow(dat), replace = TRUE))
+  })
+  dat$f2[dat$f1 == "c"] <- "u"
+  dat$x2 <- 2 * dat$x
+
+  for (method in c("ML", "REML")) {
+    ps_mod <- re_binary_gam(dat, method, formula = z ~ x + x2 + f1 * f2)
+    coefs <- stats::coef(ps_mod)
+    intercepts <- grepl("^s\\(g\\)", names(coefs))
+    aliased <- names(coefs)[!intercepts & coefs == 0]
+    expect_length(aliased, 2)
+    shared <- setdiff(names(coefs)[!intercepts], aliased)
+
+    block <- ipw_binary_gam_model(ps_mod)$re
+    expect_true(is.na(block$refusal))
+    expect_lt(block$move, 1e-4)
+
+    outcome_mod <- re_outcome_model(ps_mod, dat)
+    result <- ipw(ps_mod, outcome_mod)
+    expect_identical(
+      rownames(stats::vcov(result$wt_mod)),
+      c(shared, "re_var")
+    )
+    expect_equal(
+      re_effect_row(result)$estimate,
+      unname(stats::coef(outcome_mod)[["z"]]),
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("binomial fits with too few groups or dependent columns are refused", {
+  one <- sim_re_binary(3323, n_clusters = 1, sizes = 80)
+  one$g <- factor(one$g, levels = c("1", "2"))
+  one_mod <- re_binary_gam(one, "REML", drop.unused.levels = FALSE)
+  one_outcome <- re_outcome_model(one_mod, one)
+  expect_re_refusal(
+    ipw(one_mod, one_outcome),
+    "propensity_ipw_re_groups_error"
+  )
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(one_mod, one_outcome))
+
+  dat <- sim_re_clusters()
+  dat$x3 <- dat$x + 1e-7 * withr::with_seed(4, stats::rnorm(nrow(dat)))
+  near_mod <- re_binary_gam(dat, "REML", formula = z ~ x + x3)
+  expect_true(all(stats::coef(near_mod)[c("x", "x3")] != 0))
+  expect_error(
+    ipw(near_mod, re_outcome_model(near_mod, dat)),
+    class = "propensity_ipw_rank_error"
+  )
+
+  withr::with_seed(11, {
+    dat$year <- sample(2000:2020, nrow(dat), replace = TRUE)
+  })
+  year_mod <- re_binary_gam(dat, "REML", formula = z ~ x + year + I(year^2))
+  expect_error(
+    ipw(year_mod, re_outcome_model(year_mod, dat)),
+    class = "propensity_ipw_rank_error"
+  )
+})
+
+test_that("a binomial fit with large groups is accepted without a condition", {
+  dat <- sim_re_binary(3324, n_clusters = 10, sizes = 2000, tau = 0.5)
+  ps_mod <- re_binary_gam(dat, "ML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_no_condition(result <- ipw(ps_mod, outcome_mod))
+  record <- result$random_intercept
+  expect_true(is.na(record$held))
+  expect_lt(abs(record$variance / record$variance_fit - 1), 0.02)
+})
+
+test_that("a binomial variance at the boundary is held", {
+  dat <- sim_re_binary(1, n_clusters = 20, sizes = 8, tau = 0)
+  ps_mod <- re_binary_gam(dat, "REML")
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  expect_warning(
+    result <- ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_boundary_warning"
+  )
+  record <- result$random_intercept
+  expect_identical(record$held, "boundary")
+  expect_true(is.na(record$std.error))
+  expect_identical(
+    rownames(stats::vcov(result$wt_mod)),
+    c("(Intercept)", "x")
+  )
+
+  # The held fit's weights are within rounding of those of the model without
+  # the random intercept, so its standard error is close to that model's.
+  # Over seeds 1, 4, 5, 6, and 7 of `sim_re_binary()`, all at the boundary,
+  # the relative difference between the held stack and the model without the
+  # random intercept was at most 7.1e-6.
+  glm_mod <- glm(z ~ x, data = dat, family = binomial())
+  dat$w_glm <- wt_ate(glm_mod)
+  glm_outcome <- lm(y ~ z, data = dat, weights = w_glm)
+  glm_result <- ipw(glm_mod, glm_outcome, .data = dat, .cluster = g)
+  expect_equal(
+    re_effect_row(result)$std.err,
+    re_effect_row(glm_result)$std.err,
+    tolerance = 5e-5
+  )
+  expect_re_binary_matches_hand(
+    result,
+    re_hand_binary_fit(ps_mod, outcome_mod, dat, criterion = "held")
+  )
+})
+
+test_that("a binomial fit away from the optimum of its criterion is refused", {
+  dat <- sim_re_clusters()
+  ps_mod <- re_binary_gam(dat, "REML")
+
+  # The fit made at three times the chosen smoothing parameter, read as
+  # though REML had chosen it.
+  displaced <- re_binary_gam(dat, "REML", sp = 3 * ps_mod$sp)
+  displaced$smooth[[1]]$sp <- -1
+  outcome_mod <- re_outcome_model(displaced, dat)
+
+  err <- expect_re_refusal(
+    ipw(displaced, outcome_mod),
+    "propensity_ipw_re_score_error"
+  )
+  expect_match(conditionMessage(err), "on the logit scale")
+  expect_snapshot(error = TRUE, cnd_class = TRUE, ipw(displaced, outcome_mod))
+})
+
+test_that("binomial fits beyond one random intercept keep the penalized route", {
+  dat <- sim_re_clusters()
+  fits <- list(
+    default = re_binary_gam(dat, "GCV.Cp"),
+    other_smooth = mgcv::gam(
+      z ~ s(x) + s(g, bs = "re"),
+      family = binomial(),
+      data = dat,
+      method = "REML"
+    ),
+    slope = mgcv::gam(
+      z ~ x + s(g, bs = "re") + s(g, x, bs = "re"),
+      family = binomial(),
+      data = dat,
+      method = "REML"
+    ),
+    nested = mgcv::gam(
+      z ~ x + s(g, bs = "re") + s(ward, bs = "re"),
+      family = binomial(),
+      data = dat,
+      method = "REML"
+    )
+  )
+  for (name in names(fits)) {
+    model <- ipw_binary_gam_model(fits[[name]])
+    expect_identical(model$kind, "gam", label = name)
+    expect_false(is.null(model$penalty), label = name)
+  }
+})

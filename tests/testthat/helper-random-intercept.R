@@ -395,3 +395,352 @@ re_hand_dose_fit <- function(
     ...
   )
 }
+
+# ---- an independent stack for a binomial random-intercept propensity model --
+
+# A binary exposure with a random intercept of standard deviation `tau` on
+# `n_clusters` groups of `sizes` units each, and an outcome that depends on the
+# exposure, a covariate, and the group. `sizes` is recycled to one size per
+# group.
+sim_re_binary <- function(seed, n_clusters = 20, sizes = 12, tau = 0.8) {
+  withr::with_seed(seed, {
+    sizes <- rep_len(sizes, n_clusters)
+    g <- factor(rep(seq_len(n_clusters), times = sizes))
+    n <- length(g)
+    u <- stats::rnorm(n_clusters)
+    x <- stats::rnorm(n)
+    z <- stats::rbinom(n, 1, stats::plogis(-0.2 + 0.6 * x + tau * u[g]))
+    y <- 1 + 0.5 * z + 0.3 * x + u[g] + stats::rnorm(n)
+    data.frame(g, x, z, y)
+  })
+}
+
+# The predicted intercept of each group of a logistic model with a random
+# intercept of variance `tau2`, given the fixed part of the linear predictor
+# `eta0`: the root of the derivative of the group's log posterior,
+# `g(b) = sum(z - expit(eta0 + b)) - b / tau2`, found one group at a time.
+# `g` decreases in `b` and changes sign between `-tau2 n` and `tau2 n`, so a
+# Newton step is taken where it stays inside the bracket of the root and the
+# bracket is halved where it does not. The search stops when a step is within
+# rounding of `b`, or after 200 steps, when it has reached the rounding of `g`.
+re_hand_binary_modes <- function(eta0, z, group, tau2, start = NULL) {
+  n_groups <- max(group)
+  b <- if (is.null(start)) numeric(n_groups) else as.double(start)
+  for (j in seq_len(n_groups)) {
+    rows <- group == j
+    e0 <- eta0[rows]
+    zj <- z[rows]
+    lo <- -tau2 * sum(rows) - 1
+    hi <- tau2 * sum(rows) + 1
+    bj <- min(max(b[[j]], lo), hi)
+    for (iteration in 1:200) {
+      p <- stats::plogis(e0 + bj)
+      g <- sum(zj - p) - bj / tau2
+      if (g > 0) {
+        lo <- bj
+      } else {
+        hi <- bj
+      }
+      next_b <- bj + g / (sum(p * (1 - p)) + 1 / tau2)
+      if (next_b <= lo || next_b >= hi) {
+        next_b <- (lo + hi) / 2
+      }
+      done <- abs(next_b - bj) <= 4 * .Machine$double.eps * (1 + abs(bj))
+      bj <- next_b
+      if (done) {
+        break
+      }
+    }
+    b[[j]] <- bj
+  }
+  b
+}
+
+# The rows of each group for a logistic model with a random intercept, fit at
+# the joint mode of its penalized likelihood and with its variance chosen by
+# the Laplace approximation to the marginal (ML) or restricted (REML)
+# likelihood along that mode. One row per group, in the columns
+# `(beta, tau2, delta)`, where `delta` is the derivative of the joint-mode
+# coefficients in `tau2`, carried as parameters with rows of their own. With
+# `reml = NA` the variance is held, and the rows are those of `beta` alone.
+# Each group's pieces are written out one group at a time, with
+# `D = W + 1 / tau2`.
+re_hand_binary_rows <- function(
+  beta,
+  tau2,
+  delta,
+  X,
+  z,
+  group,
+  offset = 0,
+  reml = FALSE,
+  start = NULL
+) {
+  p <- ncol(X)
+  eta0 <- offset + as.vector(X %*% beta)
+  b <- re_hand_binary_modes(eta0, z, group, tau2, start)
+  n_groups <- max(group)
+  held <- is.na(reml)
+
+  pieces <- lapply(seq_len(n_groups), function(j) {
+    rows <- group == j
+    Xj <- X[rows, , drop = FALSE]
+    e <- stats::plogis(eta0[rows] + b[[j]])
+    w <- e * (1 - e)
+    w1 <- w * (1 - 2 * e)
+    D <- sum(w) + 1 / tau2
+    q <- colSums(w * Xj)
+    list(
+      Xj = Xj,
+      w = w,
+      w1 = w1,
+      b = b[[j]],
+      W = sum(w),
+      T = sum(w1),
+      D = D,
+      q = q,
+      q1 = colSums(w1 * Xj),
+      u = colSums((z[rows] - e) * Xj),
+      A = -(crossprod(Xj, w * Xj) - tcrossprod(q) / D)
+    )
+  })
+
+  if (held) {
+    out <- do.call(rbind, lapply(pieces, function(pc) pc$u))
+    return(list(rows = matrix(out, n_groups, p), modes = b))
+  }
+
+  M <- -Reduce(`+`, lapply(pieces, function(pc) pc$A), matrix(0, p, p))
+  rows <- lapply(pieces, function(pc) {
+    db_beta <- -pc$q / pc$D
+    db_tau2 <- pc$b / (tau2^2 * pc$D)
+    c_j <- -pc$q * db_tau2
+    kappa <- -0.5 * (pc$q1 + pc$T * db_beta) / pc$D
+    l_tau2 <- pc$b^2 /
+      (2 * tau2^2) -
+      0.5 * (pc$W + pc$T * pc$b / (tau2 * pc$D)) / (tau2 * pc$D)
+    tau_row <- l_tau2 + sum((pc$u + kappa) * delta)
+    if (isTRUE(reml) && p > 0) {
+      deta <- as.vector(pc$Xj %*% delta) + sum(db_beta * delta) + db_tau2
+      dw <- pc$w1 * deta
+      dD <- sum(dw) - 1 / tau2^2
+      dq <- colSums(dw * pc$Xj)
+      dM <- crossprod(pc$Xj, dw * pc$Xj) -
+        (tcrossprod(dq, pc$q) + tcrossprod(pc$q, dq)) / pc$D +
+        tcrossprod(pc$q) * dD / pc$D^2
+      tau_row <- tau_row - 0.5 * sum(diag(solve(M, dM)))
+    }
+    c(pc$u, tau_row, as.vector(pc$A %*% delta) + c_j)
+  })
+  list(rows = do.call(rbind, rows), modes = b)
+}
+
+# The stacked system of `ipw()` for a logistic random-intercept propensity
+# score model and a weighted linear outcome model `y ~ z`, built from the
+# per-group forms above and solved by Newton's method from `init`, with a CR1
+# sandwich over `cluster`.
+#
+# `criterion` is `"REML"`, `"ML"`, or `"held"`, which holds the variance at
+# `init$tau2`. `estimand` is `"ate"`, `"att"`, or `"ato"`: the weights are the
+# estimand's tilt over the probability of the exposure each unit had, and the
+# counterfactual means are standardized to the same tilt. The parameters are
+# the model's, the outcome model's coefficients, the two counterfactual means,
+# and their difference. `extra` adds that many parameters to the count of the
+# CR1 factor, for a result with parameters this stack leaves out, such as the
+# means and contrasts within the strata of `.by`. Their rows depend on the
+# parameters here but enter none of the rows of these, so they change the
+# standard errors here only through that count.
+#
+# `init` holds the seeds: `beta`, `tau2`, `b` (the predicted intercepts to
+# start the modes from), and `gamma`. The derivative `delta` is seeded at the
+# root of its rows.
+re_hand_binary_stack <- function(
+  z,
+  X,
+  group,
+  y,
+  init,
+  criterion = c("REML", "ML", "held"),
+  estimand = c("ate", "att", "ato"),
+  offset = 0,
+  cluster = group,
+  extra = 0
+) {
+  criterion <- match.arg(criterion)
+  estimand <- match.arg(estimand)
+  group <- as.integer(factor(group))
+  cluster <- as.integer(factor(cluster))
+  groups <- seq_len(max(group))
+  cluster_of_group <- vapply(
+    groups,
+    function(j) unique(cluster[group == j]),
+    integer(1)
+  )
+  reml <- switch(criterion, REML = TRUE, ML = FALSE, held = NA)
+  estimated <- !is.na(reml)
+  p <- ncol(X)
+  n <- length(z)
+  X_out <- cbind(1, z)
+  X1 <- cbind(1, rep(1, n))
+  X0 <- cbind(1, rep(0, n))
+  modes <- init$b
+
+  unpack <- function(theta) {
+    pos <- p
+    tau2 <- init$tau2
+    delta <- numeric(p)
+    if (estimated) {
+      tau2 <- theta[[p + 1L]]
+      delta <- theta[p + 1L + seq_len(p)]
+      pos <- 2L * p + 1L
+    }
+    list(
+      beta = theta[seq_len(p)],
+      tau2 = tau2,
+      delta = delta,
+      gamma = theta[pos + 1:2],
+      mu = theta[pos + 3:4],
+      d = theta[[pos + 5L]]
+    )
+  }
+
+  contributions <- function(theta) {
+    th <- unpack(theta)
+    model <- re_hand_binary_rows(
+      th$beta,
+      th$tau2,
+      th$delta,
+      X,
+      z,
+      group,
+      offset = offset,
+      reml = reml,
+      start = modes
+    )
+    modes <<- model$modes
+    e <- stats::plogis(
+      offset + as.vector(X %*% th$beta) + model$modes[group]
+    )
+    h <- switch(estimand, ate = rep(1, n), att = e, ato = e * (1 - e))
+    w <- h / (z * e + (1 - z) * (1 - e))
+    unit_rows <- cbind(
+      w * X_out * as.vector(y - X_out %*% th$gamma),
+      h * (as.vector(X1 %*% th$gamma) - th$mu[[1]]),
+      h * (as.vector(X0 %*% th$gamma) - th$mu[[2]]),
+      (th$mu[[1]] - th$mu[[2]] - th$d) / n
+    )
+    cbind(
+      rowsum(model$rows, cluster_of_group, reorder = TRUE),
+      rowsum(unit_rows, cluster, reorder = TRUE)
+    )
+  }
+
+  sums <- function(theta) colSums(contributions(theta))
+
+  theta <- c(init$beta, if (estimated) c(init$tau2, numeric(p)), init$gamma)
+  if (estimated && p > 0) {
+    delta_rows <- function(delta) {
+      re_hand_binary_rows(
+        init$beta,
+        init$tau2,
+        delta,
+        X,
+        z,
+        group,
+        offset = offset,
+        reml = FALSE,
+        start = init$b
+      )$rows[, p + 1L + seq_len(p), drop = FALSE]
+    }
+    c0 <- colSums(delta_rows(numeric(p)))
+    A <- vapply(
+      seq_len(p),
+      function(k) colSums(delta_rows(replace(numeric(p), k, 1))) - c0,
+      numeric(p)
+    )
+    theta[p + 1L + seq_len(p)] <- -solve(matrix(A, p, p), c0)
+  }
+  pred1 <- init$gamma[[1]] + init$gamma[[2]]
+  pred0 <- init$gamma[[1]]
+  theta <- c(theta, pred1, pred0, pred1 - pred0)
+
+  for (iteration in 1:50) {
+    step <- solve(re_hand_jacobian(sums, theta), sums(theta))
+    theta <- theta - step
+    if (max(abs(step) / (abs(theta) + 1e-8)) < 1e-12) {
+      break
+    }
+  }
+
+  psi <- contributions(theta)
+  bread_inv <- solve(re_hand_jacobian(sums, theta))
+  n_clusters <- nrow(psi)
+  q <- length(theta) + extra
+  vcov <- bread_inv %*%
+    crossprod(psi) %*%
+    t(bread_inv) *
+    n_clusters /
+    (n_clusters - 1) *
+    (n - 1) /
+    (n - q)
+
+  last <- length(theta)
+  list(
+    theta = theta,
+    vcov = vcov,
+    effect = theta[[last]],
+    effect_se = sqrt(vcov[last, last]),
+    tau2 = if (estimated) theta[[p + 1L]] else init$tau2,
+    tau2_se = if (estimated) sqrt(vcov[p + 1L, p + 1L]) else NA_real_
+  )
+}
+
+# The seeds of `re_hand_binary_stack()` read from a binomial `mgcv::gam()`
+# whose first smooth is the random intercept: the shared coefficients, the
+# variance `1 / lambda`, the predicted intercepts, and the outcome model's
+# coefficients. `shared` names the shared coefficients, and defaults to every
+# coefficient of the fit outside the random intercept.
+re_hand_binary_gam_init <- function(ps_mod, outcome_mod, shared = NULL) {
+  re <- ps_mod$smooth[[1]]
+  cols <- re$first.para:re$last.para
+  if (is.null(shared)) {
+    shared <- names(stats::coef(ps_mod))[-cols]
+  }
+  sp <- if (length(ps_mod$full.sp) > 0) ps_mod$full.sp else ps_mod$sp
+  lambda <- sp[[1]] * re$S[[1]][1, 1]
+  list(
+    beta = unname(stats::coef(ps_mod)[shared]),
+    tau2 = 1 / lambda,
+    b = unname(stats::coef(ps_mod)[cols]),
+    gamma = unname(stats::coef(outcome_mod))
+  )
+}
+
+# The stack of `re_hand_binary_stack()` for the data `dat` with the
+# propensity score model `ps_mod`, the outcome `y ~ z`, and the model's
+# covariates `covariates`.
+re_hand_binary_fit <- function(
+  ps_mod,
+  outcome_mod,
+  dat,
+  criterion = "REML",
+  covariates = ~x,
+  group = dat$g,
+  ...
+) {
+  re_hand_binary_stack(
+    z = dat$z,
+    X = stats::model.matrix(covariates, dat),
+    group = group,
+    y = dat$y,
+    init = re_hand_binary_gam_init(ps_mod, outcome_mod),
+    criterion = criterion,
+    ...
+  )
+}
+
+# The difference of the counterfactual means `ipw()` reports.
+re_effect_row <- function(result) {
+  est <- result$estimates
+  est[est$effect == "diff", , drop = FALSE][1, ]
+}
