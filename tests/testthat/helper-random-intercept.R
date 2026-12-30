@@ -43,6 +43,26 @@ re_ipw <- function(...) {
   suppressWarnings(ipw(...), classes = "propensity_ipw_re_shrinkage_warning")
 }
 
+# The value of `expr` and the classes of every warning it raises, in order,
+# with each muffled.
+re_caught_warnings <- function(expr) {
+  seen <- new.env(parent = emptyenv())
+  seen$classes <- character(0)
+  value <- withCallingHandlers(
+    expr,
+    warning = function(w) {
+      seen$classes <- c(seen$classes, class(w)[[1]])
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(value = value, classes = seen$classes)
+}
+
+# The classes of every warning `expr` raises, in order, with each muffled.
+re_warning_classes <- function(expr) {
+  re_caught_warnings(expr)$classes
+}
+
 # An outcome model weighted by the ATE weights of `weights_from`. That is the
 # propensity score model passed to `ipw()` unless the test needs weights from
 # another fit: a refused model may have no weights of its own, and `ipw()`

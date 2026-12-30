@@ -1396,7 +1396,12 @@ test_that("a supplied smoothing parameter holds the variance", {
     sp = 4
   )
   outcome_mod <- re_outcome_model(ps_mod, dat)
-  result <- re_ipw(ps_mod, outcome_mod)
+
+  # The variance is held, but the intercepts are shrunk all the same, so the
+  # shrinkage warning is the one condition raised.
+  caught <- re_caught_warnings(ipw(ps_mod, outcome_mod))
+  expect_identical(caught$classes, "propensity_ipw_re_shrinkage_warning")
+  result <- caught$value
 
   record <- result$random_intercept
   expect_identical(record$held, "fixed")
@@ -2075,7 +2080,12 @@ test_that("a supplied smoothing parameter holds the binomial variance", {
   dat <- sim_re_clusters()
   ps_mod <- re_binary_gam(dat, "REML", sp = 2)
   outcome_mod <- re_outcome_model(ps_mod, dat)
-  result <- re_ipw(ps_mod, outcome_mod)
+
+  # The variance is held, but the intercepts are shrunk all the same, so the
+  # shrinkage warning is the one condition raised.
+  caught <- re_caught_warnings(ipw(ps_mod, outcome_mod))
+  expect_identical(caught$classes, "propensity_ipw_re_shrinkage_warning")
+  result <- caught$value
 
   record <- result$random_intercept
   expect_identical(record$held, "fixed")
@@ -2319,26 +2329,6 @@ test_that("binomial fits beyond one random intercept keep the penalized route", 
 
 # ---- the shrinkage warning ---------------------------------------------------
 
-# The value of `expr` and the classes of every warning it raises, in order,
-# with each muffled.
-re_caught_warnings <- function(expr) {
-  seen <- new.env(parent = emptyenv())
-  seen$classes <- character(0)
-  value <- withCallingHandlers(
-    expr,
-    warning = function(w) {
-      seen$classes <- c(seen$classes, class(w)[[1]])
-      invokeRestart("muffleWarning")
-    }
-  )
-  list(value = value, classes = seen$classes)
-}
-
-# The classes of every warning `expr` raises, in order, with each muffled.
-re_warning_classes <- function(expr) {
-  re_caught_warnings(expr)$classes
-}
-
 # The shrinkage share of a gaussian random-intercept fit, read from the fit
 # alone and averaged over units: each group keeps `n_j tau2 / d_j` of its mean
 # residual, with `d_j = sigma2 + n_j tau2`.
@@ -2358,7 +2348,7 @@ re_hand_binary_share <- function(ps_mod, dat) {
   tau2 * W / (tau2 * W + 1)
 }
 
-test_that("a dose model that shrinks its intercepts warns once", {
+test_that("ipw() warns once about a dose model with shrunk intercepts", {
   dat <- sim_re_clusters()
   ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
   outcome_mod <- re_outcome_model(ps_mod, dat)
@@ -2378,10 +2368,12 @@ test_that("a dose model that shrinks its intercepts warns once", {
   # The message names the share, the confounding it leaves, and the
   # within-cluster model for the exposure.
   message <- cli::ansi_strip(conditionMessage(cnd))
-  expect_match(message, paste0(floor(100 * share), "%"), fixed = TRUE)
-  expect_match(message, paste0(100 - floor(100 * share), "% or more"))
+  kept <- ceiling(round(100 * share, 8))
+  expect_match(message, paste0(kept, "% of a group"), fixed = TRUE)
+  expect_match(message, paste0(100 - kept, "% or more"), fixed = TRUE)
   expect_match(message, "lm(dose ~ x + factor(g))", fixed = TRUE)
   expect_match(message, ".cluster = g", fixed = TRUE)
+  expect_match(message, "?propensity::ipw.glm", fixed = TRUE)
   expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
 
   expect_identical(
@@ -2390,7 +2382,7 @@ test_that("a dose model that shrinks its intercepts warns once", {
   )
 })
 
-test_that("a binomial model that shrinks its intercepts warns once", {
+test_that("ipw() warns once about a binomial model with shrunk intercepts", {
   dat <- sim_re_clusters()
   ps_mod <- re_binary_gam(
     dat,
@@ -2412,7 +2404,8 @@ test_that("a binomial model that shrinks its intercepts warns once", {
   expect_lt(share, 0.95)
 
   message <- cli::ansi_strip(conditionMessage(cnd))
-  expect_match(message, paste0(floor(100 * share), "%"), fixed = TRUE)
+  kept <- ceiling(round(100 * share, 8))
+  expect_match(message, paste0(kept, "% of a group"), fixed = TRUE)
   expect_match(message, "within_logit(z ~ x, cluster = g)", fixed = TRUE)
   expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
 
@@ -2422,7 +2415,7 @@ test_that("a binomial model that shrinks its intercepts warns once", {
   )
 })
 
-test_that("a share of 0.95 or more raises no shrinkage warning", {
+test_that("ipw() gives no shrinkage warning at a share of 0.95 or more", {
   dose_dat <- sim_re_dose(11, n_clusters = 10, sizes = 200, tau = 0.6)
   dose_mod <- mgcv::gam(
     dose ~ x + s(g, bs = "re"),
@@ -2504,7 +2497,7 @@ test_that("the shrinkage warning is silenced by its class", {
   expect_lt(caught$value$random_intercept$share, 0.95)
 })
 
-test_that("the robust diagnostic raises the shrinkage warning", {
+test_that("ipw() gives the shrinkage warning with se_method = \"robust\"", {
   dat <- sim_re_clusters()
   ps_mod <- re_binary_gam(dat, "REML")
   outcome_mod <- re_outcome_model(ps_mod, dat)
@@ -2522,12 +2515,12 @@ test_that("the robust diagnostic raises the shrinkage warning", {
   share <- mean(re_hand_binary_share(ps_mod, dat))
   expect_match(
     cli::ansi_strip(conditionMessage(cnd)),
-    paste0(floor(100 * share), "%"),
+    paste0(ceiling(round(100 * share, 8)), "% of a group"),
     fixed = TRUE
   )
 })
 
-test_that("a variance at the boundary raises no shrinkage warning", {
+test_that("ipw() gives no shrinkage warning for a variance at the boundary", {
   dose_dat <- sim_re_dose(1, n_clusters = 20, sizes = 8, tau = 0)
   dose_mod <- mgcv::gam(
     dose ~ x + s(g, bs = "re"),
@@ -2549,7 +2542,7 @@ test_that("a variance at the boundary raises no shrinkage warning", {
   )
 })
 
-test_that("the robust diagnostic warns about shrinkage at the boundary", {
+test_that("with se_method = \"robust\", ipw() warns about shrinkage at the boundary", {
   # The robust diagnostic stacks nothing about the model, so it has no
   # boundary rule and no boundary warning, and the shrinkage warning is what
   # says that the fit removes almost none of the confounding by cluster.
@@ -2560,4 +2553,41 @@ test_that("the robust diagnostic warns about shrinkage at the boundary", {
     re_warning_classes(ipw(ps_mod, outcome_mod, se_method = "robust")),
     "propensity_ipw_re_shrinkage_warning"
   )
+})
+
+test_that("the shrinkage warning starts just below a share of 0.95", {
+  dat <- sim_re_clusters()
+  ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  record <- function(share) {
+    list(share = share, group = "g", held = NA_character_)
+  }
+  message_at <- function(share) {
+    cnd <- expect_warning(
+      check_ipw_re_shrinkage(record(share), ps_mod, route = "continuous"),
+      class = "propensity_ipw_re_shrinkage_warning"
+    )
+    cli::ansi_strip(conditionMessage(cnd))
+  }
+
+  expect_no_warning(
+    check_ipw_re_shrinkage(record(0.95), ps_mod, route = "continuous")
+  )
+  expect_no_warning(
+    check_ipw_re_shrinkage(record(NA_real_), ps_mod, route = "continuous")
+  )
+
+  # The share is rounded up where the message prints it, so the floor it
+  # gives on the confounding that remains is never above one minus the share.
+  below <- message_at(0.95 - 1e-12)
+  expect_match(below, "95% of a group", fixed = TRUE)
+  expect_match(below, "5% or more", fixed = TRUE)
+  between <- message_at(0.901683)
+  expect_match(between, "91% of a group", fixed = TRUE)
+  expect_match(between, "9% or more", fixed = TRUE)
+  near_zero <- message_at(2.8e-5)
+  expect_match(near_zero, "1% of a group", fixed = TRUE)
+  expect_match(near_zero, "99% or more", fixed = TRUE)
+  whole <- message_at(0.9)
+  expect_match(whole, "90% of a group", fixed = TRUE)
+  expect_match(whole, "10% or more", fixed = TRUE)
 })
