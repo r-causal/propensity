@@ -211,7 +211,7 @@ ipw_within_robust <- function(
   z <- ipw_recode_binary_exposure(exposure)
   rows <- ipw_within_rows(used, extracted$mm_data, from_data = !is.null(.data))
   ps <- within_logit_probabilities(
-    extracted$ps_X,
+    within_cluster_centered(extracted$ps_X, rows$group),
     stats::coef(used),
     z,
     rows$group,
@@ -428,6 +428,9 @@ ipw_within_rows <- function(fit, data, from_data) {
 # the last parameters are kept. The model has no parameters besides its
 # coefficients.
 ipw_within_binary_fns <- function(X, z, group, offset) {
+  # The residuals sum to zero in each cluster. Subtract the cluster means
+  # before computing the score so its numerical derivatives stay accurate.
+  X <- within_cluster_centered(X, group)
   last <- new.env(parent = emptyenv())
   last$th <- NULL
   last$pi <- NULL

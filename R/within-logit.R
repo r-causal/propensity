@@ -193,7 +193,7 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
     )
   }
 
-  check_within_logit_columns(
+  columns <- check_within_logit_columns(
     X[informative, , drop = FALSE],
     group[informative],
     cluster_name
@@ -209,7 +209,7 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
   inform_within_large(size)
 
   fit <- within_logit_solve(
-    X[informative, , drop = FALSE],
+    columns,
     y[informative],
     group[informative],
     if (has_offset) offset[informative],
@@ -219,7 +219,7 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
 
   fitted_values <- rep(NA_real_, length(y))
   fitted_values[informative] <- within_logit_probabilities(
-    X[informative, , drop = FALSE],
+    columns$centered,
     fit$coefficients,
     y[informative],
     group[informative],
@@ -383,7 +383,10 @@ within_logit_response <- function(y, name, call = rlang::caller_env()) {
 # cluster's mean is taken out, read over the clusters with both exposure
 # levels: a column constant within every cluster, and one that is a
 # combination of others within every cluster. Neither has a coefficient in
-# the conditional likelihood.
+# the conditional likelihood. Returns the centered columns, for the solve and
+# fitted probabilities, with each column's within-cluster spread, which the
+# solve uses to scale them. Cluster means cancel in the likelihood, but large
+# means cost precision in the second derivatives.
 check_within_logit_columns <- function(
   X,
   group,
@@ -391,7 +394,7 @@ check_within_logit_columns <- function(
   call = rlang::caller_env()
 ) {
   if (ncol(X) == 0L) {
-    return(invisible(TRUE))
+    return(list(centered = X, scale = numeric(0)))
   }
 
   group <- match(group, unique(group))
@@ -412,7 +415,9 @@ check_within_logit_columns <- function(
   }
 
   if (!any(constant) && !any(collinear)) {
-    return(invisible(TRUE))
+    # Compute the scale here so the solver always uses the same centered
+    # columns for the scale and the score.
+    return(list(centered = centered, scale = sqrt(colMeans(centered^2))))
   }
 
   names_of <- colnames(X)
@@ -456,25 +461,19 @@ within_cluster_constant <- function(X, group) {
   sqrt(colSums(centered^2)) <= 1e-9 * pmax(sqrt(colSums(X^2)), 1)
 }
 
-# The spread of each column of `X` within the clusters of `group`: the root
-# mean square of the column with each cluster's mean taken out.
-within_cluster_scale <- function(X, group) {
-  sqrt(colMeans(within_cluster_centered(X, group)^2))
-}
-
 # The coefficients of the conditional likelihood and their cluster-robust
 # covariance, solved by `deli` with the estimating functions summed by
 # cluster. The units given are those of the clusters with both exposure
 # levels, and `n_clusters_used` is the number of those clusters.
 #
-# The solve and the polish run on the columns of `X` divided by their spread
+# The solve and the polish run on the centered columns divided by their spread
 # within the clusters, so the solver's tolerance and the steps of the
 # polish's numerical derivatives are measured on columns of one size, whatever
 # units the covariates were recorded in. The coefficients are divided by the same
 # spreads, and their covariance by the outer product of them, to return to the
 # units of `X`.
 within_logit_solve <- function(
-  X,
+  columns,
   y,
   group,
   offset,
@@ -482,6 +481,7 @@ within_logit_solve <- function(
   n_clusters_used,
   call = rlang::caller_env()
 ) {
+  X <- columns$centered
   p <- ncol(X)
   if (p == 0L) {
     empty <- matrix(0, 0L, 0L, dimnames = list(character(0), character(0)))
@@ -491,7 +491,7 @@ within_logit_solve <- function(
     ))
   }
 
-  scale <- within_cluster_scale(X, group)
+  scale <- columns$scale
   X_scaled <- sweep(X, 2L, scale, "/")
   psi <- function(theta) {
     deli::aggregate_efuncs(

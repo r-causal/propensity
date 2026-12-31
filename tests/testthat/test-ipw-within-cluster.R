@@ -443,3 +443,65 @@ test_that("ipw() on a within_logit fit reports the rows of .data as given", {
     fixed = TRUE
   )
 })
+
+expect_within_shift <- function(
+  dat,
+  shift,
+  formula = z ~ x + x2,
+  coef_tol = 1e-8,
+  fit_tol = 1e-10
+) {
+  dat$x <- dat$x + shift
+  centered <- dat
+  centered$x <- dat$x - stats::ave(dat$x, dat$g)
+
+  fit <- expect_no_warning(within_fit(dat, formula))
+  ref <- within_fit(centered, formula)
+  expect_lt(max(abs(stats::coef(fit) / stats::coef(ref) - 1)), coef_tol)
+  expect_lt(max(abs(stats::vcov(fit) / stats::vcov(ref) - 1)), 1e-8)
+
+  stabilized <- function(model) wt_ate(model, stabilize = TRUE)
+  for (weight_fn in list(wt_ate, stabilized)) {
+    outcome <- within_outcome_model(fit, dat, weight_fn)
+    reference <- within_outcome_model(ref, centered, weight_fn)
+    expect_lt(max(abs(outcome$weights / reference$weights - 1)), fit_tol)
+
+    for (method in c("mestimation", "robust")) {
+      effect <- expect_no_warning(ipw(fit, outcome, se_method = method))
+      hand <- ipw(ref, reference, se_method = method)
+      # The stacked equations use numerical derivatives for the SE.
+      se_tol <- if (method == "mestimation") 1e-6 else fit_tol
+      expect_lt(
+        max(abs(effect$estimates$estimate / hand$estimates$estimate - 1)),
+        fit_tol
+      )
+      expect_lt(
+        max(abs(effect$estimates$std.err / hand$estimates$std.err - 1)),
+        se_tol
+      )
+    }
+  }
+}
+
+test_that("within_logit() and ipw() agree with hand centering after a shift", {
+  dat <- sim_within_clusters()
+  for (shift in c(0, 1e5, 1e7, 3e7, 1e8, 1.5e8)) {
+    expect_within_shift(dat, shift)
+  }
+})
+
+test_that("a shifted covariate works with a factor, an offset, and an interaction", {
+  dat <- sim_within_clusters()
+  dat$f <- factor(dat$x2)
+  dat$off <- 0.1 * dat$x^2
+  # size is constant within each cluster, so centering x also centers x:size.
+  # At seed 7, rounding in x:size changes a small coefficient by 5e-7
+  # relative to the hand-centered fit.
+  expect_within_shift(
+    dat,
+    1e7,
+    z ~ x + f + x:size + offset(off),
+    coef_tol = 1e-6,
+    fit_tol = 1e-8
+  )
+})
