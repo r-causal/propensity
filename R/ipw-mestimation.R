@@ -3074,23 +3074,36 @@ ipw_spec_continuous <- function(
   # as though it were one and merely unsupported for this exposure type.
   check_estimand_known(estimand, from_weights = FALSE, call = call)
 
-  # A continuous exposure supports only the ate estimand. This guard fires before
-  # check_estimand() so an unsupported request errors with its own class rather
-  # than as an estimand-versus-weights mismatch.
-  if (!is.null(estimand) && !identical(estimand, "ate")) {
+  # A continuous exposure supports the ate and ato estimands. This guard fires
+  # before check_estimand() so an unsupported request errors with its own class
+  # rather than as an estimand-versus-weights mismatch.
+  supported <- c("ate", "ato")
+  if (!is.null(estimand) && !estimand %in% supported) {
     abort(
       c(
-        "{.fun ipw} only supports the {.val ate} estimand for a continuous \\
-        exposure.",
+        "{.fun ipw} supports the {.val {supported}} estimands for a \\
+        continuous exposure.",
         x = "The {.val {estimand}} estimand is not available for a continuous \\
         exposure.",
-        i = "Use {.code estimand = \"ate\"} or omit {.arg estimand}."
+        i = "Use {.code estimand = \"ate\"} or {.code estimand = \"ato\"}, \\
+        or omit {.arg estimand}."
       ),
       error_class = "propensity_ipw_estimand_error",
       call = call
     )
   }
   estimand <- check_estimand(wts, estimand, call = call)
+
+  # Overlap weights are rebuilt from the dose range and the scale they
+  # recorded, which nothing else can recover.
+  tilt <- if (identical(estimand, "ato")) {
+    ipw_continuous_tilt_spec(
+      ratio,
+      exposure,
+      ipw_continuous_fit_response(ps_mod, ps_fit_exposure),
+      call = call
+    )
+  }
 
   # Marginal structural model term detection. Every term of the outcome model
   # that reads the exposure must read the exposure and nothing else. What such a
@@ -3163,6 +3176,7 @@ ipw_spec_continuous <- function(
       density = ratio$density,
       numerator = ratio$numerator,
       sigma = ratio$sigma,
+      tilt = tilt,
       outcome = list(
         X = out_X,
         y = ipw_outcome_numeric(outcome),
@@ -3199,6 +3213,111 @@ ipw_spec_continuous <- function(
     ),
     extracted
   )
+}
+
+# What the stacked system reads from overlap weights for a dose, which it
+# rebuilds from their record rather than from anything it recomputes.
+#
+# - The dose range and the scale of the tilt are the numbers the weights were
+#   built with. A range recomputed from the dose model's fitted values plus its
+#   residuals, which are not bit for bit the exposure, could move a unit at a
+#   limit to the other side of it.
+# - The in-range set is read from the exposure of the analyzed rows against the
+#   recorded range, once.
+# - The quantile rows of the two limits are fixed apart from the limits: `p` is
+#   the share of the analyzed units at or below each limit, so the row is at
+#   its root at the recorded limit, and `fhat` the density at the quantile from
+#   `tilt_quantile_density()`, read over the dose model's own rows. A limit
+#   whose density is infinite is one many units share, and it is held at its
+#   recorded value.
+#
+# Weights with the estimand and no record, such as a `psw()` written by hand or
+# plain numeric weights with `estimand = "ato"`, are refused: the trimming
+# level is not recoverable from them.
+ipw_continuous_tilt_spec <- function(
+  ratio,
+  exposure,
+  fit_exposure,
+  call = rlang::caller_env()
+) {
+  if (is.null(ratio$alpha) || is.null(ratio$dose_range)) {
+    abort(
+      c(
+        "{.fun ipw} can't rebuild overlap weights for a continuous exposure \\
+        that record no dose range.",
+        x = "The weights supplied to {.arg outcome_mod} have the {.val ato} \\
+        estimand and no record of the dose range or the scale they were built \\
+        with.",
+        i = "The trimming level is part of the estimand and can't be \\
+        recovered from the weights themselves.",
+        i = "Build the weights with {.fun wt_ato}."
+      ),
+      error_class = "propensity_ipw_estimand_error",
+      call = call
+    )
+  }
+
+  if (!identical(ratio$numerator, "marginal")) {
+    numerator <- ratio$numerator
+    abort(
+      c(
+        "{.fun ipw} supports overlap weights for a continuous exposure with \\
+        the {.val marginal} numerator only.",
+        x = "The weights supplied to {.arg outcome_mod} record the \\
+        {.val {numerator}} numerator.",
+        i = "Build the weights with {.fun wt_ato} and its default \\
+        {.arg numerator}."
+      ),
+      error_class = "propensity_ipw_estimand_error",
+      call = call
+    )
+  }
+
+  dose_range <- ratio$dose_range
+  inside <- exposure >= dose_range[1] & exposure <= dose_range[2]
+  tilt <- list(
+    alpha = ratio$alpha,
+    dose_range = dose_range,
+    log_tilt_max = ratio$log_tilt_max,
+    inside = inside,
+    held = c(FALSE, FALSE)
+  )
+
+  if (all(is.finite(dose_range))) {
+    below <- t(outer(exposure, dose_range, "<="))
+    p <- rowMeans(below)
+    fhat <- tilt_quantile_density(fit_exposure, ratio$alpha)
+    held <- is.infinite(fhat)
+    centered <- p - below
+    centered[held, ] <- 0
+    tilt$held <- held
+    tilt$rows <- list(
+      qhat = dose_range,
+      centered = centered,
+      fhat = ifelse(held, 0, fhat),
+      held = held
+    )
+  }
+
+  tilt
+}
+
+# The exposure the dose model was fit to, over its own rows, as the response it
+# recorded where it kept one. The density at the quantiles reads whether doses
+# are tied, which the fitted values plus the residuals need not say exactly. A
+# record that is missing, or that does not agree with that sum, is not read.
+ipw_continuous_fit_response <- function(ps_mod, fallback) {
+  response <- ps_mod[["y"]]
+  if (is.null(response) && is.data.frame(ps_mod[["model"]])) {
+    response <- stats::model.response(ps_mod[["model"]])
+  }
+
+  response <- suppressWarnings(as.double(response))
+  agrees <- length(response) == length(fallback) &&
+    !anyNA(response) &&
+    all(abs(response - fallback) <= 1e-8 * pmax(1, abs(fallback)))
+
+  if (agrees) response else fallback
 }
 
 # The rows a single-treatment continuous fit reports, which is one per exposure
@@ -3445,7 +3564,12 @@ ipw_weights_at_init <- function(spec, layout, call = rlang::caller_env()) {
     continuous = {
       # The same inputs the psi builder reads at the same theta, so the weights
       # compared here are the weights the solve differentiates.
-      inputs <- ipw_continuous_inputs(spec, th_ps, th_stab)
+      inputs <- ipw_continuous_inputs(
+        spec,
+        th_ps,
+        th_stab,
+        th_tilt = init[idx$tilt]
+      )
       weight_fn(inputs$mu, spec$exposure, inputs$extras)
     }
   )

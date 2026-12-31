@@ -187,8 +187,8 @@
 #' @param estimand A character string specifying the causal estimand: one of
 #'   `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. The available
 #'   estimands depend on the exposure type: a binary or categorical exposure
-#'   supports all six, while a continuous exposure supports only `"ate"`. For a
-#'   categorical exposure, `"att"` and `"atu"` require a focal level (see
+#'   supports all six, while a continuous exposure supports `"ate"` and
+#'   `"ato"`. For a categorical exposure, `"att"` and `"atu"` require a focal level (see
 #'   `.focal_level`). See the **Estimands** section for the full support matrix.
 #'   If `NULL`, the estimand is inferred from the weights in `outcome_mod`, which
 #'   requires weights created with a propensity weight function such as
@@ -231,7 +231,8 @@
 #'
 #'   Which exposure types support which: `"mestimation"` supports every one of
 #'   them; `"linearization"` supports a binary exposure alone; `"robust"`
-#'   supports a binary exposure and a continuous one. A
+#'   supports a binary exposure and a continuous one, and for a continuous
+#'   exposure it is available with `"ate"` and `"ato"` weights alike. A
 #'   categorical exposure supports sandwich standard errors for every fit it
 #'   accepts. The same holds for a binary exposure, except when `ipw()` cannot
 #'   reconstruct the penalized score of a binomial [mgcv::gam()] fit; see
@@ -317,10 +318,14 @@
 #' | `"att"`     | yes    | yes (needs focal level) | no         |
 #' | `"atu"`     | yes    | yes (needs focal level) | no         |
 #' | `"atm"`     | yes    | yes                     | no         |
-#' | `"ato"`     | yes    | yes                     | no         |
+#' | `"ato"`     | yes    | yes                     | yes        |
 #' | `"entropy"` | yes    | yes                     | no         |
 #'
-#' A continuous exposure supports only `"ate"`; any other request errors. For a
+#' A continuous exposure supports `"ate"` and `"ato"`; any other request errors.
+#' Overlap weights for a dose are those [wt_ato()] builds, which trim a share
+#' `alpha` of the doses from each end and record the dose range that leaves;
+#' `ipw()` reads the range from that record, so weights without it are refused
+#' (see **Continuous propensity score models**). For a
 #' categorical exposure, `"att"` and `"atu"` require a focal level, supplied
 #' through `.focal_level` or taken from the weights (see the `multinom` method).
 #'
@@ -387,6 +392,21 @@
 #' different slope at every dose and no one of its coefficients is that slope;
 #' the row says which coefficient it is and leaves the dose response to be built
 #' downstream from `coef()` and `vcov()`.
+#'
+#' Overlap weights for a dose, built with [wt_ato()], are reported in the same
+#' way. In the population they weight to, the dose is independent of the
+#' covariates, the covariates are tilted toward the units every dose in the
+#' range is plausible for, and the dose has its marginal distribution cut to
+#' the range. The coefficients are those of the marginal structural model fit
+#' to that population's dose response over the range, so a single dose
+#' coefficient at the identity link is the change in the mean outcome per unit
+#' of dose, in the overlap population, for doses in the range. A prediction
+#' from the outcome model at a dose outside the range is an extrapolation. The
+#' result records the trimming share `alpha`, the dose range, the number of
+#' analyzed units outside it, and the effective sample size of the units inside
+#' it, \eqn{(\sum w)^2 / \sum w^2}. `print()` gives them in a line under the
+#' estimand, and [`glance()`][glance.ipw()] adds the columns `alpha`,
+#' `dose_lower`, `dose_upper`, and `ess`.
 #'
 #' Every term of the marginal structural model that reads the exposure must read
 #' the exposure and nothing else. The requirement is on what a term reads rather
@@ -1469,6 +1489,65 @@
 #' cluster-robust standard error needs the data to be spread over several
 #' clusters. Without clusters the standard errors take one small solve for each
 #' unit, on the order of a minute for a million units.
+#'
+#' Overlap weights for a dose, built with [wt_ato()], are rebuilt from the
+#' record they carry: the trimming share `alpha`, the dose range, and the
+#' constant that scales the largest tilt to one are read from it rather than
+#' recomputed, so analyzing fewer rows than the weights were built on rebuilds
+#' the same weights for those rows. Weights for the `"ato"` estimand of a dose
+#' with no such record, such as any written with [psw()] by hand or numeric
+#' weights passed with `estimand = "ato"`, error with class
+#' `propensity_ipw_estimand_error`, because the trimming share is part of the
+#' estimand and cannot be recovered from the weights. So do weights built with
+#' a numerator other than the marginal one.
+#'
+#' The two limits of the dose range are estimated quantiles of the dose, and
+#' when `alpha` is above zero the stacked system carries them as two
+#' parameters, `q_lo` and `q_hi`, reported as parameters of the dose range of
+#' the weights. The equation a sample quantile solves is a step function, which
+#' a finite difference cannot differentiate, so each limit's row is its
+#' first-order form: the share of doses at or below the recorded limit,
+#' less its mean, less the density of the dose at the limit times the limit's
+#' distance from the recorded value. The density is a difference quotient of
+#' sample quantiles of the dose over the propensity score model's rows, at the
+#' Hall and Sheather bandwidth, computed once and held fixed. It reads no
+#' model, because the working density of the dose can be far from the true one
+#' in the tails, which is where the limits are. The limits enter the weights
+#' through the bounds of the tilt's integral, which move smoothly with them,
+#' and the integral is computed by one rule for every unit and every step, the
+#' one chosen at the fitted values.
+#'
+#' Which units are in the range is fixed at the recorded range and does not
+#' move with the limits, since a unit crossing a limit is a jump the delete-one
+#' steps cannot differentiate. That leaves out the change in the outcome
+#' model's equations as a limit moves, which is zero when two things hold: the
+#' marginal structural model is right at the two doses that bound the range,
+#' and the propensity score model is right. When either fails, the coefficients
+#' depend on where the range ends, and the standard errors leave that
+#' dependence out.
+#'
+#' A limit that many units share, as happens when doses are rounded or heaped,
+#' has an infinite difference quotient: the sample quantile does not move when
+#' a cluster is left out. Such a limit is held at its recorded value, with a
+#' standard error of 0, and a message of class
+#' `propensity_ipw_dose_range_held_message` says so. Its sampling variation is
+#' then left out of the standard errors of the other parameters.
+#'
+#' Each evaluation of the stacked equations computes the tilt's integral for
+#' every unit, so a fit with overlap weights takes noticeably longer than the
+#' same fit with `"ate"` weights, more so for a large sample.
+#'
+#' What is known about the interval comes from simulation. For the slope of a
+#' linear marginal structural model, the interval is at its nominal level when
+#' the propensity score model explains up to about a third of the dose's
+#' variance. Beyond that it is too narrow, covering about 92% to 94% of the
+#' time at a nominal 95%, and a larger sample does not repair it: what matters
+#' is the share of the units in the range that carry the weight, which is why
+#' the printed result gives their effective sample size beside their number.
+#' That figure is the one to look at. A finite second moment of the weights,
+#' which overlap weights have, does not by itself give a valid interval when
+#' few units carry the weight. `se_method = "robust"` covered within a point
+#' of the default and is no remedy.
 #'
 #' ## Standard errors by linearization
 #'
@@ -2967,16 +3046,20 @@ ipw_continuous_estimate <- function(
   }
 
   if (identical(se_method, "robust")) {
-    return(ipw_continuous_robust(
-      spec,
-      wt_mod,
-      outcome_mod,
-      conf_level = conf_level,
-      effects = effects,
-      call = call
+    return(ipw_record_overlap(
+      ipw_continuous_robust(
+        spec,
+        wt_mod,
+        outcome_mod,
+        conf_level = conf_level,
+        effects = effects,
+        call = call
+      ),
+      spec
     ))
   }
 
+  inform_ipw_dose_range_held(spec$tilt)
   fit <- ipw_mestimation(spec, conf_level = conf_level, call = call)
 
   # The coefficients the delete-one-cluster variance found estimated from one
@@ -2999,6 +3082,7 @@ ipw_continuous_estimate <- function(
   } else if (identical(spec$numerator, "model")) {
     roles[layout$idx$stab] <- "the numerator model of the weights"
   }
+  roles[layout$idx$tilt] <- "the dose range of the weights"
   ipw_jackknife_conditions(
     fit$jackknife$singular,
     labels = names(layout$init),
@@ -3049,9 +3133,141 @@ ipw_continuous_estimate <- function(
     )
   }
 
-  ipw_record_clusters(
-    ipw_record_cr3(result, spec$cluster, fit$jackknife),
-    spec$cluster
+  ipw_record_overlap(
+    ipw_record_clusters(
+      ipw_record_cr3(result, spec$cluster, fit$jackknife),
+      spec$cluster
+    ),
+    spec
+  )
+}
+
+# Say once, before the solve, that a limit of the dose range of overlap
+# weights is held at its recorded value. A limit that many units share does
+# not move when a cluster is deleted, which is also what the empirical quantile
+# of a distribution with an atom does, so its row holds it fixed and its
+# sampling variation is left out of every standard error.
+inform_ipw_dose_range_held <- function(tilt) {
+  held <- tilt$held
+  if (!any(held) || be_quiet()) {
+    return(invisible(FALSE))
+  }
+
+  text <- if (all(held)) {
+    "The lower and upper limits of the dose range are values many units \\
+    share, so they are held fixed in the standard errors."
+  } else if (held[1]) {
+    "The lower limit of the dose range is a value many units share, so it is \\
+    held fixed in the standard errors."
+  } else {
+    "The upper limit of the dose range is a value many units share, so it is \\
+    held fixed in the standard errors."
+  }
+
+  inform(text, message_class = "propensity_ipw_dose_range_held_message")
+  invisible(TRUE)
+}
+
+# Record on a result fit with overlap weights for a dose the population its
+# coefficients describe: the share `alpha` the weights trimmed from each end,
+# the dose range, the number of analyzed units outside it, and the number
+# inside it with their effective sample size, `sum(w)^2 / sum(w^2)`. The
+# interval is too narrow when few units carry the weight, so `print()` and
+# `glance()` report the figure beside the estimates. Other results are
+# returned as they are.
+ipw_record_overlap <- function(result, spec) {
+  tilt <- spec$tilt
+  if (is.null(tilt)) {
+    return(result)
+  }
+
+  weights <- spec$outcome$weights[tilt$inside]
+  result$overlap <- list(
+    alpha = tilt$alpha,
+    dose_range = tilt$dose_range,
+    n_outside = sum(!tilt$inside),
+    n_inside = sum(tilt$inside),
+    ess = sum(weights)^2 / sum(weights^2)
+  )
+  class(result) <- c("ipw_overlap", class(result))
+  result
+}
+
+#' Print a result fit with overlap weights for a dose
+#'
+#' Overlap weights for a continuous exposure describe the units inside a dose
+#' range, weighted toward those whose covariates are compatible with every dose
+#' in it. Printing a result fit with them writes what [print()][base::print]
+#' writes for any [ipw()] result, with one line under the estimand that names
+#' the dose range, the share `alpha` of the doses trimmed from each end, and
+#' the effective sample size of the units in the range. The interval is too
+#' narrow when few units carry the weight, so that figure is the one to check.
+#' See **Continuous propensity score models** in [ipw()].
+#'
+#' @param x An `ipw` result fit with weights from [wt_ato()] for a continuous
+#'   exposure.
+#' @param ... Passed to the next method.
+#'
+#' @return `x`, invisibly.
+#'
+#' @examples
+#' set.seed(3)
+#' n <- 400
+#' x <- rnorm(n)
+#' a <- 0.5 * x + rnorm(n)
+#' y <- 1 + 0.6 * a + x + rnorm(n)
+#' dat <- data.frame(x, a, y)
+#'
+#' dose_mod <- lm(a ~ x, data = dat)
+#' dat$wts <- wt_ato(dose_mod, alpha = 0.01)
+#' outcome_mod <- lm(y ~ a, data = dat, weights = wts)
+#'
+#' print(ipw(dose_mod, outcome_mod))
+#'
+#' @seealso [ipw()] for the estimator, and [wt_ato()] for the weights.
+#'
+#' @export
+print.ipw_overlap <- function(x, ...) {
+  inner <- x
+  class(inner) <- setdiff(class(x), "ipw_overlap")
+  printed <- utils::capture.output(print(inner, ...))
+
+  at <- match(TRUE, startsWith(printed, "Estimand:"))
+  line <- ipw_overlap_line(x$overlap)
+  if (is.na(at)) {
+    printed <- c(line, printed)
+  } else {
+    printed <- append(printed, line, after = at)
+  }
+  cat(printed, sep = "\n")
+
+  invisible(x)
+}
+
+# The line `print()` adds for a result fit with overlap weights for a dose.
+ipw_overlap_line <- function(overlap) {
+  where <- if (all(is.finite(overlap$dose_range))) {
+    range <- signif(overlap$dose_range, 3)
+    paste0("doses from ", range[1], " to ", range[2])
+  } else {
+    "every dose"
+  }
+  units <- if (all(is.finite(overlap$dose_range))) {
+    " units in the range"
+  } else {
+    " units"
+  }
+
+  paste0(
+    "Overlap population, ",
+    where,
+    " (alpha = ",
+    overlap$alpha,
+    "); effective sample size ",
+    format(round(overlap$ess), big.mark = ","),
+    " of ",
+    format(overlap$n_inside, big.mark = ","),
+    units
   )
 }
 

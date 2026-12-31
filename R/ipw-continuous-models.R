@@ -1301,7 +1301,7 @@ ipw_continuous_ratio_meta <- function(
     check_ipw_continuous_density(meta$density, hint = hint, call = call)
   }
 
-  list(
+  ratio <- list(
     density = meta$density,
     numerator = meta$numerator,
     # The model a numerator was estimated with, which the stacked system
@@ -1310,6 +1310,18 @@ ipw_continuous_ratio_meta <- function(
     numerator_model = meta$numerator_model,
     sigma = ipw_continuous_spread(meta, call = call)
   )
+
+  # Overlap weights also record the dose range they were built on, the share
+  # of doses it trims, and the scale of the tilt, which the stacked system
+  # rebuilds them from. Other weights record none of the three, and a dose
+  # component of a product weight is one of those.
+  if (is_tilt_density_meta(meta)) {
+    ratio$alpha <- meta$alpha
+    ratio$dose_range <- meta$dose_range
+    ratio$log_tilt_max <- meta$log_tilt_max
+  }
+
+  ratio
 }
 
 # The stabilization block a numerator model contributes: the design its

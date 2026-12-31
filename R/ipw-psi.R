@@ -65,7 +65,7 @@ ipw_weight_fn <- function(
     exposure_type,
     binary = ipw_estimands,
     categorical = ipw_estimands,
-    continuous = "ate",
+    continuous = c("ate", "ato"),
     joint_models = "ate",
     abort(
       "Unsupported exposure type {.val {exposure_type}}.",
@@ -205,6 +205,10 @@ ipw_categorical_weight_fn <- function(estimand) {
 # read off the stabilization the way `ate_continuous()` reads it: a score the
 # caller fixed, the marginal density, or nothing at all.
 ipw_continuous_weight_fn <- function(estimand, call = rlang::caller_env()) {
+  if (identical(estimand, "ato")) {
+    return(ipw_continuous_ato_weight_fn(call = call))
+  }
+
   function(ps, exposure, extras) {
     density <- extras$density
     if (is.null(density)) {
@@ -238,6 +242,55 @@ ipw_continuous_weight_fn <- function(estimand, call = rlang::caller_env()) {
   }
 }
 
+# Overlap weights for a dose. `extras$tilt` carries what the stacked system
+# holds fixed, from `ipw_continuous_tilt()`: the dose range the integral runs
+# over, which is the current value of the two limits where the system estimates
+# them, the set of units inside the recorded range, the normalizing constant the
+# weights recorded, and the quadrature step chosen at the seed. A unit outside
+# the set has weight 0.
+#
+# The arithmetic is `ato_continuous_log_parts()`, the function `wt_ato()` builds
+# the weights with, so the weights rebuilt at the seed are the weights the user
+# was given.
+ipw_continuous_ato_weight_fn <- function(call = rlang::caller_env()) {
+  function(ps, exposure, extras) {
+    tilt <- extras$tilt
+    if (is.null(tilt)) {
+      abort(
+        "Overlap weights for a dose were rebuilt without their dose range.",
+        error_class = "propensity_internal_error",
+        .internal = TRUE,
+        call = call
+      )
+    }
+
+    density <- extras$density
+    if (is.null(density)) {
+      density <- dens_normal()
+    }
+
+    inside <- which(tilt$inside)
+    parts <- ato_continuous_log_parts(
+      exposure = exposure[inside],
+      mu = ps[inside],
+      sigma = sqrt(extras$sigma2_d),
+      density = density,
+      mu_a = extras$mu_a,
+      sigma_a = sqrt(extras$sigma2_a),
+      dose_range = tilt$dose_range,
+      index = inside,
+      step = tilt$step,
+      call = call
+    )
+
+    weights <- numeric(length(exposure))
+    weights[inside] <- exp(
+      parts$log_tilt - tilt$log_tilt_max + parts$log_ratio
+    )
+    weights
+  }
+}
+
 # What stabilized a set of weights that left no record of it: a score the caller
 # supplied, the marginal density of the exposure, or nothing.
 ipw_continuous_numerator <- function(stabilized, score) {
@@ -263,9 +316,13 @@ ipw_theta_layout <- function(spec, call = rlang::caller_env()) {
     joint_models = ipw_init_joint_models(spec, call = call)
   )
 
+  # The limits of the dose range of overlap weights for a dose sit between the
+  # stabilization block and the outcome block. Only such a fit has the block,
+  # so every other layout is the one it always was.
   block_order <- c(
     "ps",
     "stab",
+    if (!is.null(blocks$tilt)) "tilt",
     "out",
     "mu",
     "contrast",
@@ -799,7 +856,7 @@ ipw_init_continuous <- function(spec, call = rlang::caller_env()) {
     stab_block <- numeric(0)
   }
 
-  list(
+  blocks <- list(
     ps = ps_block,
     stab = stab_block,
     out = spec$outcome$coefs,
@@ -808,6 +865,39 @@ ipw_init_continuous <- function(spec, call = rlang::caller_env()) {
     by_mu = numeric(0),
     by_contrast = numeric(0)
   )
+
+  # Overlap weights trimmed to a dose range carry its two limits, seeded at the
+  # values the weights recorded, which are the roots of their rows.
+  if (ipw_tilt_estimates_limits(spec)) {
+    blocks$tilt <- c(
+      q_lo = spec$tilt$dose_range[1],
+      q_hi = spec$tilt$dose_range[2]
+    )
+  }
+
+  blocks
+}
+
+# Whether the stacked system estimates the limits of the dose range of overlap
+# weights for a dose. Weights built with `alpha = 0` have no limits to
+# estimate.
+ipw_tilt_estimates_limits <- function(spec) {
+  !is.null(spec$tilt) &&
+    all(is.finite(spec$tilt$dose_range)) &&
+    ipw_tilt_quantile_rows()
+}
+
+# Two switches the tests turn to show what the quantile rows and the fixed
+# in-range set do. Neither is an option a caller can reach. With the first off,
+# the limits are constants and their rows are dropped. With the second on, the
+# in-range set follows the current limits instead of the recorded ones, which
+# puts a jump into the weights wherever a dose lies at a limit.
+ipw_tilt_quantile_rows <- function() {
+  TRUE
+}
+
+ipw_tilt_set_follows_limits <- function() {
+  FALSE
 }
 
 # ---- psi builder ------------------------------------------------------------
@@ -1352,12 +1442,28 @@ ipw_psi_continuous <- function(
   # sandwich a pass over the data for each of its finite differences.
   grid <- ipw_continuous_grid(spec)
 
+  # Overlap weights read one quadrature rule at every evaluation, the one the
+  # integral settles on at the seed, so that the integral is a smooth function
+  # of theta. The quantile rows are fixed apart from their limits.
+  tilt_step <- ipw_tilt_seed_step(spec, layout, grid = grid, call = call)
+  tilt_parts <- if (length(idx$tilt)) spec$tilt$rows
+
   function(theta) {
     th_ps <- theta[idx$ps]
     th_stab <- theta[idx$stab]
+    th_tilt <- theta[idx$tilt]
     th_out <- theta[idx$out]
 
-    inputs <- ipw_continuous_inputs(spec, th_ps, th_stab, grid = grid)
+    inputs <- ipw_continuous_inputs(
+      spec,
+      th_ps,
+      th_stab,
+      grid = grid,
+      th_tilt = th_tilt
+    )
+    if (!is.null(inputs$extras$tilt)) {
+      inputs$extras$tilt$step <- tilt_step
+    }
 
     # The rows of a random intercept are read from its block: the scores of
     # its groups, spread over their units.
@@ -1416,12 +1522,69 @@ ipw_psi_continuous <- function(
       )
     }
 
+    tilt_rows <- if (!is.null(tilt_parts)) {
+      ipw_tilt_quantile_rows_at(tilt_parts, th_tilt)
+    }
+
     w <- weight_fn(inputs$mu, a, inputs$extras)
 
     out_rows <- ipw_outcome_rows(th_out, x_out, y, family, out_link, w)
 
-    ipw_stack(list(ps_rows, stab_rows, out_rows))
+    ipw_stack(list(ps_rows, stab_rows, tilt_rows, out_rows))
   }
+}
+
+# The rows of the two limits of the dose range at `q`, the first-order form of
+# the equation an empirical quantile solves:
+#
+#   (p - 1{A_i <= qhat}) - fhat (q - qhat)
+#
+# with `qhat` the recorded limit, `p` the share of the analyzed units at or
+# below it, and `fhat` the density at the quantile, all fixed. A limit many
+# units share is held at its recorded value, by the row `qhat - q`.
+ipw_tilt_quantile_rows_at <- function(parts, q) {
+  q <- unname(q)
+  rows <- parts$centered - parts$fhat * (q - parts$qhat)
+  for (k in which(parts$held)) {
+    rows[k, ] <- parts$qhat[k] - q[k]
+  }
+  rows
+}
+
+# The quadrature step the integral of overlap weights settles on at the seed,
+# over the units in the range, or NULL where there is no such integral to
+# freeze: other weights, and the closed forms.
+ipw_tilt_seed_step <- function(
+  spec,
+  layout,
+  grid = ipw_continuous_grid(spec),
+  call = rlang::caller_env()
+) {
+  if (is.null(spec$tilt)) {
+    return(NULL)
+  }
+
+  init <- layout$init
+  idx <- layout$idx
+  inputs <- ipw_continuous_inputs(
+    spec,
+    init[idx$ps],
+    init[idx$stab],
+    grid = grid,
+    th_tilt = init[idx$tilt]
+  )
+  extras <- inputs$extras
+  inside <- which(extras$tilt$inside)
+
+  tilt_log_integral(
+    inputs$mu[inside],
+    sqrt(extras$sigma2_d),
+    extras$density,
+    extras$mu_a,
+    sqrt(extras$sigma2_a),
+    extras$tilt$dose_range,
+    call = call
+  )$step
 }
 
 # What the continuous weight function reads at one value of theta: the
@@ -1433,7 +1596,8 @@ ipw_continuous_inputs <- function(
   spec,
   th_ps,
   th_stab,
-  grid = ipw_continuous_grid(spec)
+  grid = ipw_continuous_grid(spec),
+  th_tilt = NULL
 ) {
   # With a random intercept, the block's parameters are the coefficients and
   # the variances, and the conditional mean includes the predicted intercepts.
@@ -1492,8 +1656,39 @@ ipw_continuous_inputs <- function(
       density = spec$density,
       numerator = spec$numerator,
       grid = grid,
-      mu_avg = mu_avg
+      mu_avg = mu_avg,
+      tilt = ipw_continuous_tilt(spec, th_tilt)
     )
+  )
+}
+
+# What overlap weights for a dose hold fixed in the stacked system, at the
+# limits `th_tilt`, or NULL for other weights. The range the integral runs over
+# is the current value of the limits where the system estimates them, and the
+# recorded range otherwise. The in-range set is the recorded one: a set that
+# moved with the limits would make the weights jump wherever a dose lies at a
+# limit, and the derivatives the variance takes cannot differentiate a jump.
+ipw_continuous_tilt <- function(spec, th_tilt = NULL) {
+  tilt <- spec$tilt
+  if (is.null(tilt)) {
+    return(NULL)
+  }
+
+  dose_range <- tilt$dose_range
+  inside <- tilt$inside
+  if (length(th_tilt)) {
+    dose_range <- unname(th_tilt)
+    if (ipw_tilt_set_follows_limits()) {
+      inside <- spec$exposure >= dose_range[1] &
+        spec$exposure <= dose_range[2]
+    }
+  }
+
+  list(
+    dose_range = dose_range,
+    inside = inside,
+    log_tilt_max = tilt$log_tilt_max,
+    step = NULL
   )
 }
 

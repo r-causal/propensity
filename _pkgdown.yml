@@ -71,6 +71,7 @@ reference:
   contents:
   - ipw-methods
   - print.ipw_diagnostic_se
+  - print.ipw_overlap
   - df.residual.ipw_clustered
   - tidy.ipw
   - glance.ipw

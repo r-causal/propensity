@@ -159,6 +159,46 @@ tilt_dose_range <- function(exposure, alpha, call = rlang::caller_env()) {
   range
 }
 
+# The density of the exposure at the `alpha` and `1 - alpha` quantiles, which
+# the quantile rows of `ipw()` read as the slope of each limit's equation. It is
+# a difference quotient of type 7 empirical quantiles at the Hall and Sheather
+# bandwidth,
+#
+#   d = n^(-1/3) qnorm(0.975)^(2/3) (1.5 dnorm(z)^2 / (2 z^2 + 1))^(1/3),
+#
+# with z = qnorm(p), read over [max(p - d, 0), min(p + d, 1)]. No working model
+# enters it: the working marginal density can be far from the true one in the
+# tail, and a kernel estimate overstates a density that is convex there. `d`
+# has no units, so rescaling the dose rescales the density exactly.
+#
+# Where both ends of the interval are the same dose, which heaped doses give,
+# the quotient is infinite: the empirical quantile does not move when units are
+# removed. `ipw()` holds such a limit fixed.
+tilt_quantile_density <- function(exposure, alpha) {
+  exposure <- exposure[!is.na(exposure)]
+  n <- length(exposure)
+
+  vapply(
+    c(alpha, 1 - alpha),
+    function(p) {
+      z <- stats::qnorm(p)
+      d <- n^(-1 / 3) *
+        stats::qnorm(0.975)^(2 / 3) *
+        (1.5 * stats::dnorm(z)^2 / (2 * z^2 + 1))^(1 / 3)
+      lower <- max(p - d, 0)
+      upper <- min(p + d, 1)
+      q <- stats::quantile(
+        exposure,
+        c(lower, upper),
+        type = 7,
+        names = FALSE
+      )
+      (upper - lower) / (q[2] - q[1])
+    },
+    numeric(1)
+  )
+}
+
 check_tilt_alpha <- function(alpha, call = rlang::caller_env()) {
   valid <- is.numeric(alpha) &&
     length(alpha) == 1 &&

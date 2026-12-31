@@ -2962,42 +2962,23 @@ ato_continuous <- function(
     kept & .exposure >= dose_range[1] & .exposure <= dose_range[2]
   )
   sigma_in <- if (length(sigma_i) == 1L) sigma_i else sigma_i[inside]
-  exposure_in <- .exposure[inside]
-  mu_in <- .propensity[inside]
-
-  # A conditional density of zero at a unit's own dose is refused, as it is
-  # for `wt_ate()`. It is read on the log scale, where a density in the far
-  # tail is small but not zero.
-  z <- (exposure_in - mu_in) / sigma_in
-  log_cond <- density_log_eval(.density, z, call = call) - log(sigma_in)
-  check_density_denominator(
-    ifelse(log_cond == -Inf, 0, 1),
-    z,
-    index = inside,
-    call = call
-  )
-
-  log_marginal <- density_log_eval(
-    .density,
-    (exposure_in - mu_a) / sigma_a,
-    call = call
-  ) -
-    log(sigma_a)
 
   # The integral is computed for the units inside the range only. A unit
   # outside has weight 0 whatever its tilt, and its tilt is not the scale.
-  log_i <- tilt_log_integral(
-    mu_in,
-    sigma_in,
-    .density,
-    mu_a,
-    sigma_a,
-    dose_range,
+  parts <- ato_continuous_log_parts(
+    exposure = .exposure[inside],
+    mu = .propensity[inside],
+    sigma = sigma_in,
+    density = .density,
+    mu_a = mu_a,
+    sigma_a = sigma_a,
+    dose_range = dose_range,
+    index = inside,
     call = call
-  )$log_i
-  log_tilt_max <- max(-log_i, na.rm = TRUE)
+  )
+  log_tilt_max <- max(parts$log_tilt, na.rm = TRUE)
 
-  log_w <- -log_i - log_tilt_max + log_marginal - log_cond
+  log_w <- parts$log_tilt - log_tilt_max + parts$log_ratio
 
   wt <- rep(NA_real_, length(.exposure))
   wt[kept] <- 0
@@ -3024,6 +3005,65 @@ ato_continuous <- function(
   )
 
   wt
+}
+
+# The arithmetic of an overlap weight for the units inside the dose range, on
+# the log scale: the log tilt, minus the log of the integral of
+# `tilt_log_integral()`, and the log of the ratio of the marginal density to the
+# conditional one at each unit's own dose. The weight is
+# `exp(log_tilt - log_tilt_max + log_ratio)`, where `log_tilt_max` is the scale
+# the caller sets. `wt_ato()` builds its weights from this and `ipw()` rebuilds
+# them from it at every value of its parameters, so the two compute one weight.
+#
+# `step` freezes the quadrature at one level, as `tilt_log_integral()` does, and
+# the step the integral reached is returned with the parts. `index` names the
+# units for a conditional density of zero at a unit's own dose, which is
+# refused as it is for `wt_ate()`. It is read on the log scale, where a density
+# in the far tail is small but not zero.
+ato_continuous_log_parts <- function(
+  exposure,
+  mu,
+  sigma,
+  density,
+  mu_a,
+  sigma_a,
+  dose_range,
+  index = seq_along(exposure),
+  step = NULL,
+  call = rlang::caller_env()
+) {
+  z <- (exposure - mu) / sigma
+  log_cond <- density_log_eval(density, z, call = call) - log(sigma)
+  check_density_denominator(
+    ifelse(log_cond == -Inf, 0, 1),
+    z,
+    index = index,
+    call = call
+  )
+
+  log_marginal <- density_log_eval(
+    density,
+    (exposure - mu_a) / sigma_a,
+    call = call
+  ) -
+    log(sigma_a)
+
+  integral <- tilt_log_integral(
+    mu,
+    sigma,
+    density,
+    mu_a,
+    sigma_a,
+    dose_range,
+    step = step,
+    call = call
+  )
+
+  list(
+    log_tilt = -integral$log_i,
+    log_ratio = log_marginal - log_cond,
+    step = integral$step
+  )
 }
 
 # What `wt_ato()` and the `"ato"` tilt of `ps_tilt()` both read before the

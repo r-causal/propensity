@@ -451,6 +451,17 @@ glance.ipw <- function(x, ...) {
     out$n_clusters <- x$n_clusters
   }
 
+  # A result fit with overlap weights for a dose describes the units in a dose
+  # range, so it reports the share trimmed from each end, the range, and the
+  # effective sample size of the units inside it.
+  overlap <- x$overlap
+  if (!is.null(overlap)) {
+    out$alpha <- overlap$alpha
+    out$dose_lower <- overlap$dose_range[1]
+    out$dose_upper <- overlap$dose_range[2]
+    out$ess <- overlap$ess
+  }
+
   out
 }
 
