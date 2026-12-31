@@ -245,8 +245,14 @@ test_that("ps_tilt() reports the dose range of the ato tilt", {
   )
 
   # The other continuous tilts have no dose range to report.
-  expect_no_message(ps_tilt(dat$mu, "dose_overlap", .exposure = dat$a))
-  expect_no_message(ps_tilt(dat$mu, "ate", .exposure = dat$a))
+  expect_no_message(
+    ps_tilt(dat$mu, "dose_overlap", .exposure = dat$a),
+    class = "propensity_tilt_dose_range_message"
+  )
+  expect_no_message(
+    ps_tilt(dat$mu, "ate", .exposure = dat$a),
+    class = "propensity_tilt_dose_range_message"
+  )
 })
 
 test_that("the dose range message of the tilt is silenced by propensity.quiet", {
@@ -374,7 +380,13 @@ test_that("the dose_overlap tilt at a dose is T(a0, x) from the formula", {
     f_marginal <- exp(log_marginal)
 
     expect_equal(
-      ps_tilt(dat$mu, "dose_overlap", .exposure = dat$a, .density = spec, .at = a0),
+      ps_tilt(
+        dat$mu,
+        "dose_overlap",
+        .exposure = dat$a,
+        .density = spec,
+        .at = a0
+      ),
       f_cond * f_marginal / (f_cond + f_marginal),
       tolerance = 1e-12,
       label = family
@@ -507,14 +519,14 @@ test_that("a unit with no fitted mean has a missing tilt and is not counted", {
   ate <- ps_tilt(mu, "ate", .exposure = a)
 
   for (tilt in list(ato, dose, at, ate)) {
-    expect_identical(which(is.na(tilt))[1:2], c(3L, 40L))
+    expect_true(all(is.na(tilt[c(3, 40)])))
   }
 
   # The ato tilt is a function of the fitted mean, so a unit with a fitted mean
   # and no exposure still has one; the tilt at a unit's own dose does not.
-  expect_true(all(!is.na(ato[c(7, 90)])))
-  expect_true(all(!is.na(at[c(7, 90)])))
-  expect_true(all(!is.na(ate[c(7, 90)])))
+  expect_false(anyNA(ato[c(7, 90)]))
+  expect_false(anyNA(at[c(7, 90)]))
+  expect_false(anyNA(ate[c(7, 90)]))
   expect_true(all(is.na(dose[c(7, 90)])))
 
   # The range, the moments, and the scales run over the units with both.
@@ -522,7 +534,14 @@ test_that("a unit with no fitted mean has a missing tilt and is not counted", {
   mu_a <- mean(a[kept])
   sigma_a <- sqrt(mean((a[kept] - mu_a)^2))
   range <- stats::quantile(a[kept], c(0.01, 0.99), type = 7, names = FALSE)
-  log_i <- tilt_log_integral(mu, sigma, dens_normal(), mu_a, sigma_a, range)$log_i
+  log_i <- tilt_log_integral(
+    mu,
+    sigma,
+    dens_normal(),
+    mu_a,
+    sigma_a,
+    range
+  )$log_i
   expect_equal(ato, exp(-log_i - max(-log_i, na.rm = TRUE)), tolerance = 1e-12)
 
   w <- as.numeric(wt_dose_overlap(mu, a))

@@ -206,6 +206,20 @@
   `lm()` or gaussian `glm()` dose model, and refuses trimmed, truncated, and
   calibrated scores.
 
+* `ps_tilt()` gives the tilts of a continuous exposure: `"ate"`, the constant
+  1; `"ato"`, the covariate overlap tilt of `wt_ato()`, relative to its largest
+  value in the sample; and `"dose_overlap"`, the bounded joint tilt of
+  `wt_dose_overlap()`, at each unit's own dose or, with `.at`, at one dose for
+  every unit, which standardizes a g-computation estimate at that dose. It
+  takes an `lm()`, gaussian `glm()`, `MASS::rlm()`, or gaussian `mgcv::gam()`
+  dose model, or fitted means with the exposure as `.exposure`, and gains
+  `.exposure`, `.sigma`, `.density`, `exposure_type`, `numerator`, `alpha`, and
+  `.at` after `.focal_level`. The `"ate"` and `"dose_overlap"` tilts divided by
+  the conditional density of the received dose are the weights of their
+  estimands, and the `"ato"` weight also reads the marginal density and the
+  dose range. A binary or categorical exposure passed as `.exposure` is
+  refused, since those tilts read none.
+
 * The check that the coefficients of an `mgcv::gam()` dose model solve its
   penalized score reads each element against the root mean squares of its
   design column and of the residuals, so a covariate or a dose in large units,

@@ -9,6 +9,13 @@ ps_tilt(
   estimand,
   ...,
   .focal_level = NULL,
+  .exposure = NULL,
+  .sigma = NULL,
+  .density = "normal",
+  exposure_type = c("auto", "continuous"),
+  numerator = c("marginal", "integrated"),
+  alpha = 0.01,
+  .at = NULL,
   ps = lifecycle::deprecated()
 )
 }
@@ -19,10 +26,14 @@ frame with one column per exposure level, named for that level, for a
 categorical exposure. A data frame holding a \code{.pred_class} column, which a
 fitted tidymodels classification model returns when no prediction type is
 named, carries predicted levels rather than probabilities and is refused
-with an error of class \code{propensity_df_class_column_error}.}
+with an error of class \code{propensity_df_class_column_error}. For a continuous
+exposure, a numeric vector of fitted conditional means, with the exposure
+as \code{.exposure}, or the fitted model of the conditional mean; see
+\strong{Continuous exposures} in Details.}
 
-\item{estimand}{One of \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or
-\code{"entropy"}.}
+\item{estimand}{For a binary or categorical exposure, one of \code{"ate"},
+\code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. For a continuous
+exposure, one of \code{"ate"}, \code{"ato"}, or \code{"dose_overlap"}.}
 
 \item{...}{These dots are for future extensions and must be empty.}
 
@@ -33,6 +44,44 @@ level exactly wins; failing that, a \code{.pred_} prefix is stripped, so
 categorical \code{.propensity}, and accepted nowhere else: a numeric
 \code{.propensity} is already the probability of the focal level, and the
 remaining tilts treat every level alike.}
+
+\item{.exposure}{The continuous exposure, for a numeric \code{.propensity} of
+fitted conditional means. Optional with a fitted model, whose response is
+read otherwise. The binary and categorical tilts read no exposure, so a
+binary or categorical \code{.exposure}, or any \code{.exposure} with a matrix or data
+frame \code{.propensity} or a model of a binary or categorical exposure, is
+refused with an error of class \code{propensity_tilt_exposure_error}.}
+
+\item{.sigma}{The residual scale of the conditional density of a continuous
+exposure, as in \code{\link[=wt_ate]{wt_ate()}}: a single number, or one for each observation.
+Estimated from the residuals of \code{.exposure} around the fitted means when
+not supplied. Refused for a binary or categorical exposure.}
+
+\item{.density}{The family of the conditional density of a continuous
+exposure, as in \code{\link[=wt_ate]{wt_ate()}}. Any family other than the default normal one is
+refused for a binary or categorical exposure, and \code{"kernel"} is refused for
+the \code{"ato"} tilt.}
+
+\item{exposure_type}{\code{"auto"}, the default, detects the type of \code{.exposure}
+as the weight functions do. \code{"continuous"} reads it as continuous whatever
+its number of distinct values, and needs \code{.exposure} or a model of a dose.}
+
+\item{numerator}{How the marginal density of a continuous exposure is read,
+\code{"marginal"} or \code{"integrated"}, as in \code{\link[=wt_ate]{wt_ate()}}. \code{"integrated"} is
+refused for the \code{"ato"} tilt, as \code{\link[=wt_ato]{wt_ato()}} refuses it, and for a binary or
+categorical exposure.}
+
+\item{alpha}{For the \code{"ato"} tilt of a continuous exposure, the trimming
+level of the dose range the tilt integrates over, as in \code{\link[=wt_ato]{wt_ato()}}: a
+single number at least 0 and less than 0.5, where 0 integrates over every
+dose. The default is 0.01. Any value other than the default is refused for
+the other tilts, which read no dose range, with an error of class
+\code{propensity_tilt_alpha_error}.}
+
+\item{.at}{For the \code{"dose_overlap"} tilt, a single finite dose at which the
+tilt is read for every unit. \code{NULL}, the default, reads each unit's tilt at
+its own dose. Refused for every other tilt, and when it is not one finite
+number, with an error of class \code{propensity_tilt_at_error}.}
 
 \item{ps}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{.propensity} instead. A
 call that names \code{ps} must name the arguments after it as well, since a
@@ -47,14 +96,15 @@ length of \code{.propensity} for the numeric method, and the number of rows of
 Every estimand this package supports targets a population whose covariate
 distribution is the study population reweighted by a tilting function
 \eqn{h} of the propensity score. \code{ps_tilt()} evaluates \eqn{h} at each
-observation's propensity score.
+observation's propensity score, or, for a continuous exposure, at each
+observation's fitted conditional mean.
 
 The tilt is the numerator of every weight: a weight is \eqn{h} divided by the
-propensity score of the exposure level the unit actually received. It is also
-what standardizes a g-computation estimate to a target population, which for
-\code{"atm"}, \code{"ato"}, and \code{"entropy"} is the only route to the estimand, since
-those populations are not subsets of the rows and cannot be reached by
-filtering.
+propensity score of the exposure level the unit actually received, or by the
+conditional density of the dose it received. It is also what standardizes a
+g-computation estimate to a target population, which for \code{"atm"}, \code{"ato"},
+and \code{"entropy"} is the only route to the estimand, since those populations
+are not subsets of the rows and cannot be reached by filtering.
 }
 \section{Tilting functions}{
 For a binary exposure with propensity score \eqn{e = P(Z = \text{focal} \mid
@@ -79,6 +129,79 @@ weight by a marginal quantity that does not depend on the covariates, and
 \code{wt_cens()} gives each uncensored unit the reciprocal of its probability of
 remaining uncensored and each censored unit a weight of 0, so neither has an
 entry here.
+}
+
+\section{Continuous exposures}{
+For a continuous exposure \eqn{A}, \code{.propensity} is a model of its
+conditional mean, a \code{\link[stats:lm]{stats::lm()}}, a gaussian \code{\link[stats:glm]{stats::glm()}}, a
+\code{MASS::rlm()}, or a gaussian \code{mgcv::gam()}, or the fitted means such a model
+reports, with the exposure itself as \code{.exposure}. A numeric \code{.propensity}
+without \code{.exposure} is read as the propensity scores of a binary exposure.
+With \code{.exposure}, the type of the exposure decides the route. Under
+\code{exposure_type = "auto"}, \code{ps_tilt()} detects that type as the weight
+functions do, which reads a dose with fewer distinct values than a fifth of
+its length as categorical; such a dose needs \code{exposure_type = "continuous"}.
+An exposure detected as binary or
+categorical is refused with an error of class
+\code{propensity_tilt_exposure_error}, since those tilts read no exposure. A
+model's exposure is read off its response unless \code{.exposure} supplies it.
+
+With \eqn{f(a \mid x)} the conditional density of the dose and \eqn{f(a)} its
+marginal density, each read as the weight functions read them under
+\code{.density}, \code{.sigma}, and \code{numerator}, three tilts are defined:\tabular{lll}{
+   estimand \tab tilt \tab target population \cr
+   \code{"ate"} \tab \eqn{1} \tab everyone \cr
+   \code{"ato"} \tab \eqn{h(x) = 1 / \int_{q_{lo}}^{q_{hi}} f(a)^2 / f(a \mid x) \, da} \tab the covariate overlap population \cr
+   \code{"dose_overlap"} \tab \eqn{T(a, x) = f(a \mid x) f(a) / (f(a \mid x) + f(a))} \tab a different population at each dose \cr
+}
+
+
+The other estimands are refused for a continuous exposure, and
+\code{"dose_overlap"} is refused for a binary or categorical one, each with an
+error of class \code{propensity_unknown_estimand_error}.
+
+The \code{"ato"} tilt integrates over the dose range \code{\link[=wt_ato]{wt_ato()}} reads, from the
+\code{alpha} to the \code{1 - alpha} quantile of the exposure, and reports that range
+in a message of class \code{propensity_tilt_dose_range_message}. It is a function
+of the covariates alone, so it carries no indicator of the range: a unit
+whose own dose falls outside the range keeps its tilt. The tilt can be far
+smaller than the smallest positive double, so it is returned relative to its
+largest value in the
+sample, and the largest tilt is exactly 1. A weighted mean does not depend
+on that scale. A kernel density and \code{numerator = "integrated"} are refused
+as \code{\link[=wt_ato]{wt_ato()}} refuses them.
+
+The \code{"dose_overlap"} tilt is read at each unit's own dose, or, with
+\code{.at = a0}, at the dose \code{a0} for every unit. The population it describes is
+different at each dose, so a g-computation estimate of the mean outcome at
+\code{a0} is standardized by the tilt at \code{a0}, and a difference between two such
+means mixes the effect of the dose with the change in population between
+the two doses. With a kernel density, \code{.at} reads each unit's conditional
+density at \code{a0}, and for most units the standardized distance from its fitted
+mean to \code{a0} is not one of the residuals the kernel was fit on. Under \code{numerator = "integrated"}, the marginal density at \code{a0} is
+the average of the conditional densities there, taken exactly.
+
+Each tilt is the numerator of the weight of its estimand. For \code{"ate"} and
+\code{"dose_overlap"} the weight is the tilt divided by the conditional density of
+the received dose \eqn{A}, and the \code{"ato"} weight also reads the marginal
+density and the dose range:
+\itemize{
+\item \code{\link[=wt_ate]{wt_ate()}} with \code{stabilize = FALSE} is \eqn{1 / f(A \mid x)}, the \code{"ate"}
+tilt over the conditional density;
+\item \code{\link[=wt_dose_overlap]{wt_dose_overlap()}} is the \code{"dose_overlap"} tilt at the unit's own dose
+over \eqn{f(A \mid x)};
+\item \code{\link[=wt_ato]{wt_ato()}} is \eqn{c \, h(x) f(A) / f(A \mid x)} for a unit whose dose is
+inside the range, for one constant \eqn{c}, and 0 for a unit outside it.
+The marginal density \eqn{f(A)} is part of the weight rather than a
+stabilization, and \eqn{c} comes from the weights being taken relative to
+the largest tilt inside the range rather than in the whole sample.
+}
+
+A unit with no fitted mean has a missing tilt. A unit with a fitted mean and
+a missing exposure has an \code{"ate"} tilt, an \code{"ato"} tilt, and a
+\code{"dose_overlap"} tilt at \code{.at}, but no \code{"dose_overlap"} tilt at its own
+dose. The dose range, the marginal density, and the scale of
+the conditional density are read over the units that have both.
 }
 
 \section{Standardizing model predictions}{
@@ -131,8 +254,11 @@ report one score per unit and are tilted as a vector; a \code{nnet::multinom()} 
 three or more levels reports one column per level and is tilted as a matrix,
 with \code{.focal_level} naming the column \code{"att"} and \code{"atu"} read. Those are the
 shapes \code{predict(fit, type = "response")} and \code{fitted(fit)} give, and tilting
-a fit tilts exactly what tilting those values would. A tilt reads no
-exposure, so nothing but the scores is taken off the model.
+a fit tilts exactly what tilting those values would. A binary or categorical
+tilt reads no exposure, so nothing but the scores is taken off the model. A
+continuous tilt reads the exposure for the marginal density and the dose
+range, so a model of a dose gives its fitted means and, unless \code{.exposure}
+supplies it, the exposure on its response.
 }
 
 \section{Modified propensity scores}{
@@ -182,8 +308,35 @@ if (rlang::is_installed("nnet")) {
   head(ps_tilt(multinomial_fit, "att", .focal_level = "b"))
 }
 
+# a continuous exposure: the tilts of a model of the dose
+dose <- 0.5 * x + rnorm(n)
+outcome <- 1 + 0.3 * dose + x + 0.2 * dose * x + rnorm(n)
+doses <- data.frame(x = x, dose = dose, outcome = outcome)
+dose_model <- lm(dose ~ x, data = doses)
+outcome_model <- lm(outcome ~ dose * x, data = doses)
+
+# the mean outcome at a dose of 1 and at a dose of 0, standardized to the
+# covariate overlap population, which is the same at every dose
+h <- ps_tilt(dose_model, "ato")
+m1 <- predict(outcome_model, transform(doses, dose = 1))
+m0 <- predict(outcome_model, transform(doses, dose = 0))
+weighted.mean(m1, h) - weighted.mean(m0, h)
+
+# the joint tilt describes a different population at each dose, so the
+# mean outcome at a dose is standardized by the tilt at that dose
+weighted.mean(m1, ps_tilt(dose_model, "dose_overlap", .at = 1))
+
+# a weight is the tilt over the conditional density of the received dose
+sigma <- sqrt(mean(residuals(dose_model)^2))
+all.equal(
+  as.numeric(wt_dose_overlap(dose_model)),
+  ps_tilt(dose_model, "dose_overlap") / dnorm(dose, fitted(dose_model), sigma),
+  check.attributes = FALSE
+)
+
 }
 \seealso{
 \code{\link[=wt_ate]{wt_ate()}} and the rest of the weight family, which divide the tilt
-by the propensity score of the received exposure level.
+by the propensity score of the received exposure level, or by the
+conditional density of the received dose.
 }

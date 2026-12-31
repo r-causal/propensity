@@ -2943,55 +2943,20 @@ ato_continuous <- function(
   alpha_supplied = TRUE,
   call = rlang::caller_env()
 ) {
-  check_continuous_finite(.exposure, ".exposure", call = call)
-  check_continuous_finite(.propensity, ".propensity", call = call)
-  check_tilt_density(.density, call = call)
-
-  # The range, the marginal moments, and the count outside all run over the
-  # units with a fitted mean, the units the weights describe.
-  kept <- !is.na(.exposure) & !is.na(.propensity)
-  check_tilt_fitted_means(.exposure, .propensity, call = call)
-  dose_range <- tilt_dose_range(
-    ifelse(kept, .exposure, NA_real_),
-    alpha,
+  setup <- ato_tilt_setup(
+    .propensity = .propensity,
+    .exposure = .exposure,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
+    alpha = alpha,
     call = call
   )
-
-  if (identical(numerator, "integrated")) {
-    if (alpha == 0) {
-      check_tilt_divergence(.density, numerator, NULL, NULL, call = call)
-    }
-
-    abort(
-      c(
-        "Overlap weights for a continuous exposure do not yet support
-         {.arg numerator} = {.val integrated}.",
-        x = "The tilt integral reads the marginal density in the family of
-             the conditional one, at the mean and scale of the exposure.",
-        i = "Use {.arg numerator} = {.val marginal}, the default."
-      ),
-      error_class = "propensity_numerator_error",
-      call = call
-    )
-  }
-
-  sigma_i <- continuous_sigma(
-    .exposure,
-    .propensity,
-    .sigma,
-    density = .density,
-    call = call
-  )
-
-  # The marginal density is the family read at the exposure's mean, with its
-  # scale read by the estimator the conditional scale was, as in `wt_ate()`.
-  exposure_kept <- .exposure[kept]
-  mu_a <- mean(exposure_kept)
-  sigma_a <- density_scale_estimate(
-    exposure_kept - mu_a,
-    .density,
-    call = call
-  )
+  kept <- setup$kept
+  dose_range <- setup$dose_range
+  sigma_i <- setup$sigma_i
+  mu_a <- setup$mu_a
+  sigma_a <- setup$sigma_a
 
   inside <- which(
     kept & .exposure >= dose_range[1] & .exposure <= dose_range[2]
@@ -3061,6 +3026,92 @@ ato_continuous <- function(
   wt
 }
 
+# What `wt_ato()` and the `"ato"` tilt of `ps_tilt()` both read before the
+# integral: the refusals of the overlap tilt, the dose range, the conditional
+# scale, and the marginal moments. The range, the moments, and the scale all run
+# over the units with an exposure and a fitted mean, the units the weights
+# describe.
+ato_tilt_setup <- function(
+  .propensity,
+  .exposure,
+  .sigma,
+  .density,
+  numerator,
+  alpha,
+  call = rlang::caller_env()
+) {
+  check_continuous_finite(.exposure, ".exposure", call = call)
+  check_continuous_finite(.propensity, ".propensity", call = call)
+  check_tilt_density(.density, call = call)
+
+  kept <- !is.na(.exposure) & !is.na(.propensity)
+  check_tilt_fitted_means(.exposure, .propensity, call = call)
+  dose_range <- tilt_dose_range(
+    ifelse(kept, .exposure, NA_real_),
+    alpha,
+    call = call
+  )
+
+  if (identical(numerator, "integrated")) {
+    if (alpha == 0) {
+      check_tilt_divergence(.density, numerator, NULL, NULL, call = call)
+    }
+
+    abort(
+      c(
+        "Overlap weights for a continuous exposure do not yet support
+         {.arg numerator} = {.val integrated}.",
+        x = "The tilt integral reads the marginal density in the family of
+             the conditional one, at the mean and scale of the exposure.",
+        i = "Use {.arg numerator} = {.val marginal}, the default."
+      ),
+      error_class = "propensity_numerator_error",
+      call = call
+    )
+  }
+
+  sigma_i <- continuous_sigma(
+    .exposure,
+    .propensity,
+    .sigma,
+    density = .density,
+    call = call
+  )
+
+  moments <- marginal_moments(.exposure, .propensity, .density, call = call)
+
+  list(
+    kept = kept,
+    dose_range = dose_range,
+    sigma_i = sigma_i,
+    mu_a = moments$mu_a,
+    sigma_a = moments$sigma_a
+  )
+}
+
+# The moments of the marginal density: the family read at the exposure's mean,
+# with its scale read by the estimator the conditional scale was, as in
+# `wt_ate()`, over the units with an exposure and a fitted mean. An exposure
+# that takes one value over those units leaves no scale to read.
+marginal_moments <- function(
+  .exposure,
+  .propensity,
+  .density,
+  call = rlang::caller_env()
+) {
+  kept <- !is.na(.exposure) & !is.na(.propensity)
+  exposure_kept <- .exposure[kept]
+  mu_a <- mean(exposure_kept)
+  sigma_a <- density_scale_estimate(
+    exposure_kept - mu_a,
+    .density,
+    call = call
+  )
+  check_marginal_scale(sigma_a, .exposure, .propensity, call = call)
+
+  list(mu_a = mu_a, sigma_a = sigma_a)
+}
+
 # `tilt_dose_range()` sees the exposure of the units with a fitted mean only, so
 # where no unit has both, the missing fitted means are named here rather than
 # reported there as a missing exposure. A missing exposure is left to it. Where
@@ -3122,42 +3173,59 @@ check_tilt_fitted_means <- function(
 # gives is too narrow when few units carry the weight, so the figure is
 # reported with no judgment attached. `alpha` is part of the estimand, so a
 # call that left it at its default is told so.
+#
+# The `"ato"` tilt of `ps_tilt()` reads the same range and reports it with
+# `what = "tilt"`. A tilt has a value for every unit, inside the range or not,
+# so the lines about the weights of 0 and the effective sample size are left
+# out.
 inform_tilt_dose_range <- function(
   weights,
   dose_range,
   alpha,
   n_outside,
-  alpha_supplied
+  alpha_supplied,
+  what = c("weights", "tilt")
 ) {
+  what <- rlang::arg_match(what)
   if (be_quiet()) {
     return(invisible(FALSE))
   }
 
-  n_inside <- length(weights)
-  ess <- sum(weights, na.rm = TRUE)^2 / sum(weights^2, na.rm = TRUE)
-  ess_shown <- round(ess)
-
+  subject <- if (identical(what, "tilt")) "Overlap tilt" else "Overlap weights"
   header <- if (alpha == 0) {
-    "Overlap weights for every dose of {.arg .exposure}, with no trimming."
+    "{subject} for every dose of {.arg .exposure}, with no trimming."
   } else {
     lower <- signif(dose_range[1], 3)
     upper <- signif(dose_range[2], 3)
     upper_level <- 1 - alpha
-    "Overlap weights for doses from {lower} to {upper}, the {alpha} and
+    "{subject} for doses from {lower} to {upper}, the {alpha} and
      {upper_level} quantiles of {.arg .exposure}."
-  }
-
-  outside <- if (alpha != 0) {
-    c(
-      i = "{n_outside} unit{?s} outside that range {cli::qty(n_outside)}{?has/have}
-           a weight of 0."
-    )
   }
 
   defaulted <- if (!alpha_supplied) {
     c(
       i = "{.arg alpha} was not supplied and defaulted to 0.01. It is part of
            the estimand, so report it."
+    )
+  }
+
+  if (identical(what, "tilt")) {
+    inform(
+      c(header, defaulted),
+      message_class = "propensity_tilt_dose_range_message",
+      dose_range = dose_range
+    )
+    return(invisible(TRUE))
+  }
+
+  n_inside <- length(weights)
+  ess <- sum(weights, na.rm = TRUE)^2 / sum(weights^2, na.rm = TRUE)
+  ess_shown <- round(ess)
+
+  outside <- if (alpha != 0) {
+    c(
+      i = "{n_outside} unit{?s} outside that range {cli::qty(n_outside)}{?has/have}
+           a weight of 0."
     )
   }
 
@@ -3427,18 +3495,9 @@ dose_overlap_continuous <- function(
     # the missing fitted means, so that cause is named first.
     check_tilt_fitted_means(.exposure, .propensity, call = call)
 
-    # The marginal density is the family read at the exposure's mean, with its
-    # scale read by the estimator the conditional scale was, over the units
-    # with a fitted mean, as in `wt_ate()`.
-    kept <- !is.na(.exposure) & !is.na(.propensity)
-    exposure_kept <- .exposure[kept]
-    mu_a <- mean(exposure_kept)
-    sigma_a <- density_scale_estimate(
-      exposure_kept - mu_a,
-      .density,
-      call = call
-    )
-    check_marginal_scale(sigma_a, .exposure, .propensity, call = call)
+    moments <- marginal_moments(.exposure, .propensity, .density, call = call)
+    mu_a <- moments$mu_a
+    sigma_a <- moments$sigma_a
 
     # A conditional density of zero at a unit's own dose is refused, as it is
     # for `wt_ate()`, although the weight there would be 1: the density family
