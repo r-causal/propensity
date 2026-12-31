@@ -2900,6 +2900,16 @@ ipw_continuous_estimate <- function(
   # `lm()` they already used. The response guard names the response instead.
   check_ipw_ps_response(wt_mod, call = call)
 
+  # A dose model with a fixed effect per cluster leaves the units alone in
+  # their level without a weight, so the outcome model weighted by its weights
+  # has left them out, and the analysis is read over the other units. The fit
+  # is restricted to them, and so are `.data` and `.cluster`. The model the
+  # user fit is the one the result keeps.
+  dose <- ipw_within_dose_units(wt_mod, .data, .cluster, call = call)
+  wt_used <- dose$fit
+  .data <- dose$data
+  .cluster <- dose$cluster
+
   # The stacked system carries the propensity score model's own score, so the
   # registry decides what can be here: a class whose coefficients are not the
   # root of any equation it writes, such as a robust fit descending a
@@ -2914,7 +2924,7 @@ ipw_continuous_estimate <- function(
   # the model is read through the registry once for the call. What that saves
   # is more than a lookup for an additive fit, whose entry evaluates the smooth
   # basis its score is checked at and carries it.
-  ps_model <- ipw_continuous_model(wt_mod, call = call)
+  ps_model <- ipw_continuous_model(wt_used, call = call)
   check_ipw_continuous_model(ps_model, call = call)
 
   check_ipw_ps_link_absent(ps_link, "continuous", call = call)
@@ -2938,7 +2948,7 @@ ipw_continuous_estimate <- function(
   check_ipw_stabilizer_coverage(wts, outcome_mod, call = call)
 
   spec <- ipw_spec_continuous(
-    wt_mod,
+    wt_used,
     outcome_mod,
     .data = .data,
     .cluster = .cluster,
@@ -2946,6 +2956,7 @@ ipw_continuous_estimate <- function(
     ps_model = ps_model,
     call = call
   )
+  within <- ipw_within_dose_record(spec, dose, call = call)
 
   # The readings the result declares and the one it records, settled before
   # anything is solved so that a request for a reading the fit does not have is
@@ -2967,14 +2978,16 @@ ipw_continuous_estimate <- function(
   }
 
   if (identical(se_method, "robust")) {
-    return(ipw_continuous_robust(
+    result <- ipw_continuous_robust(
       spec,
       wt_mod,
       outcome_mod,
       conf_level = conf_level,
       effects = effects,
       call = call
-    ))
+    )
+    result$within_cluster <- within
+    return(result)
   }
 
   fit <- ipw_mestimation(spec, conf_level = conf_level, call = call)
@@ -3048,6 +3061,7 @@ ipw_continuous_estimate <- function(
       call = call
     )
   }
+  result$within_cluster <- within
 
   ipw_record_clusters(
     ipw_record_cr3(result, spec$cluster, fit$jackknife),

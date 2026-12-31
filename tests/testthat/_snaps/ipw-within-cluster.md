@@ -41,3 +41,66 @@
       Clustered standard errors: 26 clusters, CR1 correction; intervals and p-values use t(25)
       Within-cluster propensity score: 26 of 30 clusters of g have treated and untreated units
 
+# units alone in their cluster have no weight from a fixed effect per cluster
+
+    Code
+      invisible(wt_ate(ps, .exposure = dat$a, stabilize = TRUE))
+    Message
+      i Treating `.exposure` as continuous
+      3 units are fit exactly by the dose model, because they are alone in their level of `factor(g)`.
+      i Their weights are missing, so an outcome model weighted by them leaves them out.
+
+# ipw() leaves out the units alone in their cluster and counts them
+
+    Code
+      invisible(ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g))
+    Message
+      3 units have no within-cluster score, because they are alone in their level of `factor(g)`.
+      i They are left out. The estimate is for the levels of `factor(g)` with two units or more.
+
+---
+
+    Code
+      print(result)
+    Output
+      Inverse Probability Weight Estimator
+      Estimand: ATE 
+      Effects: marginal (population-averaged) 
+      
+      Weight Estimator:
+        Call: fit_fn(formula = ps_formula, data = dat) 
+      
+      Outcome Model:
+        Call: stats::lm(formula = out_formula, data = dat, weights = w) 
+      
+      Marginal estimates:
+            estimate  std.err     z ci.lower ci.upper conf.level   p.value    
+      slope 0.878059 0.080045 10.97  0.71435   1.0418       0.95 7.766e-12 ***
+      ---
+      Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+      
+      Clustered standard errors: 30 clusters, delete-one-cluster (CR3) variance; intervals and p-values use t(29)
+      Within-cluster dose model: 30 of 33 levels of factor(g) have two units or more
+
+# ipw() needs clusters of whole clusters to leave out units alone in theirs
+
+    Code
+      ipw(fits$ps, fits$out, .data = fits$dat)
+    Condition
+      Error in `ipw()`:
+      ! 3 units of `wt_mod` have no weight, because they are alone in their level of `factor(g)`.
+      x No `.cluster` was given.
+      i Units alone in their level are left out of the stacked system only when the term is profiled out of it, which needs clusters that keep each of its levels in one cluster.
+      i Name a `.cluster` whose clusters each hold whole levels of `factor(g)`, such as `.cluster = g`.
+
+---
+
+    Code
+      ipw(fits$ps, fits$out, .data = fits$dat, .cluster = half)
+    Condition
+      Error in `ipw()`:
+      ! 3 units of `wt_mod` have no weight, because they are alone in their level of `factor(g)`.
+      x `.cluster` splits a level of `factor(g)` across clusters.
+      i Units alone in their level are left out of the stacked system only when the term is profiled out of it, which needs clusters that keep each of its levels in one cluster.
+      i Name a `.cluster` whose clusters each hold whole levels of `factor(g)`, such as `.cluster = g`.
+

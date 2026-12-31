@@ -620,7 +620,8 @@ test_that("the profiled delete-one variance is close to refitting without each c
   })
 
   # One Newton step and a full solve differ by the curvature of the weights in
-  # the dose model's parameters.
+  # the dose model's parameters: 2.6% here, and from -0.5% to 5.6% over ten
+  # draws of this simulation.
   expect_equal(result$estimates$std.err, refit$se, tolerance = 0.05)
 })
 
@@ -723,11 +724,9 @@ test_that("units alone in their cluster have no weight from a fixed effect per c
     )
   }
 
+  seen <- jk_conditions(wt_ate(ps, .exposure = dat$a, stabilize = TRUE))
+  expect_true("propensity_wt_within_dropped_message" %in% seen$classes)
   withr::local_options(propensity.quiet = FALSE)
-  expect_message(
-    wt_ate(ps, .exposure = dat$a, stabilize = TRUE),
-    class = "propensity_wt_within_dropped_message"
-  )
   expect_snapshot(invisible(wt_ate(ps, .exposure = dat$a, stabilize = TRUE)))
 })
 
@@ -870,6 +869,78 @@ test_that("a fixed random effect in a gaussian gam is the within-cluster dose mo
   )
 })
 
+test_that("the profiled dose model reads a gaussian glm, an offset, and no covariate", {
+  dat <- sim_within_dose()
+  fits <- within_dose_fits(dat)
+  result <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+
+  # A gaussian glm with the identity link is the same least-squares fit.
+  glm_fits <- within_dose_fits(dat, fit_fn = stats::glm)
+  seen <- jk_conditions(
+    ipw(glm_fits$ps, glm_fits$out, .data = glm_fits$dat, .cluster = g)
+  )
+  expect_identical(seen$classes, character())
+  expect_equal(
+    seen$value$estimates$estimate,
+    result$estimates$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    seen$value$estimates$std.err,
+    result$estimates$std.err,
+    tolerance = 1e-6
+  )
+
+  # An offset that is a multiple of the covariate moves the covariate's
+  # coefficient and leaves the fitted values, the weights, and the effect
+  # where they were. A stack that dropped the offset would rebuild other
+  # weights and be refused.
+  offset_fits <- within_dose_fits(
+    dat,
+    ps_formula = a ~ x + factor(g) + offset(0.3 * x)
+  )
+  expect_equal(offset_fits$dat$w, fits$dat$w, tolerance = 1e-10)
+  seen <- jk_conditions(
+    ipw(offset_fits$ps, offset_fits$out, .data = offset_fits$dat, .cluster = g)
+  )
+  expect_identical(seen$classes, character())
+  expect_equal(
+    seen$value$estimates$estimate,
+    result$estimates$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    seen$value$estimates$std.err,
+    result$estimates$std.err,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    unname(seen$value$fit@theta[[1]]),
+    unname(result$fit@theta[[1]]) - 0.3,
+    tolerance = 1e-8
+  )
+
+  # With no covariate the dose model has no coefficient once the fixed effects
+  # are profiled out, and its one parameter is the residual variance.
+  bare <- within_dose_fits(dat, ps_formula = a ~ factor(g))
+  seen <- jk_conditions(ipw(bare$ps, bare$out, .data = bare$dat, .cluster = g))
+  expect_identical(seen$classes, character())
+  hand <- within_dose_hand_stack(
+    bare$dat,
+    X = matrix(numeric(0), nrow = nrow(bare$dat), ncol = 0),
+    beta = numeric(0),
+    gamma = unname(stats::coef(bare$out))
+  )
+  reference <- hand_jackknife(hand$contributions, hand$theta)
+  expect_equal(unname(seen$value$fit@theta), hand$theta, tolerance = 1e-8)
+  expect_equal(
+    seen$value$estimates$std.err,
+    reference$se[[which(hand$names == "a")]],
+    tolerance = 1e-6
+  )
+  expect_identical(rownames(stats::vcov(seen$value$wt_mod)), "sigma2_d")
+})
+
 test_that("the profiled stack does not depend on the units of the dose or a covariate", {
   base_fits <- within_dose_fits(sim_within_dose())
   base <- ipw(base_fits$ps, base_fits$out, .data = base_fits$dat, .cluster = g)
@@ -895,6 +966,9 @@ test_that("the profiled stack does not depend on the units of the dose or a cova
         tolerance = 1e-8,
         label = label
       )
+      # The delete-one variance is differenced in balanced coordinates, which
+      # the units move: the largest change measured over these four systems
+      # was 1.9e-5 relative.
       expect_equal(
         seen$value$estimates$std.err * per_dose,
         base$estimates$std.err,

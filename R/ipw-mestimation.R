@@ -3131,6 +3131,48 @@ ipw_spec_continuous <- function(
     out_link <- outcome_mod$family$link
   }
 
+  cluster <- ipw_re_cluster(
+    ipw_resolve_cluster(
+      .cluster,
+      mm_data,
+      outcome_mod,
+      from_data = !is.null(.data),
+      data_rows = extracted$data_rows,
+      call = call
+    ),
+    ps_model$re,
+    data = mm_data,
+    group = re_group,
+    n = length(exposure),
+    call = call
+  )
+
+  # A fixed effect per cluster, as in `lm(a ~ x + factor(g))`, whose levels
+  # each lie inside one cluster is profiled out of the stack through its own
+  # block: the dose model's parameters are its within-level coefficients and
+  # its residual variance, and the fixed effects are the level means those
+  # coefficients leave.
+  ps_penalty <- ps_model$penalty
+  within <- NULL
+  if (stacked && !random_intercept) {
+    within <- ipw_within_dose_block(
+      ps_mod,
+      ps_X,
+      ps_coefs,
+      ps_penalty,
+      exposure,
+      cluster,
+      data = if (!is.null(.data)) mm_data
+    )
+  }
+  if (!is.null(within)) {
+    ps_X <- within$X
+    ps_coefs <- within$coefs
+    ps_penalty <- within$penalty
+    re_fns <- within$fns
+    ps_fit_X <- NULL
+  }
+
   ipw_spec_rows_check(
     list(
       exposure_type = "continuous",
@@ -3143,7 +3185,7 @@ ipw_spec_continuous <- function(
         link = ps_model$link,
         psi_loss = ps_model$psi_loss,
         psi_k = ps_model$psi_k,
-        penalty = ps_model$penalty,
+        penalty = ps_penalty,
         coefs = ps_coefs,
         re = re_fns,
         fit_exposure = ps_fit_exposure,
@@ -3151,6 +3193,7 @@ ipw_spec_continuous <- function(
         fit_X = ps_fit_X,
         k = NULL
       ),
+      within = within$record,
       stab = list(
         stabilized = is_stabilized(wts),
         score = stabilization_score(wts),
@@ -3179,21 +3222,7 @@ ipw_spec_continuous <- function(
         out_link,
         call = call
       ),
-      cluster = ipw_re_cluster(
-        ipw_resolve_cluster(
-          .cluster,
-          mm_data,
-          outcome_mod,
-          from_data = !is.null(.data),
-          data_rows = extracted$data_rows,
-          call = call
-        ),
-        ps_model$re,
-        data = mm_data,
-        group = re_group,
-        n = length(exposure),
-        call = call
-      ),
+      cluster = cluster,
       focal_level = NULL,
       reference_level = NULL
     ),
@@ -4410,19 +4439,52 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
 # differences, with the step deli takes by default: never smaller than ten
 # thousand units in the last place of the parameter it moves. `summed` returns
 # the sums of the equations over the units at a value of the parameters.
-ipw_summed_jacobian <- function(
-  summed,
-  theta,
-  step = pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
-) {
+#
+# Where that default step leaves the sums without a value, the step is
+# shortened tenfold at a time, to no less than a thousandth of the parameter.
+# The variance of a dose measured in small units is such a parameter, 1e-12
+# for a dose in millionths, which a step of 1e-9 takes below zero, where the
+# density it is the variance of has no value. The warnings raised at a step
+# that is shortened are dropped with it. A step that is given is taken as it
+# is.
+ipw_summed_jacobian <- function(summed, theta, step = NULL) {
   theta <- unname(theta)
   p <- length(theta)
-  columns <- lapply(seq_len(p), function(j) {
+  shorten <- is.null(step)
+  if (shorten) {
+    step <- pmax(1e-9, 1e4 * .Machine$double.eps * abs(theta))
+  }
+  difference <- function(j, h) {
     upper <- theta
-    upper[[j]] <- upper[[j]] + step[[j]]
+    upper[[j]] <- upper[[j]] + h
     lower <- theta
-    lower[[j]] <- lower[[j]] - step[[j]]
-    (summed(upper) - summed(lower)) / (2 * step[[j]])
+    lower[[j]] <- lower[[j]] - h
+    (summed(upper) - summed(lower)) / (2 * h)
+  }
+  columns <- lapply(seq_len(p), function(j) {
+    h <- step[[j]]
+    if (!shorten) {
+      return(difference(j, h))
+    }
+    held <- new.env(parent = emptyenv())
+    repeat {
+      held$warnings <- list()
+      column <- withCallingHandlers(
+        difference(j, h),
+        warning = function(cnd) {
+          held$warnings[[length(held$warnings) + 1L]] <- cnd
+          rlang::cnd_muffle(cnd)
+        }
+      )
+      if (all(is.finite(column)) || h / 10 < 1e-3 * abs(theta[[j]])) {
+        break
+      }
+      h <- h / 10
+    }
+    for (cnd in held$warnings) {
+      warning(cnd)
+    }
+    column
   })
   matrix(unlist(columns), nrow = p, ncol = p)
 }
