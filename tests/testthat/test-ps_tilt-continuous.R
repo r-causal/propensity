@@ -131,7 +131,7 @@ test_that("the ato tilt carries no in-range indicator", {
 })
 
 test_that("wt_ato() is the in-range ato tilt times the density ratio, up to one constant", {
-  for (scenario in c("good", "moderate")) {
+  for (scenario in c("good", "moderate", "poor")) {
     dat <- tilt_dose_data(scenario = scenario)
     fit <- lm(a ~ x1 + x2 + x3, data = dat)
     fit_glm <- glm(a ~ x1 + x2 + x3, data = dat, family = gaussian())
@@ -209,7 +209,7 @@ test_that("ps_tilt() reports the dose range of the ato tilt", {
   dat <- tilt_dose_data()
 
   cnd <- rlang::catch_cnd(
-    ps_tilt(dat$mu, "ato", .exposure = dat$a),
+    ps_tilt(dat$mu, "ato", .exposure = dat$a, exposure_type = "continuous"),
     classes = "propensity_tilt_dose_range_message"
   )
   expect_s3_class(cnd, "propensity_tilt_dose_range_message")
@@ -223,14 +223,26 @@ test_that("ps_tilt() reports the dose range of the ato tilt", {
   )
 
   supplied <- rlang::catch_cnd(
-    ps_tilt(dat$mu, "ato", .exposure = dat$a, alpha = 0.01),
+    ps_tilt(
+      dat$mu,
+      "ato",
+      .exposure = dat$a,
+      alpha = 0.01,
+      exposure_type = "continuous"
+    ),
     classes = "propensity_tilt_dose_range_message"
   )
   expect_no_match(conditionMessage(supplied), "was not supplied", fixed = TRUE)
 
   fit <- lm(a ~ x1 + x2 + x3, data = dat)
   from_model <- rlang::catch_cnd(
-    ps_tilt(fit, "ato", .exposure = dat$a, alpha = 0.01),
+    ps_tilt(
+      fit,
+      "ato",
+      .exposure = dat$a,
+      alpha = 0.01,
+      exposure_type = "continuous"
+    ),
     classes = "propensity_tilt_dose_range_message"
   )
   expect_no_match(
@@ -246,11 +258,16 @@ test_that("ps_tilt() reports the dose range of the ato tilt", {
 
   # The other continuous tilts have no dose range to report.
   expect_no_message(
-    ps_tilt(dat$mu, "dose_overlap", .exposure = dat$a),
+    ps_tilt(
+      dat$mu,
+      "dose_overlap",
+      .exposure = dat$a,
+      exposure_type = "continuous"
+    ),
     class = "propensity_tilt_dose_range_message"
   )
   expect_no_message(
-    ps_tilt(dat$mu, "ate", .exposure = dat$a),
+    ps_tilt(dat$mu, "ate", .exposure = dat$a, exposure_type = "continuous"),
     class = "propensity_tilt_dose_range_message"
   )
 })
@@ -340,29 +357,34 @@ test_that("the dose_overlap tilt is the same from numbers, lm(), and a gaussian 
   dat <- tilt_dose_data()
   fit <- lm(a ~ x1 + x2 + x3, data = dat)
   fit_glm <- glm(a ~ x1 + x2 + x3, data = dat, family = gaussian())
-  hand <- tilt_hand_densities(dat$a, dat$mu, dens_t(4))
+  for (family in c("normal", "t")) {
+    spec <- tilt_all_families()[[family]]
+    hand <- tilt_hand_densities(dat$a, dat$mu, spec)
 
-  from_numbers <- ps_tilt(
-    dat$mu,
-    "dose_overlap",
-    .exposure = dat$a,
-    .density = dens_t(4)
-  )
-  from_lm <- ps_tilt(fit, "dose_overlap", .density = dens_t(4))
-  from_glm <- ps_tilt(fit_glm, "dose_overlap", .density = dens_t(4))
+    from_numbers <- ps_tilt(
+      dat$mu,
+      "dose_overlap",
+      .exposure = dat$a,
+      .density = spec
+    )
+    from_lm <- ps_tilt(fit, "dose_overlap", .density = spec)
+    from_glm <- ps_tilt(fit_glm, "dose_overlap", .density = spec)
 
-  expect_identical(from_lm, from_numbers)
-  expect_equal(from_glm, from_numbers, tolerance = 1e-12)
-  expect_equal(
-    from_lm / exp(hand$log_cond),
-    as.numeric(wt_dose_overlap(fit, .density = dens_t(4))),
-    tolerance = 1e-12
-  )
-  expect_equal(
-    from_glm / exp(hand$log_cond),
-    as.numeric(wt_dose_overlap(fit_glm, .density = dens_t(4))),
-    tolerance = 1e-12
-  )
+    expect_identical(from_lm, from_numbers, label = family)
+    expect_equal(from_glm, from_numbers, tolerance = 1e-12, label = family)
+    expect_equal(
+      from_lm / exp(hand$log_cond),
+      as.numeric(wt_dose_overlap(fit, .density = spec)),
+      tolerance = 1e-12,
+      label = family
+    )
+    expect_equal(
+      from_glm / exp(hand$log_cond),
+      as.numeric(wt_dose_overlap(fit_glm, .density = spec)),
+      tolerance = 1e-12,
+      label = family
+    )
+  }
 })
 
 test_that("the dose_overlap tilt at a dose is T(a0, x) from the formula", {
@@ -462,6 +484,105 @@ test_that("the dose_overlap tilt at a dose reads a kernel at that dose", {
     expect_true(all(is.finite(tilt) & tilt >= 0), label = numerator)
     expect_true(any(tilt > 0), label = numerator)
   }
+})
+
+# The tilt at a dose under a kernel, from `stats::density()` directly: each
+# estimate is fit on the standardized residuals over a range that reaches the
+# point it is read at. Far from the residuals an estimate is zero, or what is
+# left of zero by the rounding of the Fourier transform it is computed with, so
+# which units have a tilt of exactly 0 is taken from the estimate itself.
+tilt_kernel_at <- function(a, mu, a0, numerator) {
+  read <- function(z, fit_on) {
+    fit <- stats::density(fit_on, from = min(fit_on, z), to = max(fit_on, z))
+    stats::approxfun(fit$x, fit$y)(z)
+  }
+  hand <- tilt_hand_densities(a, mu, dens_kernel())
+  f_cond <- read((a0 - mu) / hand$sigma, (a - mu) / hand$sigma) / hand$sigma
+  f_marginal <- if (numerator == "integrated") {
+    mean(f_cond)
+  } else {
+    read((a0 - hand$mu_a) / hand$sigma_a, (a - hand$mu_a) / hand$sigma_a) /
+      hand$sigma_a
+  }
+
+  ifelse(
+    f_cond > 0 & f_marginal > 0,
+    f_cond * f_marginal / (f_cond + f_marginal),
+    0
+  )
+}
+
+expect_kernel_tilt_at <- function(a, mu, a0, numerator) {
+  label <- paste(numerator, "at", signif(a0, 3))
+  expect_no_condition(
+    tilt <- ps_tilt(
+      mu,
+      "dose_overlap",
+      .exposure = a,
+      .density = dens_kernel(),
+      numerator = numerator,
+      .at = a0
+    )
+  )
+  hand <- tilt_kernel_at(a, mu, a0, numerator)
+
+  expect_length(tilt, length(a))
+  expect_true(all(is.finite(tilt) & tilt >= 0), label = label)
+  expect_identical(tilt == 0, hand == 0, label = label)
+  expect_true(
+    all(abs(tilt[hand > 0] / hand[hand > 0] - 1) < 1e-12),
+    label = label
+  )
+  # Nothing here is within reach of an observed dose.
+  expect_true(all(tilt < 1e-12), label = label)
+}
+
+test_that("the dose_overlap tilt at a dose beyond a kernel's reach is 0", {
+  dat <- withr::with_seed(21, {
+    x <- matrix(stats::rnorm(3000), 1000, 3)
+    a <- drop(x %*% c(0.9, 0.9, 0.45)) + stats::rnorm(1000)
+    data.frame(x, a = a)
+  })
+  mu <- unname(fitted(lm(a ~ X1 + X2 + X3, data = dat)))
+
+  # The marginal estimate is zero at the first dose, which used to be refused.
+  for (a0 in c(max(dat$a) + c(5, 20), min(dat$a) - 20)) {
+    for (numerator in c("marginal", "integrated")) {
+      expect_kernel_tilt_at(dat$a, mu, a0, numerator)
+    }
+  }
+})
+
+test_that("a conditional kernel estimate of zero for every unit gives tilts of 0", {
+  # With one fitted mean for every unit, the conditional estimate is read at
+  # one point, so it can be zero for all of them at once.
+  dat <- tilt_dose_data()
+  mu <- rep(mean(dat$a), nrow(dat))
+
+  for (a0 in max(dat$a) + c(5, 7, 8, 10, 20, 50)) {
+    for (numerator in c("marginal", "integrated")) {
+      expect_kernel_tilt_at(dat$a, mu, a0, numerator)
+    }
+  }
+})
+
+test_that("the weights still refuse a density that is zero everywhere", {
+  dat <- tilt_dose_data()
+  zero <- dens_fn(function(z) rep(0, length(z)))
+
+  expect_error(
+    wt_ate(dat$mu, dat$a, .density = zero),
+    "must not be zero everywhere",
+    class = "propensity_density_error"
+  )
+  expect_error(
+    wt_ato(dat$mu, dat$a, .density = zero),
+    class = "propensity_density_error"
+  )
+  expect_error(
+    wt_dose_overlap(dat$mu, dat$a, .density = zero),
+    class = "propensity_density_error"
+  )
 })
 
 # ---- "ate" -------------------------------------------------------------------
