@@ -269,7 +269,9 @@ test_that("a default gaussian fit has a slope standard error that does not depen
   # by most of a residual SD. The weights are exponential in that mean, so the
   # difference across such a step does not measure the derivative of the
   # outcome rows. The step of each shared coefficient is bounded by its move
-  # of the linear predictor in residual SDs.
+  # of the linear predictor in residual SDs. Away from zero the rest of the
+  # stack agrees with itself only to a few thousandths, so the tolerance is a
+  # hundredth; the unbounded step is off by about five hundredths.
   dat <- sim_re_clusters()
   shifted <- dat
   shifted$dose <- shifted$dose + 2000
@@ -285,7 +287,7 @@ test_that("a default gaussian fit has a slope standard error that does not depen
   expect_equal(
     estimates[[2]]$std.err[[1]],
     estimates[[1]]$std.err[[1]],
-    tolerance = 1e-3
+    tolerance = 1e-2
   )
 })
 
@@ -298,6 +300,41 @@ test_that("a default gaussian fit has a slope standard error that does not depen
   scaled$dose <- scaled$dose * 0.001
   estimates <- lapply(list(dat, scaled), function(d) {
     ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = d)
+    re_ipw(ps_mod, re_outcome_model(ps_mod, d))$estimates
+  })
+  expect_equal(
+    estimates[[2]]$estimate[[1]] * 0.001,
+    estimates[[1]]$estimate[[1]],
+    tolerance = 1e-6
+  )
+  expect_equal(
+    estimates[[2]]$std.err[[1]] * 0.001,
+    estimates[[1]]$std.err[[1]],
+    tolerance = 1e-3
+  )
+})
+
+test_that("a default gaussian fit with a rare indicator has a slope standard error that does not depend on the units of the dose", {
+  # Five of 2000 units have the indicator, so its column's root mean square
+  # is near 0.05 and its largest value is 1. A step bounded by a tenth of a
+  # residual SD at the root mean square moves the mean dose of those five
+  # units by about two residual SDs, so the step of each shared coefficient
+  # is bounded by its move of the linear predictor at the column's largest
+  # value.
+  dat <- withr::with_seed(15, {
+    g <- factor(rep(seq_len(40), each = 50))
+    n <- length(g)
+    u <- stats::rnorm(40)
+    x <- stats::rnorm(n)
+    r <- stats::rbinom(n, 1, 0.003)
+    dose <- 1 + 0.3 * x + 0.8 * r + 0.6 * u[g] + stats::rnorm(n)
+    y <- 1 + 0.3 * dose + 0.3 * x + 0.5 * r + u[g] + stats::rnorm(n)
+    data.frame(g, x, r, dose, y)
+  })
+  scaled <- dat
+  scaled$dose <- scaled$dose * 0.001
+  estimates <- lapply(list(dat, scaled), function(d) {
+    ps_mod <- mgcv::gam(dose ~ x + r + s(g, bs = "re"), data = d)
     re_ipw(ps_mod, re_outcome_model(ps_mod, d))$estimates
   })
   expect_equal(
@@ -468,25 +505,36 @@ test_that("a default binomial fit has standard errors that do not depend on wher
   # of that coefficient that is a fixed fraction of it moves the linear
   # predictor by several units at the shifted covariate, which the weights do
   # not take, so that step is bounded by its move of the linear predictor.
-  for (slope in c(0.6, 4)) {
+  # That error reaches the standard errors of the covariate's coefficient and
+  # of the smoothing parameter well before it reaches the effect's.
+  fit_pair <- function(slope, shift) {
     dat <- sim_re_binary(4242, sizes = 30, tau = 1, slope = slope)
     shifted <- dat
-    shifted$x <- shifted$x + 2500
-    effects <- lapply(list(dat, shifted), function(d) {
+    shifted$x <- shifted$x + shift
+    lapply(list(dat, shifted), function(d) {
       ps_mod <- mgcv::gam(
         z ~ x + s(g, bs = "re"),
         data = d,
         family = binomial()
       )
-      re_effect_row(re_ipw(ps_mod, re_outcome_model(ps_mod, d)))
+      re_ipw(ps_mod, re_outcome_model(ps_mod, d))
     })
-    expect_equal(
-      effects[[2]]$estimate,
-      effects[[1]]$estimate,
-      tolerance = 1e-6
-    )
-    expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
   }
+
+  results <- fit_pair(0.6, 2500)
+  effects <- lapply(results, re_effect_row)
+  expect_equal(effects[[2]]$estimate, effects[[1]]$estimate, tolerance = 1e-6)
+  expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
+
+  results <- fit_pair(4, 1000)
+  effects <- lapply(results, re_effect_row)
+  expect_equal(effects[[2]]$estimate, effects[[1]]$estimate, tolerance = 1e-6)
+  expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
+  ps_se <- lapply(results, function(result) {
+    sqrt(diag(stats::vcov(result$wt_mod)))[c("x", "re_sp")]
+  })
+  expect_equal(ps_se[[2]][["x"]], ps_se[[1]][["x"]], tolerance = 1e-4)
+  expect_equal(ps_se[[2]][["re_sp"]], ps_se[[1]][["re_sp"]], tolerance = 1e-4)
 })
 
 test_that("a large binomial smoothing parameter is held at the boundary", {
