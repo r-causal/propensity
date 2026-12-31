@@ -69,7 +69,7 @@ jk_outcome_positions <- function(result, fits) {
   q - k + seq_len(k)
 }
 
-# ---- the variance (test 53) ---------------------------------------------------
+# ---- the variance ------------------------------------------------------------
 
 test_that("a continuous exposure reports the delete-one-cluster variance", {
   for (outcome in c("linear", "logistic")) {
@@ -214,7 +214,57 @@ test_that("the delete-one variance of a mean is the squared standard error of th
   expect_false(any(out$flagged))
 })
 
-# ---- binary exposures keep CR1 (test 54) -------------------------------------
+test_that("a parameter whose equations are zero in every cluster takes a fallback scale", {
+  # The first parameter's equation is zero in every cluster and its estimate
+  # is zero, so it has neither a scale nor a rounding to fall back on. The
+  # second's equation is zero as well, but its estimate is not.
+  s <- ipw_jackknife_scales(diag(2), matrix(0, 2, 3), diag(2), c(0, 5))
+  expect_identical(s[[1]], 1)
+  expect_equal(s[[2]], 1e3 * .Machine$double.eps * 5, tolerance = 1e-12)
+
+  # An equation that is not zero gives its own scale, the root sum of squares
+  # of its cluster sums here.
+  s <- ipw_jackknife_scales(
+    diag(2),
+    rbind(c(0, 0, 0), c(1, 2, 3)),
+    diag(2),
+    c(0, 5)
+  )
+  expect_equal(s, c(1, sqrt(14)), tolerance = 1e-12)
+})
+
+test_that("the direct solve reports the delete-one variance of the hand-built stack", {
+  # A level held by no single cluster, by cluster 7, and by unit 65.
+  cases <- list(
+    near = list(clustered = TRUE, singular = NA),
+    nuisance = list(clustered = TRUE, singular = 7L),
+    unit = list(clustered = FALSE, singular = 65L)
+  )
+  for (case in names(cases)) {
+    clustered <- cases[[case]]$clustered
+    singular <- cases[[case]]$singular
+    dat <- sim_jk_dose(case)
+    fits <- fit_jk_models(dat)
+    result <- suppressMessages(
+      jk_ipw_direct(fits, clustered),
+      classes = "propensity_ipw_jackknife_singular_message"
+    )
+
+    hand <- jk_hand_stack(fits, cluster = if (clustered) dat$g)
+    q <- length(hand$theta)
+    reference <- hand_jackknife(
+      hand$contributions,
+      hand$theta,
+      function(j) if (identical(j, singular)) hand_basis(q, q)
+    )
+    se <- unname(sqrt(diag(result$fit@variance)))
+    free <- if (is.na(singular)) seq_len(q) else seq_len(q - 1L)
+    expect_identical(is.na(se), !seq_len(q) %in% free, label = case)
+    expect_equal(se[free], reference$se[free], tolerance = 1e-6, label = case)
+  }
+})
+
+# ---- binary exposures keep CR1 -----------------------------------------------
 
 test_that("a binary exposure keeps the CR1 standard errors", {
   dat <- sim_jk_dose("nuisance")
@@ -240,7 +290,7 @@ test_that("a binary exposure keeps the CR1 standard errors", {
   }
 })
 
-# ---- the robust form (test 55) -------------------------------------------------
+# ---- the robust form ---------------------------------------------------------
 
 test_that("robust standard errors for a dose are the delete-one form of the outcome model", {
   for (outcome in c("linear", "logistic")) {
@@ -326,7 +376,7 @@ test_that("robust standard errors for a dose refuse a curve and a random interce
   expect_propensity_error(re_ipw(ps_mod, outcome_mod, se_method = "robust"))
 })
 
-# ---- the per-cluster derivatives (test 56) ------------------------------------
+# ---- the per-cluster derivatives ---------------------------------------------
 
 test_that("the per-cluster derivatives sum to the summed derivative", {
   dat <- sim_jk_dose("near")
@@ -411,7 +461,7 @@ test_that("the robust form takes its derivatives block by block above the memory
   )
 })
 
-# ---- the ladder (test 57) ------------------------------------------------------
+# ---- the ladder --------------------------------------------------------------
 
 test_that("the ladder compares delete-one standard errors and reports the longer step", {
   withr::local_seed(5)
@@ -438,7 +488,48 @@ test_that("the ladder compares delete-one standard errors and reports the longer
   )
 })
 
-# ---- a cluster that alone identifies a coefficient (test 59) ------------------
+test_that("a direct solve whose ladder never agrees stops with the precision error", {
+  dat <- sim_jk_dose("near")
+  fits <- fit_jk_models(dat)
+  real <- ipw_jackknife_variance
+  seen <- new.env(parent = emptyenv())
+  seen$calls <- 0L
+
+  # Each step's variance is doubled against the step before, so no
+  # neighboring pair of steps agrees.
+  expect_error(
+    with_mocked_bindings(
+      jk_ipw_direct(fits),
+      ipw_jackknife_variance = function(...) {
+        out <- real(...)
+        seen$calls <- seen$calls + 1L
+        out$variance <- out$variance * 2^seen$calls
+        out
+      }
+    ),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_identical(seen$calls, length(ipw_solve_ladder()))
+})
+
+test_that("a fit whose equations are left unsolved is not labeled with the delete-one variance", {
+  # With the covariate this far from zero the solve in balanced coordinates
+  # fails, and the direct solve leaves the equations unsolved, so the fit
+  # carries the CR1 sandwich from that solve.
+  dat <- sim_jk_dose("near", shx = 1e4)
+  fits <- fit_jk_models(dat, out_formula = y ~ a + x)
+  seen <- jk_conditions(jk_ipw(fits))
+  expect_true("propensity_ipw_solver_warning" %in% seen$classes)
+
+  result <- seen$value
+  expect_null(result$cluster_correction)
+  expect_identical(result$fit@applied_correction, "CR1")
+  printed <- utils::capture.output(print(result))
+  expect_true(any(grepl("CR1 correction", printed, fixed = TRUE)))
+  expect_false(any(grepl("CR3", printed, fixed = TRUE)))
+})
+
+# ---- a cluster that alone identifies a coefficient ---------------------------
 
 # The standard error of the dose slope when each cluster is deleted and the
 # models are refit, with the level's coefficient left out of the outcome model
@@ -483,7 +574,7 @@ test_that("a level held by one cluster is held fixed with a message", {
   )
   expect_true(is.finite(result$estimates$std.err))
   # One Newton step and a full solve differ by the curvature of the weights:
-  # the rule is 1.017 times the refits here, as the cases of test 53 are.
+  # the rule is 1.017 times the refits here.
   expect_equal(
     result$estimates$std.err,
     jk_brute_slope(dat, a ~ x)$se,
@@ -643,7 +734,48 @@ test_that("a dose term only one cluster reaches has a missing standard error", {
   )
 })
 
-# ---- a unit that alone identifies a coefficient (test 60) ---------------------
+test_that("a cluster with nearly all of the data leaves every standard error missing", {
+  # One cluster of 30,000 units and two clusters of one unit each. Without the
+  # large cluster no parameter of the stack has an estimate, the mean and
+  # variance of the dose included, which belong to neither model.
+  withr::local_seed(3)
+  g <- c(rep("big", 30000), "s1", "s2")
+  n <- length(g)
+  x <- stats::rnorm(n)
+  a <- 0.3 * x + stats::rnorm(n)
+  dat <- data.frame(g = g, x = x, a = a, y = a + 0.5 * x + stats::rnorm(n))
+  ps <- stats::lm(a ~ x, data = dat)
+  dat$w <- wt_ate(ps, .exposure = dat$a, stabilize = TRUE)
+  out <- stats::glm(y ~ a + x, data = dat, weights = w)
+  fit <- function() ipw(ps, out, .data = dat, .cluster = g)
+
+  seen <- jk_conditions(fit())
+  result <- seen$value
+  expect_setequal(
+    seen$classes,
+    c(
+      "propensity_ipw_jackknife_singular_message",
+      "propensity_ipw_jackknife_unidentified_warning"
+    )
+  )
+  expect_true(all(is.na(result$fit@variance)))
+  expect_true(is.na(result$estimates$std.err))
+
+  withr::local_options(propensity.quiet = FALSE)
+  message <- expect_message(
+    suppressWarnings(
+      fit(),
+      classes = "propensity_ipw_jackknife_unidentified_warning"
+    ),
+    class = "propensity_ipw_jackknife_singular_message"
+  )
+  text <- gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(message)))
+  expect_match(text, "mu_a and sigma2_a", fixed = TRUE)
+  expect_match(text, "marginal distribution of the exposure", fixed = TRUE)
+  expect_snapshot(invisible(fit()))
+})
+
+# ---- a unit that alone identifies a coefficient ------------------------------
 
 test_that("a level held by one unit is held fixed with a message on both methods", {
   dat <- sim_jk_dose("unit")
@@ -745,7 +877,7 @@ test_that("a level with one unit outside its cluster raises nothing and has a la
   }
 })
 
-# ---- units (test 63) -------------------------------------------------------------
+# ---- units of measurement ----------------------------------------------------
 
 # The unit systems: the outcome, the covariate (which is in both models), and
 # the dose multiplied as named.
@@ -766,9 +898,10 @@ jk_out_factor <- function(s) {
 }
 jk_ps_factor <- function(s) c(s[["sa"]], s[["sa"]] / s[["sx"]])
 
-# One fit of a model in a unit system on a path, with what test 63 compares:
-# the conditions, the flagged coefficients of both models, the standard errors
-# in the original units, and the eigenvalue moduli at the accepted step.
+# One fit of a model in a unit system on a path, with what is compared across
+# unit systems: the conditions, the flagged coefficients of both models, the
+# standard errors in the original units, and the eigenvalue moduli at the
+# accepted step.
 jk_units_run <- function(case, s, path, shx = 0) {
   dat <- sim_jk_dose(
     case,
@@ -887,7 +1020,7 @@ test_that("the flags and standard errors do not depend on the units on any path"
   }
 })
 
-# ---- sum-to-zero contrasts (test 64) --------------------------------------------
+# ---- sum-to-zero contrasts ---------------------------------------------------
 
 test_that("sum-to-zero contrasts flag the intercept and every contrast of the factor", {
   dat <- sim_jk_dose("sumzero")
@@ -941,7 +1074,7 @@ test_that("sum-to-zero contrasts flag the intercept and every contrast of the fa
   expect_snapshot(invisible(jk_ipw(summed, effects = "conditional")))
 })
 
-# ---- how a missing standard error is shown (tests 65 to 68) -------------------
+# ---- how a missing standard error is shown -----------------------------------
 
 # The conditional reading of a fit whose level is held by cluster 7, with the
 # warning that says so muffled.
@@ -1032,7 +1165,7 @@ test_that("vcov() holds a flagged row and column as missing under each reading",
   expect_identical(as.integer(generics::glance(result)$n_clusters), 20L)
 })
 
-# ---- pooling (test 69) ----------------------------------------------------------
+# ---- pooling -----------------------------------------------------------------
 
 test_that("pool_ipw() pools a row with a missing standard error to a missing one", {
   fit_one <- function(case, seed) {
@@ -1072,7 +1205,7 @@ test_that("pool_ipw() pools a row with a missing standard error to a missing one
   }
 })
 
-# ---- the ladder and the flags (tests 70 and 71) ------------------------------
+# ---- the ladder and the flags ------------------------------------------------
 
 test_that("the ladder accepts only steps whose flags agree, and they are the right ones", {
   dat <- sim_jk_dose("sumzero", "logistic")
@@ -1165,7 +1298,54 @@ test_that("a ladder whose flags never settle stops with the precision error", {
   expect_snapshot(alternating(jk_ipw(fits)), error = TRUE)
 })
 
-# ---- the joint route keeps CR1 (test 72) -------------------------------------
+test_that("a zero eigenvalue with fewer lost directions than its multiplicity is not separated", {
+  # The summed derivative is the identity, and deleting the first cluster
+  # leaves `C`, with `C e1 = 0` and `e2' C = 0`. Zero is a double eigenvalue
+  # of `C` with one null direction, so two eigenvalues are counted, and
+  # leaving out the two smallest singular values drops a direction that is
+  # not lost.
+  q <- 3
+  G <- 4
+  C <- matrix(0, q, q)
+  C[1, 2] <- 1
+  C[3, 3] <- 1
+  jacobians <- array(0, c(G, q, q))
+  jacobians[1, , ] <- diag(q) - C
+  for (j in 2:G) {
+    jacobians[j, , ] <- C / (G - 1)
+  }
+  psi <- withr::with_seed(1, matrix(stats::rnorm(q * G), q, G))
+  psi <- psi - rowMeans(psi)
+
+  out <- ipw_jackknife_variance(jacobians, psi, theta = c(1, 2, 3))
+  expect_false(out$separated)
+  expect_equal(out$modulus[[1]], 0, tolerance = 1e-12)
+})
+
+test_that("a ladder whose directions never separate stops with the precision error", {
+  dat <- sim_jk_dose("nuisance")
+  fits <- fit_jk_models(dat)
+  real <- ipw_jackknife_variance
+
+  err <- expect_error(
+    with_mocked_bindings(
+      jk_ipw(fits),
+      ipw_jackknife_variance = function(...) {
+        out <- real(...)
+        out$separated <- FALSE
+        out
+      }
+    ),
+    class = "propensity_ipw_precision_error"
+  )
+  expect_match(
+    gsub("[[:space:]]+", " ", conditionMessage(err)),
+    "could not tell which coefficients are estimated from a single cluster",
+    fixed = TRUE
+  )
+})
+
+# ---- the joint route keeps CR1 -----------------------------------------------
 
 test_that("a joint fit with a dose keeps the CR1 standard errors", {
   withr::local_seed(7201)
@@ -1201,4 +1381,205 @@ test_that("a joint fit with a dose keeps the CR1 standard errors", {
     c(0.184409404494, 0.116117936432, 0.144266234958),
     tolerance = 1e-6
   )
+})
+
+# ---- the constants of the singular-cluster rule ------------------------------
+
+# The models the constants of the rule were chosen on, on the data of
+# `sim_jk_dose()` at its seed: what holds the level, the dose model, the
+# outcome model and its contrasts, the reading, whether the units are
+# clustered, the cluster or unit that alone holds the level (none where a unit
+# outside it holds some of it too), and the coefficients that have no
+# delete-one estimate without it.
+jk_rule_models <- list(
+  nuisance = list(
+    case = "nuisance",
+    ps = a ~ x,
+    out = y ~ a + x + lev,
+    singular = 7L,
+    flags = "lev"
+  ),
+  conditional = list(
+    case = "nuisance",
+    ps = a ~ x,
+    out = y ~ a + x + lev,
+    effects = "conditional",
+    singular = 7L,
+    flags = "lev"
+  ),
+  both = list(
+    case = "nuisance",
+    ps = a ~ x + lev,
+    out = y ~ a + x + lev,
+    singular = 7L,
+    flags = c("lev", "lev")
+  ),
+  sumzero = list(
+    case = "sumzero",
+    ps = a ~ x,
+    out = y ~ a + x + f3,
+    contrasts = list(f3 = "contr.sum"),
+    singular = 7L,
+    flags = c("(Intercept)", "f31", "f32")
+  ),
+  near = list(case = "near", ps = a ~ x, out = y ~ a + x + lev),
+  unit = list(
+    case = "unit",
+    ps = a ~ x,
+    out = y ~ a + x + lev,
+    clustered = FALSE,
+    singular = 65L,
+    flags = "lev"
+  ),
+  unitnear = list(
+    case = "unitnear",
+    ps = a ~ x,
+    out = y ~ a + x + lev,
+    clustered = FALSE
+  ),
+  unitsum = list(
+    case = "unitsum",
+    ps = a ~ x,
+    out = y ~ a + x + f3,
+    contrasts = list(f3 = "contr.sum"),
+    clustered = FALSE,
+    singular = 65L,
+    flags = c("(Intercept)", "f31", "f32")
+  )
+)
+
+# The outcome systems: a linear outcome as simulated and multiplied by 1e3,
+# 1e6, and 1e9, and a logistic outcome.
+jk_rule_systems <- list(
+  linear = list(outcome = "linear", sy = 1),
+  linear_1e3 = list(outcome = "linear", sy = 1e3),
+  linear_1e6 = list(outcome = "linear", sy = 1e6),
+  linear_1e9 = list(outcome = "linear", sy = 1e9),
+  logistic = list(outcome = "logistic", sy = 1)
+)
+
+# What the rule found at one step of a captured fit: the smallest eigenvalue
+# modulus of every cluster, computed for every cluster rather than only for
+# those the Frobenius bound does not clear; the flags at the entry threshold
+# and at 0.1 and 1e-4 in its place; and whether the directions left out were
+# separated.
+jk_rule_step <- function(captured, i) {
+  args <- captured$calls[[i]]
+  at_entry <- function(entry) {
+    do.call(ipw_jackknife_variance, c(args, list(entry = entry)))$flagged
+  }
+  value <- captured$values[[i]]
+  list(
+    modulus = do.call(
+      ipw_jackknife_variance,
+      c(args, list(shortcut = FALSE))
+    )$modulus,
+    flagged = value$flagged,
+    flagged_high = at_entry(0.1),
+    flagged_low = at_entry(1e-4),
+    separated = value$separated
+  )
+}
+
+test_that("the constants of the singular-cluster rule hold on both solves", {
+  tau <- 3e-4
+  steps_taken <- list(balanced = integer(), direct = integer())
+
+  for (name in names(jk_rule_models)) {
+    model <- jk_rule_models[[name]]
+    clustered <- !isFALSE(model$clustered)
+    effects <- if (is.null(model$effects)) "marginal" else model$effects
+    for (system in names(jk_rule_systems)) {
+      outcome <- jk_rule_systems[[system]]$outcome
+      # A logistic outcome model with a level held by one unit is separated
+      # and has no finite estimate.
+      if (
+        identical(outcome, "logistic") && !clustered && !is.null(model$singular)
+      ) {
+        next
+      }
+      dat <- sim_jk_dose(model$case, outcome, sy = jk_rule_systems[[system]]$sy)
+      fits <- fit_jk_models(
+        dat,
+        ps_formula = model$ps,
+        out_formula = model$out,
+        outcome = outcome,
+        contrasts = model$contrasts
+      )
+
+      for (path in names(steps_taken)) {
+        label <- paste(name, system, path)
+        fit <- if (identical(path, "balanced")) jk_ipw else jk_ipw_direct
+        captured <- jk_capture(
+          jk_conditions(fit(fits, clustered, effects = effects))
+        )
+
+        # deli judges the convergence of its root finder on the scale of the
+        # equations, so with the outcome multiplied by 1e9 the direct solve
+        # reports the equations unsolved before any variance is taken.
+        if (identical(path, "direct") && identical(system, "linear_1e9")) {
+          expect_true(
+            "propensity_ipw_solver_warning" %in% captured$result$classes,
+            label = label
+          )
+          expect_identical(length(captured$values), 0L, label = label)
+          next
+        }
+
+        steps <- length(captured$values)
+        steps_taken[[path]] <- c(steps_taken[[path]], steps)
+        expect_gte(steps, 2L, label = label)
+        accepted <- jk_rule_step(captured, steps)
+        before <- jk_rule_step(captured, steps - 1L)
+        singular <- model$singular
+        identified <- setdiff(seq_along(accepted$modulus), singular)
+
+        # The cluster that alone holds the level is found at the step before
+        # the accepted one and is well inside the threshold at the accepted
+        # one; every other cluster is far above it at both.
+        if (!is.null(singular)) {
+          expect_lte(accepted$modulus[[singular]], tau / 10, label = label)
+          expect_lte(before$modulus[[singular]], tau, label = label)
+        }
+        expect_gte(min(accepted$modulus[identified]), 100 * tau, label = label)
+        expect_gte(min(before$modulus[identified]), 100 * tau, label = label)
+
+        # The entry ratio of a lost parameter is above 0.1 and that of any
+        # other below 1e-4, so the flags do not change between those bounds.
+        expect_identical(accepted$flagged_high, accepted$flagged, label = label)
+        expect_identical(accepted$flagged_low, accepted$flagged, label = label)
+        expect_true(accepted$separated, label = label)
+        expect_true(before$separated, label = label)
+
+        flagged <- names(captured$result$value$fit@theta)[accepted$flagged]
+        expect_identical(
+          sort(flagged),
+          sort(as.character(model$flags)),
+          label = label
+        )
+      }
+    }
+  }
+
+  expect_length(steps_taken$balanced, 38L)
+  expect_length(steps_taken$direct, 30L)
+  # The steps each solve took before its ladder agreed, as a record.
+  report <- vapply(
+    names(steps_taken),
+    function(path) {
+      counts <- table(steps_taken[[path]])
+      paste0(
+        path,
+        " solve: ",
+        paste0(
+          counts,
+          " runs accepted at step ",
+          names(counts),
+          collapse = ", "
+        )
+      )
+    },
+    character(1)
+  )
+  expect_snapshot(cat(report, sep = "\n"))
 })

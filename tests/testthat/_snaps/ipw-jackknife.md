@@ -86,6 +86,21 @@
       x It is estimated from cluster "7" of `g` alone, and a cluster-robust standard error cannot be estimated from one cluster.
       i The estimate is reported with a missing standard error and interval. The other estimates are not affected.
 
+# a cluster with nearly all of the data leaves every standard error missing
+
+    Code
+      invisible(fit())
+    Message
+      The coefficients (Intercept), x, and sigma2_d of `wt_mod` are estimated from cluster "big" of `g` alone.
+      The parameters mu_a and sigma2_a of the marginal distribution of the exposure are estimated from cluster "big" of `g` alone.
+      The coefficients (Intercept) and x of `outcome_mod` are estimated from cluster "big" of `g` alone.
+      i With that cluster left out they have no estimate, so they were held fixed in the standard errors of the other estimates.
+    Condition
+      Warning in `ipw()`:
+      `ipw()` cannot compute a standard error for a.
+      x It is estimated from cluster "big" of `g` alone, and a cluster-robust standard error cannot be estimated from one cluster.
+      i The estimate is reported with a missing standard error and interval. The other estimates are not affected.
+
 # a level held by one unit is held fixed with a message on both methods
 
     Code
@@ -157,4 +172,12 @@
       x `ipw()` could not tell which coefficients are estimated from a single cluster, because the answer changed from one step length to the next.
       i A variable whose values sit far from zero beside their spread is the usual cause, such as a covariate near a million that varies by a few units, or an outcome or an offset shifted far from zero.
       i Center or rescale such a covariate, and center such an outcome or offset, before fitting both models, or check for extreme outcome values. The weights are unchanged, and the equations become ones double precision can resolve.
+
+# the constants of the singular-cluster rule hold on both solves
+
+    Code
+      cat(report, sep = "\n")
+    Output
+      balanced solve: 38 runs accepted at step 2
+      direct solve: 30 runs accepted at step 2
 

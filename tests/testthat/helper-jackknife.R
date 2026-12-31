@@ -5,7 +5,7 @@
 # step, and the brute-force references refit the models without each cluster.
 
 # Twenty clusters of ten units, a dose with a cluster effect, and an outcome
-# with a cluster effect, after the data of the strand's measurements. `case`
+# with a cluster effect, simulated at a fixed seed. `case`
 # says what holds the level `lev` and the third level of the factor `f3`:
 # cluster 7 for "nuisance", "sumzero", and "both"; cluster 7 and the first unit
 # of cluster 8 for "near"; unit 65 for "unit" and "unitsum"; units 65 and 66
