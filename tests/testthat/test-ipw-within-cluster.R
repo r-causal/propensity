@@ -505,3 +505,421 @@ test_that("a shifted covariate works with a factor, an offset, and an interactio
     fit_tol = 1e-8
   )
 })
+
+# ---- the dose arm -------------------------------------------------------------
+
+# The within-cluster model of a dose is a least-squares fit with a fixed effect
+# per cluster, `lm(a ~ x + factor(g))`. With `.cluster` holding whole clusters
+# of the factor, `ipw()` profiles the dummies out of the stack: the dose
+# model's parameters are its within-cluster coefficients and residual
+# variance, and the variance is the delete-one-cluster one. The stack is
+# compared with `within_dose_hand_stack()`, which builds the same system with
+# no code of the package's.
+
+# The models of a within-cluster dose fit: the dose model `ps_formula` fit by
+# `fit_fn`, its weights, and the outcome model `out_formula` weighted by them.
+# The data are returned with the weights as the column `w`.
+within_dose_fits <- function(
+  dat,
+  ps_formula = a ~ x + factor(g),
+  out_formula = y ~ a,
+  stabilize = TRUE,
+  fit_fn = stats::lm
+) {
+  ps <- fit_fn(ps_formula, data = dat)
+  dat$w <- wt_ate(ps, stabilize = stabilize)
+  out <- stats::lm(out_formula, data = dat, weights = w)
+  list(ps = ps, out = out, dat = dat)
+}
+
+# The hand stack of a within-cluster dose fit whose covariate is `x`, over the
+# units with a weight, which are those of groups of two units or more. `group`
+# and `cluster` name the columns of the groups and the clusters.
+within_dose_hand <- function(
+  fits,
+  group = "g",
+  cluster = group,
+  stabilize = TRUE,
+  out_formula = y ~ a
+) {
+  used <- fits$dat[!is.na(fits$dat$w), , drop = FALSE]
+  within_dose_hand_stack(
+    used,
+    X = stats::model.matrix(~x, used)[, "x", drop = FALSE],
+    beta = stats::coef(fits$ps)[["x"]],
+    gamma = unname(stats::coef(fits$out)),
+    out_formula = out_formula,
+    group = used[[group]],
+    cluster = used[[cluster]],
+    stabilize = stabilize
+  )
+}
+
+# The units of the clusters of one unit in `sim_within_dose()` data.
+within_dose_alone <- function(dat) {
+  dat$g %in% names(which(table(dat$g) == 1L))
+}
+
+test_that("ipw() on a fixed effect per cluster profiles the dummies out of the stack", {
+  # The clusters have three to seven units.
+  fits <- within_dose_fits(sim_within_dose())
+
+  # Each dummy is estimated from its own cluster alone, so with the dummies in
+  # the stack every cluster left one without an estimate. Profiled out, none
+  # does.
+  seen <- jk_conditions(
+    ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+  )
+  result <- seen$value
+  expect_identical(seen$classes, character())
+
+  hand <- within_dose_hand(fits)
+  reference <- hand_jackknife(hand$contributions, hand$theta)
+  expect_equal(unname(result$fit@theta), hand$theta, tolerance = 1e-8)
+  expect_equal(
+    unname(sqrt(diag(result$fit@variance))),
+    reference$se,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    result$estimates$std.err,
+    reference$se[[which(hand$names == "a")]],
+    tolerance = 1e-6
+  )
+
+  # The bread has a column for the within-cluster coefficient and none for the
+  # intercept or a dummy.
+  expect_identical(dim(result$fit@bread), rep(length(hand$theta), 2))
+  expect_identical(rownames(stats::vcov(result$wt_mod)), c("x", "sigma2_d"))
+
+  # The estimate is the one the stack with the dummies in it gives, which is
+  # the outcome model's coefficient.
+  unprofiled <- ipw(fits$ps, fits$out, .data = fits$dat)
+  expect_equal(
+    result$estimates$estimate,
+    unprofiled$estimates$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    result$estimates$estimate,
+    unname(stats::coef(fits$out)[["a"]]),
+    tolerance = 1e-8
+  )
+  expect_s3_class(result, "ipw_clustered")
+  expect_identical(df.residual(result), 29L)
+})
+
+test_that("the profiled delete-one variance is close to refitting without each cluster", {
+  dat <- sim_within_dose()
+  fits <- within_dose_fits(dat)
+  result <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+
+  refit <- brute_jackknife(dat, dat$g, function(d, j) {
+    again <- within_dose_fits(droplevels(d))
+    unname(stats::coef(again$out)[["a"]])
+  })
+
+  # One Newton step and a full solve differ by the curvature of the weights in
+  # the dose model's parameters.
+  expect_equal(result$estimates$std.err, refit$se, tolerance = 0.05)
+})
+
+test_that("unstabilized weights from a fixed effect per cluster match the hand stack", {
+  fits <- within_dose_fits(sim_within_dose(), stabilize = FALSE)
+  result <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+
+  hand <- within_dose_hand(fits, stabilize = FALSE)
+  reference <- hand_jackknife(hand$contributions, hand$theta)
+  expect_equal(unname(result$fit@theta), hand$theta, tolerance = 1e-8)
+  expect_equal(
+    result$estimates$std.err,
+    reference$se[[which(hand$names == "a")]],
+    tolerance = 1e-6
+  )
+  expect_identical(rownames(stats::vcov(result$wt_mod)), c("x", "sigma2_d"))
+})
+
+test_that("a fixed effect per ward is profiled out within clusters of wards", {
+  dat <- sim_within_dose()
+  fits <- within_dose_fits(dat, a ~ x + factor(ward))
+
+  seen <- jk_conditions(
+    ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+  )
+  result <- seen$value
+  expect_identical(seen$classes, character())
+  hand <- within_dose_hand(fits, group = "ward", cluster = "g")
+  reference <- hand_jackknife(hand$contributions, hand$theta)
+  expect_equal(unname(result$fit@theta), hand$theta, tolerance = 1e-8)
+  expect_equal(
+    result$estimates$std.err,
+    reference$se[[which(hand$names == "a")]],
+    tolerance = 1e-6
+  )
+  expect_identical(rownames(stats::vcov(result$wt_mod)), c("x", "sigma2_d"))
+  expect_identical(df.residual(result), 29L)
+
+  # Clusters that split a ward leave the dummies in the stack.
+  fits$dat$half <- paste(fits$dat$g, seq_len(nrow(fits$dat)) %% 2)
+  split <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = half)
+  expect_identical(
+    rownames(stats::vcov(split$wt_mod)),
+    c(names(stats::coef(fits$ps)), "sigma2_d")
+  )
+  expect_equal(
+    split$estimates$estimate,
+    result$estimates$estimate,
+    tolerance = 1e-8
+  )
+})
+
+test_that("robust standard errors for a fixed effect per cluster read the weights as known", {
+  fits <- within_dose_fits(sim_within_dose())
+  result <- ipw(
+    fits$ps,
+    fits$out,
+    .data = fits$dat,
+    .cluster = g,
+    se_method = "robust"
+  )
+
+  V <- hand_robust_jackknife(fits$out, fits$dat$g)
+  expect_equal(result$estimates$std.err, sqrt(V[["a", "a"]]), tolerance = 1e-8)
+  expect_equal(
+    result$estimates$estimate,
+    unname(stats::coef(fits$out)[["a"]]),
+    tolerance = 1e-8
+  )
+  expect_identical(result$se_method, "robust")
+  expect_identical(df.residual(result), 29L)
+})
+
+test_that("units alone in their cluster have no weight from a fixed effect per cluster", {
+  dat <- sim_within_dose(singles = 3)
+  alone <- within_dose_alone(dat)
+  ps <- stats::lm(a ~ x + factor(g), data = dat)
+  rest <- stats::lm(a ~ x + factor(g), data = droplevels(dat[!alone, ]))
+
+  # The dose model fits a unit alone in its cluster exactly, so its residual
+  # says nothing about the conditional density, and the weights of the other
+  # units are those from the data without it.
+  settings <- list(
+    marginal = list(stabilize = TRUE),
+    integrated = list(stabilize = TRUE, numerator = "integrated"),
+    unstabilized = list(stabilize = FALSE)
+  )
+  for (label in names(settings)) {
+    weight_of <- function(model) {
+      as.numeric(do.call(wt_ate, c(list(model), settings[[label]])))
+    }
+    weights <- weight_of(ps)
+    expect_true(all(is.na(weights[alone])), label = label)
+    expect_false(anyNA(weights[!alone]), label = label)
+    expect_equal(
+      weights[!alone],
+      weight_of(rest),
+      tolerance = 1e-10,
+      label = label
+    )
+  }
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_message(
+    wt_ate(ps, .exposure = dat$a, stabilize = TRUE),
+    class = "propensity_wt_within_dropped_message"
+  )
+  expect_snapshot(invisible(wt_ate(ps, .exposure = dat$a, stabilize = TRUE)))
+})
+
+test_that("ipw() leaves out the units alone in their cluster and counts them", {
+  dat <- sim_within_dose(singles = 3)
+  alone <- within_dose_alone(dat)
+  fits <- within_dose_fits(dat)
+  rest <- within_dose_fits(droplevels(dat[!alone, ]))
+
+  result <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+  reference <- ipw(rest$ps, rest$out, .data = rest$dat, .cluster = g)
+  expect_equal(result$estimates, reference$estimates, tolerance = 1e-8)
+
+  hand <- within_dose_hand(fits)
+  expect_equal(
+    result$estimates$std.err,
+    hand_jackknife(hand$contributions, hand$theta)$se[[
+      which(hand$names == "a")
+    ]],
+    tolerance = 1e-6
+  )
+  expect_identical(result$within_cluster$group, "factor(g)")
+  expect_identical(result$within_cluster$n_clusters, 33L)
+  expect_identical(result$within_cluster$n_clusters_used, 30L)
+  expect_identical(result$within_cluster$n_units_dropped, 3L)
+  expect_identical(df.residual(result), 29L)
+
+  # A `.cluster` vector with one value per row of `.data`, or with no `.data`,
+  # is read over the units that remain.
+  vector <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = fits$dat$g)
+  expect_equal(vector$estimates, result$estimates)
+  bare <- ipw(fits$ps, fits$out, .cluster = fits$dat$g)
+  expect_equal(bare$estimates, result$estimates)
+
+  robust <- ipw(
+    fits$ps,
+    fits$out,
+    .data = fits$dat,
+    .cluster = g,
+    se_method = "robust"
+  )
+  V <- hand_robust_jackknife(fits$out, fits$dat$g[!alone])
+  expect_equal(robust$estimates$std.err, sqrt(V[["a", "a"]]), tolerance = 1e-8)
+  expect_identical(robust$within_cluster, result$within_cluster)
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_message(
+    ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g),
+    class = "propensity_ipw_within_dropped_message"
+  )
+  expect_snapshot(
+    invisible(ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g))
+  )
+  expect_snapshot(print(result))
+})
+
+test_that("ipw() needs clusters of whole clusters to leave out units alone in theirs", {
+  dat <- sim_within_dose(singles = 3)
+  fits <- within_dose_fits(dat)
+
+  expect_error(
+    ipw(fits$ps, fits$out, .data = fits$dat),
+    class = "propensity_ipw_within_dose_cluster_error"
+  )
+  expect_snapshot(ipw(fits$ps, fits$out, .data = fits$dat), error = TRUE)
+
+  fits$dat$half <- paste(fits$dat$g, seq_len(nrow(fits$dat)) %% 2)
+  expect_error(
+    ipw(fits$ps, fits$out, .data = fits$dat, .cluster = half),
+    class = "propensity_ipw_within_dose_cluster_error"
+  )
+  expect_snapshot(
+    ipw(fits$ps, fits$out, .data = fits$dat, .cluster = half),
+    error = TRUE
+  )
+})
+
+test_that("a fixed random effect in a gaussian gam is the within-cluster dose model", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_within_dose(singles = 2)
+  from_lm <- within_dose_fits(dat)
+  from_gam <- within_dose_fits(
+    dat,
+    a ~ x + s(g, bs = "re", fx = TRUE),
+    fit_fn = mgcv::gam
+  )
+  expect_identical(is.na(from_gam$dat$w), is.na(from_lm$dat$w))
+  expect_equal(
+    as.numeric(from_gam$dat$w),
+    as.numeric(from_lm$dat$w),
+    tolerance = 1e-8
+  )
+
+  lm_result <- ipw(from_lm$ps, from_lm$out, .data = from_lm$dat, .cluster = g)
+  seen <- jk_conditions(
+    ipw(from_gam$ps, from_gam$out, .data = from_gam$dat, .cluster = g)
+  )
+  result <- seen$value
+  expect_identical(seen$classes, "propensity_ipw_within_dropped_message")
+  expect_equal(
+    result$estimates$estimate,
+    lm_result$estimates$estimate,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    result$estimates$std.err,
+    lm_result$estimates$std.err,
+    tolerance = 1e-6
+  )
+  expect_identical(rownames(stats::vcov(result$wt_mod)), c("x", "sigma2_d"))
+  expect_identical(result$within_cluster$n_units_dropped, 2L)
+
+  # A penalized smooth beside it is profiled with its penalty.
+  reml <- function(formula, data) {
+    mgcv::gam(formula, data = data, method = "REML")
+  }
+  smooth <- within_dose_fits(
+    dat,
+    a ~ s(x, k = 5) + s(g, bs = "re", fx = TRUE),
+    fit_fn = reml
+  )
+  result <- ipw(smooth$ps, smooth$out, .data = smooth$dat, .cluster = g)
+  used <- !is.na(smooth$dat$w)
+  term <- smooth$ps$smooth[[1]]
+  cols <- term$first.para:term$last.para
+  hand <- within_dose_hand_stack(
+    smooth$dat[used, ],
+    X = stats::predict(smooth$ps, type = "lpmatrix")[used, cols],
+    beta = unname(stats::coef(smooth$ps)[cols]),
+    gamma = unname(stats::coef(smooth$out)),
+    group = smooth$dat$g[used],
+    penalty = smooth$ps$sp[[1]] * term$S[[1]]
+  )
+  reference <- hand_jackknife(hand$contributions, hand$theta)
+  expect_equal(unname(result$fit@theta), hand$theta, tolerance = 1e-8)
+  expect_equal(
+    result$estimates$std.err,
+    reference$se[[which(hand$names == "a")]],
+    tolerance = 1e-6
+  )
+})
+
+test_that("the profiled stack does not depend on the units of the dose or a covariate", {
+  base_fits <- within_dose_fits(sim_within_dose())
+  base <- ipw(base_fits$ps, base_fits$out, .data = base_fits$dat, .cluster = g)
+
+  for (column in c("x", "a")) {
+    for (scale in c(1e-6, 1e8)) {
+      label <- paste(column, scale)
+      dat <- sim_within_dose(
+        sx = if (column == "x") scale else 1,
+        sa = if (column == "a") scale else 1
+      )
+      fits <- within_dose_fits(dat)
+      seen <- jk_conditions(
+        ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+      )
+      expect_identical(seen$classes, character(), label = label)
+
+      # The slope is per unit of the dose, so it scales with the dose.
+      per_dose <- if (column == "a") scale else 1
+      expect_equal(
+        seen$value$estimates$estimate * per_dose,
+        base$estimates$estimate,
+        tolerance = 1e-8,
+        label = label
+      )
+      expect_equal(
+        seen$value$estimates$std.err * per_dose,
+        base$estimates$std.err,
+        tolerance = 5e-4,
+        label = label
+      )
+      expect_identical(
+        rownames(stats::vcov(seen$value$wt_mod)),
+        c("x", "sigma2_d"),
+        label = label
+      )
+    }
+  }
+})
+
+test_that("a binary exposure with a fixed effect per cluster runs with no warning", {
+  dat <- sim_within_clusters(sizes = 4:8)
+  first <- !duplicated(dat$g)
+  dat$z[first] <- 0L
+  dat$z[which(first) + 1L] <- 1L
+  ps <- stats::glm(z ~ x + x2 + factor(g), data = dat, family = binomial())
+  dat$w <- wt_ate(ps)
+  out <- stats::lm(y ~ z, data = dat, weights = w)
+
+  expect_no_warning(result <- ipw(ps, out, .data = dat, .cluster = g))
+  expect_s3_class(result, "ipw_clustered")
+  expect_identical(df.residual(result), 29L)
+})

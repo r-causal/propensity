@@ -115,35 +115,29 @@ test_that("a continuous exposure reports the delete-one-cluster variance", {
   }
 })
 
-test_that("the delete-one variance of a fixed effect per cluster holds the dummies fixed", {
+test_that("the delete-one variance of a fixed effect per cluster profiles the dummies out", {
   dat <- sim_jk_dose("near", n_clusters = 8)
   fits <- fit_jk_models(dat, ps_formula = a ~ x + factor(g), y ~ a + x)
 
+  # Each dummy is estimated from its own cluster alone, so with the dummies in
+  # the stack every cluster left one without an estimate. With `.cluster`
+  # holding whole clusters of the factor they are profiled out, and none does.
   seen <- jk_conditions(jk_ipw(fits))
   result <- seen$value
-  expect_identical(seen$classes, "propensity_ipw_jackknife_singular_message")
+  expect_identical(seen$classes, character())
 
-  # Each cluster's dummy is estimated from that cluster alone, and without the
-  # first cluster the intercept and every dummy move together.
-  hand <- jk_hand_stack(fits, cluster = dat$g)
-  q <- length(hand$theta)
-  intercept <- which(hand$names == "(Intercept)")[[1]]
-  dummies <- grep("^factor\\(g\\)", hand$names)
-  null <- function(j) {
-    if (j == 1L) {
-      direction <- numeric(q)
-      direction[intercept] <- 1
-      direction[dummies] <- -1
-      return(matrix(direction))
-    }
-    hand_basis(q, dummies[[j - 1L]])
-  }
-  reference <- hand_jackknife(hand$contributions, hand$theta, null)
-  free <- setdiff(seq_len(q), c(intercept, dummies))
+  hand <- within_dose_hand_stack(
+    fits$dat,
+    X = stats::model.matrix(~x, fits$dat)[, "x", drop = FALSE],
+    beta = stats::coef(fits$ps)[["x"]],
+    gamma = unname(stats::coef(fits$out)),
+    out_formula = y ~ a + x
+  )
+  reference <- hand_jackknife(hand$contributions, hand$theta)
 
   expect_equal(
-    unname(sqrt(diag(result$fit@variance)))[free],
-    reference$se[free],
+    unname(sqrt(diag(result$fit@variance))),
+    reference$se,
     tolerance = 1e-6
   )
   expect_equal(
@@ -151,14 +145,8 @@ test_that("the delete-one variance of a fixed effect per cluster holds the dummi
     reference$se[[which(hand$names == "a")]],
     tolerance = 1e-6
   )
-  expect_setequal(
-    jk_missing(stats::vcov(result$wt_mod)),
-    c("(Intercept)", paste0("factor(g)", 2:8))
-  )
+  expect_identical(jk_missing(stats::vcov(result$wt_mod)), character())
   expect_identical(df.residual(result), 7L)
-
-  withr::local_options(propensity.quiet = FALSE)
-  expect_snapshot(invisible(jk_ipw(fits)))
 })
 
 test_that("a random-intercept dose model reports the delete-one-cluster variance", {
