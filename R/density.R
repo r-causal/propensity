@@ -48,10 +48,12 @@ new_density_spec <- function(
 #' [wt_ate()].
 #'
 #' Each constructor returns a specification to pass to the `.density` argument
-#' of [wt_ate()], [wt_ato()], [wt_cens()], or [ps_trim()]. `wt_ato()` reads the
-#' conditional density over the whole dose range rather than at the observed
-#' exposures alone, and refuses `dens_kernel()` for that reason; see **Overlap
-#' weights for a continuous exposure** in [wt_ate()]. Those arguments also
+#' of [wt_ate()], [wt_ato()], [wt_dose_overlap()], [wt_cens()], or
+#' [ps_trim()]. `wt_ato()` reads the conditional density over the whole dose
+#' range rather than at the observed exposures alone, and refuses
+#' `dens_kernel()` for that reason; see **Overlap weights for a continuous
+#' exposure** in [wt_ate()]. `wt_dose_overlap()` reads the densities at the
+#' observed exposures alone and accepts every family. Those arguments also
 #' accept the
 #' strings `"normal"`, `"laplace"`, and `"kernel"`, which stand for
 #' `dens_normal()`, `dens_laplace()`, and `dens_kernel()` with their default

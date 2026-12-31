@@ -609,10 +609,10 @@ as_numerator_model <- function(stabilize) {
 # type it belongs to is known. `.sigma` is read straight into a normal density,
 # so a value that is not a number reaches the density as though it were one, and
 # a length that neither matches nor divides the exposure recycles into weights
-# nobody asked for. `.sigma` also sits in the third position, which is where an
-# exposure type supplied without a name arrives; a binary or categorical
-# exposure has no conditional spread to set, so a score that reaches one is
-# reported rather than absorbed.
+# nobody asked for. Where `.sigma` sits before `...`, as it does for `wt_ate()`,
+# an exposure type supplied without a name can arrive there; a binary or
+# categorical exposure has no conditional spread to set, so a score that
+# reaches one is reported rather than absorbed.
 check_sigma <- function(
   .sigma,
   exposure_type,
@@ -628,9 +628,9 @@ check_sigma <- function(
       c(
         "{.arg .sigma} must be numeric or {.code NULL}.",
         x = "It has class {.cls {class(.sigma)}}.",
-        i = "{.arg .sigma} is the third argument, so a value meant for
-             {.arg exposure_type} arrives here when it is supplied by position.
-             Name the argument you mean."
+        i = "{.arg .sigma} is the residual scale of the conditional density: a
+             single number, or one for each observation. Check that the value
+             it received was meant for it."
       ),
       error_class = "propensity_sigma_error",
       call = call
@@ -1573,6 +1573,8 @@ check_modified_ps_exposure <- function(
     "wt_ate"
   } else if (identical(weight_fn, wt_ato.numeric)) {
     "wt_ato"
+  } else if (identical(weight_fn, wt_dose_overlap.numeric)) {
+    "wt_dose_overlap"
   } else if (identical(weight_fn, wt_cens.numeric)) {
     "wt_cens"
   }
@@ -1621,6 +1623,24 @@ check_modified_ps_exposure <- function(
     )
   }
 
+  if (continuous && density_record && identical(fn, "wt_dose_overlap")) {
+    abort(
+      c(
+        "Overlap weights for a continuous exposure cannot be built from a
+         trimmed dose model.",
+        x = "The trim kept each unit by how plausible its own dose was, so
+             among the units it kept the conditional density is cut off on
+             part of the dose range.",
+        i = "The weight would need the cut-off densities, which the trim does
+             not estimate. Build overlap weights from the untrimmed dose
+             model: they already give units with little overlap little
+             weight."
+      ),
+      error_class = "propensity_tilt_modified_error",
+      call = call
+    )
+  }
+
   if (continuous && !density_record) {
     verb <- switch(
       modification_type,
@@ -1635,10 +1655,10 @@ check_modified_ps_exposure <- function(
       calib = "ps_calibrate"
     )
 
-    # `wt_ato()` refuses a density-trimmed dose model, so its remedy must not
-    # be to trim one.
-    remedy <- if (identical(fn, "wt_ato")) {
-      "Pass {.fun wt_ato} the untrimmed dose model: the model itself, or its
+    # The overlap weights refuse a density-trimmed dose model, so their remedy
+    # must not be to trim one.
+    remedy <- if (fn %in% c("wt_ato", "wt_dose_overlap")) {
+      "Pass {.fun {fn}} the untrimmed dose model: the model itself, or its
        fitted means with {.arg .sigma}."
     } else {
       "Trim the dose model itself with
@@ -2124,32 +2144,39 @@ handle_data_frame_weight_calculation <- function(
     "calib"
   }
 
+  # A weight function with no focal level, such as `wt_dose_overlap()`, is
+  # handed none.
+  focal_args <- if (".focal_level" %in% names(formals(weight_fn_numeric))) {
+    list(
+      .focal_level = focal_params$.focal_level,
+      .reference_level = focal_params$.reference_level
+    )
+  }
+
   if (!is.null(modification_type)) {
-    return(calculate_weight_from_modified_ps(
+    return(rlang::inject(calculate_weight_from_modified_ps(
       .propensity = ps_vec,
       .exposure = .exposure,
       weight_fn = weight_fn_numeric,
       modification_type = modification_type,
       exposure_type = exposure_type_check,
-      .focal_level = focal_params$.focal_level,
-      .reference_level = focal_params$.reference_level,
+      !!!focal_args,
       ...,
       density_supplied = density_supplied,
       call = call
-    ))
+    )))
   }
 
   # The numeric method is reached by value here, so its own frame deparses as
   # `weight_fn_numeric()`. Hand it the call the route was entered on.
-  weight_fn_numeric(
+  rlang::inject(weight_fn_numeric(
     .propensity = ps_vec,
     .exposure = .exposure,
     exposure_type = exposure_type_check,
-    .focal_level = focal_params$.focal_level,
-    .reference_level = focal_params$.reference_level,
+    !!!focal_args,
     call = call,
     ...
-  )
+  ))
 }
 
 # Helper functions for extracting information from GLM formulas

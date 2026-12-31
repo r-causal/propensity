@@ -64,7 +64,10 @@ density of the exposure, \code{"integrated"} for the conditional density
 marginalized over the units, \code{"model"} for the conditional density a
 fitted model supplied to \code{stabilize} estimates, \code{"score"} for a
 \code{stabilization_score} the caller supplied, and \code{"none"} for weights that
-were not stabilized.
+were not stabilized. Overlap weights for a continuous exposure, from
+\code{\link[=wt_ato]{wt_ato()}} and \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}, are never stabilized, but the marginal
+density is part of the weight, so they record \code{"marginal"} or
+\code{"integrated"} for the one they read, and arithmetic on them keeps it.
 \item \code{numerator_model}, that fitted model itself, and \code{NULL} under every other
 numerator. The model is kept whole rather than the numerator it evaluates
 to, since \code{\link[=ipw]{ipw()}} rebuilds that numerator at every value of its parameter

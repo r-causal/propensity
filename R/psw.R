@@ -404,7 +404,10 @@ stabilization_score <- function(wt) {
 #'   marginalized over the units, `"model"` for the conditional density a
 #'   fitted model supplied to `stabilize` estimates, `"score"` for a
 #'   `stabilization_score` the caller supplied, and `"none"` for weights that
-#'   were not stabilized.
+#'   were not stabilized. Overlap weights for a continuous exposure, from
+#'   [wt_ato()] and [wt_dose_overlap()], are never stabilized, but the marginal
+#'   density is part of the weight, so they record `"marginal"` or
+#'   `"integrated"` for the one they read, and arithmetic on them keeps it.
 #' * `numerator_model`, that fitted model itself, and `NULL` under every other
 #'   numerator. The model is kept whole rather than the numerator it evaluates
 #'   to, since [ipw()] rebuilds that numerator at every value of its parameter
@@ -637,11 +640,18 @@ is_tilt_density_meta <- function(meta) {
 #
 # Overlap weights are never stabilized: the marginal density in them is part of
 # the tilt rather than a numerator divided in, so their record is left whole.
-unstabilized_density_meta <- function(meta) {
+# The record of `"dose_overlap"` weights holds no field of its own to say so, so
+# the estimand of the result, which names every estimand that went into it,
+# says it instead.
+unstabilized_density_meta <- function(meta, estimand = NULL) {
+  dose_overlap <- !is.null(estimand) &&
+    "dose_overlap" %in% strsplit(estimand, ", ", fixed = TRUE)[[1]]
+
   if (
     is.null(meta) ||
       identical(meta$numerator, "none") ||
-      is_tilt_density_meta(meta)
+      is_tilt_density_meta(meta) ||
+      dose_overlap
   ) {
     return(meta)
   }
@@ -1333,7 +1343,9 @@ vec_arith.psw.psw <- function(op, x, y, ...) {
   if (!stabilized) {
     attrs["stabilization_score"] <- list(NULL)
     attrs["numerator_model"] <- list(NULL)
-    attrs["density_meta"] <- list(unstabilized_density_meta(attrs$density_meta))
+    attrs["density_meta"] <- list(
+      unstabilized_density_meta(attrs$density_meta, estimand)
+    )
     attrs[psw_joint_attr] <- list(
       unstabilized_joint_wt_meta(attrs[[psw_joint_attr]])
     )

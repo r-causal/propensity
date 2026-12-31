@@ -14,6 +14,10 @@
 #' - `wt_ato()`: **Average Treatment Effect for the Overlap Population** --
 #'   weights proportional to overlap. For a continuous exposure, the overlap
 #'   population of a dose; see **Overlap weights for a continuous exposure**.
+#' - `wt_dose_overlap()`: **Bounded overlap weights for a continuous
+#'   exposure** -- a population that differs at every dose; see **Bounded
+#'   overlap weights for a continuous exposure**. Its estimand is
+#'   `"dose_overlap"`.
 #' - `wt_entropy()`: **Entropy-weighted Average Treatment Effect** --
 #'   the entropy-tilted population.
 #' - `wt_cens()`: **Inverse probability of censoring weights** -- labels the
@@ -55,10 +59,12 @@
 #' @details
 #' ## Exposure types
 #'
-#' All weight functions support binary exposures. `wt_ate()`, `wt_ato()`, and
-#' `wt_cens()` also support continuous exposures. All except `wt_cens()` support
-#' categorical exposures; naming a categorical exposure to `wt_cens()`, or
-#' handing it one detection reads as categorical, is an error of class
+#' All weight functions but `wt_dose_overlap()` support binary exposures.
+#' `wt_ate()`, `wt_ato()`, and `wt_cens()` also support continuous exposures,
+#' and `wt_dose_overlap()` supports a continuous exposure alone. All except
+#' `wt_cens()` and `wt_dose_overlap()` support categorical exposures. Naming an
+#' exposure type a function does not support, or handing it an exposure
+#' detection reads as one, is an error of class
 #' `causalgenerics_unsupported_exposure_type`.
 #'
 #' - **Binary**: `.exposure` is a two-level vector (e.g., 0/1, logical, or a
@@ -79,8 +85,9 @@
 #'   the conditional density. By default the weights are stabilized: the
 #'   marginal density of the exposure divided by its conditional density, both
 #'   evaluated at the observed exposure. `stabilize = FALSE` gives the inverse
-#'   of the conditional density instead. `wt_ato()` builds overlap weights
-#'   from the same densities, described under **Overlap weights for a
+#'   of the conditional density instead. `wt_ato()` and `wt_dose_overlap()`
+#'   build overlap weights from the same densities, described under **Overlap
+#'   weights for a continuous exposure** and **Bounded overlap weights for a
 #'   continuous exposure**.
 #' - **Auto** (default): Detects the exposure type from `.exposure`.
 #'
@@ -100,8 +107,9 @@
 #' the sample mean of `.exposure` over the rows the propensity model kept and at
 #' the scale the same estimator gives for it. Stabilization is supported for ATE
 #' and censoring weights (`wt_ate()` and `wt_cens()`) alone. Overlap weights for
-#' a continuous exposure also contain the marginal density, as part of the tilt
-#' rather than as a numerator, and they are never stabilized.
+#' a continuous exposure, from `wt_ato()` and `wt_dose_overlap()`, also contain
+#' the marginal density, as part of the weight rather than as a numerator, and
+#' they are never stabilized.
 #'
 #' Whether it is applied is read from the exposure type unless `stabilize` says
 #' so outright. A continuous exposure is stabilized, since the unstabilized
@@ -354,10 +362,11 @@
 #'
 #' ### Continuous exposures
 #'
-#' `wt_ate()`, `wt_ato()`, and `wt_cens()` support continuous exposures. By
-#' default `wt_ate()` and `wt_cens()` build the stabilized weight
-#' \eqn{w_i = f_A(A_i) / f_{A|X}(A_i \mid X_i)}, where \eqn{f_A(A_i)} is the
-#' marginal density of the exposure at the observed exposure and
+#' `wt_ate()`, `wt_ato()`, `wt_cens()`, and `wt_dose_overlap()` support
+#' continuous exposures. By default `wt_ate()` and `wt_cens()` build the
+#' stabilized weight \eqn{w_i = f_A(A_i) / f_{A|X}(A_i \mid X_i)}, where
+#' \eqn{f_A(A_i)} is the marginal density of the exposure at the observed
+#' exposure and
 #' \eqn{f_{A|X}(A_i \mid X_i)} is the generalized propensity score (Hirano and
 #' Imbens, 2004): the conditional density of the exposure given the covariates,
 #' evaluated at the observed exposure.
@@ -601,6 +610,64 @@
 #' `alpha` at its default is told so, since `alpha` is part of the estimand.
 #' `options(propensity.quiet = TRUE)` silences the message.
 #'
+#' ### Bounded overlap weights for a continuous exposure
+#'
+#' `wt_dose_overlap()` gives a continuous exposure a second kind of overlap
+#' weight, with the estimand `"dose_overlap"`. For unit \eqn{i} the weight is
+#'
+#' \deqn{w_i = \frac{f_A(A_i)}{f_{A|X}(A_i \mid X_i) + f_A(A_i)} =
+#'   \frac{1}{1 + r_i}, \qquad
+#'   r_i = \frac{f_{A|X}(A_i \mid X_i)}{f_A(A_i)}}
+#'
+#' where \eqn{r_i} is the ratio that the stabilized `wt_ate()` weight
+#' \eqn{1 / r_i} inverts. The densities are those of **Continuous exposures**,
+#' read at each unit's own dose. The weight lies in \eqn{(0, 1]} wherever the
+#' marginal density is positive, and is at most 1 however poorly the dose model
+#' overlaps, so it needs no dose range, no `alpha`, and no integral. It is
+#' computed on the log scale, as `plogis()` of the difference of the two log
+#' densities, so a dose far enough into the tails that both densities are
+#' smaller than the smallest positive double still gets the weight their ratio
+#' gives rather than a missing one. A marginal density of zero at a
+#' unit's dose gives it a weight of 0, and a conditional density of zero there
+#' is refused with an error of class `propensity_density_error`, as it is for
+#' `wt_ate()`.
+#'
+#' Every family `.density` accepts works, a kernel density included, because
+#' the weights read the densities only at the observed doses. Both numerators
+#' work: `numerator = "integrated"` reads \eqn{f_A} from the averaged
+#' conditional density, interpolated at each dose, as `wt_ate()` does. The
+#' weights are never stabilized, and `stabilize` is not an argument.
+#'
+#' These weights are not overlap weights for one population, and the estimate
+#' they give needs care:
+#'
+#' * The population they target is different at every dose. Among the units at
+#'   dose \eqn{a}, each value of the covariates is weighted by about the
+#'   smaller of its conditional density at \eqn{a} and the marginal density at
+#'   \eqn{a}, so the mix of covariates shifts as the dose does.
+#' * So a difference between two doses, or a slope, mixes the effect of the
+#'   dose with the change in population between them.
+#' * The exposure and the covariates are not independent in the weighted
+#'   sample, by design. A weighted correlation or a balance table that is right
+#'   for `wt_ate()` or `wt_ato()` weights will report imbalance here that is not
+#'   a fault.
+#' * They are the stable choice when overlap is poor. Report the curve under
+#'   these weights together with the one under `wt_ato()` weights: a large gap
+#'   between the two means the dose-response relationship rests on regions of
+#'   the exposure and the covariates with little support.
+#'
+#' A dose model trimmed with [ps_trim()] is refused, refit or not, with an
+#' error of class `propensity_tilt_modified_error`: the weight would need the
+#' densities the trim cut off, which it does not estimate. Truncated and
+#' calibrated scores are refused as they are for `wt_ate()`, and [wt_joint()]
+#' refuses these weights as a component. An exposure or a fitted mean missing
+#' for every unit, or no unit with both, is refused with an error of class
+#' `propensity_tilt_exposure_error`. A binary or categorical exposure, named or
+#' detected, is refused with an error of class
+#' `causalgenerics_unsupported_exposure_type`, and a binomial model of the
+#' exposure with one of class `propensity_method_error`, before its exposure is
+#' read.
+#'
 #' ### Categorical exposures
 #'
 #' For \eqn{K}-level treatments, weights take the tilting-function form
@@ -693,13 +760,14 @@
 #'   and are carried through to the weights as missing.
 #' @param exposure_type The exposure type: `"auto"` (the default),
 #'   `"binary"`, `"categorical"`, or `"continuous"`. With `"auto"` the type is
-#'   detected from `.exposure`. Only `wt_ate()`, `wt_ato()`, and `wt_cens()`
-#'   support continuous exposures, and `wt_cens()` does not support categorical
-#'   ones; see **Exposure types** in Details. An unsupported type, whether named
-#'   or detected, is an error of class
-#'   `causalgenerics_unsupported_exposure_type`. A fitted [lm()] passed to a
-#'   weight function other than these three is refused before its exposure is
-#'   read, with an error of class `propensity_method_error`.
+#'   detected from `.exposure`. Only `wt_ate()`, `wt_ato()`, `wt_cens()`, and
+#'   `wt_dose_overlap()` support continuous exposures, `wt_cens()` does not
+#'   support categorical ones, and `wt_dose_overlap()` supports a continuous
+#'   exposure alone, so it takes `"auto"` or `"continuous"`; see **Exposure
+#'   types** in Details. An unsupported type, whether named or detected, is an
+#'   error of class `causalgenerics_unsupported_exposure_type`. A fitted [lm()]
+#'   passed to a weight function other than these four is refused before its
+#'   exposure is read, with an error of class `propensity_method_error`.
 #'
 #'   Detection reads a numeric exposure as categorical when it has fewer
 #'   distinct values than a fifth of its length, so a dose that is rounded or
@@ -734,7 +802,8 @@
 #'   class `propensity_sigma_error`. In `wt_ate()` and `wt_cens()` it is the
 #'   third argument, so a value meant for `exposure_type` and supplied without
 #'   a name arrives here: name `exposure_type` when you supply it. In
-#'   `wt_ato()` it comes after `...` and can only be supplied by name. A
+#'   `wt_ato()` and `wt_dose_overlap()` it comes after `...` and can only be
+#'   supplied by name. A
 #'   `.sigma` together with a density built with `sigma_method = "mle"`, which
 #'   estimates the scale from the residuals, are two instructions about the same
 #'   quantity and are refused with an error of class
@@ -770,7 +839,8 @@
 #'
 #'   `wt_ato()` refuses a kernel density for a continuous exposure, with an
 #'   error of class `propensity_tilt_kernel_error`; see **Overlap weights for a
-#'   continuous exposure** in Details.
+#'   continuous exposure** in Details. `wt_dose_overlap()` accepts every
+#'   family, a kernel density included.
 #' @param numerator How the marginal density that stabilizes a continuous
 #'   exposure's weights is estimated:
 #'   * `"marginal"`, the default, reads the family `.density` names at the mean
@@ -797,7 +867,9 @@
 #'   weight, and for a continuous exposure supports `"marginal"` only:
 #'   `"integrated"` is refused there with an error of class
 #'   `propensity_numerator_error`, or of class `propensity_tilt_divergent_error`
-#'   when `alpha` is 0.
+#'   when `alpha` is 0. `wt_dose_overlap()` reads the marginal density in the
+#'   weight alone and supports both, with `"integrated"` refused with any
+#'   `.sigma` as it is in `wt_ate()`.
 #' @param alpha For `wt_ato()` with a continuous exposure, the trimming level
 #'   of the dose range: a single number at least 0 and less than 0.5. The range
 #'   runs from the `alpha` to the `1 - alpha` quantile of `.exposure`, and units
@@ -931,7 +1003,8 @@
 #'
 #' @return A [`psw`] vector (a double vector with class `psw`) carrying
 #'   these attributes:
-#'   - `estimand`: character, e.g. `"ate"`, `"att"`, `"uncensored"`.
+#'   - `estimand`: character, e.g. `"ate"`, `"att"`, `"uncensored"`,
+#'     `"dose_overlap"`.
 #'   - `stabilized`: logical, whether stabilization was applied.
 #'   - `stabilization_score`: double, the user-supplied stabilization score
 #'     (one value, or one per observation), or `NULL` if none was supplied.
@@ -944,10 +1017,11 @@
 #'     weights were built from densities: the density family, the numerator
 #'     that stabilized the weights (or `"none"`), where the residual scale came
 #'     from, the single scale they were read at when there was one, and any
-#'     numerator model. Overlap weights also record the trimming level, the
-#'     dose range, the number of units outside it, and the largest log tilt
-#'     inside it. Read back with [density_meta()]. `NULL` for a binary or
-#'     categorical exposure.
+#'     numerator model. Overlap weights from `wt_ato()` also record the
+#'     trimming level, the dose range, the number of units outside it, and the
+#'     largest log tilt inside it; those from `wt_dose_overlap()` record the
+#'     numerator they read, although they are not stabilized. Read back with
+#'     [density_meta()]. `NULL` for a binary or categorical exposure.
 #'   - `numerator_model`: for a binary or categorical exposure, the model
 #'     supplied to `stabilize`, or `NULL`. Read back with [numerator_model()],
 #'     which also reads a continuous exposure's model out of the density
@@ -1020,6 +1094,11 @@
 #' # Overlap weights for the dose, over the doses between its 0.01 and 0.99
 #' # quantiles; units outside that range have a weight of 0
 #' wt_ato(dose_model)
+#'
+#' # Bounded overlap weights, at most 1 for every unit, for a population that
+#' # differs at every dose
+#' w_bounded <- wt_dose_overlap(dose_model)
+#' range(w_bounded)
 #'
 #' # What each set of weights records about how it was built
 #' density_meta(w_dose)
@@ -2976,14 +3055,36 @@ ato_continuous <- function(
 
 # `tilt_dose_range()` sees the exposure of the units with a fitted mean only, so
 # where no unit has both, the missing fitted means are named here rather than
-# reported there as a missing exposure. A missing exposure is left to it.
+# reported there as a missing exposure. A missing exposure is left to it. Where
+# exactly one unit has both, the range would be refused there for having no
+# width, which blames the exposure for what the fitted means left out, so that
+# case is named here too when other units have an exposure.
 check_tilt_fitted_means <- function(
   .exposure,
   .propensity,
   call = rlang::caller_env()
 ) {
   observed <- !is.na(.exposure)
-  if (!any(observed) || any(observed & !is.na(.propensity))) {
+  both <- observed & !is.na(.propensity)
+
+  if (sum(both) == 1L && any(observed & !both)) {
+    unit <- which(both)
+    n_missing <- sum(observed & !both)
+    abort(
+      c(
+        "The overlap tilt needs more than one unit with an exposure and a
+         fitted mean.",
+        x = "Only unit {unit} has both: the fitted means are missing for the
+             other {n_missing} unit{?s} with an exposure.",
+        i = "Check the dose model, or the fitted means passed as
+             {.arg .propensity}."
+      ),
+      error_class = "propensity_tilt_exposure_error",
+      call = call
+    )
+  }
+
+  if (!any(observed) || any(both)) {
     return(invisible(NULL))
   }
 
@@ -3070,6 +3171,324 @@ inform_tilt_dose_range <- function(
   )
 
   invisible(TRUE)
+}
+
+#' @export
+#' @rdname wt_ate
+wt_dose_overlap <- function(
+  .propensity,
+  .exposure,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated")
+) {
+  UseMethod("wt_dose_overlap")
+}
+
+#' @export
+wt_dose_overlap.default <- function(
+  .propensity,
+  .exposure,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated")
+) {
+  abort_no_method(.propensity)
+}
+
+#' @export
+wt_dose_overlap.numeric <- function(
+  .propensity,
+  .exposure,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated"),
+  call = rlang::current_env(),
+  user_env = rlang::caller_env()
+) {
+  check_call_arg(call)
+  rlang::check_dots_empty(call = call)
+
+  exposure_type <- causalgenerics::match_exposure_type(
+    exposure_type,
+    .exposure,
+    c("auto", "continuous"),
+    announce = !be_quiet(),
+    call = call
+  )
+
+  check_sigma(.sigma, exposure_type, length(.exposure), call = call)
+  .density <- as_density_spec(.density, arg = ".density", call = call)
+  check_sigma_method(.sigma, .density, call = call)
+  numerator <- rlang::arg_match(numerator, error_call = call)
+  check_numerator(
+    numerator,
+    exposure_type,
+    stabilize = TRUE,
+    stabilization_score = NULL,
+    .sigma = .sigma,
+    call = call
+  )
+
+  .propensity <- check_continuous_ps_shape(.propensity, call = call)
+  check_lengths_match(.propensity, .exposure, call = call)
+
+  wts <- dose_overlap_continuous(
+    .propensity = .propensity,
+    .exposure = .exposure,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
+    call = call
+  )
+
+  record_exposure_attrs(psw(wts, "dose_overlap"), wts, exposure_type)
+}
+
+#' @export
+#' @rdname wt_ate
+wt_dose_overlap.data.frame <- function(
+  .propensity,
+  .exposure,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated"),
+  .propensity_col = NULL
+) {
+  col_quo <- rlang::enquo(.propensity_col)
+  handle_data_frame_weight_calculation(
+    weight_fn_numeric = wt_dose_overlap.numeric,
+    fn_name = "wt_dose_overlap",
+    .propensity = .propensity,
+    .exposure = .exposure,
+    exposure_type = exposure_type,
+    valid_exposure_types = c("auto", "continuous"),
+    .propensity_col_quo = col_quo,
+    .sigma = .sigma,
+    .density = .density,
+    density_supplied = !missing(.density),
+    numerator = numerator,
+    ...
+  )
+}
+
+#' @export
+wt_dose_overlap.glm <- function(
+  .propensity,
+  .exposure = NULL,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated"),
+  call = rlang::current_env()
+) {
+  check_call_arg(call)
+  check_dose_overlap_model(.propensity, call = call)
+
+  wt_dose_overlap.lm(
+    .propensity,
+    .exposure = .exposure,
+    exposure_type = exposure_type,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
+    call = call,
+    ...
+  )
+}
+
+# A model of a conditional mean: `lm()` itself, and the classes that inherit
+# from it, such as `MASS::rlm()`. A `glm` reaches its own method, which refuses
+# a model of a binary exposure and then comes here.
+#' @export
+wt_dose_overlap.lm <- function(
+  .propensity,
+  .exposure = NULL,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated"),
+  call = rlang::current_env()
+) {
+  check_call_arg(call)
+
+  args <- prepare_model_weight_args(
+    .propensity,
+    .exposure,
+    exposure_type = exposure_type,
+    valid_exposure_types = c("auto", "continuous"),
+    .focal_level = NULL,
+    .reference_level = NULL,
+    .treated = NULL,
+    .untreated = NULL,
+    fn_name = "wt_dose_overlap",
+    call = call
+  )
+
+  wt_dose_overlap.numeric(
+    .propensity = args$propensity,
+    .exposure = args$exposure,
+    exposure_type = args$exposure_type,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
+    call = call,
+    ...
+  )
+}
+
+# A model of the probability of a binary exposure has no conditional mean for
+# the weights to read a density around, so it is refused before its exposure is
+# read, as the weight functions with no continuous route refuse a model of a
+# dose.
+check_dose_overlap_model <- function(model, call = rlang::caller_env()) {
+  if (!is_binomial_family(model[["family"]])) {
+    return(invisible(NULL))
+  }
+
+  abort(
+    c(
+      "{.fun wt_dose_overlap} needs a model of the conditional mean of a
+       continuous exposure.",
+      x = "{.arg .propensity} was fit with
+           {.code {model_family_label(model$family)}}, a model of the
+           probability of a binary exposure.",
+      i = "Use {.fun wt_ato} for overlap weights of a binary exposure."
+    ),
+    error_class = "propensity_method_error",
+    call = call
+  )
+}
+
+# Bounded overlap weights for a continuous exposure. For unit i, with r_i the
+# ratio of the conditional density at its dose to the marginal one,
+#
+#   w_i = f(A_i) / (f(A_i | x_i) + f(A_i)) = 1 / (1 + r_i),
+#
+# which lies in (0, 1] wherever the marginal density is positive. The weights
+# read both densities at the observed doses only, so they need no integral and
+# no dose range, and every family works, a kernel included. Under the marginal
+# numerator both densities are read on the log scale, where a density in the
+# far tail is small but not zero, and the weight is `plogis()` of their
+# difference. The integrated numerator is the interpolated average `wt_ate()`
+# reads, so its weights are those of `wt_ate()` passed through `s / (1 + s)`.
+dose_overlap_continuous <- function(
+  .propensity,
+  .exposure,
+  .sigma,
+  .density = dens_normal(),
+  numerator = "marginal",
+  call = rlang::caller_env()
+) {
+  check_continuous_finite(.exposure, ".exposure", call = call)
+  check_continuous_finite(.propensity, ".propensity", call = call)
+  check_dose_overlap_units(.exposure, .propensity, call = call)
+
+  sigma_i <- continuous_sigma(
+    .exposure,
+    .propensity,
+    .sigma,
+    density = .density,
+    call = call
+  )
+
+  if (identical(numerator, "integrated")) {
+    ratio <- continuous_density_ratio(
+      exposure = .exposure,
+      mu = .propensity,
+      sigma = sigma_i,
+      density = .density,
+      numerator = "integrated",
+      call = call
+    )
+    wt <- stats::plogis(log(ratio))
+  } else {
+    # The marginal density is the family read at the exposure's mean, with its
+    # scale read by the estimator the conditional scale was, over the units
+    # with a fitted mean, as in `wt_ate()`.
+    kept <- !is.na(.exposure) & !is.na(.propensity)
+    exposure_kept <- .exposure[kept]
+    mu_a <- mean(exposure_kept)
+    sigma_a <- density_scale_estimate(
+      exposure_kept - mu_a,
+      .density,
+      call = call
+    )
+
+    # A conditional density of zero at a unit's own dose is refused, as it is
+    # for `wt_ate()`, although the weight there would be 1: the density family
+    # says that unit could not have received its dose.
+    z <- (.exposure - .propensity) / sigma_i
+    log_cond <- density_log_eval(.density, z, call = call) - log(sigma_i)
+    check_density_denominator(
+      ifelse(log_cond == -Inf, 0, 1),
+      z,
+      call = call
+    )
+
+    # A kernel is fit on the standardized doses of the units the conditional
+    # density reads, as the marginal numerator of `wt_ate()` fits it.
+    z_a <- (.exposure - mu_a) / sigma_a
+    z_a[is.na(z)] <- NA_real_
+    log_marginal <- density_log_eval(.density, z_a, call = call) -
+      log(sigma_a)
+
+    wt <- stats::plogis(log_marginal - log_cond)
+  }
+
+  attr(wt, "density_meta") <- new_density_meta(
+    density = .density,
+    numerator = numerator,
+    sigma = density_sigma_source(.sigma, .density),
+    sigma_value = if (length(.sigma) == 1L) as.double(.sigma)
+  )
+
+  wt
+}
+
+# The marginal density is read over the units with an exposure and a fitted
+# mean, so where no unit has both, there is no density to read, and the weights
+# would all be missing. The cause is named rather than the result returned.
+check_dose_overlap_units <- function(
+  .exposure,
+  .propensity,
+  call = rlang::caller_env()
+) {
+  if (any(!is.na(.exposure) & !is.na(.propensity))) {
+    return(invisible(NULL))
+  }
+
+  n <- length(.exposure)
+  cause <- if (all(is.na(.exposure))) {
+    "The exposure is missing for all {n} unit{?s}."
+  } else if (all(is.na(.propensity))) {
+    "The fitted means are missing for all {n} unit{?s}."
+  } else {
+    "No unit has both: the fitted means are missing for every unit with an
+     exposure."
+  }
+
+  abort(
+    c(
+      "Overlap weights for a continuous exposure need at least one unit with
+       an exposure and a fitted mean.",
+      x = cause,
+      i = "Check the exposure and the dose model, or the fitted means passed
+           as {.arg .propensity}."
+    ),
+    error_class = "propensity_tilt_exposure_error",
+    call = call
+  )
 }
 
 #' @export
@@ -4317,6 +4736,78 @@ wt_ato.ps_calib <- function(
     numerator = numerator,
     alpha = alpha,
     alpha_supplied = !missing(alpha),
+    ...
+  )
+}
+
+#' @export
+wt_dose_overlap.ps_trim <- function(
+  .propensity,
+  .exposure,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated")
+) {
+  calculate_weight_from_modified_ps(
+    .propensity = .propensity,
+    .exposure = .exposure,
+    weight_fn = wt_dose_overlap.numeric,
+    modification_type = "trim",
+    density_supplied = !missing(.density),
+    exposure_type = exposure_type,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
+    ...
+  )
+}
+
+#' @export
+wt_dose_overlap.ps_trunc <- function(
+  .propensity,
+  .exposure,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated")
+) {
+  calculate_weight_from_modified_ps(
+    .propensity = .propensity,
+    .exposure = .exposure,
+    weight_fn = wt_dose_overlap.numeric,
+    modification_type = "trunc",
+    density_supplied = !missing(.density),
+    exposure_type = exposure_type,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
+    ...
+  )
+}
+
+#' @export
+wt_dose_overlap.ps_calib <- function(
+  .propensity,
+  .exposure,
+  exposure_type = c("auto", "continuous"),
+  ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated")
+) {
+  calculate_weight_from_modified_ps(
+    .propensity = .propensity,
+    .exposure = .exposure,
+    weight_fn = wt_dose_overlap.numeric,
+    modification_type = "calib",
+    density_supplied = !missing(.density),
+    exposure_type = exposure_type,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
     ...
   )
 }

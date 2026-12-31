@@ -79,6 +79,16 @@
       x No unit has both: the fitted means are missing for every unit with an exposure.
       i Check the dose model, or the fitted means passed as `.propensity`.
 
+# one unit with an exposure and a fitted mean is reported as missing fitted means
+
+    Code
+      expr
+    Condition <propensity_tilt_exposure_error>
+      Error in `wt_ato()`:
+      ! The overlap tilt needs more than one unit with an exposure and a fitted mean.
+      x Only unit 3 has both: the fitted means are missing for the other 299 units with an exposure.
+      i Check the dose model, or the fitted means passed as `.propensity`.
+
 # a dose range that no unit's dose lies inside is refused
 
     Code
@@ -158,4 +168,24 @@
       ! Overlap weights for a continuous exposure do not yet support `numerator` = "integrated".
       x The tilt integral reads the marginal density in the family of the conditional one, at the mean and scale of the exposure.
       i Use `numerator` = "marginal", the default.
+
+# a .sigma that is not numeric is reported without a position
+
+    Code
+      expr
+    Condition <propensity_sigma_error>
+      Error in `wt_ato()`:
+      ! `.sigma` must be numeric or `NULL`.
+      x It has class <character>.
+      i `.sigma` is the residual scale of the conditional density: a single number, or one for each observation. Check that the value it received was meant for it.
+
+---
+
+    Code
+      expr
+    Condition <propensity_sigma_error>
+      Error in `wt_dose_overlap()`:
+      ! `.sigma` must be numeric or `NULL`.
+      x It has class <character>.
+      i `.sigma` is the residual scale of the conditional density: a single number, or one for each observation. Check that the value it received was meant for it.
 

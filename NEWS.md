@@ -195,6 +195,17 @@
   range, and the number of units outside it in `density_meta()`, and their
   printed type shows `alpha`.
 
+* New `wt_dose_overlap()` gives a continuous exposure bounded overlap weights,
+  with the estimand `"dose_overlap"`: each unit's weight is the marginal
+  density at its dose over the sum of the conditional and marginal densities
+  there, so it lies between 0 and 1 and needs no dose range. Every density
+  family works, a kernel included, and so do both numerators. The population
+  these weights describe differs at every dose, so a difference between doses
+  mixes the effect with the change in population, and a balance table will
+  report imbalance that is not a fault. It takes fitted means, a data frame, an
+  `lm()` or gaussian `glm()` dose model, and refuses trimmed, truncated, and
+  calibrated scores.
+
 * The check that the coefficients of an `mgcv::gam()` dose model solve its
   penalized score reads each element against the root mean squares of its
   design column and of the residuals, so a covariate or a dose in large units,

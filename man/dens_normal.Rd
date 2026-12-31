@@ -75,10 +75,12 @@ observed exposure by its own mean and scale; see \strong{Continuous exposures} i
 \code{\link[=wt_ate]{wt_ate()}}.
 
 Each constructor returns a specification to pass to the \code{.density} argument
-of \code{\link[=wt_ate]{wt_ate()}}, \code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_cens]{wt_cens()}}, or \code{\link[=ps_trim]{ps_trim()}}. \code{wt_ato()} reads the
-conditional density over the whole dose range rather than at the observed
-exposures alone, and refuses \code{dens_kernel()} for that reason; see \strong{Overlap
-weights for a continuous exposure} in \code{\link[=wt_ate]{wt_ate()}}. Those arguments also
+of \code{\link[=wt_ate]{wt_ate()}}, \code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}, \code{\link[=wt_cens]{wt_cens()}}, or
+\code{\link[=ps_trim]{ps_trim()}}. \code{wt_ato()} reads the conditional density over the whole dose
+range rather than at the observed exposures alone, and refuses
+\code{dens_kernel()} for that reason; see \strong{Overlap weights for a continuous
+exposure} in \code{\link[=wt_ate]{wt_ate()}}. \code{wt_dose_overlap()} reads the densities at the
+observed exposures alone and accepts every family. Those arguments also
 accept the
 strings \code{"normal"}, \code{"laplace"}, and \code{"kernel"}, which stand for
 \code{dens_normal()}, \code{dens_laplace()}, and \code{dens_kernel()} with their default
