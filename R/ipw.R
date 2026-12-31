@@ -2900,12 +2900,14 @@ ipw_continuous_estimate <- function(
   # `lm()` they already used. The response guard names the response instead.
   check_ipw_ps_response(wt_mod, call = call)
 
-  # A dose model with a fixed effect leaves the units alone in their level of
-  # it without a weight, so the outcome model weighted by its weights has left
-  # them out, and the analysis is read over the other units. The fit is
-  # restricted to them, and so are `.data` and `.cluster`. The model the user
-  # fit is the one the result keeps.
-  dose <- ipw_within_dose_units(wt_mod, .data, .cluster)
+  # Weights built from a dose model with a fixed effect leave the units alone
+  # in their level of it without a weight, so the outcome model weighted by
+  # them has left those units out, and the analysis is read over the others. The fit is
+  # restricted to them, and so are `.data` and `.cluster`. Units alone in
+  # their level that the outcome model kept, as weights built from the fitted
+  # values keep them, stay in the fit. The model the user fit is the one the
+  # result keeps.
+  dose <- ipw_within_dose_units(wt_mod, outcome_mod, .data, .cluster)
   wt_used <- dose$fit
   .data <- dose$data
   .cluster <- dose$cluster
@@ -2945,6 +2947,7 @@ ipw_continuous_estimate <- function(
   # modified propensity score is detected before any estimand parsing.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts, call = call)
+  check_ipw_within_dose_numerator(dose, wts, se_method, call = call)
   check_ipw_stabilizer_coverage(wts, outcome_mod, call = call)
 
   spec <- ipw_spec_continuous(
@@ -3029,6 +3032,16 @@ ipw_continuous_estimate <- function(
   # the random intercept reads the whole covariance.
   ps_vcov <- fit$ps_vcov
   fit$ps_vcov <- ipw_re_drop_helpers(ps_vcov, spec$ps$re)
+
+  # A coefficient the stack read again after a column was left out keeps the
+  # name of the fit's coefficient but means something else, so its variance
+  # is not that coefficient's. It is reported as missing, as the variance of a
+  # coefficient held fixed is.
+  reread <- intersect(spec$ps$reread, rownames(fit$ps_vcov))
+  if (length(reread)) {
+    fit$ps_vcov[reread, ] <- NA_real_
+    fit$ps_vcov[, reread] <- NA_real_
+  }
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
   # A dose-basis fit declares the one reading it has, so the result class

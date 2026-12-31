@@ -1094,7 +1094,7 @@ ipw_extract_ps_design <- function(
     n_out <- NROW(outcome_mod$fitted.values)
     if (!identical(n_ps, n_out) && identical(outcome_rows, "refuse")) {
       abort_ipw_fewer_outcome_rows(
-        n_ps,
+        ipw_fit_rows(ps_mod),
         n_out,
         linearization = linearization_hint,
         call = call
@@ -1289,7 +1289,7 @@ ipw_extract_ps_design <- function(
     # that fault.
     n_ps <- NROW(ps_mod$fitted.values)
     if (n_ps != n_fitted && identical(outcome_rows, "refuse")) {
-      rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
+      rows_check$fewer_outcome_rows <- c(ipw_fit_rows(ps_mod), n_fitted)
       rows_check$linearization <- linearization_hint
     } else if (n_ps < n_fitted && identical(outcome_rows, "stack")) {
       rows_check$fewer_outcome_rows <- c(n_ps, n_fitted)
@@ -3154,6 +3154,7 @@ ipw_spec_continuous <- function(
   # its residual variance, and the fixed effects are the level means those
   # coefficients leave.
   ps_penalty <- ps_model$penalty
+  ps_reread <- character()
   within <- NULL
   if (stacked && !random_intercept) {
     within <- ipw_within_dose_block(
@@ -3169,6 +3170,7 @@ ipw_spec_continuous <- function(
   if (!is.null(within)) {
     ps_X <- within$X
     ps_coefs <- within$coefs
+    ps_reread <- within$reread
     ps_penalty <- within$penalty
     re_fns <- within$fns
     ps_fit_X <- NULL
@@ -3181,6 +3183,7 @@ ipw_spec_continuous <- function(
     reduced <- ipw_within_dose_reduced(ps_X, ps_coefs, ps_penalty)
     ps_X <- reduced$X
     ps_coefs <- reduced$coefs
+    ps_reread <- reduced$reread
     ps_penalty <- reduced$penalty
     if (!is.null(ps_fit_X)) {
       ps_fit_X <- ps_fit_X[, reduced$cols, drop = FALSE]
@@ -3205,7 +3208,8 @@ ipw_spec_continuous <- function(
         fit_exposure = ps_fit_exposure,
         fit_residuals = ps_fit_residuals,
         fit_X = ps_fit_X,
-        k = NULL
+        k = NULL,
+        reread = ps_reread
       ),
       within = within$record,
       stab = list(

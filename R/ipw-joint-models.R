@@ -276,6 +276,8 @@ ipw_spec_joint_models <- function(
     check_ipw_joint_dose_alone(
       fits[[dose_idx]],
       names[[dose_idx]],
+      outcome_mod,
+      .data = .data,
       call = call
     )
   }
