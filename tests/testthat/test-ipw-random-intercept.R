@@ -3159,11 +3159,16 @@ test_that("ipw() warns about shrunk intercepts beside a smooth", {
     mean(tau2 * W / (tau2 * W + 1)),
     tolerance = 1e-6
   )
+  # `within_logit()` takes parametric terms only, so the suggested model
+  # leaves the smooth out and says so, and the call it suggests runs.
+  binary_message <- cli::ansi_strip(conditionMessage(cnd))
   expect_match(
-    cli::ansi_strip(conditionMessage(cnd)),
-    "within_logit(z ~ x + s(x2), cluster = g)",
+    binary_message,
+    "within_logit(z ~ x, cluster = g)",
     fixed = TRUE
   )
+  expect_match(binary_message, "takes parametric terms only", fixed = TRUE)
+  expect_no_error(re_run_suggested_within(binary_message, dat))
   expect_snapshot(invisible(ipw(binary, binary_outcome)))
 
   expect_identical(
@@ -3252,6 +3257,8 @@ test_that("ipw() warns once about a binomial model with shrunk intercepts", {
   kept <- ceiling(round(100 * share, 8))
   expect_match(message, paste0(kept, "% of a group"), fixed = TRUE)
   expect_match(message, "within_logit(z ~ x, cluster = g)", fixed = TRUE)
+  expect_no_match(message, "parametric terms only", fixed = TRUE)
+  expect_no_error(re_run_suggested_within(message, dat))
   expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
 
   expect_identical(
@@ -3437,6 +3444,23 @@ test_that("the shrinkage warning starts just below a share of 0.95", {
   expect_match(whole, "10% or more", fixed = TRUE)
 })
 
+test_that("the suggested within-cluster model leaves out terms constant within groups", {
+  dat <- sim_re_clusters()
+  dat$size <- withr::with_seed(5, stats::rnorm(nlevels(dat$g)))[dat$g]
+  ps_mod <- re_binary_gam(dat, formula = z ~ x + size)
+  outcome_mod <- re_outcome_model(ps_mod, dat)
+
+  cnd <- expect_warning(
+    ipw(ps_mod, outcome_mod),
+    class = "propensity_ipw_re_shrinkage_warning"
+  )
+  message <- cli::ansi_strip(conditionMessage(cnd))
+  expect_match(message, "within_logit(z ~ x, cluster = g)", fixed = TRUE)
+  expect_match(message, "size", fixed = TRUE)
+  expect_no_error(re_run_suggested_within(message, dat))
+  expect_snapshot(invisible(ipw(ps_mod, outcome_mod)))
+})
+
 test_that("the within-cluster model is written for a model with no other term", {
   dat <- sim_re_clusters()
   remedy <- function(ps_mod) {
@@ -3451,11 +3475,9 @@ test_that("the within-cluster model is written for a model with no other term", 
   expect_match(remedy(dose_mod), "lm(dose ~ 1 + factor(g))", fixed = TRUE)
 
   binary_mod <- re_binary_gam(dat, formula = z ~ 1)
-  expect_match(
-    remedy(binary_mod),
-    "within_logit(z ~ 1, cluster = g)",
-    fixed = TRUE
-  )
+  binary_remedy <- remedy(binary_mod)
+  expect_match(binary_remedy, "within_logit(z ~ 1, cluster = g)", fixed = TRUE)
+  expect_no_error(re_run_suggested_within(binary_remedy, dat))
 
   # An offset is kept, and so is a model without an intercept.
   dat$off <- 0.2 * dat$x^2
