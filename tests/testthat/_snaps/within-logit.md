@@ -56,3 +56,33 @@
       x `formula` has the smooth term `s(x2)`.
       i Write it as parametric terms, such as a polynomial or a spline basis from `splines::ns()`.
 
+# within_logit() refuses a cluster vector of the wrong length
+
+    Code
+      expr
+    Condition <propensity_within_logit_cluster_length_error>
+      Error in `within_logit()`:
+      ! `cluster` must have one value per row of `data`.
+      x `cluster` has length 144.
+      i `data` has 145 rows.
+
+# within_logit() refuses data with one cluster holding both exposures
+
+    Code
+      expr
+    Condition <propensity_within_logit_too_few_clusters_error>
+      Error in `within_logit()`:
+      ! `within_logit()` needs at least two clusters with treated and untreated units.
+      x Only 1 cluster of `g` has treated and untreated units.
+      i The covariance of the coefficients is estimated from the variation between those clusters.
+
+# ps_refit() refuses a within_logit fit
+
+    Code
+      expr
+    Condition <propensity_method_error>
+      Error in `ps_refit()`:
+      ! `ps_refit()` does not refit a within-cluster propensity score model.
+      x `model` is a `within_logit()` fit, whose scores compare each unit with the other units of its cluster.
+      i Fit `within_logit()` again to the units you keep, for example with its `subset` argument.
+

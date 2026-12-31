@@ -32,8 +32,9 @@
 #'   refused, and can be written as a polynomial or a spline basis instead. An
 #'   `offset()` term is added to the linear predictor. There is no intercept,
 #'   since the clusters take its place, so removing it changes nothing.
-#' @param cluster The cluster of each unit, as a column of `data` or an
-#'   expression of its columns.
+#' @param cluster The cluster of each unit: a column of `data`, named bare or
+#'   as a string, an expression of its columns, or a vector with one value per
+#'   row of `data`.
 #' @param data A data frame holding the variables of `formula` and `cluster`.
 #' @param subset An optional expression selecting the rows of `data` to fit
 #'   to, as in [stats::glm()].
@@ -54,6 +55,40 @@
 #' sizes of the clusters and the number of treated or untreated units in each,
 #' whichever is fewer, and a message says so when it is large.
 #'
+#' The model is solved with each covariate divided by its spread within the
+#' clusters, so the fit is the same whatever units the covariates are
+#' recorded in: a covariate multiplied by a constant gives its coefficient
+#' divided by that constant and the same propensity scores.
+#'
+#' @section Errors and messages:
+#' Each condition `within_logit()` raises carries a class:
+#'
+#' * `propensity_within_logit_cluster_error`: `cluster` is missing, or names
+#'   no column of `data`.
+#' * `propensity_within_logit_cluster_length_error`: `cluster` is a vector
+#'   with a length other than the number of rows of `data`.
+#' * `propensity_within_logit_smooth_error`: `formula` holds a smooth term.
+#' * `propensity_within_logit_response_error`: the exposure is not binary.
+#' * `propensity_within_logit_no_variation_error`: no cluster has treated and
+#'   untreated units.
+#' * `propensity_within_logit_too_few_clusters_error`: only one cluster has
+#'   treated and untreated units, so the covariance of the coefficients cannot
+#'   be estimated.
+#' * `propensity_within_logit_constant_error`: a covariate, or a combination
+#'   of covariates, is constant within every cluster.
+#' * `propensity_within_logit_convergence_error`: the solver did not reach a
+#'   maximum of the conditional likelihood, usually because a covariate
+#'   separates the treated from the untreated units within the clusters.
+#' * `propensity_within_logit_variance_error`: the covariance of the
+#'   coefficients could not be computed at the maximum.
+#' * `propensity_within_logit_large_cluster_message`: a message that the
+#'   clusters are large enough to make the fit slow.
+#'
+#' The weight functions report the units with no propensity score with a
+#' message of class `propensity_wt_within_dropped_message`. [ps_refit()]
+#' refuses a `within_logit` fit with an error of class
+#' `propensity_method_error`.
+#'
 #' @return An object of class `within_logit`, which holds the coefficients,
 #'   their covariance, the propensity score of every unit (missing in a cluster
 #'   with one exposure level), the cluster of every unit, the model frame, and
@@ -63,7 +98,9 @@
 #'   clusters (`n_clusters`), and the number of clusters with treated and
 #'   untreated units (`n_clusters_used`). `tidy()` refers the coefficients to
 #'   the t distribution with one fewer degree of freedom than the clusters with
-#'   treated and untreated units.
+#'   treated and untreated units, and with `conf.int = TRUE` it adds the
+#'   bounds of an interval at `conf.level`, 0.95 by default, from the same
+#'   distribution as `conf.low` and `conf.high`.
 #'
 #' @seealso [wt_ate()] and the other weight functions for weights from the
 #'   fit, and [ipw-methods] for [ipw()] on it.
@@ -98,7 +135,12 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
       error_class = "propensity_within_logit_cluster_error"
     )
   }
-  cluster_name <- deparse1(call$cluster)
+  cluster_expr <- within_logit_cluster(
+    call$cluster,
+    if (!missing(data)) data,
+    parent.frame()
+  )
+  cluster_name <- deparse1(cluster_expr)
 
   formula <- stats::as.formula(formula)
   check_within_logit_smooth(formula)
@@ -108,6 +150,7 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
 
   frame_call <- call
   frame_call$formula <- formula
+  frame_call$cluster <- cluster_expr
   keep <- match(
     c("formula", "data", "subset", "na.action", "cluster"),
     names(frame_call),
@@ -170,7 +213,8 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
     y[informative],
     group[informative],
     if (has_offset) offset[informative],
-    cluster_name
+    cluster_name,
+    n_clusters_used = sum(informative_cluster)
   )
 
   fitted_values <- rep(NA_real_, length(y))
@@ -193,7 +237,7 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
       offset = if (has_offset) offset,
       cluster = cluster_values,
       cluster_name = cluster_name,
-      cluster_expr = call$cluster,
+      cluster_expr = cluster_expr,
       informative = informative,
       n_clusters = length(n_j),
       n_clusters_used = sum(informative_cluster),
@@ -210,6 +254,62 @@ within_logit <- function(formula, cluster, data, subset, na.action) {
     ),
     class = "within_logit"
   )
+}
+
+# The `cluster` argument as the expression `model.frame()` reads. A single
+# string, written out or held in a variable, names a column of `data`, as it
+# does for `.cluster` in `ipw()`. A vector whose length is not the number of
+# rows of `data` is refused here, where the argument can be named, rather than
+# by `model.frame()`. Anything that cannot be evaluated is left for
+# `model.frame()` to report.
+within_logit_cluster <- function(expr, data, env, call = rlang::caller_env()) {
+  name <- NULL
+  if (is.character(expr) && length(expr) == 1L) {
+    name <- expr
+  } else if (
+    is.data.frame(data) &&
+      is.symbol(expr) &&
+      !as.character(expr) %in% names(data)
+  ) {
+    value <- tryCatch(eval(expr, env), error = function(e) NULL)
+    if (is.character(value) && length(value) == 1L) {
+      name <- value
+    }
+  }
+
+  if (!is.null(name)) {
+    if (is.data.frame(data) && !name %in% names(data)) {
+      abort(
+        c(
+          "{.arg cluster} must name a column of {.arg data} or supply the \\
+          cluster of each unit.",
+          x = "There is no column {.val {name}} in {.arg data}."
+        ),
+        error_class = "propensity_within_logit_cluster_error",
+        call = call
+      )
+    }
+    return(as.name(name))
+  }
+
+  if (!is.data.frame(data)) {
+    return(expr)
+  }
+  values <- tryCatch(eval(expr, data, env), error = function(e) NULL)
+  if (!is.null(values) && length(values) != nrow(data)) {
+    n_values <- length(values)
+    n_rows <- nrow(data)
+    abort(
+      c(
+        "{.arg cluster} must have one value per row of {.arg data}.",
+        x = "{.arg cluster} has length {n_values}.",
+        i = "{.arg data} has {n_rows} row{?s}."
+      ),
+      error_class = "propensity_within_logit_cluster_length_error",
+      call = call
+    )
+  }
+  expr
 }
 
 # The number of steps of the conditional probabilities, summed over the
@@ -356,16 +456,30 @@ within_cluster_constant <- function(X, group) {
   sqrt(colSums(centered^2)) <= 1e-9 * pmax(sqrt(colSums(X^2)), 1)
 }
 
+# The spread of each column of `X` within the clusters of `group`: the root
+# mean square of the column with each cluster's mean taken out.
+within_cluster_scale <- function(X, group) {
+  sqrt(colMeans(within_cluster_centered(X, group)^2))
+}
+
 # The coefficients of the conditional likelihood and their cluster-robust
 # covariance, solved by `deli` with the estimating functions summed by
 # cluster. The units given are those of the clusters with both exposure
-# levels.
+# levels, and `n_clusters_used` is the number of those clusters.
+#
+# The solve and the polish run on the columns of `X` divided by their spread
+# within the clusters, so the solver's tolerance and the steps of the
+# polish's numerical derivatives are measured on columns of one size, whatever
+# units the covariates were recorded in. The coefficients are divided by the same
+# spreads, and their covariance by the outer product of them, to return to the
+# units of `X`.
 within_logit_solve <- function(
   X,
   y,
   group,
   offset,
   cluster_name,
+  n_clusters_used,
   call = rlang::caller_env()
 ) {
   p <- ncol(X)
@@ -377,16 +491,30 @@ within_logit_solve <- function(
     ))
   }
 
+  scale <- within_cluster_scale(X, group)
+  X_scaled <- sweep(X, 2L, scale, "/")
   psi <- function(theta) {
     deli::aggregate_efuncs(
-      deli::ee_clogit(theta, X = X, y = y, strata = group, offset = offset),
+      deli::ee_clogit(
+        theta,
+        X = X_scaled,
+        y = y,
+        strata = group,
+        offset = offset
+      ),
       group = group
     )
   }
-  solved <- ipw_solve(deli::MEstimator(
-    stacked_equations = psi,
-    init = rep(0, p)
-  ))
+  estimate <- function(init, ...) {
+    within_logit_estimate(
+      deli::MEstimator(stacked_equations = psi, init = init),
+      n_clusters_used = n_clusters_used,
+      cluster_name = cluster_name,
+      call = call,
+      ...
+    )
+  }
+  solved <- estimate(rep(0, p))
 
   theta <- solved$fit@theta
   if (!solved$unsolved && all(is.finite(theta))) {
@@ -395,7 +523,7 @@ within_logit_solve <- function(
       function(th) {
         rowSums(deli::ee_clogit(
           th,
-          X = X,
+          X = X_scaled,
           y = y,
           strata = group,
           offset = offset
@@ -417,17 +545,73 @@ within_logit_solve <- function(
     )
   }
 
+  # The covariance at the polished coefficients: the estimator starts there
+  # and its solver returns the start as it is. The derivative of the score is
+  # taken exactly, by forward-mode differentiation through the conditional
+  # probabilities, rather than by differences.
+  at_root <- estimate(
+    theta,
+    solver = function(stacked_equations, init) init,
+    deriv_method = "exact"
+  )
+  if (at_root$no_variance) {
+    abort(
+      c(
+        "{.fun within_logit} could not compute the covariance of the \\
+        coefficients.",
+        x = "The derivative of the conditional likelihood's score is not \\
+        finite at the maximum.",
+        i = "A covariate that nearly separates the treated from the \\
+        untreated units within the clusters of {.code {cluster_name}} is the \\
+        usual cause."
+      ),
+      error_class = "propensity_within_logit_variance_error",
+      call = call
+    )
+  }
+
   coef_names <- colnames(X)
-  vcov <- stats::vcov(solved$fit)
   vcov <- matrix(
-    as.vector(vcov),
+    as.vector(stats::vcov(at_root$fit)) / as.vector(outer(scale, scale)),
     p,
     p,
     dimnames = list(coef_names, coef_names)
   )
   list(
-    coefficients = stats::setNames(as.vector(theta), coef_names),
+    coefficients = stats::setNames(as.vector(theta) / scale, coef_names),
     vcov = vcov
+  )
+}
+
+# `ipw_solve()` on the estimator of a within-cluster model, with the CR1
+# correction's refusal of a single cluster reported in terms of the clusters
+# with both exposure levels. The correction also refuses a fit with no more
+# units than coefficients, which cannot reach here: within the clusters, the
+# columns that pass `check_within_logit_columns()` span at most the number of
+# units less the number of clusters.
+within_logit_estimate <- function(
+  estimator,
+  n_clusters_used,
+  cluster_name,
+  call,
+  ...
+) {
+  tryCatch(
+    ipw_solve(estimator, ...),
+    deli_finite_correction_undefined = function(cnd) {
+      abort(
+        c(
+          "{.fun within_logit} needs at least two clusters with treated and \\
+          untreated units.",
+          x = "Only {n_clusters_used} cluster of {.code {cluster_name}} has \\
+          treated and untreated units.",
+          i = "The covariance of the coefficients is estimated from the \\
+          variation between those clusters."
+        ),
+        error_class = "propensity_within_logit_too_few_clusters_error",
+        call = call
+      )
+    }
   )
 }
 
@@ -435,7 +619,8 @@ within_logit_solve <- function(
 # derivatives from central differences. The solver stops once its steps are
 # small rather than once the score is, which leaves the coefficients about
 # 1e-9 from the root; a step or two from there reaches it to the precision of
-# the score.
+# the score. A step is taken only when it lowers the largest score, so a step
+# to a score that is not finite keeps the coefficients where they were.
 within_logit_polish <- function(theta, score, max_steps = 5L) {
   p <- length(theta)
   for (i in seq_len(max_steps)) {
@@ -460,7 +645,7 @@ within_logit_polish <- function(theta, score, max_steps = 5L) {
       return(theta)
     }
     candidate <- theta - step
-    if (max(abs(score(candidate))) >= max(abs(value))) {
+    if (!isTRUE(max(abs(score(candidate))) < max(abs(value)))) {
       return(theta)
     }
     theta <- candidate
@@ -547,19 +732,64 @@ nobs.within_logit <- function(object, ...) {
 }
 
 #' @exportS3Method generics::tidy within_logit
-tidy.within_logit <- function(x, ...) {
+tidy.within_logit <- function(x, conf.int = FALSE, conf.level = 0.95, ...) {
   rlang::check_dots_empty()
+  check_within_logit_tidy_args(conf.int, conf.level)
   estimate <- stats::coef(x)
   std_error <- sqrt(diag(stats::vcov(x)))
   statistic <- estimate / std_error
   df <- x$n_clusters_used - 1
-  tibble::tibble(
+  out <- tibble::tibble(
     term = names(estimate),
     estimate = unname(estimate),
     std.error = unname(std_error),
     statistic = unname(statistic),
     p.value = unname(2 * stats::pt(abs(statistic), df, lower.tail = FALSE))
   )
+  if (conf.int) {
+    critical <- stats::qt(1 - (1 - conf.level) / 2, df)
+    out$conf.low <- out$estimate - critical * out$std.error
+    out$conf.high <- out$estimate + critical * out$std.error
+  }
+  out
+}
+
+check_within_logit_tidy_args <- function(
+  conf.int,
+  conf.level,
+  call = rlang::caller_env()
+) {
+  if (!rlang::is_bool(conf.int)) {
+    abort(
+      c(
+        "{.arg conf.int} must be {.code TRUE} or {.code FALSE}.",
+        x = "It is {.obj_type_friendly {conf.int}}."
+      ),
+      error_class = "propensity_type_error",
+      call = call
+    )
+  }
+  level_ok <- is.numeric(conf.level) &&
+    length(conf.level) == 1L &&
+    !is.na(conf.level) &&
+    conf.level > 0 &&
+    conf.level < 1
+  if (!level_ok) {
+    abort(
+      c(
+        "{.arg conf.level} must be a single number greater than 0 and less \\
+        than 1.",
+        x = if (is.numeric(conf.level) && length(conf.level) == 1L) {
+          "It is {conf.level}."
+        } else {
+          "It is {.obj_type_friendly {conf.level}}."
+        }
+      ),
+      error_class = "propensity_range_error",
+      call = call
+    )
+  }
+  invisible(TRUE)
 }
 
 #' @exportS3Method generics::glance within_logit

@@ -584,7 +584,12 @@ propensity score, and its units have missing weights. \code{ipw()} leaves them
 out, with a message of class \code{propensity_ipw_within_dropped_message}, and
 the estimate is for the clusters that have treated and untreated units: the
 result is the one from the data without the other clusters. The result
-records the clusters it used as \code{within_cluster} and prints them.
+records the clusters it used as \code{within_cluster} and prints them. A \code{.data}
+is read without the rows of those clusters, and a \code{.cluster} vector with one
+value per row of \code{.data} is read over the rows that remain.
+
+Stabilized weights from \code{\link[=wt_ate]{wt_ate()}} on a within-cluster fit use the share
+treated among the units with a propensity score, as \code{ipw()} does.
 
 \code{se_method = "linearization"} is refused with an error of class
 \code{propensity_ipw_se_method_unavailable_error}, which also inherits from

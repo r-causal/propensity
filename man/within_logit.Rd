@@ -15,8 +15,9 @@ refused, and can be written as a polynomial or a spline basis instead. An
 \code{offset()} term is added to the linear predictor. There is no intercept,
 since the clusters take its place, so removing it changes nothing.}
 
-\item{cluster}{The cluster of each unit, as a column of \code{data} or an
-expression of its columns.}
+\item{cluster}{The cluster of each unit: a column of \code{data}, named bare or
+as a string, an expression of its columns, or a vector with one value per
+row of \code{data}.}
 
 \item{data}{A data frame holding the variables of \code{formula} and \code{cluster}.}
 
@@ -37,7 +38,9 @@ the call. It has methods for \code{\link[=print]{print()}}, \code{\link[=coef]{c
 clusters (\code{n_clusters}), and the number of clusters with treated and
 untreated units (\code{n_clusters_used}). \code{tidy()} refers the coefficients to
 the t distribution with one fewer degree of freedom than the clusters with
-treated and untreated units.
+treated and untreated units, and with \code{conf.int = TRUE} it adds the
+bounds of an interval at \code{conf.level}, 0.95 by default, from the same
+distribution as \code{conf.low} and \code{conf.high}.
 }
 \description{
 \code{within_logit()} fits a propensity score model for a binary exposure that
@@ -76,7 +79,44 @@ size of a hospital, cancels from the model, and so does a combination of
 covariates that does, so either is an error. The computation grows with the
 sizes of the clusters and the number of treated or untreated units in each,
 whichever is fewer, and a message says so when it is large.
+
+The model is solved with each covariate divided by its spread within the
+clusters, so the fit is the same whatever units the covariates are
+recorded in: a covariate multiplied by a constant gives its coefficient
+divided by that constant and the same propensity scores.
 }
+\section{Errors and messages}{
+
+Each condition \code{within_logit()} raises carries a class:
+\itemize{
+\item \code{propensity_within_logit_cluster_error}: \code{cluster} is missing, or names
+no column of \code{data}.
+\item \code{propensity_within_logit_cluster_length_error}: \code{cluster} is a vector
+with a length other than the number of rows of \code{data}.
+\item \code{propensity_within_logit_smooth_error}: \code{formula} holds a smooth term.
+\item \code{propensity_within_logit_response_error}: the exposure is not binary.
+\item \code{propensity_within_logit_no_variation_error}: no cluster has treated and
+untreated units.
+\item \code{propensity_within_logit_too_few_clusters_error}: only one cluster has
+treated and untreated units, so the covariance of the coefficients cannot
+be estimated.
+\item \code{propensity_within_logit_constant_error}: a covariate, or a combination
+of covariates, is constant within every cluster.
+\item \code{propensity_within_logit_convergence_error}: the solver did not reach a
+maximum of the conditional likelihood, usually because a covariate
+separates the treated from the untreated units within the clusters.
+\item \code{propensity_within_logit_variance_error}: the covariance of the
+coefficients could not be computed at the maximum.
+\item \code{propensity_within_logit_large_cluster_message}: a message that the
+clusters are large enough to make the fit slow.
+}
+
+The weight functions report the units with no propensity score with a
+message of class \code{propensity_wt_within_dropped_message}. \code{\link[=ps_refit]{ps_refit()}}
+refuses a \code{within_logit} fit with an error of class
+\code{propensity_method_error}.
+}
+
 \examples{
 set.seed(1)
 n_hospitals <- 40

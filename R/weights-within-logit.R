@@ -106,9 +106,17 @@ wt_ate.within_logit <- function(
     call = call
   )
 
+  # The default stabilizer is the share treated among the units with a
+  # propensity score, which are the units `ipw()` estimates on. The others
+  # have missing weights in any case.
+  exposure <- args$exposure
+  if (isTRUE(stabilize)) {
+    exposure[is.na(args$propensity)] <- NA
+  }
+
   wt_ate.numeric(
     .propensity = args$propensity,
-    .exposure = args$exposure,
+    .exposure = exposure,
     .sigma = .sigma,
     exposure_type = args$exposure_type,
     .focal_level = args$focal_level,

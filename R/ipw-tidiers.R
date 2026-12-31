@@ -813,9 +813,10 @@ augment.ipw <- function(x, data = NULL, ...) {
     data <- outcome_frame[names(outcome_frame) != "(weights)"]
   }
 
-  propensity <- augment_propensity_columns(x$wt_mod)
+  wt_mod <- augment_ps_model(x$wt_mod)
+  propensity <- augment_propensity_columns(wt_mod)
   fitted <- unname(stats::predict(x$outcome_mod, type = "response"))
-  check_augment_alignment(x$wt_mod, propensity, fitted, outcome_frame)
+  check_augment_alignment(wt_mod, propensity, fitted, outcome_frame)
 
   if (supplied) {
     check_augment_rows(data, nrow(outcome_frame))
@@ -859,12 +860,29 @@ augment.ipw <- function(x, data = NULL, ...) {
   tibble::as_tibble(columns, .name_repair = "minimal")
 }
 
+# The propensity score model over the observations the outcome model holds. A
+# within-cluster model has no propensity score for the units of a cluster with
+# one exposure level, whose weights are missing, so the outcome model left them
+# out, and the model is read over the units that have a score.
+augment_ps_model <- function(wt_mod) {
+  if (inherits(wt_mod, "within_logit")) {
+    return(within_logit_informative(wt_mod))
+  }
+  wt_mod
+}
+
 # The propensity score of each observation, as the columns it takes to hold it.
 # A binary or continuous exposure has one number per observation and so one
 # column; a categorical exposure has a probability for every level, and each
 # level gets a column of its own. A column of a tibble is addressed by its
 # position, so the observation names a prediction carries stop here.
 augment_propensity_columns <- function(wt_mod) {
+  # A within-cluster model has no `predict()` method. Its fitted values are its
+  # propensity scores, over the units `augment_ps_model()` keeps.
+  if (inherits(wt_mod, "within_logit")) {
+    return(list(.propensity = unname(wt_mod$fitted.values)))
+  }
+
   if (!inherits(wt_mod, "multinom")) {
     return(list(
       .propensity = unname(stats::predict(wt_mod, type = "response"))

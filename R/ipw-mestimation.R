@@ -1175,11 +1175,17 @@ ipw_extract_ps_design <- function(
     data_rows <- restricted$rows
 
     if (!identical(nrow(.data), n_fitted)) {
+      # A route that left rows out of `.data` before this point records how
+      # many it was given, and the report counts those.
+      n_given <- attr(data_full, "propensity_rows_given", exact = TRUE)
+      if (is.null(n_given)) {
+        n_given <- nrow(.data)
+      }
       abort(
         c(
           "{.arg .data} must have one row per observation the models were fit \\
           to.",
-          x = "{.arg .data} has {nrow(.data)} rows.",
+          x = "{.arg .data} has {n_given} rows.",
           x = "{.arg outcome_mod} was fit to {n_fitted} observations.",
           i = "Supply the data the models were fit to, or omit {.arg .data}."
         ),
@@ -4604,13 +4610,15 @@ ipw_solve_rcond_floor <- 1e-13
 # A `deli_bread_na` and a variance that was not built are the same event: deli
 # raises the warning exactly where it abandons the sandwich, so the flag stands
 # in for the missing variance and nothing here reaches into the fit to ask.
-ipw_solve <- function(m) {
+#
+# Anything in `...` is passed to `deli::estimate()`, such as a solver.
+ipw_solve <- function(m, ...) {
   seen <- new.env(parent = emptyenv())
   seen$unsolved <- FALSE
   seen$no_variance <- FALSE
 
   fit <- withCallingHandlers(
-    deli::estimate(m),
+    deli::estimate(m, ...),
     deli_solver_not_converged = function(cnd) {
       seen$unsolved <- TRUE
       rlang::cnd_muffle(cnd)

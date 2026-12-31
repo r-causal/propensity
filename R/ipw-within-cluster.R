@@ -16,7 +16,12 @@
 #' out, with a message of class `propensity_ipw_within_dropped_message`, and
 #' the estimate is for the clusters that have treated and untreated units: the
 #' result is the one from the data without the other clusters. The result
-#' records the clusters it used as `within_cluster` and prints them.
+#' records the clusters it used as `within_cluster` and prints them. A `.data`
+#' is read without the rows of those clusters, and a `.cluster` vector with one
+#' value per row of `.data` is read over the rows that remain.
+#'
+#' Stabilized weights from [wt_ate()] on a within-cluster fit use the share
+#' treated among the units with a propensity score, as `ipw()` does.
 #'
 #' `se_method = "linearization"` is refused with an error of class
 #' `propensity_ipw_se_method_unavailable_error`, which also inherits from
@@ -75,7 +80,9 @@ ipw.within_logit <- function(
   )
   inform_within_large(wt_mod)
   used <- within_logit_informative(wt_mod)
-  data_used <- ipw_within_data(wt_mod, .data)
+  within_data <- ipw_within_data(wt_mod, .data)
+  data_used <- within_data$data
+  .cluster <- ipw_within_cluster_arg(.cluster, .data, within_data$keep)
 
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts)
@@ -327,18 +334,24 @@ within_logit_informative <- function(fit) {
 }
 
 # `.data` without the rows of the clusters that have one exposure level, read
-# from the cluster of the fit evaluated in `.data`. A `.data` that cannot be
-# read that way is returned as it is, for the checks of the rows it holds to
+# from the cluster of the fit evaluated in `.data`, as `data`, and the rows of
+# `.data` it keeps, as `keep`. A `.data` that cannot be read that way is
+# returned as it is, with no `keep`, for the checks of the rows it holds to
 # report on.
+#
+# The restricted frame records the number of rows of `.data` as given, so
+# that a report of a `.data` with the wrong number of rows counts the rows the
+# caller supplied rather than the rows left here.
 ipw_within_data <- function(fit, .data) {
+  unrestricted <- list(data = .data, keep = NULL)
   if (is.null(.data) || !is.data.frame(.data)) {
-    return(.data)
+    return(unrestricted)
   }
   dropped <- unique(fit$cluster[!fit$informative])
   if (
     length(dropped) == 0L || !all(all.vars(fit$cluster_expr) %in% names(.data))
   ) {
-    return(.data)
+    return(unrestricted)
   }
 
   values <- rlang::eval_tidy(
@@ -347,9 +360,40 @@ ipw_within_data <- function(fit, .data) {
     env = environment(fit$formula)
   )
   if (length(values) != nrow(.data)) {
-    return(.data)
+    return(unrestricted)
   }
-  .data[!as.character(values) %in% as.character(dropped), , drop = FALSE]
+  keep <- !as.character(values) %in% as.character(dropped)
+  data <- .data[keep, , drop = FALSE]
+  attr(data, "propensity_rows_given") <- nrow(.data)
+  list(data = data, keep = keep)
+}
+
+# A `.cluster` given as a vector with one value per row of `.data`, read over
+# the rows `ipw_within_data()` keeps. A column name is read from the rows that
+# remain and is left alone, and so is anything that does not evaluate to one
+# value per row of `.data`, for the cluster checks to report on. An expression
+# of the columns gives the same values either way.
+ipw_within_cluster_arg <- function(.cluster, .data, keep) {
+  if (is.null(keep) || ipw_cluster_absent(.cluster)) {
+    return(.cluster)
+  }
+  expr <- rlang::quo_get_expr(.cluster)
+  if (rlang::is_symbol(expr) && rlang::as_string(expr) %in% names(.data)) {
+    return(.cluster)
+  }
+
+  values <- tryCatch(
+    rlang::eval_tidy(.cluster, data = .data),
+    error = function(e) NULL
+  )
+  if (
+    !is.atomic(values) ||
+      !is.null(dim(values)) ||
+      length(values) != length(keep)
+  ) {
+    return(.cluster)
+  }
+  rlang::new_quosure(values[keep], rlang::quo_get_env(.cluster))
 }
 
 # The cluster and the offset of each analyzed unit: the fit's own, or read

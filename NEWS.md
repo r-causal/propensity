@@ -343,9 +343,12 @@
   `wt_entropy()` accept a `within_logit()` fit, and `ipw()` estimates on one
   under `se_method = "mestimation"` and `"robust"`, with cluster-robust standard
   errors on the cluster of the model unless `.cluster` names a coarser one. The
-  estimate is for the clusters that have both exposure levels. The model takes
-  parametric terms only and refuses a term that is constant within every
-  cluster.
+  estimate is for the clusters that have both exposure levels. Stabilized
+  `wt_ate()` weights use the share exposed among the units that have a
+  propensity score, as `ipw()` does. The model takes parametric terms only and
+  refuses a term that is constant within every cluster, and its fit does not
+  depend on the units the covariates are recorded in. `ps_refit()` refuses a
+  `within_logit()` fit.
 
 * `ipw()` gains `se_method = "robust"`, a diagnostic that treats the weights
   as known.

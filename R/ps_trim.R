@@ -3153,6 +3153,24 @@ check_refit_model <- function(
     )
   }
 
+  # A within-cluster score compares each unit with the other units of its
+  # cluster, so trimming a unit changes the scores of the units left in its
+  # cluster, and a refit would need the cluster of every retained unit.
+  if (inherits(model, "within_logit")) {
+    abort(
+      c(
+        "{.fun ps_refit} does not refit a within-cluster propensity score
+         model.",
+        x = "{.arg model} is a {.fun within_logit} fit, whose scores compare
+             each unit with the other units of its cluster.",
+        i = "Fit {.fun within_logit} again to the units you keep, for
+             example with its {.arg subset} argument."
+      ),
+      error_class = "propensity_method_error",
+      call = call
+    )
+  }
+
   density_record <- is_density_trim_record(meta)
 
   if (!density_record) {
