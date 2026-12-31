@@ -1074,9 +1074,11 @@ tilt_dose_overlap_at <- function(
   exp(log_tilt)
 }
 
-# The log density of a specification at `z`. A kernel is fit on `fit_on`, the
-# standardized residuals of the units the weights read, over a range that
-# reaches `z` as well.
+# The log density of a specification at `z`, the standardized residuals of one
+# dose. A kernel is fit on `fit_on`, the standardized residuals of the units the
+# weights read, over a range that reaches `z` as well. A dose can be far from
+# every observed one, so a kernel estimate of zero at every point of `z` is
+# accepted, as it is for a density function.
 tilt_log_density_at <- function(spec, z, fit_on, call) {
   if (!identical(spec$family, "kernel")) {
     return(density_log_eval(spec, z, call = call))
@@ -1087,6 +1089,7 @@ tilt_log_density_at <- function(spec, z, fit_on, call) {
     z,
     fit_on = fit_on,
     range = range(c(fit_on, z), na.rm = TRUE),
+    zero_everywhere_ok = TRUE,
     call = call
   )
 }

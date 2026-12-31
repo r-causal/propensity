@@ -45,8 +45,9 @@ tilt_block_cells <- 2e6
 #
 # A density function has no log form, so its values are read and their log
 # taken: one that underflows to zero is read as zero density. A kernel is read
-# through `density_eval()`, whose arguments it passes on in `...`, and only at
-# the units' own residuals: the tilt integral refuses it.
+# through `density_eval()`, whose arguments it passes on in `...`. The tilt
+# integral refuses a kernel, so one is read only at the units' own residuals,
+# and at one dose for `ps_tilt()` with `.at`.
 density_log_eval <- function(spec, z, ..., call = rlang::caller_env()) {
   present <- !is.na(z)
 

@@ -1278,7 +1278,8 @@ density_eval_present <- function(spec, z, call = rlang::caller_env()) {
 # Evaluate a specification at the standardized residuals `z`. A kernel is fit
 # once on `fit_on`, bounded by `range`, and interpolated to `z`, so `range` must
 # cover every point the density is asked for: a point outside it interpolates to
-# a missing value, which the output check refuses.
+# a missing value, which the output check refuses. `zero_everywhere_ok` is passed
+# to that check.
 density_eval <- function(
   spec,
   z,
@@ -1286,6 +1287,7 @@ density_eval <- function(
   # Qualified because the argument's own name would otherwise shadow the
   # function the default calls.
   range = base::range(z),
+  zero_everywhere_ok = FALSE,
   call = rlang::caller_env()
 ) {
   values <- if (identical(spec$family, "kernel")) {
@@ -1309,7 +1311,13 @@ density_eval <- function(
     as.vector(spec$fn(z))
   }
 
-  check_density_values(values, length(z), z = z, call = call)
+  check_density_values(
+    values,
+    length(z),
+    z = z,
+    zero_everywhere_ok = zero_everywhere_ok,
+    call = call
+  )
 
   values
 }
