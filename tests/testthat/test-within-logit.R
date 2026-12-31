@@ -381,3 +381,168 @@ test_that("within_logit() says when the recursion is large", {
     class = "propensity_within_logit_large_cluster_message"
   )
 })
+
+# ---- units of the covariates --------------------------------------------------
+
+test_that("within_logit() gives the same fit whatever the units of a covariate", {
+  dat <- sim_within_clusters()
+  fit <- within_logit(z ~ x + x2, cluster = g, data = dat)
+  fit_one <- within_logit(z ~ x, cluster = g, data = dat)
+  weights <- as.numeric(wt_ate(fit))
+  weights_one <- as.numeric(wt_ate(fit_one))
+
+  for (s in c(1e-4, 1e-2, 1e2, 1e6, 1e8)) {
+    scaled <- dat
+    scaled$x <- dat$x * s
+
+    fit_s <- within_logit(z ~ x + x2, cluster = g, data = scaled)
+    expect_equal(
+      stats::coef(fit_s) * c(s, 1),
+      stats::coef(fit),
+      tolerance = 1e-8
+    )
+    expect_equal(
+      stats::vcov(fit_s) * outer(c(s, 1), c(s, 1)),
+      stats::vcov(fit),
+      tolerance = 1e-6
+    )
+    expect_equal(as.numeric(wt_ate(fit_s)), weights, tolerance = 1e-8)
+
+    # A single covariate in small units once stopped with a convergence error.
+    fit_one_s <- within_logit(z ~ x, cluster = g, data = scaled)
+    expect_equal(
+      stats::coef(fit_one_s) * s,
+      stats::coef(fit_one),
+      tolerance = 1e-8
+    )
+    expect_equal(as.numeric(wt_ate(fit_one_s)), weights_one, tolerance = 1e-8)
+  }
+})
+
+test_that("the Newton polish keeps the coefficients when a step reaches a score that is not finite", {
+  score <- function(th) if (th > 0.5) NaN else th - 1
+  expect_identical(within_logit_polish(0, score), 0)
+})
+
+# ---- tidy() -------------------------------------------------------------------
+
+test_that("tidy() of a within_logit fit refers the coefficients to t with clusters used less one degrees of freedom", {
+  dat <- sim_within_clusters()
+  fit <- within_logit(z ~ x + x2, cluster = g, data = dat)
+  df <- length(unique(dat$g[within_informative(dat)])) - 1
+
+  tidied <- tidy(fit)
+  expect_equal(
+    tidied$statistic,
+    tidied$estimate / tidied$std.error
+  )
+  expect_equal(
+    tidied$p.value,
+    2 * stats::pt(abs(tidied$statistic), df, lower.tail = FALSE)
+  )
+
+  with_ci <- tidy(fit, conf.int = TRUE, conf.level = 0.9)
+  expect_named(
+    with_ci,
+    c(
+      "term",
+      "estimate",
+      "std.error",
+      "statistic",
+      "p.value",
+      "conf.low",
+      "conf.high"
+    )
+  )
+  critical <- stats::qt(0.95, df)
+  expect_equal(with_ci$conf.low, tidied$estimate - critical * tidied$std.error)
+  expect_equal(with_ci$conf.high, tidied$estimate + critical * tidied$std.error)
+  expect_identical(tidy(fit, conf.level = 0.9), tidied)
+
+  expect_error(
+    tidy(fit, conf.int = TRUE, conf.level = 1.5),
+    class = "propensity_range_error"
+  )
+  expect_error(tidy(fit, conf.int = NA), class = "propensity_type_error")
+})
+
+# ---- the cluster argument -----------------------------------------------------
+
+test_that("within_logit() reads a cluster given as a column name", {
+  dat <- sim_within_clusters()
+  fit <- within_logit(z ~ x + x2, cluster = g, data = dat)
+
+  fit_string <- within_logit(z ~ x + x2, cluster = "g", data = dat)
+  expect_equal(stats::coef(fit_string), stats::coef(fit))
+  expect_equal(stats::fitted(fit_string), stats::fitted(fit))
+  expect_identical(glance(fit_string), glance(fit))
+
+  column <- "g"
+  fit_variable <- within_logit(z ~ x + x2, cluster = column, data = dat)
+  expect_equal(stats::coef(fit_variable), stats::coef(fit))
+
+  # ipw() rebuilds the cluster from `.data` by the same name.
+  outcome <- within_outcome_model(fit, dat)
+  expect_equal(
+    ipw(fit_string, outcome, .data = dat)$estimates,
+    ipw(fit, outcome, .data = dat)$estimates
+  )
+
+  expect_error(
+    within_logit(z ~ x, cluster = "nope", data = dat),
+    class = "propensity_within_logit_cluster_error"
+  )
+})
+
+test_that("within_logit() refuses a cluster vector of the wrong length", {
+  dat <- sim_within_clusters()
+
+  expect_error(
+    within_logit(z ~ x, cluster = dat$g[-1], data = dat),
+    class = "propensity_within_logit_cluster_length_error"
+  )
+  expect_propensity_error(
+    within_logit(z ~ x, cluster = dat$g[-1], data = dat)
+  )
+})
+
+# ---- refusals that need clusters ----------------------------------------------
+
+test_that("within_logit() refuses data with one cluster holding both exposures", {
+  dat <- sim_within_clusters()
+  dat$z <- as.numeric(as.integer(dat$g) %% 2 == 0)
+  target <- dat$g == "h07"
+  dat$z[target] <- rep_len(c(1, 0), sum(target))
+
+  expect_error(
+    within_logit(z ~ x, cluster = g, data = dat),
+    class = "propensity_within_logit_too_few_clusters_error"
+  )
+  expect_propensity_error(within_logit(z ~ x, cluster = g, data = dat))
+})
+
+test_that("within_logit() refuses a fit whose covariance cannot be computed", {
+  dat <- sim_within_clusters()
+  solve <- ipw_solve
+  local_mocked_bindings(
+    ipw_solve = function(m, ...) {
+      solved <- solve(m, ...)
+      solved$no_variance <- TRUE
+      solved
+    }
+  )
+
+  expect_error(
+    within_logit(z ~ x + x2, cluster = g, data = dat),
+    class = "propensity_within_logit_variance_error"
+  )
+})
+
+test_that("ps_refit() refuses a within_logit fit", {
+  dat <- sim_within_clusters()
+  fit <- within_logit(z ~ x + x2, cluster = g, data = dat)
+  trimmed <- ps_trim(stats::fitted(fit), lower = 0.05, upper = 0.95)
+
+  expect_error(ps_refit(trimmed, fit), class = "propensity_method_error")
+  expect_propensity_error(ps_refit(trimmed, fit))
+})

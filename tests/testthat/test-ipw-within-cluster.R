@@ -311,3 +311,135 @@ test_that("ipw() on a within_logit fit raises no shrinkage warning", {
 
   expect_no_warning(ipw(fit, outcome))
 })
+
+test_that("the robust diagnostic on a within_logit fit is vcovCL over the clusters of the model", {
+  skip_if_not_installed("sandwich")
+  dat <- sim_within_clusters()
+  fit <- within_fit(dat)
+  outcome <- within_outcome_model(fit, dat)
+  informative <- within_informative(dat)
+
+  robust <- ipw(fit, outcome, se_method = "robust")
+  vc <- unname(sandwich::vcovCL(
+    outcome,
+    cluster = droplevels(dat$g[informative]),
+    type = "HC1"
+  ))
+  jacobian <- rbind(c(1, 0), c(1, 1), c(0, 1))
+  oracle <- jacobian %*% vc %*% t(jacobian)
+  expect_equal(robust$estimates$std.err, sqrt(diag(oracle)), tolerance = 1e-8)
+})
+
+# ---- stabilized weights -------------------------------------------------------
+
+test_that("stabilized weights from a within_logit fit are those of the clusters used", {
+  dat <- sim_within_clusters()
+  informative <- within_informative(dat)
+  fit <- within_fit(dat)
+  dat$w <- wt_ate(fit, stabilize = TRUE)
+  outcome <- stats::lm(y ~ z, data = dat, weights = w)
+
+  used <- dat[informative, ]
+  fit_used <- within_fit(used)
+  used$w <- wt_ate(fit_used, stabilize = TRUE)
+  outcome_used <- stats::lm(y ~ z, data = used, weights = w)
+
+  # The stabilizer is the share treated among the units with a score.
+  expect_equal(
+    as.numeric(dat$w)[informative],
+    as.numeric(used$w),
+    tolerance = 1e-8
+  )
+
+  for (se_method in c("mestimation", "robust")) {
+    expect_equal(
+      ipw(fit, outcome, se_method = se_method)$estimates,
+      ipw(fit_used, outcome_used, se_method = se_method)$estimates,
+      tolerance = 1e-8
+    )
+  }
+})
+
+# ---- augment() ----------------------------------------------------------------
+
+test_that("augment() on ipw() of a within_logit fit reads the scores of the units used", {
+  dat <- sim_within_clusters()
+  informative <- within_informative(dat)
+  fit <- within_fit(dat)
+  outcome <- within_outcome_model(fit, dat)
+
+  for (se_method in c("mestimation", "robust")) {
+    augmented <- augment(ipw(fit, outcome, se_method = se_method))
+    expect_identical(nrow(augmented), sum(informative))
+    expect_equal(
+      augmented$.propensity,
+      unname(stats::fitted(fit))[informative]
+    )
+    expect_equal(
+      as.numeric(augmented$.weights),
+      as.numeric(wt_ate(fit))[informative]
+    )
+    expect_equal(augmented$y, dat$y[informative])
+  }
+})
+
+# ---- .data --------------------------------------------------------------------
+
+test_that("ipw() on a within_logit fit rebuilds a factor covariate and an offset from .data", {
+  dat <- sim_within_clusters()
+  dat$x3 <- withr::with_seed(
+    11,
+    factor(sample(c("a", "b", "c"), nrow(dat), replace = TRUE))
+  )
+  dat$off <- 0.3 * dat$x^2
+  fit <- within_fit(dat, z ~ x + x3 + offset(off))
+  outcome <- within_outcome_model(fit, dat)
+
+  for (se_method in c("mestimation", "robust")) {
+    from_fit <- ipw(fit, outcome, .cluster = dat$g, se_method = se_method)
+    from_data <- ipw(
+      fit,
+      outcome,
+      .data = dat,
+      .cluster = g,
+      se_method = se_method
+    )
+    expect_equal(from_data$estimates, from_fit$estimates, tolerance = 1e-8)
+  }
+})
+
+test_that("ipw() on a within_logit fit realigns a .cluster vector over the rows of .data", {
+  dat <- sim_within_clusters()
+  dat$region <- factor((as.integer(dat$g) + 1L) %/% 2L)
+  informative <- within_informative(dat)
+  fit <- within_fit(dat)
+
+  # An outcome model fit to the units with a score alone.
+  used <- dat[informative, ]
+  used$w <- wt_ate(fit)[informative]
+  outcome <- stats::lm(y ~ z, data = used, weights = w)
+
+  named <- ipw(fit, outcome, .data = dat, .cluster = region)
+  by_vector <- ipw(fit, outcome, .data = dat, .cluster = dat$region)
+  expect_equal(by_vector$estimates, named$estimates)
+  expect_identical(by_vector$n_clusters, named$n_clusters)
+})
+
+test_that("ipw() on a within_logit fit reports the rows of .data as given", {
+  dat <- sim_within_clusters()
+  keep <- dat$x > -1
+  fit <- within_logit(z ~ x + x2, cluster = g, data = dat, subset = x > -1)
+  kept <- dat[keep, ]
+  kept$w <- wt_ate(fit)
+  outcome <- stats::lm(y ~ z, data = kept, weights = w)
+
+  err <- expect_error(
+    ipw(fit, outcome, .data = dat, .cluster = g),
+    class = "propensity_ipw_data_error"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    paste0("has ", nrow(dat), " rows"),
+    fixed = TRUE
+  )
+})
