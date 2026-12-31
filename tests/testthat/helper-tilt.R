@@ -104,3 +104,84 @@ paper_model <- function(name) {
 tilt_units <- function(b) {
   c(0, stats::qnorm(c(0.75, 0.9, 0.99, 0.999, 0.9999)), 4) * b
 }
+
+# A sample from one of the paper's four data-generating models
+# (`scripts/sim_cow_full.py`): five standard normal covariates, an exposure
+# linear in them, and the paper's outcome. `poor`, `moderate`, and `good` have
+# normal errors of a fixed standard deviation; `mis` has the moderate scenario's
+# mean with an error standard deviation of 0.5 + 0.7 |x1|.
+paper_scenario <- function(name, n, seed) {
+  withr::with_seed(seed, {
+    x <- matrix(stats::rnorm(n * 5), n, 5)
+    colnames(x) <- paste0("x", 1:5)
+
+    if (identical(name, "mis")) {
+      coef <- paper_model("moderate")$coef
+      sd <- 0.5 + 0.7 * abs(x[, 1])
+    } else {
+      model <- paper_model(name)
+      coef <- model$coef
+      sd <- model$sigma
+    }
+
+    a <- drop(x %*% coef) + sd * stats::rnorm(n)
+    y <- 1 +
+      0.6 * a +
+      0.4 * a * x[, 1] +
+      x[, 2] -
+      0.3 * x[, 3]^2 +
+      stats::rnorm(n)
+
+    data.frame(x, a = a, y = y)
+  })
+}
+
+# The overlap weights of a continuous exposure under the normal family, written
+# out from the formula with no code shared with the package beyond the integral
+# itself: the in-range indicator, the tilt relative to its largest in-range
+# value, and the ratio of the marginal density to the conditional one, all on
+# the log scale. `mu` are the fitted means, and the scales are the pooled root
+# mean squares the package estimates by default.
+hand_ato_normal <- function(a, mu, alpha = 0.01) {
+  kept <- !is.na(a) & !is.na(mu)
+  sigma <- sqrt(mean((a - mu)[kept]^2))
+  mu_a <- mean(a[kept])
+  sigma_a <- sqrt(mean((a[kept] - mu_a)^2))
+  range <- if (alpha == 0) {
+    c(-Inf, Inf)
+  } else {
+    stats::quantile(a[kept], c(alpha, 1 - alpha), type = 7, names = FALSE)
+  }
+  inside <- kept & a >= range[1] & a <= range[2]
+
+  log_i <- rep(NA_real_, length(a))
+  log_i[inside] <- tilt_log_integral(
+    mu[inside],
+    sigma,
+    dens_normal(),
+    mu_a,
+    sigma_a,
+    range
+  )$log_i
+  log_tilt_max <- max(-log_i[inside])
+
+  log_w <- -log_i -
+    log_tilt_max +
+    stats::dnorm(a, mu_a, sigma_a, log = TRUE) -
+    stats::dnorm(a, mu, sigma, log = TRUE)
+
+  w <- rep(NA_real_, length(a))
+  w[kept] <- 0
+  w[inside] <- exp(log_w[inside])
+
+  list(
+    weights = w,
+    inside = inside,
+    log_i = log_i,
+    log_tilt_max = log_tilt_max,
+    dose_range = range,
+    sigma = sigma,
+    mu_a = mu_a,
+    sigma_a = sigma_a
+  )
+}

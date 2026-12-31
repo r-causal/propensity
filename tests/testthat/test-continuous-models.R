@@ -520,16 +520,15 @@ test_that("the binomial families still weight a binary exposure", {
 # ---- the estimands that take no model ---------------------------------------
 
 test_that("the other estimands take no linear model", {
-  # Pins the scope of the model methods: only the ATE and the uncensored
-  # weights are a ratio of densities, so only they read a model of a continuous
-  # exposure.
+  # Pins the scope of the model methods: only the ATE, the overlap weights, and
+  # the uncensored weights read a model of a continuous exposure.
   skip_if_not_installed("MASS")
 
   fits <- list(
     lm(dose ~ x + z, data = continuous_model_data),
     MASS::rlm(dose ~ x + z, data = continuous_model_data)
   )
-  weight_fns <- list(wt_att, wt_atu, wt_atm, wt_ato, wt_entropy)
+  weight_fns <- list(wt_att, wt_atu, wt_atm, wt_entropy)
 
   for (fit in fits) {
     for (weight_fn in weight_fns) {

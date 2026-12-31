@@ -531,7 +531,71 @@ test_that("rescaling the exposure does not change the tilt", {
   }
 })
 
+test_that("rescaling the exposure does not change the tilt under any family", {
+  model <- paper_model("good")
+  mu <- tilt_units(model$b)
+  range <- normal_range(model$tau)
+  smooth <- dens_fn(function(z) stats::dt(z, df = 4))
+
+  for (density in list(dens_t(4), dens_laplace(), smooth)) {
+    base <- tilt_log_integral(mu, model$sigma, density, 0, model$tau, range)
+
+    for (k in c(1000, 1e-6)) {
+      scaled <- tilt_log_integral(
+        mu * k,
+        model$sigma * k,
+        density,
+        0,
+        model$tau * k,
+        range * k
+      )
+
+      # Measured: MEASURED_RESCALE.
+      expect_lt(
+        max(abs(exp(base$log_i - scaled$log_i) - 1)),
+        1e-9,
+        label = paste(density$family, "k =", k)
+      )
+    }
+  }
+})
+
 # ---- 10.2.11: bounded support ------------------------------------------------
+
+test_that("a marginal density of zero on part of the range adds nothing there", {
+  # A density with compact support and a smooth edge: its integrand vanishes to
+  # high order at the edge of the marginal density's support, so the rule
+  # converges. Beyond 1.2 scales from its mean the conditional density is zero
+  # as well, and the integrand there is zero rather than zero over zero.
+  k <- 1 / stats::integrate(function(z) (1 - z^2)^8, -1, 1)$value
+  g <- function(z) ifelse(abs(z) < 1, k * pmax(1 - z^2, 0)^8, 0)
+  mu <- c(0, 0.1, -0.15)
+
+  out <- tilt_log_integral(mu, 1.2, dens_fn(g), 0, 1, c(-2, 2))
+  reference <- vapply(
+    mu,
+    function(m) {
+      integrate_log_i(function(a) 2 * log(g(a)) - log(g((a - m) / 1.2) / 1.2), c(-1, 1))
+    },
+    numeric(1)
+  )
+
+  expect_true(all(is.finite(out$log_i)))
+  # Measured: 1.7e-14.
+  expect_equal(out$log_i, reference, tolerance = 1e-10)
+})
+
+test_that("a marginal density of zero over the whole range is refused", {
+  spec <- dens_fn(function(z) stats::dunif(z, -1, 1))
+
+  expect_error(
+    tilt_log_integral(c(0, 0.5), 3, spec, 10, 1, c(-2, 2)),
+    class = "propensity_tilt_support_error"
+  )
+  expect_propensity_error(
+    tilt_log_integral(c(0, 0.5), 3, spec, 10, 1, c(-2, 2))
+  )
+})
 
 test_that("a unit whose conditional density misses part of the range has tilt 0", {
   spec <- dens_fn(function(z) stats::dunif(z, -2, 2))
@@ -586,6 +650,19 @@ test_that("a density function that does not converge to 1e-4 is refused", {
     class = "propensity_tilt_quadrature_error"
   )
   expect_propensity_error(tilt_log_integral(mu, 1, spec, 0, 1.3, c(-3, 3)))
+})
+
+test_that("the remedy for a t family that has not converged is not another t family", {
+  expect_error(
+    tilt_unconverged(c(1e-3, 0), dens_t(4)),
+    class = "propensity_tilt_quadrature_error"
+  )
+  cnd <- rlang::catch_cnd(tilt_unconverged(c(1e-3, 0), dens_t(4)))
+  expect_no_match(conditionMessage(cnd), "such as `dens_t()`", fixed = TRUE)
+  expect_propensity_error(tilt_unconverged(c(1e-3, 0), dens_t(4)))
+
+  normal <- rlang::catch_cnd(tilt_unconverged(c(1e-3, 0), dens_normal()))
+  expect_match(conditionMessage(normal), "dens_t()", fixed = TRUE)
 })
 
 test_that("a built-in family that has not converged at the last level is refused", {
@@ -680,6 +757,39 @@ test_that("the rule takes a scale for each unit", {
   expect_lt(max(abs(out$log_i - closed)), 1e-10)
 })
 
+test_that("a unit with no scale has a missing integral", {
+  out <- normal_log_i(c(0, 0.5, 1), c(1.5, NA, 1.5), 1.66)
+
+  expect_identical(is.na(out$log_i), c(FALSE, TRUE, FALSE))
+  expect_equal(out$log_i[-2], normal_log_i(c(0, 1), 1.5, 1.66)$log_i)
+})
+
+test_that("a unit infinite at two levels has settled", {
+  expect_identical(tilt_change(c(Inf, -Inf, 1), c(Inf, -Inf, 1.5)), c(0, 0, 0.5))
+  expect_identical(tilt_change(-Inf, 2), Inf)
+})
+
+test_that("the Laplace closed form integrates a flat piece", {
+  # With the marginal scale twice the conditional one, the log integrand is
+  # flat above both kinks.
+  mu <- c(-0.5, 0, 0.7)
+  out <- tilt_log_integral(mu, 1, dens_laplace(), 0.2, 2, c(-3, 4))
+
+  reference <- vapply(
+    mu,
+    function(m) {
+      integrate_log_i(
+        family_log_integrand(log_laplace, m, 1, 0.2, 2),
+        sort(unique(c(-3, m, 0.2, 4)))
+      )
+    },
+    numeric(1)
+  )
+
+  # Measured: 3.3e-16.
+  expect_equal(out$log_i, reference, tolerance = 1e-10)
+})
+
 test_that("a unit with no fitted mean has a missing integral", {
   out <- normal_log_i(c(0, NA, 1), 1.5, 1.66)
 
@@ -706,6 +816,20 @@ test_that("alpha = 0 is refused for the normal family when any unit's scale is p
   expect_error(
     check_tilt_divergence(dens_normal(), "marginal", c(1.5, 0.9), 1.66),
     class = "propensity_tilt_divergent_error"
+  )
+
+  # The scales differ by unit, so the narrowest one says nothing about how much
+  # of the exposure's variance the model explains, and the message does not
+  # claim it does.
+  cnd <- rlang::catch_cnd(
+    check_tilt_divergence(dens_normal(), "marginal", c(1.5, 0.9), 1.66)
+  )
+  expect_no_match(conditionMessage(cnd), "explains", fixed = TRUE)
+  expect_propensity_error(
+    check_tilt_divergence(dens_normal(), "marginal", c(1.5, 0.9), 1.66)
+  )
+  expect_propensity_error(
+    check_tilt_divergence(dens_laplace(), "marginal", c(1.5, 0.9), 2)
   )
 })
 
@@ -795,4 +919,23 @@ test_that("alpha other than the default is refused for an exposure that is not c
   )
   expect_propensity_error(check_tilt_alpha_unused(0.05, "categorical"))
   expect_no_error(check_tilt_alpha_unused(0.01, "binary"))
+
+  # Values on either side of the default, and no trimming, are all refused.
+  for (supplied in c(0, 0.005, 0.02)) {
+    expect_error(
+      check_tilt_alpha_unused(supplied, "binary"),
+      class = "propensity_tilt_alpha_error",
+      label = format(supplied)
+    )
+  }
+})
+
+test_that("tilt_dose_range() refuses an exposure missing for every unit", {
+  for (level in c(0.01, 0)) {
+    expect_error(
+      tilt_dose_range(rep(NA_real_, 5), level),
+      class = "propensity_tilt_exposure_error"
+    )
+  }
+  expect_propensity_error(tilt_dose_range(rep(NA_real_, 5), 0.01))
 })
