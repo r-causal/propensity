@@ -534,9 +534,11 @@
 #' finer bins of the dose range. In the weighted population the covariates have
 #' the same distribution at every dose, so the exposure is independent of them.
 #' The tilt has no units, so it does not change when the exposure is rescaled.
-#' It is at most \eqn{1 / (1 - 2\alpha)^2} when the fitted marginal density
-#' matches the distribution of the doses. With a fitted density and the
-#' quantiles of the observed doses, the tilt can be slightly above that bound. A
+#' The tilt is at most one over the squared share of the dose range under the
+#' fitted marginal density. When the marginal family fits the doses, that share
+#' is close to \eqn{1 - 2\alpha}, so the tilt is at most about
+#' \eqn{1 / (1 - 2\alpha)^2}. When the family fits poorly, for example with
+#' skewed doses or a few extreme ones, the tilt can be far above that. A
 #' unit whose conditional density is zero on part of the dose range has a tilt
 #' of zero: it has no chance of some doses in the range, and no weight.
 #'
