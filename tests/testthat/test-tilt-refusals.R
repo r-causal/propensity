@@ -224,6 +224,23 @@ test_that("an exposure and fitted means that no unit has together are refused", 
   expect_propensity_error(wt_ato(mu, a, exposure_type = "continuous"))
 })
 
+test_that("one unit with an exposure and a fitted mean is reported as missing fitted means", {
+  dat <- refusal_data()
+  mu <- rep(NA_real_, nrow(dat))
+  mu[3] <- dat$mu[3]
+
+  for (level in c(0.01, 0)) {
+    cnd <- rlang::catch_cnd(
+      wt_ato(mu, dat$a, exposure_type = "continuous", alpha = level)
+    )
+    expect_s3_class(cnd, "propensity_tilt_exposure_error")
+    expect_match(conditionMessage(cnd), "fitted means are missing")
+    expect_no_match(conditionMessage(cnd), "distinct values")
+  }
+
+  expect_propensity_error(wt_ato(mu, dat$a, exposure_type = "continuous"))
+})
+
 # ---- a range that holds no unit ----------------------------------------------
 
 test_that("a dose range that no unit's dose lies inside is refused", {
@@ -396,6 +413,27 @@ test_that("the existing refusals of a continuous exposure reach wt_ato()", {
     wt_ato(dat$mu, dat$a, .density = uniform),
     class = "propensity_density_error"
   )
+})
+
+test_that("a .sigma that is not numeric is reported without a position", {
+  dat <- refusal_data()
+
+  # `.sigma` comes after `...` in `wt_ato()` and `wt_dose_overlap()`, so no
+  # value supplied by position reaches it there.
+  for (cnd in list(
+    rlang::catch_cnd(wt_ato(dat$mu, dat$a, .sigma = "1")),
+    rlang::catch_cnd(wt_dose_overlap(dat$mu, dat$a, .sigma = "1")),
+    rlang::catch_cnd(
+      wt_ate(dat$mu, dat$a, .sigma = "1", exposure_type = "continuous")
+    )
+  )) {
+    expect_s3_class(cnd, "propensity_sigma_error")
+    expect_match(conditionMessage(cnd), ".sigma", fixed = TRUE)
+    expect_no_match(conditionMessage(cnd), "third argument", fixed = TRUE)
+  }
+
+  expect_propensity_error(wt_ato(dat$mu, dat$a, .sigma = "1"))
+  expect_propensity_error(wt_dose_overlap(dat$mu, dat$a, .sigma = "1"))
 })
 
 test_that("a per-unit scale is accepted", {
