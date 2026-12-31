@@ -2275,8 +2275,9 @@ prepare_model_weight_args <- function(
   # A unit alone in its level of a fixed effect of a dose model, such as a
   # cluster of one unit in `lm(a ~ x + factor(g))`, is fit exactly, so its
   # residual is zero whatever its dose and the conditional density says
-  # nothing about it. It has no weight, and it is left out of the moments of
-  # the exposure a stabilized weight reads.
+  # nothing about it. It has no weight, and with no score it is left out of
+  # the moments of the exposure a stabilized weight reads, as a unit the model
+  # dropped is.
   if (identical(exposure_type, "continuous")) {
     singles <- within_dose_alone_rows(model)
     alone <- singles$alone
@@ -2286,7 +2287,6 @@ prepare_model_weight_args <- function(
         length(alone) == length(.exposure)
     ) {
       ps_vec[alone] <- NA
-      .exposure[alone] <- NA
       inform_within_dose_alone(sum(alone), singles$labels)
     }
   }

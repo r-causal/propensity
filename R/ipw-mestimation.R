@@ -2862,6 +2862,7 @@ ipw_spec_continuous <- function(
   estimand = NULL,
   stacked = TRUE,
   ps_model = NULL,
+  alone = FALSE,
   call = rlang::caller_env()
 ) {
   assert_class(ps_mod, c("glm", "lm"))
@@ -3171,6 +3172,19 @@ ipw_spec_continuous <- function(
     ps_penalty <- within$penalty
     re_fns <- within$fns
     ps_fit_X <- NULL
+  }
+
+  # A dose model restricted to the units with a weight, `alone`, has a column
+  # for each level only the units left out held, all zero over the rest. Where
+  # no fixed effect is profiled out, those columns are left out of the stack.
+  if (is.null(within) && alone && stacked && !random_intercept) {
+    reduced <- ipw_within_dose_reduced(ps_X, ps_coefs, ps_penalty)
+    ps_X <- reduced$X
+    ps_coefs <- reduced$coefs
+    ps_penalty <- reduced$penalty
+    if (!is.null(ps_fit_X)) {
+      ps_fit_X <- ps_fit_X[, reduced$cols, drop = FALSE]
+    }
   }
 
   ipw_spec_rows_check(
@@ -4441,12 +4455,13 @@ ipw_solve_structured <- function(psi, init, resolve = NULL) {
 # the sums of the equations over the units at a value of the parameters.
 #
 # Where that default step leaves the sums without a value, the step is
-# shortened tenfold at a time, to no less than a thousandth of the parameter.
-# The variance of a dose measured in small units is such a parameter, 1e-12
-# for a dose in millionths, which a step of 1e-9 takes below zero, where the
-# density it is the variance of has no value. The warnings raised at a step
-# that is shortened are dropped with it. A step that is given is taken as it
-# is.
+# shortened tenfold at a time, to no less than a thousandth of the parameter
+# and at most twelve times. The variance of a dose measured in small units is
+# such a parameter, 1e-12 for a dose in millionths, which a step of 1e-9 takes
+# below zero, where the density it is the variance of has no value. A
+# parameter at zero has no thousandth to stop at, so the count is what ends
+# its shortening. The warnings raised at a step that is shortened are dropped
+# with it. A step that is given is taken as it is.
 ipw_summed_jacobian <- function(summed, theta, step = NULL) {
   theta <- unname(theta)
   p <- length(theta)
@@ -4467,6 +4482,8 @@ ipw_summed_jacobian <- function(summed, theta, step = NULL) {
       return(difference(j, h))
     }
     held <- new.env(parent = emptyenv())
+    shortest <- max(1e-3 * abs(theta[[j]]), .Machine$double.xmin)
+    shortened <- 0L
     repeat {
       held$warnings <- list()
       column <- withCallingHandlers(
@@ -4476,10 +4493,11 @@ ipw_summed_jacobian <- function(summed, theta, step = NULL) {
           rlang::cnd_muffle(cnd)
         }
       )
-      if (all(is.finite(column)) || h / 10 < 1e-3 * abs(theta[[j]])) {
+      if (all(is.finite(column)) || h / 10 < shortest || shortened >= 12L) {
         break
       }
       h <- h / 10
+      shortened <- shortened + 1L
     }
     for (cnd in held$warnings) {
       warning(cnd)

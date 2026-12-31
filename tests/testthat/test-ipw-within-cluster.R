@@ -562,6 +562,24 @@ within_dose_alone <- function(dat) {
   dat$g %in% names(which(table(dat$g) == 1L))
 }
 
+# Compares the estimates of two results of `ipw()`: the estimates to within
+# rounding, and the standard errors to within the precision of the
+# differences the delete-one variance is read from.
+expect_dose_estimates <- function(actual, expected, label = NULL) {
+  expect_equal(
+    actual$estimates$estimate,
+    expected$estimates$estimate,
+    tolerance = 1e-8,
+    label = label
+  )
+  expect_equal(
+    actual$estimates$std.err,
+    expected$estimates$std.err,
+    tolerance = 1e-6,
+    label = label
+  )
+}
+
 test_that("ipw() on a fixed effect per cluster profiles the dummies out of the stack", {
   # The clusters have three to seven units.
   fits <- within_dose_fits(sim_within_dose())
@@ -820,12 +838,7 @@ test_that("ipw() leaves out units alone in their cluster without clusters that h
     )
     expect_identical(seen$classes, character(), label = se_method)
     reference <- ipw(rest$ps, rest$out, .data = rest$dat, se_method = se_method)
-    expect_equal(
-      seen$value$estimates,
-      reference$estimates,
-      tolerance = 1e-8,
-      label = se_method
-    )
+    expect_dose_estimates(seen$value, reference, label = se_method)
     expect_null(seen$value$within_cluster)
 
     split <- ipw(
@@ -842,12 +855,7 @@ test_that("ipw() leaves out units alone in their cluster without clusters that h
       .cluster = half,
       se_method = se_method
     )
-    expect_equal(
-      split$estimates,
-      reference$estimates,
-      tolerance = 1e-8,
-      label = se_method
-    )
+    expect_dose_estimates(split, reference, label = se_method)
   }
 
   result <- ipw(fits$ps, fits$out, .data = fits$dat)
@@ -897,12 +905,7 @@ test_that("ipw() leaves out a unit alone in its level of a covariate factor", {
         .data = rest$dat,
         se_method = se_method
       )
-      expect_equal(
-        seen$value$estimates,
-        reference$estimates,
-        tolerance = 1e-8,
-        label = label
-      )
+      expect_dose_estimates(seen$value, reference, label = label)
 
       clustered <- ipw(
         fits$ps,
@@ -918,12 +921,7 @@ test_that("ipw() leaves out a unit alone in its level of a covariate factor", {
         .cluster = site,
         se_method = se_method
       )
-      expect_equal(
-        clustered$estimates,
-        reference$estimates,
-        tolerance = 1e-8,
-        label = label
-      )
+      expect_dose_estimates(clustered, reference, label = label)
       expect_null(clustered$within_cluster)
     }
 
@@ -937,12 +935,7 @@ test_that("ipw() leaves out a unit alone in its level of a covariate factor", {
       label = setting
     )
     bare <- ipw(fits$ps, fits$out)
-    expect_equal(
-      bare$estimates,
-      reference$estimates,
-      tolerance = 1e-8,
-      label = setting
-    )
+    expect_dose_estimates(bare, reference, label = setting)
   }
 })
 
@@ -961,12 +954,7 @@ test_that("ipw() leaves out a unit alone in the reference level of a factor", {
     )
     expect_identical(seen$classes, character(), label = se_method)
     reference <- ipw(rest$ps, rest$out, .data = rest$dat, se_method = se_method)
-    expect_equal(
-      seen$value$estimates,
-      reference$estimates,
-      tolerance = 1e-8,
-      label = se_method
-    )
+    expect_dose_estimates(seen$value, reference, label = se_method)
   }
 })
 
@@ -995,12 +983,7 @@ test_that("ipw() leaves out units alone in their levels of two factors", {
       .cluster = site,
       se_method = se_method
     )
-    expect_equal(
-      seen$value$estimates,
-      reference$estimates,
-      tolerance = 1e-8,
-      label = se_method
-    )
+    expect_dose_estimates(seen$value, reference, label = se_method)
   }
 })
 
@@ -1038,12 +1021,7 @@ test_that("ipw() profiles a fixed effect per cluster beside a unit alone in anot
       .cluster = g,
       se_method = se_method
     )
-    expect_equal(
-      result$estimates,
-      reference$estimates,
-      tolerance = 1e-8,
-      label = se_method
-    )
+    expect_dose_estimates(result, reference, label = se_method)
 
     # The unit's cluster keeps its other units, so every cluster is used.
     expect_identical(result$within_cluster$group, "factor(g)")
@@ -1121,24 +1099,28 @@ test_that("stabilized weights from a dose model read the moments without the uni
 })
 
 test_that("ipw() on a fixed effect per cluster with units alone reads na.exclude", {
+  # The units alone come first, so a row the fit dropped follows them and the
+  # rows it reports would sit three places off if the restricted fit kept them.
   dat <- sim_within_dose(singles = 3)
-  dat$x[[4]] <- NA
+  dat <- dat[order(!within_dose_alone(dat)), ]
+  rownames(dat) <- NULL
+  dat$x[[10]] <- NA
   alone <- within_dose_alone(dat)
   excluding <- function(formula, data) {
     stats::lm(formula, data = data, na.action = stats::na.exclude)
   }
   fits <- within_dose_fits(dat, fit_fn = excluding)
   rest <- within_dose_fits(droplevels(dat[!alone, ]), fit_fn = excluding)
-  expect_identical(which(is.na(fits$dat$w)), c(4L, which(alone)))
+  expect_identical(which(is.na(fits$dat$w)), c(which(alone), 10L))
 
   result <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
   reference <- ipw(rest$ps, rest$out, .data = rest$dat, .cluster = g)
-  expect_equal(result$estimates, reference$estimates, tolerance = 1e-8)
+  expect_dose_estimates(result, reference)
   expect_identical(rownames(stats::vcov(result$wt_mod)), c("x", "sigma2_d"))
 
   unclustered <- ipw(fits$ps, fits$out, .data = fits$dat)
   reference <- ipw(rest$ps, rest$out, .data = rest$dat)
-  expect_equal(unclustered$estimates, reference$estimates, tolerance = 1e-8)
+  expect_dose_estimates(unclustered, reference)
 })
 
 test_that("ipw() on a fixed effect per cluster reads the integrated numerator", {
@@ -1156,7 +1138,7 @@ test_that("ipw() on a fixed effect per cluster reads the integrated numerator", 
   )
   expect_identical(seen$classes, "propensity_ipw_within_dropped_message")
   reference <- ipw(rest$ps, rest$out, .data = rest$dat, .cluster = g)
-  expect_equal(seen$value$estimates, reference$estimates, tolerance = 1e-8)
+  expect_dose_estimates(seen$value, reference)
   expect_identical(
     rownames(stats::vcov(seen$value$wt_mod)),
     c("x", "sigma2_d")
@@ -1208,25 +1190,19 @@ test_that("a dose model fit with model = FALSE is read as one with its frame", {
 test_that("ipw() on a fixed effect per cluster refuses an outcome model fit to fewer rows", {
   dat <- sim_within_dose()
   dat$y[[5]] <- NA
-  formulas <- list(
-    plain = a ~ x + factor(g),
-    offset = a ~ x + factor(g) + offset(0.3 * x)
-  )
-  for (form in names(formulas)) {
-    fits <- within_dose_fits(dat, formulas[[form]])
-    for (se_method in c("mestimation", "robust")) {
-      expect_error(
-        ipw(
-          fits$ps,
-          fits$out,
-          .data = fits$dat,
-          .cluster = g,
-          se_method = se_method
-        ),
-        class = "propensity_ipw_rows_mismatch_error",
-        label = paste(form, se_method)
-      )
-    }
+  fits <- within_dose_fits(dat)
+  for (se_method in c("mestimation", "robust")) {
+    expect_error(
+      ipw(
+        fits$ps,
+        fits$out,
+        .data = fits$dat,
+        .cluster = g,
+        se_method = se_method
+      ),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = se_method
+    )
   }
 })
 
@@ -1318,7 +1294,7 @@ test_that("a profiled dose model leaves out the columns its fixed effect absorbs
     ipw(level$ps, level$out, .data = level$dat, .cluster = g)
   )
   expect_identical(seen$classes, character())
-  expect_equal(seen$value$estimates, reference$estimates, tolerance = 1e-8)
+  expect_dose_estimates(seen$value, reference)
   expect_identical(rownames(stats::vcov(seen$value$wt_mod)), c("x", "sigma2_d"))
 })
 

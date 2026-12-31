@@ -480,19 +480,38 @@ inform_within_large <- function(fit) {
 # of the stacked system when `.cluster` keeps each of their levels in one
 # cluster.
 
+# The model frame of a dose model: the one it keeps, or for a fit made with
+# `model = FALSE` the one rebuilt from its data, and `NULL` where neither is
+# available.
+within_dose_frame <- function(model) {
+  frame <- model$model
+  if (is.data.frame(frame)) {
+    return(frame)
+  }
+  frame <- tryCatch(stats::model.frame(model), error = function(e) NULL)
+  if (is.data.frame(frame)) frame
+}
+
 # The terms of a dose model that are a fixed effect per level of a factor,
 # each as its label, the expression its levels are read from, the positions
 # of its columns among the coefficients, and the level of each analyzed unit.
-# Such a term is a main effect of a factor in a least-squares fit, or an
-# `"re"` smooth of a factor fit with `fx = TRUE`, whose columns, with the
-# intercept, span the indicators of its levels. The fitted value of a unit is
-# then its level's mean dose plus its covariates' departures from their level
-# means times the other coefficients, and a unit alone in its level is fit
-# exactly. An empty list for a model with no such term, and for one that is
-# not a least-squares fit.
+# Such a term is a main effect of a factor in a least-squares fit, among the
+# parametric terms of a `gam()` too, or an `"re"` smooth of a factor fit with
+# `fx = TRUE`, whose columns, with the intercept, span the indicators of its
+# levels. The fitted value of a unit is then its level's mean dose plus its
+# covariates' departures from their level means times the other coefficients,
+# and a unit alone in its level is fit exactly. An empty list for a model with
+# no such term, and for one that is not a least-squares fit.
+#
+# A parametric factor of a `gam()` is a term to profile out but does not leave
+# a unit without a weight: the weights of an additive dose model read every
+# unit its fit kept, a level of one unit included.
 within_dose_terms <- function(model, alone = FALSE) {
-  frame <- model$model
-  if (!within_dose_least_squares(model) || !is.data.frame(frame)) {
+  if (!within_dose_least_squares(model)) {
+    return(list())
+  }
+  frame <- within_dose_frame(model)
+  if (is.null(frame)) {
     return(list())
   }
 
@@ -500,9 +519,20 @@ within_dose_terms <- function(model, alone = FALSE) {
   # terms, so that a model with none, the usual case, has no design built for
   # it here. `alone` keeps only those with a level of one unit.
   gam <- inherits(model, "gam")
-  candidates <- if (gam) {
-    intercept <- identical(attr(model$pterms, "intercept"), 1L)
-    lapply(model$smooth, function(smooth) {
+  terms <- if (gam) model$pterms else stats::terms(model)
+  intercept <- identical(attr(terms, "intercept"), 1L)
+  labels <- attr(terms, "term.labels")
+  if (gam && alone) {
+    labels <- character()
+  }
+  candidates <- lapply(seq_along(labels), function(term) {
+    values <- frame[[labels[[term]]]]
+    if (is.factor(values) || is.character(values)) {
+      list(label = labels[[term]], var = labels[[term]], term = term)
+    }
+  })
+  if (gam) {
+    smooths <- lapply(model$smooth, function(smooth) {
       fixed_factor <- inherits(smooth, "random.effect") &&
         isTRUE(smooth$fixed) &&
         length(smooth$term) == 1L &&
@@ -516,16 +546,7 @@ within_dose_terms <- function(model, alone = FALSE) {
         )
       }
     })
-  } else {
-    terms <- stats::terms(model)
-    intercept <- identical(attr(terms, "intercept"), 1L)
-    labels <- attr(terms, "term.labels")
-    lapply(seq_along(labels), function(term) {
-      values <- frame[[labels[[term]]]]
-      if (is.factor(values) || is.character(values)) {
-        list(label = labels[[term]], var = labels[[term]], term = term)
-      }
-    })
+    candidates <- c(candidates, smooths)
   }
   candidates <- Filter(Negate(is.null), candidates)
   if (alone) {
@@ -542,14 +563,14 @@ within_dose_terms <- function(model, alone = FALSE) {
   if (!is.matrix(X) || nrow(X) != nrow(frame)) {
     return(list())
   }
-  assign <- attr(X, "assign")
-  if (!gam && is.null(assign)) {
-    return(list())
-  }
+  assign <- if (gam) model$assign else attr(X, "assign")
 
   terms <- list()
   for (term in candidates) {
-    if (!gam) {
+    if (!is.null(term$term)) {
+      if (is.null(assign)) {
+        next
+      }
       term$cols <- which(assign == term$term)
       term$term <- NULL
     }
@@ -637,34 +658,21 @@ inform_within_dose_alone <- function(n, labels) {
 # it. Those units have no weight, so the outcome model has left them out, and
 # the analysis is read over the other units: the fit is restricted to them,
 # and so are `.data` and a `.cluster` vector with one value per row of
-# `.data`. They can be left out of the stacked system only when the fixed
-# effect is profiled out of it, which needs a `.cluster` that keeps each of
-# its levels in one cluster, so a call without `.cluster` is refused here and
-# one whose clusters split a level once the spec is built.
-ipw_within_dose_units <- function(
-  wt_mod,
-  .data,
-  .cluster,
-  call = rlang::caller_env()
-) {
+# `.data`. The columns of their levels are left out of the stack where it is
+# built, by `ipw_within_dose_block()` where a fixed effect is profiled and by
+# `ipw_within_dose_reduced()` where none is. `levels` records the levels of
+# one unit of each term, by its label.
+ipw_within_dose_units <- function(wt_mod, .data, .cluster) {
   singles <- within_dose_singletons(wt_mod)
-  unchanged <- list(
-    fit = wt_mod,
-    data = .data,
-    cluster = .cluster,
-    n_dropped = 0L,
-    labels = character()
-  )
   if (!any(singles$alone)) {
-    return(unchanged)
-  }
-  if (ipw_cluster_absent(.cluster)) {
-    abort_ipw_within_dose_cluster(
-      sum(singles$alone),
-      singles$labels,
-      split = FALSE,
-      call = call
-    )
+    return(list(
+      fit = wt_mod,
+      data = .data,
+      cluster = .cluster,
+      n_dropped = 0L,
+      labels = character(),
+      levels = list()
+    ))
   }
 
   keep <- ipw_within_dose_data_rows(wt_mod, .data, singles)
@@ -678,7 +686,8 @@ ipw_within_dose_units <- function(
     data = data,
     cluster = ipw_within_cluster_arg(.cluster, .data, keep),
     n_dropped = sum(singles$alone),
-    labels = singles$labels
+    labels = singles$labels,
+    levels = singles$levels
   )
 }
 
@@ -708,11 +717,20 @@ ipw_within_dose_data_rows <- function(model, .data, singles) {
 # A dose model restricted to the analyzed units `keep`. Its frame, fitted
 # values, residuals, response, weights, and offset hold those units alone, and
 # it records no rows dropped, since the rows it holds are the ones the
-# analysis reads. A design it carries is restricted too.
+# analysis reads. A design it carries is restricted too. A character column of
+# the frame becomes a factor with the levels the fit recorded, so that the
+# design rebuilt from the frame keeps a column, then all zero, for a level
+# none of those units holds, and has the columns the coefficients do.
 within_dose_restricted <- function(fit, keep) {
   n <- length(keep)
-  frame <- fit$model[keep, , drop = FALSE]
-  attr(frame, "terms") <- attr(fit$model, "terms")
+  full <- within_dose_frame(fit)
+  frame <- full[keep, , drop = FALSE]
+  for (name in intersect(names(fit$xlevels), names(frame))) {
+    if (is.character(frame[[name]])) {
+      frame[[name]] <- factor(frame[[name]], levels = fit$xlevels[[name]])
+    }
+  }
+  attr(frame, "terms") <- attr(full, "terms")
   fit$model <- frame
   if (is.matrix(fit$x) && nrow(fit$x) == n) {
     X <- fit$x[keep, , drop = FALSE]
@@ -747,9 +765,15 @@ within_dose_restricted <- function(fit, keep) {
 # terms, the one with the most levels is profiled. `data` is the frame the
 # design was rebuilt from, and `NULL` where the analyzed rows are the fit's.
 #
+# The level means are those of the analyzed rows, which match the fit's only
+# where the analyzed rows are the rows it was fit to, with an offset for each
+# of them; elsewhere no term is profiled, and the checks of the rows report on
+# the analysis.
+#
 # The other columns are those of the design less the intercept and the term's,
 # and a column whose coefficient the fit left out as aliased is left out with
-# it. A penalty on the other columns is carried into the block.
+# it, as is one the fixed effect absorbs (see `within_dose_identified()`). A
+# penalty on the other columns is carried into the block.
 ipw_within_dose_block <- function(
   ps_mod,
   ps_X,
@@ -761,6 +785,12 @@ ipw_within_dose_block <- function(
 ) {
   n <- length(exposure)
   if (is.null(cluster) || length(cluster$id) != n) {
+    return(NULL)
+  }
+  offset <- ps_mod$offset
+  if (
+    NROW(ps_mod$fitted.values) != n || (!is.null(offset) && length(offset) != n)
+  ) {
     return(NULL)
   }
 
@@ -793,24 +823,40 @@ ipw_within_dose_block <- function(
     return(NULL)
   }
 
-  kept <- setdiff(
+  others <- setdiff(
     seq_len(ncol(ps_X)),
     c(which(colnames(ps_X) == "(Intercept)"), best$term$cols)
   )
-  kept <- kept[!is.na(coefs[kept])]
-  penalty <- if (!is.null(penalty)) penalty[kept, kept, drop = FALSE]
+  others <- others[!is.na(coefs[others])]
   group <- match(best$level, unique(best$level))
+  identified <- within_dose_identified(ps_X[, others, drop = FALSE], group)
+  kept <- others[identified$cols]
+  penalty <- if (!is.null(penalty)) penalty[kept, kept, drop = FALSE]
   X <- ps_X[, kept, drop = FALSE]
+
+  # A column left out as a combination of the others carried part of the
+  # within-level fit, which the coefficients of the columns kept are read
+  # again to carry.
+  beta <- coefs[kept]
+  if (identified$collinear) {
+    varying <- others[identified$varying]
+    beta <- within_dose_refit(
+      within_cluster_centered(X, group),
+      within_cluster_centered(ps_X[, varying, drop = FALSE], group) %*%
+        coefs[varying]
+    )
+    names(beta) <- names(coefs)[kept]
+  }
 
   list(
     X = X,
-    coefs = coefs[kept],
+    coefs = beta,
     penalty = penalty,
     fns = ipw_within_dose_fns(
       X,
       exposure,
       group,
-      offset = ipw_within_dose_offset(ps_mod, n),
+      offset = if (is.null(offset)) rep(0, n) else as.double(offset),
       penalty = penalty
     ),
     record = list(
@@ -823,13 +869,79 @@ ipw_within_dose_block <- function(
   )
 }
 
-# The offset of a dose model over its analyzed rows, zero where it has none.
-ipw_within_dose_offset <- function(ps_mod, n) {
-  offset <- ps_mod$offset
-  if (is.null(offset) || length(offset) != n) {
-    return(rep(0, n))
+# The columns of `X` a fixed effect with levels `group` leaves identified:
+# `cols`, those that vary within its levels and are not a combination of the
+# others within them. A column constant within every level is absorbed by the
+# fixed effect, as is a covariate of the cluster beside a fixed effect per
+# cluster, or the columns of a coarser fixed effect beside a finer one.
+#
+# Both checks are made on columns of one size, so that they do not depend on
+# the units of a covariate: each column is centered on its overall mean and
+# then within the levels, which leaves rounding of the size of its spread
+# rather than of its mean; a column whose spread within the levels is no more
+# than `tol` of its whole spread is constant within them; and the rank of the
+# others is read from the pivoted decomposition of their columns scaled to
+# one length. `varying` are the positions of the columns that are not
+# constant, and `collinear` says whether any of them was left out.
+within_dose_identified <- function(X, group, tol = 1e-7) {
+  if (ncol(X) == 0L) {
+    return(list(cols = integer(), varying = integer(), collinear = FALSE))
   }
-  as.double(offset)
+  overall <- sweep(X, 2L, colMeans(X))
+  spread <- sqrt(colSums(overall^2))
+  within <- within_cluster_centered(overall, group)
+  size <- sqrt(colSums(within^2))
+  varying <- which(spread > 0 & size > tol * spread)
+  if (length(varying) == 0L) {
+    return(list(cols = integer(), varying = integer(), collinear = FALSE))
+  }
+  scaled <- sweep(within[, varying, drop = FALSE], 2L, size[varying], "/")
+  decomposition <- qr(scaled, tol = tol)
+  cols <- varying[sort(decomposition$pivot[seq_len(decomposition$rank)])]
+  list(
+    cols = cols,
+    varying = varying,
+    collinear = length(cols) < length(varying)
+  )
+}
+
+# The coefficients of the columns `X` that reproduce the values `fitted`,
+# which lie in their span, by least squares on the columns scaled to one
+# length.
+within_dose_refit <- function(X, fitted) {
+  size <- sqrt(colSums(X^2))
+  scaled <- sweep(X, 2L, size, "/")
+  as.vector(qr.coef(qr(scaled), as.vector(fitted))) / size
+}
+
+# The design of a dose model that profiles no fixed effect, with the units
+# alone in their level of one left out of its rows: `X`, `coefs`, `penalty`,
+# and `cols`, the positions of the columns kept. The column of a level that
+# none of the remaining units holds is all zero over them and is left out.
+# Where that level was the reference level of its term, the intercept is the
+# sum of the term's other columns over the remaining units, and the last
+# column of the combination is left out too, the coefficients of the others
+# read again from the fitted values, which those units do not move.
+ipw_within_dose_reduced <- function(X, coefs, penalty) {
+  nonzero <- which(colSums(X != 0) > 0)
+  size <- sqrt(colSums(X[, nonzero, drop = FALSE]^2))
+  scaled <- sweep(X[, nonzero, drop = FALSE], 2L, size, "/")
+  decomposition <- qr(scaled, tol = 1e-7)
+  cols <- nonzero[sort(decomposition$pivot[seq_len(decomposition$rank)])]
+  beta <- coefs[cols]
+  if (length(cols) < length(nonzero)) {
+    beta <- within_dose_refit(
+      X[, cols, drop = FALSE],
+      X[, nonzero, drop = FALSE] %*% coefs[nonzero]
+    )
+    names(beta) <- names(coefs)[cols]
+  }
+  list(
+    X = X[, cols, drop = FALSE],
+    coefs = beta,
+    penalty = if (!is.null(penalty)) penalty[cols, cols, drop = FALSE],
+    cols = cols
+  )
 }
 
 # The functions the stacked system reads a dose model with a fixed effect
@@ -868,82 +980,96 @@ ipw_within_dose_fns <- function(X, a, group, offset, penalty = NULL) {
 
 # The record of a dose model whose fixed effect is profiled out of the stack,
 # with the units `ipw_within_dose_units()` left out counted, or `NULL` where
-# no term is profiled. Units left out of the analysis are left out of the
-# stack only through the term that left them alone, so a spec that does not
-# profile it, because `.cluster` splits one of its levels, is refused, and
-# otherwise the units left out are reported.
-ipw_within_dose_record <- function(spec, dose, call = rlang::caller_env()) {
+# no term is profiled. A level of one unit of the profiled term is a level of
+# it the stack does not use.
+ipw_within_dose_record <- function(spec, dose) {
   record <- spec$within
-  if (dose$n_dropped == 0L) {
+  if (dose$n_dropped == 0L || is.null(record)) {
     return(record)
   }
-  if (is.null(record) || !all(dose$labels %in% record$group)) {
-    abort_ipw_within_dose_cluster(
-      dose$n_dropped,
-      dose$labels,
-      split = TRUE,
-      call = call
-    )
-  }
-  record$n_clusters <- as.integer(record$n_clusters + dose$n_dropped)
+  lone <- length(dose$levels[[record$group]])
+  record$n_clusters <- as.integer(record$n_clusters + lone)
   record$n_units_dropped <- as.integer(dose$n_dropped)
-  inform_ipw_within_dose_dropped(dose$n_dropped, record$group)
+  inform_ipw_within_dose_dropped(dose$n_dropped, dose$labels, record$group)
   record
 }
 
 # Says how many units of a dose model `ipw()` leaves out, because each is
-# alone in its level of the fixed effect profiled out of the stack.
-inform_ipw_within_dose_dropped <- function(n, label) {
+# alone in its level of a fixed effect, beside the one profiled out of the
+# stack, `group`.
+inform_ipw_within_dose_dropped <- function(n, labels, group) {
   if (be_quiet()) {
     return(invisible(FALSE))
   }
-  inform(
-    c(
-      "{n} unit{?s} {?has/have} no within-cluster score, because \
-      {?it is/they are} alone in {?its/their} level of {.code {label}}.",
-      i = "{cli::qty(n)}{?It is/They are} left out. The estimate is for the \
-      levels of {.code {label}} with two units or more."
-    ),
-    message_class = "propensity_ipw_within_dropped_message"
-  )
+  if (identical(labels, group)) {
+    inform(
+      c(
+        "{n} unit{?s} {?has/have} no within-cluster score, because \\
+        {?it is/they are} alone in {?its/their} level of {.code {labels}}.",
+        i = "{cli::qty(n)}{?It is/They are} left out. The estimate is for the \\
+        levels of {.code {group}} with two units or more."
+      ),
+      message_class = "propensity_ipw_within_dropped_message"
+    )
+  } else {
+    inform(
+      c(
+        "{n} unit{?s} {?has/have} no weight, because {?it is/they are} alone \\
+        in {?its/their} level of {.code {labels}}.",
+        i = "{cli::qty(n)}{?It is/They are} left out, as the outcome model \\
+        left {?it/them} out."
+      ),
+      message_class = "propensity_ipw_within_dropped_message"
+    )
+  }
   invisible(TRUE)
 }
 
-# Refuses a dose model with units alone in their level of a fixed effect when
-# `.cluster` cannot leave them out: none was given (`split = FALSE`), or its
-# clusters split a level of the term.
-abort_ipw_within_dose_cluster <- function(
-  n,
-  labels,
-  split,
+# Refuses a dose model on the joint route with units alone in their level of
+# a fixed effect. Such a unit has no weight, so the outcome model weighted by
+# the joint weights has left it out while the other treatment model kept it,
+# and the route reads every model over the same units. `name` is the name the
+# dose was given in `joint_wt_models()`.
+check_ipw_joint_dose_alone <- function(
+  model,
+  name,
   call = rlang::caller_env()
 ) {
-  variables <- unique(unlist(lapply(labels, function(label) {
-    all.vars(rlang::parse_expr(label))
-  })))
-  problem <- if (split) {
-    "{.arg .cluster} splits a level of {.code {labels}} across clusters."
-  } else {
-    "No {.arg .cluster} was given."
+  singles <- within_dose_singletons(model)
+  if (!any(singles$alone)) {
+    return(invisible(TRUE))
   }
-  remedy <- if (length(variables) == 1L) {
-    "Name a {.arg .cluster} whose clusters each hold whole levels of \\
-    {.code {labels}}, such as {.code .cluster = {variables}}."
-  } else {
-    "Name a {.arg .cluster} whose clusters each hold whole levels of \\
-    {.code {labels}}."
-  }
+  n <- sum(singles$alone)
+  labels <- singles$labels
+  levels <- singles$levels
+  bullets <- vapply(
+    seq_along(labels),
+    function(i) {
+      paste0(
+        "{.code {labels[[",
+        i,
+        "]]}}: {cli::qty(length(levels[[",
+        i,
+        "]]))}level{?s} {.val {levels[[",
+        i,
+        "]]}}."
+      )
+    },
+    character(1)
+  )
+  names(bullets) <- rep("*", length(bullets))
   abort(
     c(
-      "{n} unit{?s} of {.arg wt_mod} {?has/have} no weight, because \\
-      {?it is/they are} alone in {?its/their} level of {.code {labels}}.",
-      x = problem,
-      i = "Units alone in their level are left out of the stacked system only \\
-      when the term is profiled out of it, which needs clusters that keep \\
-      each of its levels in one cluster.",
-      i = remedy
+      "{n} unit{?s} of the dose model {.arg {name}} {cli::qty(n)}{?has/have} \
+      no weight, because {?it is/they are} alone in {?its/their} level of a \
+      factor.",
+      bullets,
+      i = "Joint weights leave such a unit out, while the other treatment \
+      model keeps it, and every model has to be fit to the same units.",
+      i = "Merge each such level with another, or refit both treatment models \
+      without those units."
     ),
-    error_class = "propensity_ipw_within_dose_cluster_error",
+    error_class = "propensity_ipw_within_dose_alone_error",
     call = call
   )
 }

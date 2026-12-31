@@ -82,3 +82,34 @@
       Clustered standard errors: 30 clusters, delete-one-cluster (CR3) variance; intervals and p-values use t(29)
       Within-cluster dose model: 30 of 33 levels of factor(g) have two units or more
 
+# ipw() profiles a fixed effect per cluster beside a unit alone in another factor
+
+    Code
+      invisible(ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g))
+    Message
+      1 unit has no weight, because it is alone in its level of `shift`.
+      i It is left out, as the outcome model left it out.
+
+# the joint route refuses a dose model with a unit alone in its level
+
+    Code
+      ipw(joint_wt_models(z = ps_z, a = ps_a), out)
+    Condition
+      Error in `ipw()`:
+      ! 1 unit of the dose model `a` has no weight, because it is alone in its level of a factor.
+      * `race`: level "other".
+      i Joint weights leave such a unit out, while the other treatment model keeps it, and every model has to be fit to the same units.
+      i Merge each such level with another, or refit both treatment models without those units.
+
+---
+
+    Code
+      ipw(joint_wt_models(z = ps_z, a = ps_two), out)
+    Condition
+      Error in `ipw()`:
+      ! 2 units of the dose model `a` have no weight, because they are alone in their level of a factor.
+      * `race`: level "other".
+      * `shift`: level "swing".
+      i Joint weights leave such a unit out, while the other treatment model keeps it, and every model has to be fit to the same units.
+      i Merge each such level with another, or refit both treatment models without those units.
+

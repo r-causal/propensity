@@ -2900,12 +2900,12 @@ ipw_continuous_estimate <- function(
   # `lm()` they already used. The response guard names the response instead.
   check_ipw_ps_response(wt_mod, call = call)
 
-  # A dose model with a fixed effect per cluster leaves the units alone in
-  # their level without a weight, so the outcome model weighted by its weights
-  # has left them out, and the analysis is read over the other units. The fit
-  # is restricted to them, and so are `.data` and `.cluster`. The model the
-  # user fit is the one the result keeps.
-  dose <- ipw_within_dose_units(wt_mod, .data, .cluster, call = call)
+  # A dose model with a fixed effect leaves the units alone in their level of
+  # it without a weight, so the outcome model weighted by its weights has left
+  # them out, and the analysis is read over the other units. The fit is
+  # restricted to them, and so are `.data` and `.cluster`. The model the user
+  # fit is the one the result keeps.
+  dose <- ipw_within_dose_units(wt_mod, .data, .cluster)
   wt_used <- dose$fit
   .data <- dose$data
   .cluster <- dose$cluster
@@ -2954,9 +2954,10 @@ ipw_continuous_estimate <- function(
     .cluster = .cluster,
     estimand = estimand,
     ps_model = ps_model,
+    alone = dose$n_dropped > 0L,
     call = call
   )
-  within <- ipw_within_dose_record(spec, dose, call = call)
+  within <- ipw_within_dose_record(spec, dose)
 
   # The readings the result declares and the one it records, settled before
   # anything is solved so that a request for a reading the fit does not have is
