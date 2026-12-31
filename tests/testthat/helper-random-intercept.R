@@ -389,7 +389,8 @@ re_hand_dose_stack <- function(
     vcov = vcov,
     se = sqrt(diag(vcov)),
     slope = theta[[q]],
-    slope_se = sqrt(vcov[q, q])
+    slope_se = sqrt(vcov[q, q]),
+    contributions = contributions
   )
 }
 
