@@ -190,6 +190,70 @@ test_that("a dose range with every exposure missing is refused", {
   )
 })
 
+test_that("fitted means missing for every unit are not reported as a missing exposure", {
+  dat <- refusal_data()
+  none <- rep(NA_real_, nrow(dat))
+
+  for (level in c(0.01, 0)) {
+    cnd <- rlang::catch_cnd(
+      wt_ato(none, dat$a, exposure_type = "continuous", alpha = level)
+    )
+    expect_s3_class(cnd, "propensity_tilt_exposure_error")
+    expect_match(conditionMessage(cnd), "fitted means are missing")
+    expect_no_match(conditionMessage(cnd), "exposure is missing")
+  }
+
+  expect_propensity_error(
+    wt_ato(none, dat$a, exposure_type = "continuous")
+  )
+  expect_propensity_error(
+    wt_ato(dat$mu, none, exposure_type = "continuous")
+  )
+})
+
+test_that("an exposure and fitted means that no unit has together are refused", {
+  dat <- refusal_data()
+  first <- seq_len(nrow(dat)) <= 150
+  mu <- ifelse(first, dat$mu, NA)
+  a <- ifelse(first, NA, dat$a)
+
+  expect_error(
+    wt_ato(mu, a, exposure_type = "continuous"),
+    class = "propensity_tilt_exposure_error"
+  )
+  expect_propensity_error(wt_ato(mu, a, exposure_type = "continuous"))
+})
+
+# ---- a range that holds no unit ----------------------------------------------
+
+test_that("a dose range that no unit's dose lies inside is refused", {
+  # Both quantiles fall strictly between the same two doses.
+  four <- c(1, 2, 3, 4)
+  mu_four <- c(1.5, 1.5, 3.5, 3.5)
+  many <- as.numeric(1:200)
+  mu_many <- many + rep(c(-1, 1), 100)
+
+  expect_error(
+    expect_no_warning(
+      wt_ato(mu_four, four, exposure_type = "continuous", alpha = 0.45)
+    ),
+    class = "propensity_tilt_alpha_error"
+  )
+  expect_error(
+    expect_no_warning(
+      wt_ato(mu_many, many, exposure_type = "continuous", alpha = 0.4999)
+    ),
+    class = "propensity_tilt_alpha_error"
+  )
+
+  expect_propensity_error(
+    wt_ato(mu_four, four, exposure_type = "continuous", alpha = 0.45)
+  )
+  expect_propensity_error(
+    wt_ato(mu_many, many, exposure_type = "continuous", alpha = 0.4999)
+  )
+})
+
 # ---- 10.4.6 and 10.4.7: modified scores --------------------------------------
 
 test_that("a density-trimmed dose model is refused, refit or not", {
@@ -241,6 +305,28 @@ test_that("truncated and calibrated scores are refused for a dose", {
     wt_ato(ps_trim(scores, method = "ps", lower = 0.2, upper = 0.8), dat$a),
     class = "propensity_modified_continuous_error"
   )
+})
+
+test_that("wt_ato() points modified scores back to the untrimmed dose model", {
+  dat <- refusal_data()
+  scores <- plogis(dat$mu)
+  events <- withr::with_seed(16, rbinom(nrow(dat), 1, scores))
+  truncated <- ps_trunc(scores, method = "ps", lower = 0.2, upper = 0.8)
+  trimmed <- ps_trim(scores, method = "ps", lower = 0.2, upper = 0.8)
+  calibrated <- ps_calibrate(scores, events)
+
+  # A trimmed dose model is refused by `wt_ato()`, so the remedy is not to
+  # trim one.
+  for (modified in list(truncated, trimmed, calibrated)) {
+    cnd <- rlang::catch_cnd(wt_ato(modified, dat$a))
+    expect_s3_class(cnd, "propensity_modified_continuous_error")
+    expect_match(conditionMessage(cnd), "untrimmed\\s+dose\\s+model")
+    expect_no_match(conditionMessage(cnd), "ps_trim(method", fixed = TRUE)
+  }
+
+  expect_propensity_error(wt_ato(truncated, dat$a))
+  expect_propensity_error(wt_ato(trimmed, dat$a))
+  expect_propensity_error(wt_ato(calibrated, dat$a))
 })
 
 # ---- 10.2.5: a kernel density ------------------------------------------------

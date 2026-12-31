@@ -309,6 +309,7 @@ test_that("the model and data frame routes know whether alpha was supplied", {
   withr::local_options(propensity.quiet = FALSE)
   dat <- ato_data()
   fit <- lm(a ~ x1 + x2 + x3, data = dat)
+  fit_glm <- glm(a ~ x1 + x2 + x3, data = dat, family = gaussian())
 
   defaulted <- function(expr) {
     cnd <- rlang::catch_cnd(
@@ -322,6 +323,13 @@ test_that("the model and data frame routes know whether alpha was supplied", {
   expect_true(defaulted(wt_ato(fit, dat$a, exposure_type = "continuous")))
   expect_false(defaulted(wt_ato(
     fit,
+    dat$a,
+    exposure_type = "continuous",
+    alpha = 0.01
+  )))
+  expect_true(defaulted(wt_ato(fit_glm, dat$a, exposure_type = "continuous")))
+  expect_false(defaulted(wt_ato(
+    fit_glm,
     dat$a,
     exposure_type = "continuous",
     alpha = 0.01
@@ -442,7 +450,7 @@ test_that("a unit outside the range with the largest tilt does not set the scale
   )$log_i
   expect_identical(which.min(everyone), j)
   expect_false(hand$inside[j])
-  # Measured: 3.4 against 126 for the largest tilt inside the range.
+  # Measured log tilts: 3.4 against -126 for the largest one inside the range.
   expect_gt(-everyone[j], hand$log_tilt_max + 100)
 
   w <- as.numeric(wt_ato(mu, a, .sigma = sigma))

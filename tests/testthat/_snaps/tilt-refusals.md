@@ -49,6 +49,56 @@
       x The 0.01 and 0.99 quantiles of the exposure are both 1.
       i The exposure has too few distinct values between its `alpha` and `1 - alpha` quantiles. Use a smaller `alpha`, or check that the exposure is continuous.
 
+# fitted means missing for every unit are not reported as a missing exposure
+
+    Code
+      expr
+    Condition <propensity_tilt_exposure_error>
+      Error in `wt_ato()`:
+      ! The overlap tilt needs at least one unit with an exposure and a fitted mean.
+      x The fitted means are missing for all 300 units.
+      i Check the dose model, or the fitted means passed as `.propensity`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_tilt_exposure_error>
+      Error in `wt_ato()`:
+      ! The overlap tilt needs at least one unit with an exposure.
+      x The exposure is missing for all 300 units.
+      i The dose range is read from the observed doses. Check that the exposure was supplied and that its values are not all missing.
+
+# an exposure and fitted means that no unit has together are refused
+
+    Code
+      expr
+    Condition <propensity_tilt_exposure_error>
+      Error in `wt_ato()`:
+      ! The overlap tilt needs at least one unit with an exposure and a fitted mean.
+      x No unit has both: the fitted means are missing for every unit with an exposure.
+      i Check the dose model, or the fitted means passed as `.propensity`.
+
+# a dose range that no unit's dose lies inside is refused
+
+    Code
+      expr
+    Condition <propensity_tilt_alpha_error>
+      Error in `wt_ato()`:
+      ! The dose range for the overlap tilt holds no unit.
+      x No unit's dose lies inside the range from 2.35 to 2.65, the 0.45 and 0.55 quantiles of the exposure.
+      i Use a smaller `alpha`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_tilt_alpha_error>
+      Error in `wt_ato()`:
+      ! The dose range for the overlap tilt holds no unit.
+      x No unit's dose lies inside the range from 100.4801 to 100.5199, the 0.4999 and 0.5001 quantiles of the exposure.
+      i Use a smaller `alpha`.
+
 # a density-trimmed dose model is refused, refit or not
 
     Code
@@ -58,6 +108,36 @@
       ! Overlap weights for a continuous exposure cannot be built from a trimmed dose model.
       x The trim kept each unit by how plausible its own dose was, so among the units it kept the conditional density is cut off on part of the dose range.
       i The overlap tilt integrates the conditional density over the whole dose range, and has no population to describe once that density is cut off. Build overlap weights from the untrimmed dose model: the tilt already gives units with little overlap little weight.
+
+# wt_ato() points modified scores back to the untrimmed dose model
+
+    Code
+      expr
+    Condition <propensity_modified_continuous_error>
+      Error in `wt_ato()`:
+      ! Weights for a continuous exposure cannot be built from truncated propensity scores.
+      x A continuous exposure has no propensity score, so the values `ps_trunc()` truncated were conditional means rather than probabilities.
+      i Pass `wt_ato()` the untrimmed dose model: the model itself, or its fitted means with `.sigma`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_modified_continuous_error>
+      Error in `wt_ato()`:
+      ! Weights for a continuous exposure cannot be built from trimmed propensity scores.
+      x A continuous exposure has no propensity score, so the values `ps_trim()` trimmed were conditional means rather than probabilities.
+      i Pass `wt_ato()` the untrimmed dose model: the model itself, or its fitted means with `.sigma`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_modified_continuous_error>
+      Error in `wt_ato()`:
+      ! Weights for a continuous exposure cannot be built from calibrated propensity scores.
+      x A continuous exposure has no propensity score, so the values `ps_calibrate()` calibrated were conditional means rather than probabilities.
+      i Pass `wt_ato()` the untrimmed dose model: the model itself, or its fitted means with `.sigma`.
 
 # a kernel density is refused for overlap weights of a dose
 
