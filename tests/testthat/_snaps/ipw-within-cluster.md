@@ -113,6 +113,30 @@
       i Joint weights leave such a unit out, while the other treatment model keeps it, and every model has to be fit to the same units.
       i Merge each such level with another, or refit both treatment models without those units.
 
+# the rows refusal beside units left out counts the units the dose model was fit to
+
+    Code
+      ipw(ps, out)
+    Condition
+      Error in `ipw()`:
+      ! `wt_mod` and `outcome_mod` must be fit to the same rows.
+      x `wt_mod` was fit to 200 observations and `outcome_mod` to 199, as 1 unit alone in its level of a factor is left out.
+      x "a" differs between them in 6 of those rows.
+      i The two fits must hold the same units in the same order, with the exposure coded the same way. The usual causes are rows sorted differently or a different sample of the same size. Another is a dose transformed in one fit, such as one centered or rescaled.
+      i Fit both models to the same data frame, or supply as `.data` the data frame the outcome model was fit to.
+
+---
+
+    Code
+      ipw(ps, out, .data = short, .cluster = g)
+    Condition
+      Error in `ipw()`:
+      ! `wt_mod` and `outcome_mod` must be fit to the same rows.
+      x `wt_mod` was fit to 153 observations and `outcome_mod` to 150, as 3 units alone in their level of a factor are left out.
+      x "a" differs between them in 150 of those rows.
+      i The two fits must hold the same units in the same order, with the exposure coded the same way. The usual causes are rows sorted differently or a different sample of the same size. Another is a dose transformed in one fit, such as one centered or rescaled.
+      i Fit both models to the same data frame, or supply as `.data` the data frame the outcome model was fit to.
+
 # ipw() refuses a numerator model beside units it leaves out
 
     Code

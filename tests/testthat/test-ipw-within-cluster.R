@@ -1475,6 +1475,638 @@ test_that("an outcome model fit without units alone is refused where units left 
   }
 })
 
+# A dose model fit with the default `na.omit` to data with a missing
+# covariate analyzes fewer rows than it was given, and the weights built from
+# it can only be attached to the rows it analyzed. The outcome model is then
+# given as many rows as the dose model analyzed, or those less the units
+# alone, or, from an `na.exclude` fit, every row the dose model was given.
+# Each is read as the same dose model fit to the rows it analyzed.
+
+test_that("ipw() reads a unit alone as left out where the dose model left out a row itself", {
+  dat <- sim_dose_lone_level()
+  dat$x[[50]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps <- stats::lm(a ~ x + race, data = dat)
+  expect_identical(stats::nobs(ps), 199L)
+  reference_ps <- stats::lm(a ~ x + race, data = analyzed)
+  analyzed$w <- wt_ate(ps)
+  expect_identical(which(is.na(analyzed$w)), 7L)
+  column <- stats::lm(y ~ a, data = analyzed, weights = w)
+  kept <- analyzed[!is.na(analyzed$w), ]
+  exclude <- stats::lm(a ~ x + race, data = dat, na.action = stats::na.exclude)
+  padded <- dat
+  padded$w <- wt_ate(exclude)
+  expect_identical(which(is.na(padded$w)), c(7L, 50L))
+  missing_y <- analyzed
+  missing_y$y[[7]] <- NA
+
+  cases <- list(
+    "the rows analyzed" = list(
+      ps = ps,
+      out = column,
+      datas = list(analyzed = analyzed, full = dat)
+    ),
+    filtered = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = kept, weights = w),
+      datas = list(filtered = kept, analyzed = analyzed, full = dat)
+    ),
+    subset = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = analyzed, weights = w, subset = !is.na(w)),
+      datas = list(analyzed = analyzed, full = dat)
+    ),
+    inline = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = analyzed, weights = wt_ate(ps)),
+      datas = list(analyzed = analyzed, full = dat)
+    ),
+    "missing outcome, na.omit" = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = missing_y, weights = w),
+      datas = list(analyzed = missing_y)
+    ),
+    "missing outcome, na.exclude" = list(
+      ps = ps,
+      out = stats::lm(
+        y ~ a,
+        data = missing_y,
+        weights = w,
+        na.action = stats::na.exclude
+      ),
+      datas = list(analyzed = missing_y)
+    ),
+    "missing outcome, filtered" = list(
+      ps = ps,
+      out = stats::lm(
+        y ~ a,
+        data = missing_y[!is.na(missing_y$y), ],
+        weights = w
+      ),
+      datas = list(analyzed = missing_y)
+    ),
+    "na.exclude, padded" = list(
+      ps = exclude,
+      out = stats::lm(y ~ a, data = padded, weights = w),
+      datas = list(full = padded)
+    ),
+    "na.exclude, the rows analyzed" = list(
+      ps = exclude,
+      out = column,
+      datas = list(analyzed = analyzed, full = padded)
+    )
+  )
+
+  for (se_method in c("mestimation", "robust")) {
+    reference <- jk_conditions(
+      ipw(reference_ps, column, .data = analyzed, se_method = se_method)
+    )
+    clustered_reference <- ipw(
+      reference_ps,
+      column,
+      .data = analyzed,
+      .cluster = site,
+      se_method = se_method
+    )
+    for (form in names(cases)) {
+      case <- cases[[form]]
+      for (data_form in names(case$datas)) {
+        label <- paste(form, se_method, data_form)
+        seen <- jk_conditions(
+          ipw(
+            case$ps,
+            case$out,
+            .data = case$datas[[data_form]],
+            se_method = se_method
+          )
+        )
+        expect_identical(seen$classes, reference$classes, label = label)
+        expect_dose_estimates(seen$value, reference$value, label = label)
+        expect_equal(
+          seen$value$estimates$estimate,
+          stats::coef(case$out)[["a"]],
+          tolerance = 1e-10,
+          label = label
+        )
+        clustered <- ipw(
+          case$ps,
+          case$out,
+          .data = case$datas[[data_form]],
+          .cluster = site,
+          se_method = se_method
+        )
+        expect_dose_estimates(clustered, clustered_reference, label = label)
+      }
+      label <- paste(form, se_method, "no .data")
+      bare <- jk_conditions(ipw(case$ps, case$out, se_method = se_method))
+      expect_identical(bare$classes, reference$classes, label = label)
+      expect_dose_estimates(bare$value, reference$value, label = label)
+    }
+  }
+
+  # The estimate and standard errors of the outcome model refit without the
+  # row the dose model left out and without the unit alone.
+  result <- ipw(ps, column, .data = analyzed)
+  expect_equal(result$estimates$estimate, 1.04241399, tolerance = 1e-8)
+  expect_equal(result$estimates$std.err, 0.09162302, tolerance = 1e-6)
+  clustered <- ipw(ps, column, .data = analyzed, .cluster = site)
+  expect_equal(clustered$estimates$std.err, 0.10885477, tolerance = 1e-6)
+  robust <- ipw(ps, column, .data = analyzed, se_method = "robust")
+  expect_equal(robust$estimates$std.err, 0.10457812, tolerance = 1e-6)
+
+  # Weights from the fitted values give the unit alone a weight, and the
+  # analysis keeps it.
+  analyzed$w <- wt_ate(
+    stats::fitted(ps),
+    .exposure = analyzed$a,
+    exposure_type = "continuous"
+  )
+  out <- stats::lm(y ~ a, data = analyzed, weights = w)
+  for (se_method in c("mestimation", "robust")) {
+    reference <- jk_conditions(
+      ipw(reference_ps, out, .data = analyzed, se_method = se_method)
+    )
+    for (data_form in c("analyzed", "full", "none")) {
+      label <- paste("fitted values", se_method, data_form)
+      seen <- jk_conditions(switch(
+        data_form,
+        analyzed = ipw(ps, out, .data = analyzed, se_method = se_method),
+        full = ipw(ps, out, .data = dat, se_method = se_method),
+        none = ipw(ps, out, se_method = se_method)
+      ))
+      expect_identical(seen$classes, reference$classes, label = label)
+      expect_dose_estimates(seen$value, reference$value, label = label)
+    }
+  }
+})
+
+test_that("ipw() reads units alone in their cluster as left out where the dose model left out a row itself", {
+  dat <- sim_within_dose(singles = 3)
+  dat$x[[10]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps <- stats::lm(a ~ x + factor(g), data = dat)
+  expect_identical(stats::nobs(ps), 152L)
+  reference_ps <- stats::lm(a ~ x + factor(g), data = analyzed)
+  analyzed$w <- wt_ate(ps)
+  expect_identical(which(is.na(analyzed$w)), 150:152)
+  column <- stats::lm(y ~ a, data = analyzed, weights = w)
+  kept <- analyzed[!is.na(analyzed$w), ]
+  exclude <- stats::lm(
+    a ~ x + factor(g),
+    data = dat,
+    na.action = stats::na.exclude
+  )
+  padded <- dat
+  padded$w <- wt_ate(exclude)
+  missing_y <- analyzed
+  missing_y$y[[151]] <- NA
+
+  cases <- list(
+    "the rows analyzed" = list(
+      ps = ps,
+      out = column,
+      datas = list(analyzed = analyzed, full = dat)
+    ),
+    filtered = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = kept, weights = w),
+      datas = list(filtered = kept, analyzed = analyzed, full = dat)
+    ),
+    subset = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = analyzed, weights = w, subset = !is.na(w)),
+      datas = list(analyzed = analyzed, full = dat)
+    ),
+    inline = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = analyzed, weights = wt_ate(ps)),
+      datas = list(analyzed = analyzed, full = dat)
+    ),
+    "missing outcome, na.omit" = list(
+      ps = ps,
+      out = stats::lm(y ~ a, data = missing_y, weights = w),
+      datas = list(analyzed = missing_y)
+    ),
+    "missing outcome, na.exclude" = list(
+      ps = ps,
+      out = stats::lm(
+        y ~ a,
+        data = missing_y,
+        weights = w,
+        na.action = stats::na.exclude
+      ),
+      datas = list(analyzed = missing_y)
+    ),
+    "na.exclude, padded" = list(
+      ps = exclude,
+      out = stats::lm(y ~ a, data = padded, weights = w),
+      datas = list(full = padded)
+    ),
+    "na.exclude, the rows analyzed" = list(
+      ps = exclude,
+      out = column,
+      datas = list(analyzed = analyzed, full = padded)
+    )
+  )
+
+  for (se_method in c("mestimation", "robust")) {
+    reference <- jk_conditions(
+      ipw(
+        reference_ps,
+        column,
+        .data = analyzed,
+        .cluster = g,
+        se_method = se_method
+      )
+    )
+    unprofiled_reference <- ipw(
+      reference_ps,
+      column,
+      .data = analyzed,
+      se_method = se_method
+    )
+    for (form in names(cases)) {
+      case <- cases[[form]]
+      for (data_form in names(case$datas)) {
+        label <- paste(form, se_method, data_form)
+        seen <- jk_conditions(
+          ipw(
+            case$ps,
+            case$out,
+            .data = case$datas[[data_form]],
+            .cluster = g,
+            se_method = se_method
+          )
+        )
+        expect_identical(seen$classes, reference$classes, label = label)
+        expect_dose_estimates(seen$value, reference$value, label = label)
+        expect_identical(
+          seen$value$within_cluster,
+          reference$value$within_cluster,
+          label = label
+        )
+        expect_equal(
+          seen$value$estimates$estimate,
+          stats::coef(case$out)[["a"]],
+          tolerance = 1e-10,
+          label = label
+        )
+        unprofiled <- ipw(
+          case$ps,
+          case$out,
+          .data = case$datas[[data_form]],
+          se_method = se_method
+        )
+        expect_dose_estimates(unprofiled, unprofiled_reference, label = label)
+      }
+      label <- paste(form, se_method, "no .data")
+      bare <- jk_conditions(
+        ipw(case$ps, case$out, .cluster = kept$g, se_method = se_method)
+      )
+      expect_identical(bare$classes, reference$classes, label = label)
+      expect_dose_estimates(bare$value, reference$value, label = label)
+      bare <- ipw(case$ps, case$out, se_method = se_method)
+      expect_dose_estimates(bare, unprofiled_reference, label = label)
+    }
+  }
+
+  result <- ipw(ps, column, .data = analyzed, .cluster = g)
+  expect_equal(result$estimates$estimate, 0.87826970, tolerance = 1e-8)
+  expect_equal(result$estimates$std.err, 0.08168505, tolerance = 1e-6)
+  expect_identical(result$within_cluster$n_units_dropped, 3L)
+  unprofiled <- ipw(ps, column, .data = analyzed)
+  expect_equal(unprofiled$estimates$std.err, 0.12850224, tolerance = 1e-6)
+
+  # Weights from the fitted values give the units alone a weight, and the
+  # analysis keeps them.
+  analyzed$w <- wt_ate(
+    stats::fitted(ps),
+    .exposure = analyzed$a,
+    exposure_type = "continuous"
+  )
+  out <- stats::lm(y ~ a, data = analyzed, weights = w)
+  for (se_method in c("mestimation", "robust")) {
+    reference <- jk_conditions(
+      ipw(reference_ps, out, .data = analyzed, se_method = se_method)
+    )
+    for (data_form in c("analyzed", "full", "none")) {
+      label <- paste("fitted values", se_method, data_form)
+      seen <- jk_conditions(switch(
+        data_form,
+        analyzed = ipw(ps, out, .data = analyzed, se_method = se_method),
+        full = ipw(ps, out, .data = dat, se_method = se_method),
+        none = ipw(ps, out, se_method = se_method)
+      ))
+      expect_identical(seen$classes, reference$classes, label = label)
+      expect_dose_estimates(seen$value, reference$value, label = label)
+    }
+  }
+})
+
+test_that("a gam dose model that left out a row itself is read as lm is", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_dose_lone_level()
+  dat$race <- factor(dat$race)
+  dat$x[[50]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps_lm <- stats::lm(a ~ x + race, data = dat)
+  ps_gam <- mgcv::gam(a ~ x + race, data = dat)
+  analyzed$w <- wt_ate(ps_gam)
+  expect_equal(as.numeric(analyzed$w), as.numeric(wt_ate(ps_lm)))
+  expect_identical(which(is.na(analyzed$w)), 7L)
+  kept <- analyzed[!is.na(analyzed$w), ]
+  outcomes <- list(
+    "the rows analyzed" = stats::lm(y ~ a, data = analyzed, weights = w),
+    filtered = stats::lm(y ~ a, data = kept, weights = w)
+  )
+  for (form in names(outcomes)) {
+    out <- outcomes[[form]]
+    for (se_method in c("mestimation", "robust")) {
+      label <- paste(form, se_method)
+      expect_dose_estimates(
+        ipw(ps_gam, out, .data = analyzed, se_method = se_method),
+        ipw(ps_lm, out, .data = analyzed, se_method = se_method),
+        label = label
+      )
+      expect_dose_estimates(
+        ipw(ps_gam, out, .data = dat, .cluster = site, se_method = se_method),
+        ipw(ps_lm, out, .data = dat, .cluster = site, se_method = se_method),
+        label = label
+      )
+      expect_dose_estimates(
+        ipw(ps_gam, out, se_method = se_method),
+        ipw(ps_lm, out, se_method = se_method),
+        label = label
+      )
+    }
+  }
+  result <- ipw(ps_gam, outcomes[[1]], .data = analyzed)
+  expect_equal(result$estimates$estimate, 1.04241399, tolerance = 1e-8)
+  expect_equal(result$estimates$std.err, 0.09162302, tolerance = 1e-6)
+})
+
+test_that("a dose model that left out a row itself still needs the outcome of every other unit", {
+  dat <- sim_dose_lone_level()
+  dat$x[[50]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps <- stats::lm(a ~ x + race, data = dat)
+  analyzed$w <- wt_ate(ps)
+
+  # A missing outcome on a unit that is not alone, left out by the outcome
+  # model, with the weights in a column or written inline.
+  missing_y <- analyzed
+  missing_y$y[[20]] <- NA
+  outcomes <- list(
+    na.omit = stats::lm(y ~ a, data = missing_y, weights = w),
+    na.exclude = stats::lm(
+      y ~ a,
+      data = missing_y,
+      weights = w,
+      na.action = stats::na.exclude
+    ),
+    inline = stats::lm(y ~ a, data = missing_y, weights = wt_ate(ps))
+  )
+  for (form in names(outcomes)) {
+    out <- outcomes[[form]]
+    expect_error(
+      ipw(ps, out),
+      "fit to 199 observations and `outcome_mod` to 197",
+      class = "propensity_ipw_rows_mismatch_error",
+      label = form
+    )
+    for (se_method in c("mestimation", "robust")) {
+      expect_error(
+        ipw(ps, out, .data = missing_y, se_method = se_method),
+        class = "propensity_ipw_rows_mismatch_error",
+        label = paste(form, se_method)
+      )
+    }
+  }
+
+  # The same for units alone in their cluster.
+  dat <- sim_within_dose(singles = 3)
+  dat$x[[10]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps <- stats::lm(a ~ x + factor(g), data = dat)
+  analyzed$w <- wt_ate(ps)
+  missing_y <- analyzed
+  missing_y$y[[20]] <- NA
+  out <- stats::lm(y ~ a, data = missing_y, weights = w)
+  expect_error(
+    ipw(ps, out),
+    "fit to 152 observations and `outcome_mod` to 148",
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  for (se_method in c("mestimation", "robust")) {
+    expect_error(
+      ipw(ps, out, .data = missing_y, .cluster = g, se_method = se_method),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = se_method
+    )
+  }
+
+  # Weights from the fitted values give the units alone a weight, so an
+  # outcome model fit without another unit holds the units in other rows,
+  # and the doses that differ are reported.
+  analyzed$w <- wt_ate(
+    stats::fitted(ps),
+    .exposure = analyzed$a,
+    exposure_type = "continuous"
+  )
+  short <- analyzed[-1, ]
+  out <- stats::lm(y ~ a, data = short, weights = w)
+  for (se_method in c("mestimation", "robust")) {
+    expect_error(
+      ipw(ps, out, se_method = se_method),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = se_method
+    )
+    expect_error(
+      ipw(ps, out, .data = short, .cluster = g, se_method = se_method),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = se_method
+    )
+  }
+})
+
+test_that("the rows refusal beside units left out counts the units the dose model was fit to", {
+  # Weights from the fitted values give the units alone a weight, so an
+  # outcome model fit without as many other units holds the units in other
+  # rows. The refusal counts the units of the dose model with those alone.
+  dat <- sim_dose_lone_level()
+  ps <- stats::lm(a ~ x + race, data = dat)
+  dat$w <- wt_ate(
+    stats::fitted(ps),
+    .exposure = dat$a,
+    exposure_type = "continuous"
+  )
+  short <- dat[-1, ]
+  out <- stats::lm(y ~ a, data = short, weights = w)
+  for (se_method in c("mestimation", "robust")) {
+    expect_error(
+      ipw(ps, out, se_method = se_method),
+      "fit to 200 observations and `outcome_mod` to 199",
+      class = "propensity_ipw_rows_mismatch_error",
+      label = se_method
+    )
+    expect_error(
+      ipw(ps, out, .data = short, se_method = se_method),
+      "fit to 200 observations and `outcome_mod` to 199",
+      class = "propensity_ipw_rows_mismatch_error",
+      label = se_method
+    )
+  }
+  expect_snapshot(ipw(ps, out), error = TRUE)
+
+  # The dose model left out a row itself.
+  dat <- sim_dose_lone_level()
+  dat$x[[50]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps <- stats::lm(a ~ x + race, data = dat)
+  analyzed$w <- wt_ate(
+    stats::fitted(ps),
+    .exposure = analyzed$a,
+    exposure_type = "continuous"
+  )
+  short <- analyzed[-1, ]
+  out <- stats::lm(y ~ a, data = short, weights = w)
+  expect_error(
+    ipw(ps, out),
+    "fit to 199 observations and `outcome_mod` to 198",
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+
+  # Three units alone in their cluster.
+  dat <- sim_within_dose(singles = 3)
+  ps <- stats::lm(a ~ x + factor(g), data = dat)
+  dat$w <- wt_ate(
+    stats::fitted(ps),
+    .exposure = dat$a,
+    exposure_type = "continuous"
+  )
+  short <- dat[-(1:3), ]
+  out <- stats::lm(y ~ a, data = short, weights = w)
+  expect_error(
+    ipw(ps, out, .data = short, .cluster = g),
+    "fit to 153 observations and `outcome_mod` to 150",
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  expect_snapshot(ipw(ps, out, .data = short, .cluster = g), error = TRUE)
+})
+
+test_that("a dose model that left out a row itself is refused where units left out are", {
+  # The numerator model was fit to the unit left out.
+  dat <- sim_dose_lone_level()
+  dat$x[[50]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps <- stats::lm(a ~ x + race, data = dat)
+  analyzed$w <- wt_ate(ps, stabilize = stats::lm(a ~ 1, data = analyzed))
+  kept <- analyzed[!is.na(analyzed$w), ]
+  outcomes <- list(
+    "the rows analyzed" = stats::lm(y ~ a, data = analyzed, weights = w),
+    filtered = stats::lm(y ~ a, data = kept, weights = w)
+  )
+  for (form in names(outcomes)) {
+    out <- outcomes[[form]]
+    expect_error(
+      ipw(ps, out, .data = analyzed),
+      class = "propensity_ipw_within_dose_numerator_error",
+      label = form
+    )
+    expect_error(
+      ipw(ps, out, .data = dat),
+      class = "propensity_ipw_within_dose_numerator_error",
+      label = form
+    )
+    expect_error(
+      ipw(ps, out),
+      class = "propensity_ipw_within_dose_numerator_error",
+      label = form
+    )
+    robust <- ipw(ps, out, .data = analyzed, se_method = "robust")
+    expect_equal(
+      robust$estimates$estimate,
+      stats::coef(out)[["a"]],
+      tolerance = 1e-10,
+      label = form
+    )
+  }
+
+  dat <- sim_within_dose(singles = 3)
+  dat$x[[10]] <- NA
+  analyzed <- dat[!is.na(dat$x), ]
+  ps <- stats::lm(a ~ x + factor(g), data = dat)
+  analyzed$w <- wt_ate(ps, stabilize = stats::lm(a ~ 1, data = analyzed))
+  out <- stats::lm(y ~ a, data = analyzed, weights = w)
+  expect_error(
+    ipw(ps, out, .data = analyzed, .cluster = g),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_error(
+    ipw(ps, out, .data = dat, .cluster = g),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_error(
+    ipw(ps, out),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  robust <- ipw(ps, out, .data = analyzed, .cluster = g, se_method = "robust")
+  expect_equal(
+    robust$estimates$estimate,
+    stats::coef(out)[["a"]],
+    tolerance = 1e-10
+  )
+
+  # The other treatment model of the joint route was fit to the unit left
+  # out. Both treatment models leave out the row with the missing covariate.
+  sims <- list(
+    level = list(dat = sim_dose_lone_level(n = 400), fixed = "race"),
+    cluster = list(dat = sim_within_dose(singles = 3), fixed = "factor(g)")
+  )
+  for (sim in names(sims)) {
+    dat <- sims[[sim]]$dat
+    dat$z <- withr::with_seed(
+      5401,
+      stats::rbinom(nrow(dat), 1, stats::plogis(0.3 * dat$x))
+    )
+    dat$x[[10]] <- NA
+    analyzed <- dat[!is.na(dat$x), ]
+    ps_z <- stats::glm(z ~ x, data = dat, family = stats::binomial())
+    ps_a <- stats::lm(
+      stats::reformulate(c("z * x", sims[[sim]]$fixed), response = "a"),
+      data = dat
+    )
+    analyzed$w <- wt_joint(
+      wt_ate(ps_z),
+      wt_ate(ps_a),
+      exposure_type = c("binary", "continuous")
+    )
+    kept <- analyzed[!is.na(analyzed$w), ]
+    outcomes <- list(
+      "the rows analyzed" = stats::lm(y ~ z + a, data = analyzed, weights = w),
+      filtered = stats::lm(y ~ z + a, data = kept, weights = w)
+    )
+    for (form in names(outcomes)) {
+      label <- paste(sim, form)
+      expect_error(
+        ipw(joint_wt_models(z = ps_z, a = ps_a), outcomes[[form]]),
+        "alone in",
+        class = "propensity_ipw_within_dose_alone_error",
+        label = label
+      )
+      expect_error(
+        ipw(
+          joint_wt_models(z = ps_z, a = ps_a),
+          outcomes[[form]],
+          .data = analyzed
+        ),
+        class = "propensity_ipw_within_dose_alone_error",
+        label = label
+      )
+    }
+  }
+})
+
 test_that("the routes of units alone in a level keep their estimates and standard errors", {
   # Weights from the fitted values keep the units alone in their cluster.
   dat <- sim_within_dose(singles = 3)
