@@ -120,7 +120,7 @@
     Condition
       Error in `ipw()`:
       ! `wt_mod` and `outcome_mod` must be fit to the same rows.
-      x `wt_mod` was fit to 200 observations and `outcome_mod` to 199, as 1 unit alone in its level of a factor is left out.
+      x `wt_mod` was fit to 200 observations, 199 without the unit alone in its level of a factor, and `outcome_mod` to 199.
       x "a" differs between them in 6 of those rows.
       i The two fits must hold the same units in the same order, with the exposure coded the same way. The usual causes are rows sorted differently or a different sample of the same size. Another is a dose transformed in one fit, such as one centered or rescaled.
       i Fit both models to the same data frame, or supply as `.data` the data frame the outcome model was fit to.
@@ -132,7 +132,7 @@
     Condition
       Error in `ipw()`:
       ! `wt_mod` and `outcome_mod` must be fit to the same rows.
-      x `wt_mod` was fit to 153 observations and `outcome_mod` to 150, as 3 units alone in their level of a factor are left out.
+      x `wt_mod` was fit to 153 observations, 150 without the units alone in their level of a factor, and `outcome_mod` to 150.
       x "a" differs between them in 150 of those rows.
       i The two fits must hold the same units in the same order, with the exposure coded the same way. The usual causes are rows sorted differently or a different sample of the same size. Another is a dose transformed in one fit, such as one centered or rescaled.
       i Fit both models to the same data frame, or supply as `.data` the data frame the outcome model was fit to.
