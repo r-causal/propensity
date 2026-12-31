@@ -2902,15 +2902,28 @@ ipw_continuous_estimate <- function(
 
   # Weights built from a dose model with a fixed effect leave the units alone
   # in their level of it without a weight, so the outcome model weighted by
-  # them has left those units out, and the analysis is read over the others. The fit is
-  # restricted to them, and so are `.data` and `.cluster`. Units alone in
-  # their level that the outcome model kept, as weights built from the fitted
-  # values keep them, stay in the fit. The model the user fit is the one the
-  # result keeps.
+  # them has left those units out, or was fit to the data without them, and
+  # the analysis is read over the others. The fit is restricted to them, and
+  # so are `.data` and `.cluster`. Units alone in their level that the
+  # outcome model kept, as weights built from the fitted values keep them,
+  # stay in the fit. The model the user fit is the one the result keeps.
   dose <- ipw_within_dose_units(wt_mod, outcome_mod, .data, .cluster)
   wt_used <- dose$fit
   .data <- dose$data
   .cluster <- dose$cluster
+
+  # An outcome model given none of the units alone is paired in order with
+  # the other units of the dose model, so the two fits have to hold the same
+  # units, whether or not `.data` is supplied.
+  if (!is.null(dose$outcome_rows)) {
+    check_model_rows(
+      wt_used,
+      outcome_mod,
+      error_class = "propensity_ipw_rows_mismatch_error",
+      exposure_type = "continuous",
+      call = call
+    )
+  }
 
   # The stacked system carries the propensity score model's own score, so the
   # registry decides what can be here: a class whose coefficients are not the

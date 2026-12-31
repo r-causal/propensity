@@ -500,8 +500,10 @@ within_dose_frame <- function(model) {
 # `fx = TRUE`, whose columns, with the intercept, span the indicators of its
 # levels. The fitted value of a unit is then its level's mean dose plus its
 # covariates' departures from their level means times the other coefficients,
-# and a unit alone in its level is fit exactly. An empty list for a model with
-# no such term, and for one that is not a least-squares fit.
+# and a unit alone in its level is fit exactly. A term of a `gam()` whose
+# columns carry a penalty is not such a term, since the penalty draws its
+# coefficients toward zero (see `within_dose_penalized()`). An empty list for a
+# model with no such term, and for one that is not a least-squares fit.
 within_dose_terms <- function(model, alone = FALSE) {
   if (!within_dose_least_squares(model)) {
     return(list())
@@ -557,6 +559,7 @@ within_dose_terms <- function(model, alone = FALSE) {
     return(list())
   }
   assign <- if (gam) model$assign else attr(X, "assign")
+  penalized <- within_dose_penalized(model)
 
   terms <- list()
   for (term in candidates) {
@@ -566,6 +569,9 @@ within_dose_terms <- function(model, alone = FALSE) {
       }
       term$cols <- which(assign == term$term)
       term$term <- NULL
+    }
+    if (any(term$cols %in% penalized)) {
+      next
     }
     level <- as.character(frame[[term$var]])
     basis <- X[, term$cols, drop = FALSE]
@@ -579,6 +585,36 @@ within_dose_terms <- function(model, alone = FALSE) {
     terms[[length(terms) + 1L]] <- term
   }
   terms
+}
+
+# The positions among the coefficients of a `gam()` of the columns that a
+# penalty given to its parametric terms reaches: those of `paraPen`, and those
+# of a fixed penalty `H`, which spans every coefficient. An `H` that cannot be
+# evaluated again is taken to reach every column. Empty for any other model.
+within_dose_penalized <- function(model) {
+  if (!inherits(model, "gam")) {
+    return(integer())
+  }
+  cols <- integer()
+  para <- model$paraPen
+  for (k in seq_along(para$S)) {
+    reached <- which(rowSums(abs(para$S[[k]])) > 0)
+    cols <- c(cols, para$off[[k]] + reached - 1L)
+  }
+  if (!is.null(model$call$H)) {
+    n <- length(model$coefficients)
+    H <- tryCatch(
+      eval(model$call$H, environment(stats::formula(model))),
+      error = function(e) NULL
+    )
+    reached <- if (is.matrix(H) && identical(dim(H), c(n, n))) {
+      which(rowSums(abs(H)) > 0)
+    } else {
+      seq_len(n)
+    }
+    cols <- c(cols, reached)
+  }
+  sort(unique(as.integer(cols)))
 }
 
 # Whether a dose model is a least-squares fit: `lm()`, and a gaussian `glm()`
@@ -599,20 +635,39 @@ within_dose_least_squares <- function(model) {
 
 # The analyzed units of a dose model that are alone in their level of a term
 # of `within_dose_terms()`, as `alone`, with the labels of the terms that leave
-# a unit alone, the levels each leaves a unit alone in, and the terms.
+# a unit alone, the levels each leaves a unit alone in, and the terms. A unit
+# is read as alone only where the model fits it exactly, its residual zero to
+# rounding (see `within_dose_exact()`); one whose residual is not, as a
+# penalty that is not recognized leaves it, keeps its weight.
 within_dose_singletons <- function(model) {
   terms <- within_dose_terms(model, alone = TRUE)
   alone <- logical(if (length(terms)) length(terms[[1]]$level) else 0L)
   levels <- list()
+  exact <- if (length(terms)) within_dose_exact(model)
   for (term in terms) {
     counts <- table(term$level)
     single <- names(counts)[counts == 1L]
+    single <- single[exact[match(single, term$level)]]
     if (length(single)) {
       alone <- alone | term$level %in% single
       levels[[term$label]] <- single
     }
   }
   list(alone = alone, labels = names(levels), levels = levels, terms = terms)
+}
+
+# Whether the residual of each analyzed unit of a least-squares dose model is
+# zero to rounding: no more than `tol` times the largest dose or fitted value,
+# which bounds the rounding of a fitted value whatever the units or the origin
+# of the dose.
+within_dose_exact <- function(model, tol = 1e-7) {
+  fitted <- as.vector(model$fitted.values)
+  residuals <- as.vector(model$residuals)
+  if (length(residuals) != length(fitted)) {
+    return(rep(FALSE, length(fitted)))
+  }
+  scale <- max(abs(c(fitted, fitted + residuals)))
+  abs(residuals) <= tol * scale
 }
 
 # The rows of the data a dose model was given whose units are alone in their
@@ -647,17 +702,19 @@ inform_within_dose_alone <- function(n, labels) {
 }
 
 # The dose model of a continuous exposure, with the units alone in their level
-# of a fixed effect that have no weight left out of it, and the `.data` and
-# `.cluster` that go with it. Weights built from the model give such a unit
-# none, so the outcome model weighted by them has left it out, and the
-# analysis is read over the other units: the fit is restricted to them, and
-# so are `.data` and a `.cluster` vector with one value per row of `.data`. A
-# unit alone in its level that has a weight, as weights built from the fitted
-# values give it, is kept, and the fit is read as it is. The columns of the
-# levels left out are left out of the stack where it is built, by
-# `ipw_within_dose_block()` where a fixed effect is profiled and by
-# `ipw_within_dose_reduced()` where none is. `levels` records the levels left
-# out of each term, by its label.
+# of a fixed effect that the outcome model left out removed from it, and the
+# `.data` and `.cluster` that go with it. Weights built from the model give
+# such a unit none, so the outcome model weighted by them has left it out, or
+# was fit to the data without it, and the analysis is read over the other
+# units: the fit is restricted to them, and so are `.data` and a `.cluster`
+# vector with one value per row of `.data`; a `.data` that holds none of
+# those units is left as it is. A unit alone in its level that has a weight,
+# as weights built from the fitted values give it, is kept, and the fit is
+# read as it is. The columns of the levels left out are left out of the stack
+# where it is built, by `ipw_within_dose_block()` where a fixed effect is
+# profiled and by `ipw_within_dose_reduced()` where none is. `levels` records
+# the levels left out of each term, by its label, and `outcome_rows` the
+# number of rows an outcome model given none of those units was given.
 ipw_within_dose_units <- function(wt_mod, outcome_mod, .data, .cluster) {
   singles <- ipw_within_dose_left_out(wt_mod, outcome_mod, .data)
   if (!any(singles$alone)) {
@@ -667,7 +724,8 @@ ipw_within_dose_units <- function(wt_mod, outcome_mod, .data, .cluster) {
       cluster = .cluster,
       n_dropped = 0L,
       labels = character(),
-      levels = list()
+      levels = list(),
+      outcome_rows = NULL
     ))
   }
 
@@ -683,21 +741,29 @@ ipw_within_dose_units <- function(wt_mod, outcome_mod, .data, .cluster) {
     cluster = ipw_within_cluster_arg(.cluster, .data, keep),
     n_dropped = sum(singles$alone),
     labels = singles$labels,
-    levels = singles$levels
+    levels = singles$levels,
+    outcome_rows = singles$outcome_rows
   )
 }
 
 # The analyzed units of a dose model that are alone in their level of a fixed
-# effect and have no weight in the outcome model, as `within_dose_singletons()`
+# effect and that the outcome model left out, as `within_dose_singletons()`
 # reports units alone, with the labels of the terms that leave them alone and
-# their levels.
+# their levels. `outcome_rows` is the number of rows the outcome model was
+# given where it was given none of the units alone (see
+# `ipw_within_dose_unweighted()`), and `NULL` otherwise.
 ipw_within_dose_left_out <- function(wt_mod, outcome_mod, .data = NULL) {
   singles <- within_dose_singletons(wt_mod)
   if (!any(singles$alone)) {
     return(singles)
   }
-  alone <- singles$alone &
-    ipw_within_dose_unweighted(wt_mod, outcome_mod, .data)
+  unweighted <- ipw_within_dose_unweighted(
+    wt_mod,
+    outcome_mod,
+    singles$alone,
+    .data
+  )
+  alone <- singles$alone & unweighted
   levels <- list()
   for (term in singles$terms) {
     label <- term$label
@@ -706,27 +772,50 @@ ipw_within_dose_left_out <- function(wt_mod, outcome_mod, .data = NULL) {
       levels[[label]] <- left
     }
   }
-  list(alone = alone, labels = names(levels), levels = levels)
+  list(
+    alone = alone,
+    labels = names(levels),
+    levels = levels,
+    outcome_rows = attr(unweighted, "outcome_rows")
+  )
 }
 
-# Whether the weight the outcome model was fit with is missing for each
-# analyzed unit of a dose model. The outcome model leaves out a row whose
-# weight is missing and records it in its `na.action`, so such a unit is one
-# whose row it left out. Where the weights are a variable, read from `.data`
-# or from the data the outcome model was given, a row left out for another
-# reason, such as a missing outcome, is told apart by its weight, which is not
-# missing; otherwise every row left out is taken to have no weight. Both
-# models record the rows they were given that they left out, so a unit of one
-# is paired with a row of the other by its place among the rows given. Where
-# the two were given different numbers of rows, nothing pairs them, and no
-# unit is taken to be without a weight, for the checks of the rows to report
-# on.
-ipw_within_dose_unweighted <- function(wt_mod, outcome_mod, .data = NULL) {
+# Whether the outcome model left out each analyzed unit of a dose model, for a
+# weight that is missing or by not being given its row, read for the units
+# `alone`, those alone in their level of a fixed effect.
+#
+# An outcome model given one row per unit of the dose model less those alone,
+# as one fit to the data without the rows whose weight is missing or with
+# them left out by its `subset` is, was given none of them, and they are read
+# as left out. The units of the two models are then paired in order over the
+# others, which the checks of the rows compare. The number of rows it was
+# given is recorded as the attribute `outcome_rows`.
+#
+# Otherwise the outcome model leaves out a row whose weight is missing and
+# records it in its `na.action`, so such a unit is one whose row it left out.
+# Where the weights are a variable, read from `.data` or from the data the
+# outcome model was given, a row left out for another reason, such as a
+# missing outcome, is told apart by its weight, which is not missing;
+# otherwise every row left out is taken to have no weight. Both models record
+# the rows they were given that they left out, so a unit of one is paired
+# with a row of the other by its place among the rows given. Where the two
+# were given other numbers of rows, nothing pairs them, and no unit is taken
+# to be left out, for the checks of the rows to report on.
+ipw_within_dose_unweighted <- function(
+  wt_mod,
+  outcome_mod,
+  alone,
+  .data = NULL
+) {
   n_dose <- NROW(wt_mod$fitted.values)
   dose_dropped <- as.integer(wt_mod$na.action)
   out_dropped <- as.integer(outcome_mod$na.action)
   n_given <- n_dose + length(dose_dropped)
-  if (NROW(outcome_mod$fitted.values) + length(out_dropped) != n_given) {
+  n_outcome <- NROW(outcome_mod$fitted.values) + length(out_dropped)
+  if (n_outcome == n_dose - sum(alone)) {
+    return(structure(alone, outcome_rows = n_outcome))
+  }
+  if (n_outcome != n_given) {
     return(rep(FALSE, n_dose))
   }
   unweighted <- seq_len(n_given) %in% out_dropped
