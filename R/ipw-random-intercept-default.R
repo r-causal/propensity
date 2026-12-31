@@ -968,27 +968,42 @@ ipw_re_bread_columns <- function(fns, layout) {
 # the dose, `scale`, for a dose. Its step is a ten-thousandth of the larger of
 # the coefficient and the change in it that moves the linear predictor by
 # about one at its column's root mean square in `X`, and no more than the
-# change that moves it by a tenth of `scale` there. A step that is a fixed
-# fraction of a coefficient far from zero, or of a dose with a small residual
-# standard deviation, otherwise moves the weights so far that the difference
-# no longer measures the derivative of the outcome rows.
+# change that moves the linear predictor of any unit by a tenth of `scale`,
+# which is the change that does so at the column's largest absolute value. A
+# step that is a fixed fraction of a coefficient far from zero, or of a dose
+# with a small residual standard deviation, otherwise moves the weights so far
+# that the difference no longer measures the derivative of the outcome rows.
+# The bound is taken at the largest value rather than at the root mean square
+# because the two differ widely for a rare indicator, where a bound at the
+# root mean square moves the units that have the indicator by several tenths
+# of `scale`.
 #
 # A helper's rows are linear in it, so its differences are exact at any step,
 # and its step is a thousandth of the larger of it and 1. The smoothing
-# parameter moves only the rows of the random intercept, and its step is a
-# thousandth of it, which keeps it positive. With groups of several hundred
-# units, the rounding error of the rows of a smoothing parameter chosen by GCV
-# moves its standard error by about 1e-3 at steps of a ten-thousandth, and by
-# less than 1e-4 at steps of a thousandth, where the Richardson step leaves an
-# error from the curvature of the rows far smaller than either.
+# parameter moves the rows of the random intercept, and through the predicted
+# intercepts it also moves the weights and the outcome rows. Its step is a
+# thousandth of it, which keeps it positive. At fixed coefficients, a relative
+# change in the smoothing parameter, or in the variance, changes each
+# predicted intercept by that relative change times `1 - share` times the
+# intercept, where `share` is its group's shrinkage share. The step therefore
+# moves each predicted intercept by at most a thousandth of itself, whatever
+# the location, units, or coefficients of the model, which is less than the
+# tenth of `scale` allowed a shared coefficient for any predicted intercept
+# smaller than a hundred times `scale`. With groups of several hundred units,
+# the rounding error of the rows of a smoothing parameter chosen by GCV moves
+# its standard error by about 1e-3 at steps of a ten-thousandth, and by less
+# than 1e-4 at steps of a thousandth, where the Richardson step leaves an error
+# from the curvature of the rows far smaller than either.
 ipw_re_steps <- function(th, X, helpers, scale = 1) {
   size <- sqrt(colMeans(X^2))
   unit <- ifelse(size > 0, 1 / size, 1)
+  largest <- apply(abs(X), 2, max)
+  reach <- ifelse(largest > 0, 1 / largest, 1)
   shared <- seq_len(ncol(X))
   steps <- 1e-3 * abs(th)
   steps[shared] <- pmin(
     1e-4 * pmax(abs(th[shared]), unit),
-    0.1 * scale * unit
+    0.1 * scale * reach
   )
   steps[helpers] <- 1e-3 * pmax(abs(th[helpers]), 1)
   steps
