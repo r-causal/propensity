@@ -387,10 +387,11 @@ ipw_pins_categorical <- list(
   )
 )
 
+# The continuous standard error is the delete-one variance over the units.
 ipw_pins_continuous <- list(
   ate = list(
     estimate = 0.37465254468061776,
-    std.err = 0.067395457827484198
+    std.err = 0.11658522506174585
   )
 )
 

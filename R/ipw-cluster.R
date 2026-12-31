@@ -47,7 +47,8 @@ ipw_cluster_absent <- function(.cluster) {
 # names it for the refusal.
 #
 # The result holds an integer code per unit, in the order the units are stacked
-# in, and the number of distinct clusters. A missing value is refused after the
+# in, the number of distinct clusters, the value each code stands for, and
+# what the request is called. A missing value is refused after the
 # alignment, so a cluster missing only on a row the models dropped is never
 # seen.
 ipw_resolve_cluster <- function(
@@ -98,8 +99,20 @@ ipw_resolve_cluster <- function(
   list(
     id = id,
     n_clusters = n_clusters,
-    correction = ipw_cluster_correction()
+    correction = ipw_cluster_correction(),
+    labels = unique(values),
+    name = ipw_cluster_name(.cluster)
   )
+}
+
+# What a `.cluster` request is called where a report names it: the column a
+# bare name or a string names, and otherwise the expression as written.
+ipw_cluster_name <- function(.cluster) {
+  expr <- rlang::quo_get_expr(.cluster)
+  if (rlang::is_string(expr)) {
+    return(expr)
+  }
+  rlang::as_label(expr)
 }
 
 # The values a `.cluster` request evaluates to. A bare name is a column of
@@ -699,11 +712,20 @@ print.ipw_clustered <- function(x, ...) {
   }
 
   if (has_se) {
+    # A continuous exposure records the delete-one-cluster variance it carries
+    # in place of the CR1 sandwich.
+    variance <- if (identical(x$cluster_correction, "CR3")) {
+      "delete-one-cluster (CR3) variance"
+    } else {
+      "CR1 correction"
+    }
     cat("\n")
     cat(paste0(
       "Clustered standard errors: ",
       x$n_clusters,
-      " clusters, CR1 correction; intervals and p-values use t(",
+      " clusters, ",
+      variance,
+      "; intervals and p-values use t(",
       ipw_reference_df(x),
       ")\n"
     ))

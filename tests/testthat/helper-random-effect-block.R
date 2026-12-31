@@ -659,8 +659,8 @@ re_block_gam_init <- function(ps_mod, outcome_mod, criterion = "REML") {
 
 # The stacked system of `ipw()` for a gaussian block dose model and the
 # outcome `y ~ dose` weighted by stabilized normal weights, solved by Newton's
-# method from the fit, with a CR1 sandwich over the clusters `group`.
-# `held` marks the variance parameters held at the fit's smoothing
+# method from the fit, with the delete-one-cluster variance over the clusters
+# `group`. `held` marks the variance parameters held at the fit's smoothing
 # parameters, each at `sigma2 / lambda_k`. With every one held the residual
 # variance is held as well. The result holds the slope, its standard error,
 # the variances at the root, and the share there.
@@ -690,7 +690,6 @@ re_block_dose_stack <- function(
   y <- dat$y
   X_out <- cbind(1, dose)
   p <- ncol(X)
-  n <- length(dose)
   n_est <- sum(estimated)
 
   unpack <- function(theta) {
@@ -769,17 +768,9 @@ re_block_dose_stack <- function(
     }
   }
 
-  psi <- contributions(theta)
-  bread_inv <- solve(re_hand_jacobian(sums, theta))
-  G <- nrow(psi)
+  # A continuous exposure reports the delete-one-cluster variance.
   q <- length(theta)
-  vcov <- bread_inv %*%
-    crossprod(psi) %*%
-    t(bread_inv) *
-    G /
-    (G - 1) *
-    (n - 1) /
-    (n - q)
+  vcov <- hand_jackknife(contributions, theta)$V
   th <- unpack(theta)
   list(
     theta = theta,

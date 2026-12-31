@@ -128,15 +128,15 @@ re_hand_gcv_score <- function(lambda, a, X, group) {
 
 # The stacked system of `ipw()` for a gaussian random-intercept dose model
 # fit by GCV and a weighted linear outcome model, solved by Newton's method
-# from the fit, with a CR1 sandwich over the groups. The weights are
-# stabilized normal weights with the dose density's spread estimated, as
+# from the fit, with the delete-one-cluster variance over the groups. The
+# weights are stabilized normal weights with the dose density's spread
+# estimated, as
 # `re_hand_dose_stack()` builds them. `init` holds the fit's `beta`,
 # `lambda`, and the outcome model's `gamma`; the helpers `delta`, `rho`, and
 # `nu`, the spread, and the marginal moments are seeded at their roots.
 re_hand_gcv_dose_stack <- function(dose, X, group, y, X_out, init) {
   group <- as.integer(factor(group))
   p <- ncol(X)
-  n <- length(dose)
   n_model <- 2 * p + 3
 
   contributions <- function(theta) {
@@ -185,17 +185,9 @@ re_hand_gcv_dose_stack <- function(dose, X, group, y, X_out, init) {
     }
   }
 
-  psi <- contributions(theta)
-  bread_inv <- solve(re_hand_jacobian(sums, theta))
-  n_clusters <- nrow(psi)
+  # A continuous exposure reports the delete-one-cluster variance.
   q <- length(theta)
-  vcov <- bread_inv %*%
-    crossprod(psi) %*%
-    t(bread_inv) *
-    n_clusters /
-    (n_clusters - 1) *
-    (n - 1) /
-    (n - q)
+  vcov <- hand_jackknife(contributions, theta)$V
   position <- 2 * p + 3
 
   list(

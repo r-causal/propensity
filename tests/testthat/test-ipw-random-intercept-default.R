@@ -899,7 +899,12 @@ test_that("a default fit whose columns of the bread cannot be replaced is refuse
   dat <- sim_re_clusters()
   ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat)
   outcome_mod <- re_outcome_model(ps_mod, dat)
-  local_mocked_bindings(ipw_solve_columns = function(...) NULL)
+  # A continuous exposure takes the delete-one-cluster variance, whose columns
+  # are replaced in each cluster's derivatives rather than in the bread.
+  local_mocked_bindings(
+    ipw_solve_columns = function(...) NULL,
+    ipw_solve_cluster_columns = function(...) NULL
+  )
   expect_error(
     re_ipw(ps_mod, outcome_mod),
     class = "propensity_ipw_precision_error"

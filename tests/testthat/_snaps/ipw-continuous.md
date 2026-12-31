@@ -15,7 +15,7 @@
       
       Marginal estimates:
             estimate  std.err      z ci.lower ci.upper conf.level   p.value    
-      slope 0.679126 0.037942 17.899  0.60476  0.75349       0.95 < 2.2e-16 ***
+      slope 0.679126 0.039499 17.194  0.60171  0.75654       0.95 < 2.2e-16 ***
       ---
       Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 

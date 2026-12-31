@@ -1269,7 +1269,7 @@ test_that("the clustered linearization covers the rows only the propensity model
 
 # ---- the CR1 correction on every route --------------------------------------
 
-test_that("every route scales the uncorrected cluster sandwich by CR1", {
+test_that("every route but a continuous exposure scales the uncorrected cluster sandwich by CR1", {
   skip_if_not_installed("nnet")
   dat <- sim_cluster()
   n <- nrow(dat)
@@ -1306,7 +1306,6 @@ test_that("every route scales the uncorrected cluster sandwich by CR1", {
   calls <- list(
     by = function() ipw(ps_bin, out_by, .data = dat, .by = v, .cluster = cl),
     categorical = function() ipw(ps_cat, out_cat, .data = dat, .cluster = cl),
-    continuous = function() ipw(ps_dose, out_dose, .data = dat, .cluster = cl),
     joint = function() ipw(models, out_joint, .data = dat, .cluster = cl)
   )
 
@@ -1322,6 +1321,11 @@ test_that("every route scales the uncorrected cluster sandwich by CR1", {
       tolerance = 1e-6
     )
   }
+
+  # A continuous exposure carries the delete-one-cluster variance instead,
+  # which `test-ipw-jackknife.R` checks against its own computation.
+  continuous <- ipw(ps_dose, out_dose, .data = dat, .cluster = cl)
+  expect_identical(continuous$fit@applied_correction, "CR3")
 })
 
 test_that("the clustered linearization is its sample-covariance reading scaled by CR1", {
@@ -2077,7 +2081,8 @@ test_that("printing a clustered result names the clusters and the reference", {
     plain_out[seq_len(match(heading, plain_out))]
   )
 
-  # A dose basis reports only the conditional reading, on the same reference.
+  # A dose basis reports only the conditional reading, on the same reference,
+  # with the delete-one-cluster variance of a continuous exposure.
   ps_dose <- lm(dose ~ x1, data = dat)
   dose_basis <- ipw(
     ps_dose,
@@ -2088,8 +2093,8 @@ test_that("printing a clustered result names the clusters and the reference", {
   expect_identical(
     last_line(dose_basis),
     paste0(
-      "Clustered standard errors: 40 clusters, CR1 correction; ",
-      "intervals and p-values use t(39)"
+      "Clustered standard errors: 40 clusters, delete-one-cluster (CR3) ",
+      "variance; intervals and p-values use t(39)"
     )
   )
 

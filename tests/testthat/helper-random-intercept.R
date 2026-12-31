@@ -171,7 +171,8 @@ re_hand_blup <- function(r, tau2, sigma2) {
 
 # The stacked system of `ipw()` for a gaussian random-intercept dose model
 # and a weighted linear outcome model, built from the general forms above and
-# solved by Newton's method from `init`, with a CR1 sandwich over `cluster`.
+# solved by Newton's method from `init`, with the delete-one-cluster variance
+# over `cluster`.
 #
 # `criterion` is `"REML"`, `"ML"`, or `"held"`, which holds the variances at
 # `tau2` and `sigma2` and stacks the rows of `beta` alone. `scale` holds the
@@ -371,18 +372,9 @@ re_hand_dose_stack <- function(
     }
   }
 
-  psi <- contributions(theta)
-  bread <- re_hand_jacobian(sums, theta)
-  bread_inv <- solve(bread)
-  n_clusters <- nrow(psi)
+  # A continuous exposure reports the delete-one-cluster variance.
   q <- length(theta)
-  vcov <- bread_inv %*%
-    crossprod(psi) %*%
-    t(bread_inv) *
-    n_clusters /
-    (n_clusters - 1) *
-    (n - 1) /
-    (n - q)
+  vcov <- hand_jackknife(contributions, theta)$V
 
   list(
     theta = theta,
@@ -1015,13 +1007,15 @@ re_hand_smooth_binary_fit <- function(
 # coefficient as a parameter, the predicted intercepts included, rather than
 # with the intercepts profiled out: the penalized score of each coefficient,
 # with the penalty of the random intercept in the rows of its own group and
-# the penalty of the other smooths spread evenly over the units, and the
-# predicted intercepts left out of the count of the CR1 factor. The outcome is
+# the penalty of the other smooths spread evenly over the units. The outcome is
 # `y ~ dose` with stabilized normal weights for a gaussian fit and `y ~ z`
 # with ATE weights for a binomial one, for which the counterfactual means and
 # their difference are stacked too. The result is the last parameter, the
 # outcome model's slope or the difference of the means, and its standard
-# error.
+# error: the delete-one-cluster one for a gaussian fit, with each group's
+# predicted intercept held when the group is left out, and the CR1 sandwich
+# for a binomial one, with the predicted intercepts left out of the count of
+# its factor.
 re_hand_unprofiled_stack <- function(ps_mod, dat) {
   binary <- identical(ps_mod$family$family, "binomial")
   pieces <- re_hand_gam_pieces(ps_mod)
@@ -1104,6 +1098,17 @@ re_hand_unprofiled_stack <- function(ps_mod, dat) {
     }
   }
 
+  last <- length(theta)
+  if (!binary) {
+    # A continuous exposure reports the delete-one-cluster variance. Without
+    # group j its predicted intercept has no equation, and it is held.
+    vcov <- hand_jackknife(
+      contributions,
+      theta,
+      function(j) hand_basis(last, p + j)
+    )$V
+    return(list(estimate = theta[[last]], std.err = sqrt(vcov[last, last])))
+  }
   psi <- contributions(theta)
   bread_inv <- solve(re_hand_jacobian(sums, theta))
   q <- length(theta) - n_groups
@@ -1114,6 +1119,5 @@ re_hand_unprofiled_stack <- function(ps_mod, dat) {
     (n_groups - 1) *
     (n - 1) /
     (n - q)
-  last <- length(theta)
   list(estimate = theta[[last]], std.err = sqrt(vcov[last, last]))
 }

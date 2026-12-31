@@ -382,6 +382,35 @@ test_that("the derivatives are taken block by block above the memory limit", {
   )
 })
 
+test_that("the robust form takes its derivatives block by block above the memory limit", {
+  dat <- sim_jk_dose("nuisance")
+  fits <- fit_jk_models(dat)
+  whole <- jk_ipw(fits, se_method = "robust")
+
+  # Six clusters' derivatives of the four outcome coefficients fit in the
+  # lowered limit, so the twenty clusters are taken in four blocks.
+  blocked <- with_mocked_bindings(
+    jk_conditions(jk_ipw(fits, se_method = "robust")),
+    ipw_jackknife_limit = function() 100
+  )
+  expect_true(
+    "propensity_ipw_jackknife_blocks_message" %in% blocked$classes
+  )
+  expect_equal(
+    blocked$value$estimates$std.err,
+    whole$estimates$std.err,
+    tolerance = 1e-12
+  )
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_snapshot(
+    with_mocked_bindings(
+      invisible(jk_ipw(fits, clustered = FALSE, se_method = "robust")),
+      ipw_jackknife_limit = function() 100
+    )
+  )
+})
+
 # ---- the ladder (test 57) ------------------------------------------------------
 
 test_that("the ladder compares delete-one standard errors and reports the longer step", {
@@ -778,6 +807,24 @@ jk_units_run <- function(case, s, path, shx = 0) {
   )
 }
 
+# The unit systems the direct solve itself cannot finish. deli judges the
+# convergence of its root finder on the scale of the equations, so with the
+# outcome times 1e9, or times 1e6 beside the covariate times 1e5, it reports
+# the equations unsolved before any variance is taken, as it does on every
+# route that reaches it; the solve in balanced coordinates exists for these
+# systems.
+jk_direct_unsolved <- c("outcome_1e9", "both")
+
+# The classes of the conditions the direct solve raises in a unit system.
+jk_direct_classes <- function(case, s) {
+  dat <- sim_jk_dose(case, sy = s[["sy"]], sx = s[["sx"]], sa = s[["sa"]])
+  fits <- fit_jk_models(dat)
+  clustered <- case %in% c("nuisance", "near")
+  jk_conditions(
+    jk_ipw_direct(fits, clustered, effects = "conditional")
+  )$classes
+}
+
 test_that("the flags and standard errors do not depend on the units on any path", {
   tolerance <- c(balanced = 5e-4, direct = 1e-6, robust = 1e-6)
   modulus_tolerance <- c(balanced = 1e-4, direct = 1e-6)
@@ -793,6 +840,14 @@ test_that("the flags and standard errors do not depend on the units on any path"
       }
       for (system in names(jk_systems)[-1]) {
         label <- paste(case, path, system)
+        if (identical(path, "direct") && system %in% jk_direct_unsolved) {
+          expect_true(
+            "propensity_ipw_solver_warning" %in%
+              jk_direct_classes(case, jk_systems[[system]]),
+            label = label
+          )
+          next
+        }
         run <- jk_units_run(case, jk_systems[[system]], path)
         expect_identical(run$classes, base$classes, label = label)
         expect_equal(
@@ -857,7 +912,12 @@ test_that("sum-to-zero contrasts flag the intercept and every contrast of the fa
     c("(Intercept)", "f31", "f32")
   )
 
-  reference <- jk_ipw(treatment, effects = "conditional")
+  seen <- jk_conditions(jk_ipw(treatment, effects = "conditional"))
+  reference <- seen$value
+  expect_identical(
+    seen$classes,
+    "propensity_ipw_jackknife_unidentified_warning"
+  )
   expect_identical(
     jk_missing(stats::vcov(reference, effects = "conditional")),
     "f33"

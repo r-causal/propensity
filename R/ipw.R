@@ -214,7 +214,10 @@
 #'   the linearization route with the correction for having estimated the
 #'   propensity score dropped, so it reports the sandwich the weighted outcome
 #'   model computes for itself: the delta-method reading of
-#'   `sandwich::vcovHC(outcome_mod, type = "HC0")`, exactly. Ignoring that the
+#'   `sandwich::vcovHC(outcome_mod, type = "HC0")`, exactly. For a continuous
+#'   exposure it is the delete-one form of that sandwich: \eqn{(n - 1) / n}
+#'   times HC3 without clusters, and the delete-one-cluster form with them.
+#'   Ignoring that the
 #'   weights were estimated can move the standard error in either direction: for
 #'   the `ate` with a correctly specified propensity score model fit by maximum
 #'   likelihood it is conservative, while for the `att`, `ato`, and `atm` it can
@@ -224,7 +227,8 @@
 #'   **Standard errors as a diagnostic** below.
 #'
 #'   Which exposure types support which: `"mestimation"` supports every one of
-#'   them; `"linearization"` and `"robust"` support a binary exposure alone. A
+#'   them; `"linearization"` supports a binary exposure alone; `"robust"`
+#'   supports a binary exposure and a continuous one. A
 #'   categorical exposure supports sandwich standard errors for every fit it
 #'   accepts. The same holds for a binary exposure, except when `ipw()` cannot
 #'   reconstruct the penalized score of a binomial [mgcv::gam()] fit; see
@@ -234,9 +238,12 @@
 #'   [mgcv::gam()] fit whose score it cannot write into the stacked equations,
 #'   and rejects them. See **Continuous propensity score models** below.
 #'
-#'   `"linearization"` and `"robust"` support only an outcome model of the
-#'   exposure alone, fit with an intercept; a covariate-adjusted outcome model
-#'   requires `"mestimation"`. For a binary or categorical exposure, every
+#'   For a binary exposure, `"linearization"` and `"robust"` support only an
+#'   outcome model of the exposure alone, fit with an intercept; a
+#'   covariate-adjusted outcome model requires `"mestimation"`. For a continuous
+#'   exposure, `"robust"` accepts the outcome models `"mestimation"` accepts,
+#'   except one in which the exposure enters through more than one term. For a
+#'   binary or categorical exposure, every
 #'   method requires an outcome model that can represent a baseline, so a
 #'   numeric no-intercept coding such as `y ~ z - 1` errors on any of them. The
 #'   standard errors of the conditional reading described under `effects`
@@ -1434,6 +1441,32 @@
 #' refits the [mgcv::gam()] each time re-chooses the smoothing parameters along
 #' with everything else.
 #'
+#' The standard errors of a continuous exposure are delete-one standard errors,
+#' for a propensity score model of any of the four classes above. Each cluster
+#' named in `.cluster`, or each unit without clusters, is left out in turn, the
+#' stacked system takes one Newton step to its estimates without it, and the
+#' variance is \eqn{(G - 1) / G} times the sum of the squared changes over the
+#' G clusters (the CR3, or jackknife, variance). Confidence intervals and
+#' p-values use the t distribution with \eqn{G - 1} degrees of freedom with
+#' clusters and the standard normal without. A coefficient that rests mostly on
+#' one cluster, or on one unit without clusters, gets a large standard error,
+#' and that is intended: the estimate would move by that much without it. A
+#' coefficient that rests on one cluster or unit entirely, or on all but about
+#' 0.03% of its weight, has no estimate once that cluster is left out. If it is
+#' a reported estimate, it is reported with a missing standard error and
+#' interval, and a warning of class
+#' `propensity_ipw_jackknife_unidentified_warning` names it and the cluster. If
+#' it is any other coefficient of either model, it is held fixed in the
+#' standard errors of the others, and a message of class
+#' `propensity_ipw_jackknife_singular_message` says so. With sum-to-zero or
+#' other contrasts that mix the levels of a factor, a level held by one cluster
+#' leaves the intercept and every contrast of that factor without a standard
+#' error. When one cluster holds nearly all of the data, every estimate depends
+#' on that cluster and `ipw()` reports every standard error as missing; a
+#' cluster-robust standard error needs the data to be spread over several
+#' clusters. Without clusters the standard errors take one small solve for each
+#' unit, on the order of a minute for a million units.
+#'
 #' ## Standard errors by linearization
 #'
 #' Setting `se_method = "linearization"` instead uses the influence-function
@@ -1511,11 +1544,12 @@
 #' `"ipw"`, and printing it writes one line naming the method, so the numbers
 #' are not read as accounting for the propensity score model. `as.data.frame()`
 #' and [`tidy()`][tidy.ipw()] carry the same mark as an `ipw_se_diagnostic`
-#' attribute on the table. Every requirement of the linearization route applies
-#' here: a binary exposure, the `ate`, `att`, `ato`, and `atm` estimands, an
-#' outcome model of the exposure alone fit with an intercept, no `.by`, and no
-#' conditional reading. The categorical, continuous, and joint treatment routes
-#' refuse it as they refuse linearization.
+#' attribute on the table. For a binary exposure every requirement of the
+#' linearization route applies here: the `ate`, `att`, `ato`, and `atm`
+#' estimands, an outcome model of the exposure alone fit with an intercept, no
+#' `.by`, and no conditional reading. The categorical and joint treatment routes
+#' refuse it as they refuse linearization. For a continuous exposure see
+#' `se_method` above.
 #'
 #' The printed mark does not survive [pool_ipw()]: a pooled object is a summary
 #' of results rather than a result, and what says its standard errors are the
@@ -1539,7 +1573,9 @@
 #' clusters. A result estimated with `.cluster` records the number of clusters
 #' as `n_clusters`, which [`glance()`][glance.ipw()] reports.
 #'
-#' Every clustered variance takes the CR1 small-sample correction. With G
+#' Every clustered variance takes the CR1 small-sample correction, except that
+#' of a continuous exposure, which is the delete-one-cluster variance described
+#' under **Continuous propensity score models**. With G
 #' clusters, n observations, and p parameters, the sandwich is multiplied by
 #' \eqn{G / (G - 1) \times (n - 1) / (n - p)}, the variance correction used by
 #' `sandwich::vcovCL(type = "HC1")` and by the `regress` command in Stata with
@@ -2880,7 +2916,7 @@ ipw_continuous_estimate <- function(
 
   check_ipw_ps_link_absent(ps_link, "continuous", call = call)
 
-  if (!identical(se_method, "mestimation")) {
+  if (!se_method %in% c("mestimation", "robust")) {
     abort(
       c(
         "{.fun ipw} does not support {.val {se_method}} standard errors for \\
@@ -2912,6 +2948,9 @@ ipw_continuous_estimate <- function(
   # anything is solved so that a request for a reading the fit does not have is
   # refused rather than answered after the work of building it.
   dose_basis <- ipw_is_dose_basis(spec)
+  if (identical(se_method, "robust")) {
+    check_ipw_continuous_robust(dose_basis, ps_model, call = call)
+  }
   readings <- c("marginal", "conditional")
   if (dose_basis) {
     check_ipw_dose_basis_effects(effects, call = call)
@@ -2924,7 +2963,40 @@ ipw_continuous_estimate <- function(
     effects <- "marginal"
   }
 
+  if (identical(se_method, "robust")) {
+    return(ipw_continuous_robust(
+      spec,
+      wt_mod,
+      outcome_mod,
+      conf_level = conf_level,
+      effects = effects,
+      call = call
+    ))
+  }
+
   fit <- ipw_mestimation(spec, conf_level = conf_level, call = call)
+
+  # The coefficients the delete-one-cluster variance found estimated from one
+  # cluster alone. The reading the result records decides which of them are
+  # reported rows.
+  layout <- fit$layout
+  reported <- if (identical(effects, "conditional")) {
+    layout$idx$out
+  } else {
+    layout$idx$out[spec$coefficients$col]
+  }
+  models <- rep(NA_character_, length(layout$init))
+  models[layout$idx$ps] <- "wt_mod"
+  models[layout$idx$out] <- "outcome_mod"
+  ipw_jackknife_conditions(
+    fit$jackknife$singular,
+    labels = names(layout$init),
+    models = models,
+    reported = reported,
+    cluster = spec$cluster,
+    rows = ipw_jackknife_rows(spec, length(fit$jackknife$modulus)),
+    call = call
+  )
 
   # The helpers of a random intercept describe no part of the model, so they
   # are left out of the propensity score model's covariance, and the record of
@@ -2965,7 +3037,142 @@ ipw_continuous_estimate <- function(
     )
   }
 
-  ipw_record_clusters(result, spec$cluster)
+  ipw_record_clusters(ipw_record_cr3(result, spec$cluster), spec$cluster)
+}
+
+# Refuse `se_method = "robust"` for a continuous exposure where it has no
+# reading or no released route. It reports the marginal reading alone, from the
+# weighted outcome model, and a dose-basis outcome model has only the
+# conditional one. A random-intercept dose model is refused as well.
+check_ipw_continuous_robust <- function(
+  dose_basis,
+  ps_model,
+  call = rlang::caller_env()
+) {
+  if (dose_basis) {
+    abort(
+      c(
+        "{.fun ipw} does not support {.val robust} standard errors when the \\
+        exposure enters {.arg outcome_mod} through more than one term.",
+        x = "Such a fit has only the conditional reading, and \\
+        {.code se_method = \"robust\"} reports only the marginal one.",
+        i = "Use {.code se_method = \"mestimation\"}."
+      ),
+      error_class = "propensity_method_error",
+      call = call
+    )
+  }
+
+  if (identical(ps_model$kind, "gam_re")) {
+    abort(
+      c(
+        "{.fun ipw} does not support {.val robust} standard errors for a \\
+        continuous exposure modeled with a random intercept.",
+        i = "Use {.code se_method = \"mestimation\"}."
+      ),
+      error_class = "propensity_method_error",
+      call = call
+    )
+  }
+
+  invisible(TRUE)
+}
+
+# `se_method = "robust"` for a continuous exposure: the marginal reading's row
+# with the delete-one-cluster variance of the weighted outcome model, its
+# weights held as known (see `ipw_robust_jackknife()`). The conditional reading
+# has no standard errors here, as for a binary exposure, so the outcome model is
+# stored unwrapped and a flagged coefficient that is not the exposure's is held
+# fixed with a message.
+ipw_continuous_robust <- function(
+  spec,
+  wt_mod,
+  outcome_mod,
+  conf_level,
+  effects,
+  call = rlang::caller_env()
+) {
+  ipw_check_spec(spec, call = call)
+
+  record <- new.env(parent = emptyenv())
+  record$noun <- if (is.null(spec$cluster)) "unit" else "cluster"
+  n <- nrow(stats::model.matrix(outcome_mod))
+  id <- spec$cluster$id
+  if (!is.null(id) && length(id) != n) {
+    abort(
+      "The clusters do not match the rows of the outcome model.",
+      error_class = "propensity_internal_error",
+      .internal = TRUE,
+      call = call
+    )
+  }
+  jackknife <- ipw_robust_jackknife(outcome_mod, id, record)
+  if (is.null(jackknife)) {
+    abort_ipw_no_variance(spec, call = call)
+  }
+
+  col <- spec$coefficients$col
+  labels <- names(stats::coef(outcome_mod))
+  ipw_jackknife_conditions(
+    jackknife$singular,
+    labels = labels,
+    models = rep("outcome_mod", length(labels)),
+    reported = col,
+    cluster = spec$cluster,
+    rows = rownames(stats::model.matrix(outcome_mod)),
+    call = call
+  )
+
+  variance <- jackknife$variance
+  estimates <- ipw_estimates_frame(
+    effect = spec$coefficients$effect,
+    contrast = spec$coefficients$contrast,
+    group = spec$coefficients$group,
+    estimate = unname(stats::coef(outcome_mod)[col]),
+    std.err = unname(sqrt(diag(variance))[col]),
+    conf_level = conf_level,
+    df = ipw_cluster_reference_df(spec$cluster)
+  )
+  attr(estimates, "ipw_vcov") <- ipw_vcov_block(
+    variance,
+    col,
+    ipw_effect_labels(estimates)
+  )
+  warn_ipw_degenerate_se(estimates, call = call)
+
+  result <- new_ipw(
+    estimand = spec$estimand,
+    wt_mod = wt_mod,
+    outcome_mod = outcome_mod,
+    estimates = estimates,
+    se_method = "robust",
+    fit = NULL,
+    effects = effects
+  )
+  result <- ipw_record_cr3(result, spec$cluster)
+  ipw_mark_diagnostic_se(ipw_record_clusters(result, spec$cluster))
+}
+
+# The names of the units of a continuous exposure's stack where there are no
+# clusters, read from whichever design has one row per unit of it, so that a
+# message can name the row of the data a unit is. `NULL` where neither has.
+ipw_jackknife_rows <- function(spec, n_units) {
+  for (X in list(spec$outcome$X, spec$ps$X)) {
+    if (!is.null(X) && identical(nrow(X), n_units)) {
+      return(rownames(X))
+    }
+  }
+  NULL
+}
+
+# Record that a clustered result of a continuous exposure carries the
+# delete-one-cluster (CR3) variance rather than the CR1 sandwich, so that what
+# it prints names the variance it has.
+ipw_record_cr3 <- function(result, cluster) {
+  if (!is.null(cluster)) {
+    result$cluster_correction <- "CR3"
+  }
+  result
 }
 
 # The exposure a fitted propensity score model implies is read off its family:

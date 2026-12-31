@@ -3637,11 +3637,11 @@ ipw_compare_weights <- function(
 
 # ---- engine -----------------------------------------------------------------
 
-ipw_mestimation <- function(
-  spec,
-  conf_level = 0.95,
-  call = rlang::caller_env()
-) {
+# The checks a spec passes before its stacked system is solved, or before the
+# variance of its outcome model alone is taken under `se_method = "robust"`,
+# which accepts the fits M-estimation accepts and no others. Returns the layout
+# of the parameters.
+ipw_check_spec <- function(spec, call = rlang::caller_env()) {
   # The outcome model's turn at the rank guard the propensity model gets during
   # design extraction. It runs here rather than in the spec constructors so it
   # follows the checks those constructors make on the counterfactual designs
@@ -3651,22 +3651,6 @@ ipw_mestimation <- function(
   check_ipw_model_rank(spec$outcome$coefs, "outcome_mod", call = call)
 
   layout <- ipw_theta_layout(spec, call = call)
-
-  # Clustering sums each cluster's columns of the stacked equations into one,
-  # which leaves their root and their bread where they were and forms the meat
-  # from the cluster sums. The sums are taken inside the equations every solve
-  # is handed, so the solve in balanced coordinates, which only rescales and
-  # recombines the rows, reads the same clustered system as the direct one.
-  # deli applies the CR1 correction to the meat of the summed equations on
-  # either solve, so the variance the fit carries is already corrected.
-  #
-  # A propensity model with a fixed effect per cluster carries the sums of its
-  # equations as well, taken from the structure of its design, which is what
-  # keeps a fit with many clusters fast; see `ipw_fixed_effect_summed()`.
-  build_psi <- function() {
-    psi <- build_ipw_psi(spec, layout, call = call)
-    ipw_attach_summed(ipw_cluster_psi(psi, spec$cluster), psi, spec$cluster)
-  }
 
   if (!is.null(spec$outcome$weights)) {
     ipw_check_weight_consistency(
@@ -3688,11 +3672,50 @@ ipw_mestimation <- function(
     )
   }
 
+  layout
+}
+
+ipw_mestimation <- function(
+  spec,
+  conf_level = 0.95,
+  call = rlang::caller_env()
+) {
+  layout <- ipw_check_spec(spec, call = call)
+
+  # Clustering sums each cluster's columns of the stacked equations into one,
+  # which leaves their root and their bread where they were and forms the meat
+  # from the cluster sums. The sums are taken inside the equations every solve
+  # is handed, so the solve in balanced coordinates, which only rescales and
+  # recombines the rows, reads the same clustered system as the direct one.
+  # deli applies the CR1 correction to the meat of the summed equations on
+  # either solve, so the variance the fit carries is already corrected.
+  #
+  # A propensity model with a fixed effect per cluster carries the sums of its
+  # equations as well, taken from the structure of its design, which is what
+  # keeps a fit with many clusters fast; see `ipw_fixed_effect_summed()`.
+  build_psi <- function() {
+    psi <- build_ipw_psi(spec, layout, call = call)
+    ipw_attach_summed(ipw_cluster_psi(psi, spec$cluster), psi, spec$cluster)
+  }
+
+  # A single continuous exposure reports the delete-one-cluster variance in
+  # place of the sandwich (see `ipw_jackknife_ladder()`), with each unit its
+  # own cluster where there are no clusters. Binary and categorical exposures
+  # keep the CR1 sandwich, and so does a joint treatment, whose stack holds
+  # rows of both kinds. The record carries what the variance needs to say
+  # about the fit across the solves that build it.
+  record <- NULL
+  if (identical(spec$exposure_type, "continuous")) {
+    record <- new.env(parent = emptyenv())
+    record$noun <- if (is.null(spec$cluster)) "unit" else "cluster"
+  }
+
   solved <- ipw_solve_scaled(
     build_psi,
     layout$init,
     resolve = ipw_cluster_resolve(spec$cluster, layout),
-    columns = ipw_re_bread_columns(spec$ps$re, layout)
+    columns = ipw_re_bread_columns(spec$ps$re, layout),
+    jackknife = record
   )
 
   # Before the estimates are read, because reading them is where a fit with no
@@ -3702,7 +3725,10 @@ ipw_mestimation <- function(
     abort_ipw_no_variance(spec, call = call)
   }
   if (isTRUE(solved$imprecise)) {
-    abort_ipw_imprecise(call = call)
+    abort_ipw_imprecise(
+      flags = if (isTRUE(record$flags_unsettled)) record$noun,
+      call = call
+    )
   }
 
   estimates <- ipw_mestimation_estimates(
@@ -3734,7 +3760,9 @@ ipw_mestimation <- function(
       names(layout$init)[layout$idx$ps]
     ),
     ps_vcov = ipw_component_vcov(vc, layout, "ps"),
-    outcome_vcov = ipw_component_vcov(vc, layout, "out")
+    outcome_vcov = ipw_component_vcov(vc, layout, "out"),
+    jackknife = solved$jackknife,
+    layout = layout
   )
 }
 
@@ -3788,12 +3816,15 @@ ipw_component_models <- function(wt_mod, outcome_mod, fit) {
 # (see `ipw_solve_variance()`), and `NULL` names every one of them. `columns`
 # gives the steps of the derivatives of the parameters whose columns of the
 # bread are taken in the coordinates the equations were written in (see
-# `ipw_solve_columns()`), and `NULL` gives none.
+# `ipw_solve_columns()`), and `NULL` gives none. `jackknife`, the record of a
+# fit whose variance is the delete-one-cluster one, asks for that variance on
+# either solve (see `ipw_jackknife_ladder()`), and `NULL` keeps the sandwich.
 ipw_solve_scaled <- function(
   build_psi,
   init,
   resolve = NULL,
-  columns = NULL
+  columns = NULL,
+  jackknife = NULL
 ) {
   solve_directly <- function() {
     psi <- build_psi()
@@ -3858,16 +3889,28 @@ ipw_solve_scaled <- function(
     psi,
     init,
     resolve = resolve,
-    columns = columns
+    columns = columns,
+    jackknife = jackknife
   ))
   if (is.null(attempt$value)) {
+    direct <- solve_directly()
+    if (!is.null(jackknife) && is.null(columns)) {
+      return(ipw_solve_direct_jackknife(
+        direct,
+        build_psi,
+        hold,
+        resolve = resolve,
+        record = jackknife
+      ))
+    }
     return(ipw_solve_direct_columns(
-      solve_directly(),
+      direct,
       build_psi,
       init,
       hold,
       resolve = resolve,
-      columns = columns
+      columns = columns,
+      jackknife = jackknife
     ))
   }
   attempt$warnings <- c(built$warnings, attempt$warnings)
@@ -3902,7 +3945,8 @@ ipw_solve_direct_columns <- function(
   init,
   hold,
   resolve = NULL,
-  columns = NULL
+  columns = NULL,
+  jackknife = NULL
 ) {
   theta <- direct$fit@theta
   if (
@@ -3918,7 +3962,8 @@ ipw_solve_direct_columns <- function(
       build_psi(),
       stats::setNames(unname(theta), names(init)),
       resolve = resolve,
-      columns = columns
+      columns = columns,
+      jackknife = jackknife
     ))$value,
     error = function(e) NULL
   )
@@ -3930,12 +3975,117 @@ ipw_solve_direct_columns <- function(
   again
 }
 
+# A direct solve, `direct`, of a system whose variance is the delete-one-
+# cluster one, with that variance built at its root on the ladder of steps
+# (see `ipw_jackknife_ladder()`).
+#
+# The differences are taken along the parameters themselves, each with a step
+# in units of its scale, `max(1e-9 sqrt(G) s_k, 1e4 eps |theta_k|)` times the
+# multiples of the ladder. `sqrt(G) s_k` is the scale of one cluster's
+# influence on parameter k (see `ipw_jackknife_scales()`), which does not
+# shrink as clusters are added, and a step in those units carries the same
+# rounding in any units. A step that is a fixed size, or a fixed fraction of
+# the parameter, is a different fraction of a coefficient in dollars than of
+# one in thousands of dollars. The scales are read from the summed derivative
+# at the root, inverted after the balancing of `ipw_solve_coordinates()`,
+# whose row and column scales are also the coordinates the derivatives are
+# handed on in, so that the rule reads a system near the identity.
+#
+# A direct solve that left the equations unsolved or built no variance is
+# returned as it is, for what it reports, and so is one whose summed
+# derivative cannot be inverted, which has no scales to step by; its variance
+# is deli's. One whose ladder never agrees is marked imprecise. The reports
+# raised while the variance is built are dropped (`hold`, from
+# `ipw_solve_scaled()`), since the direct solve has reported what it found.
+ipw_solve_direct_jackknife <- function(
+  direct,
+  build_psi,
+  hold,
+  resolve = NULL,
+  record = NULL
+) {
+  theta <- unname(direct$fit@theta)
+  if (direct$unsolved || direct$no_variance || !all(is.finite(theta))) {
+    return(direct)
+  }
+  q <- length(theta)
+  resolved <- hold({
+    psi <- build_psi()
+    summed <- ipw_dense_sums(psi)
+    coordinates <- ipw_solve_coordinates(ipw_summed_jacobian(summed, theta))
+    if (coordinates$inverted) {
+      row_scale <- coordinates$row_scale
+      col_scale <- coordinates$col_scale
+      root <- psi(theta)
+      inverse <- ipw_scale_cols(coordinates$T, row_scale)
+      s <- ipw_jackknife_scales(inverse, root, diag(q), theta)
+      step <- pmax(
+        1e-9 * sqrt(ncol(root)) * s,
+        1e4 * .Machine$double.eps * abs(theta)
+      )
+      psi_phi <- function(phi) {
+        ipw_scale_rows(psi(theta + col_scale * phi), row_scale)
+      }
+      list(
+        coordinates = coordinates,
+        value = ipw_jackknife_ladder(
+          psi_phi,
+          rep(0, q),
+          step / col_scale,
+          diag(col_scale, q),
+          theta,
+          direct$fit@n_obs,
+          resolve = resolve,
+          record = record
+        )
+      )
+    }
+  })$value
+  if (is.null(resolved)) {
+    return(direct)
+  }
+  if (is.null(resolved$value)) {
+    direct$imprecise <- TRUE
+    return(direct)
+  }
+
+  dims <- list(names(direct$fit@theta), names(direct$fit@theta))
+  bread <- ipw_scale_cols(
+    ipw_scale_rows(resolved$value$bread, 1 / resolved$coordinates$row_scale),
+    1 / resolved$coordinates$col_scale
+  )
+  dimnames(bread) <- dims
+  variance <- resolved$value$variance
+  dimnames(variance) <- dims
+  fit <- direct$fit
+  fit@bread <- bread
+  if (!is.null(fit@applied_correction)) {
+    fit@applied_correction <- "CR3"
+  }
+  fit@asymptotic_variance <- variance * fit@n_obs
+  fit@variance <- variance
+  direct$fit <- fit
+  direct$jackknife <- resolved$value$jackknife
+  direct
+}
+
 # The solve in balanced coordinates, or `NULL` where it cannot stand in for the
 # direct one: a balanced matrix that cannot be inverted, or a solve that left
 # the equations unsolved, wandered to values that are not finite, or built no
 # variance. Those are systems whose equations leave a direction undetermined,
 # which the direct solve diagnoses and reports in the terms the user reads.
-ipw_solve_balanced <- function(psi, init, resolve = NULL, columns = NULL) {
+#
+# `jackknife`, the record of a fit whose variance is the delete-one-cluster
+# one, asks for that variance in place of the sandwich (see
+# `ipw_jackknife_ladder()`), and `NULL` keeps the sandwich. The record says
+# afterwards whether the flags of the singular-cluster rule settled.
+ipw_solve_balanced <- function(
+  psi,
+  init,
+  resolve = NULL,
+  columns = NULL,
+  jackknife = NULL
+) {
   p <- length(init)
   # The sums of the equations over the units, which are all the solver and the
   # derivatives read. A system with structure to exploit carries its own; see
@@ -3997,8 +4147,14 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL, columns = NULL) {
   fit <- solved$fit
   theta <- base + drop(Tm %*% fit@theta)
   patch <- NULL
+  per_cluster <- NULL
   if (!is.null(columns)) {
-    patch <- ipw_solve_columns(fit, summed, theta, columns, coordinates)
+    if (is.null(jackknife)) {
+      patch <- ipw_solve_columns(fit, summed, theta, columns, coordinates)
+    } else {
+      patch <- ipw_solve_cluster_columns(psi, theta, columns, coordinates)
+      per_cluster <- patch
+    }
     if (is.null(patch)) {
       solved$imprecise <- TRUE
       return(solved)
@@ -4010,7 +4166,10 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL, columns = NULL) {
     Tm,
     theta = theta,
     resolve = resolve,
-    patch = patch
+    patch = if (is.null(jackknife)) patch,
+    jackknife = if (!is.null(jackknife)) {
+      list(psi = psi_phi, patch = per_cluster, record = jackknife)
+    }
   )
   if (is.null(resolved)) {
     solved$imprecise <- TRUE
@@ -4032,6 +4191,30 @@ ipw_solve_balanced <- function(psi, init, resolve = NULL, columns = NULL) {
   meat <- ipw_scale_cols(ipw_scale_rows(fit@meat, row_unscale), row_unscale)
   dimnames(bread) <- dims
   dimnames(meat) <- dims
+
+  # The delete-one-cluster variance arrives in the parameters, settled. The
+  # meat deli built is kept as the record of the clusters' sums, but the
+  # variance is no longer read from it, and a clustered fit records the
+  # delete-one-cluster form as the correction it carries.
+  if (!is.null(jackknife)) {
+    variance <- resolved$variance
+    dimnames(variance) <- dims
+    fit <- ipw_drop_summed(fit)
+    fit@stacked_equations <- psi
+    fit@init <- init
+    fit@theta <- theta
+    fit@bread <- bread
+    fit@meat <- meat
+    if (!is.null(fit@applied_correction)) {
+      fit@applied_correction <- "CR3"
+    }
+    fit@asymptotic_variance <- variance * fit@n_obs
+    fit@variance <- variance
+    solved$fit <- fit
+    solved$jackknife <- resolved$jackknife
+    return(solved)
+  }
+
   asymptotic_variance <- transform_variance(resolved$asymptotic_variance)
 
   # The parameters the solve did not compare can have a variance of zero, which
@@ -4244,6 +4427,644 @@ ipw_summed_jacobian <- function(
   matrix(unlist(columns), nrow = p, ncol = p)
 }
 
+# ---- the delete-one-cluster variance ----------------------------------------
+
+# The derivatives of the stacked equations within each cluster at `theta`, by
+# central differences with the steps `step`. `psi` returns the equations with
+# one column per cluster, or one per unit without clusters, so the difference
+# along parameter k, `psi(theta + h e_k) - psi(theta - h e_k)`, holds column k
+# of every cluster's derivative at once, and the sum of the result over the
+# clusters is the derivative `ipw_summed_jacobian()` takes from the summed
+# equations, for the same evaluations of `psi`. `clusters` keeps the
+# derivatives of those clusters alone, which is how they are taken block by
+# block when all of them would not fit in memory (see
+# `ipw_jackknife_limit()`). The result is an array of one q-by-q matrix per
+# cluster, indexed by cluster first: `out[j, r, k]` is the derivative of
+# equation r of cluster j with respect to parameter k.
+ipw_cluster_jacobians <- function(psi, theta, step, clusters = NULL) {
+  theta <- unname(theta)
+  q <- length(theta)
+  out <- NULL
+  for (k in seq_len(q)) {
+    upper <- theta
+    upper[[k]] <- upper[[k]] + step[[k]]
+    lower <- theta
+    lower[[k]] <- lower[[k]] - step[[k]]
+    difference <- (psi(upper) - psi(lower)) / (2 * step[[k]])
+    if (!is.null(clusters)) {
+      difference <- difference[, clusters, drop = FALSE]
+    }
+    if (is.null(out)) {
+      out <- array(0, c(ncol(difference), q, q))
+    }
+    out[,, k] <- t(difference)
+  }
+  out
+}
+
+# The number of entries the per-cluster derivatives may hold at once, 5e7
+# doubles or 400 MB. Above it they are taken in blocks of clusters, each block
+# differenced again (see `ipw_jackknife_blocks()`). A function rather than a
+# constant so that the blocks can be reached in testing.
+ipw_jackknife_limit <- function() {
+  5e7
+}
+
+# The blocks of clusters the per-cluster derivatives of `G` clusters and `q`
+# parameters are taken in: one block holding every cluster when the whole
+# array fits within `ipw_jackknife_limit()`, and otherwise blocks of as many
+# clusters as fit.
+ipw_jackknife_blocks <- function(G, q) {
+  size <- max(1, floor(ipw_jackknife_limit() / q^2))
+  unname(split(seq_len(G), ceiling(seq_len(G) / size)))
+}
+
+# The multiples of the shortest step at which the delete-one-cluster variance
+# is computed and compared (see `ipw_jackknife_ladder()`). A function rather
+# than a constant so that the ladder can be started elsewhere in testing.
+ipw_solve_ladder <- function() {
+  10^(0:8)
+}
+
+# The scale of each parameter the singular-cluster rule reads its directions
+# in: `s_k = sum_r |T A^-1|_kr w_r`, with `w_r` the root sum of squares of
+# equation r over the clusters at the root. It is the size of the terms the
+# clusters' influence on parameter k is summed from before they cancel, so it
+# is at least the uncorrected cluster-robust standard error of the parameter,
+# and it is in the parameter's own units: a change of the units of the
+# parameters or of the equations multiplies it by the change of the
+# parameter's units and does nothing else. `Ai` is the inverse of the summed
+# derivative and `psi` the equations at the root, both in coordinates whose
+# map to the parameters is `Tm`, with the equations rescaled by row, which
+# cancels. A scale below the rounding of the parameter itself is not a scale,
+# and it is raised to that rounding, and to 1 where that is zero too.
+ipw_jackknife_scales <- function(Ai, psi, Tm, theta) {
+  w <- sqrt(rowSums(psi^2))
+  s <- drop(abs(Tm %*% Ai) %*% w)
+  s <- pmax(s, 1e3 * .Machine$double.eps * abs(unname(theta)))
+  s[is.na(s) | s <= 0] <- 1
+  s
+}
+
+# The delete-one-cluster (CR3) variance of a stacked system at its root:
+#
+#   d_j = (A - A_j)^-1 psi_j    one Newton step from the estimate to the
+#                               estimate without cluster j
+#   V   = (G - 1) / G  sum_j d_j d_j'
+#
+# with `A` the summed derivative of the equations, `A_j` cluster j's part of
+# it, and `psi_j` its sums at the root. Each unit is its own cluster where
+# there are no clusters.
+#
+# Everything arrives in coordinates of the caller's: `psi` holds the equations
+# at the root, one column per cluster, rescaled by row, and `jacobians` the
+# per-cluster derivatives of those equations along coordinates that `Tm` maps
+# to the parameters, `theta = theta_hat + Tm phi`, as `ipw_cluster_jacobians()`
+# returns them. `jacobians` can instead be a function of a set of clusters that
+# returns their part of that array, for derivatives taken block by block; `A`,
+# the summed derivative in the same coordinates, is then best given, or it is
+# summed from a first pass over the blocks. The variance is returned in the
+# parameters. The rescaling of the rows cancels from every quantity below.
+#
+# A cluster that alone identifies some direction of the parameters leaves
+# `A - A_j` singular, and the parameters that direction moves have no estimate
+# once the cluster is deleted. The rule:
+#
+# - Whether a cluster is singular is read from the eigenvalues of
+#   `B_j = I - A^-1 A_j`: it is when `k_j > 0` of them are at or below `tau` in
+#   modulus. The eigenvalues are the same in any coordinates, any units, and
+#   under any shift of a covariate, which recombines the parameters. A cluster
+#   with `||A^-1 A_j||_F <= 1/2` has every eigenvalue of `B_j` at least 1/2 in
+#   modulus and is solved directly without them, which is most clusters and
+#   almost every unit (`shortcut`).
+# - A singular cluster's `B_j` is taken to the scale coordinates, in which
+#   parameter k is measured in units of its scale `s_k`
+#   (`ipw_jackknife_scales()`), and decomposed by singular values. The `k_j`
+#   smallest are left out of the solve, which is the Moore-Penrose inverse
+#   without them. The largest left out must be at most `guard` of the smallest
+#   kept, or the decomposition has not separated the lost directions from the
+#   others, and the result says so in `separated`. When every direction is
+#   lost nothing is kept, the cluster's step is zero, and every parameter is
+#   flagged.
+# - Parameter k is flagged when the right singular vectors left out, read in
+#   the scale coordinates, have a row k of length more than `entry`. It has no
+#   delete-one estimate, and its row and column of the variance are missing.
+#   Any other parameter's step does not depend on which generalized inverse is
+#   used, since the solutions of the delete-one equations differ by
+#   combinations of the directions left out, which do not move it.
+#
+# With `scale = FALSE` the rule is applied in the caller's coordinates
+# themselves, with the flags read from the directions mapped to the parameters
+# by `Tm` against the rows of `Tm`. Those are the coordinates of the outcome
+# model's information under `se_method = "robust"`, in which `B_j` is
+# symmetric and nothing depends on the units.
+#
+# `tau`, `entry`, and `guard` were measured on the package's own derivatives:
+# an exactly singular cluster came out at 1.4e-5 or less at the shortest step
+# of the ladder and 8.8e-7 or less at the next, a cluster with 10 units of a
+# level and one unit of it outside the cluster at 0.0999, and an ordinary one
+# at 0.827 or more. The directions left out had an entry of 0.405 or more in a
+# lost parameter and 3.2e-3 or less, at the longest step, in any other, and
+# the largest singular value left out was at most 1.5e-5 of the smallest kept.
+#
+# Returns `NULL` where the summed derivative cannot be inverted. Otherwise a
+# list of the variance in the parameters, the flagged parameters, the singular
+# clusters with the positions each one flags, whether every singular
+# cluster's directions were separated, the smallest eigenvalue modulus of each
+# cluster's `B_j` (missing for a cluster the Frobenius bound cleared), the
+# scales, and the summed derivative.
+ipw_jackknife_variance <- function(
+  jacobians,
+  psi,
+  theta,
+  Tm = NULL,
+  A = NULL,
+  scale = TRUE,
+  shortcut = TRUE,
+  tau = 3e-4,
+  entry = 1e-3,
+  guard = 1e-2
+) {
+  psi <- matrix(as.double(psi), nrow = nrow(psi))
+  q <- nrow(psi)
+  G <- ncol(psi)
+  if (is.null(Tm)) {
+    Tm <- diag(q)
+  }
+  blocked <- is.function(jacobians)
+  blocks <- if (blocked) ipw_jackknife_blocks(G, q) else list(seq_len(G))
+  block <- function(clusters) {
+    if (blocked) jacobians(clusters) else jacobians
+  }
+  if (is.null(A)) {
+    A <- matrix(0, q, q)
+    for (clusters in blocks) {
+      A <- A + colSums(block(clusters), dims = 1)
+    }
+  }
+  A <- matrix(A, q, q)
+  Ai <- tryCatch(solve(A), error = function(e) NULL)
+  if (is.null(Ai) || !all(is.finite(Ai))) {
+    return(NULL)
+  }
+
+  # `C` takes the caller's coordinates to the rule's, and `rule` maps the
+  # rule's coordinates to the parameters.
+  s <- NULL
+  if (scale) {
+    s <- ipw_jackknife_scales(Ai, psi, Tm, theta)
+    C <- Tm / s
+    rule <- diag(s, q)
+  } else {
+    C <- diag(q)
+    rule <- Tm
+  }
+  Ci <- tryCatch(solve(C), error = function(e) NULL)
+  if (is.null(Ci)) {
+    return(NULL)
+  }
+  rule_rows <- sqrt(rowSums(rule^2))
+  newton <- Ai %*% psi
+
+  steps <- matrix(0, G, q)
+  flags <- matrix(FALSE, G, q)
+  modulus <- rep(NA_real_, G)
+  separated <- TRUE
+  for (clusters in blocks) {
+    J <- block(clusters)
+    products <- Ai %*% matrix(aperm(J, c(2, 3, 1)), q)
+    frobenius <- sqrt(colSums(matrix(colSums(products^2), q)))
+    for (i in seq_along(clusters)) {
+      j <- clusters[[i]]
+      B <- diag(q) - products[, (i - 1L) * q + seq_len(q), drop = FALSE]
+      lost <- 0L
+      if (!shortcut || frobenius[[i]] > 0.5) {
+        B_rule <- C %*% B %*% Ci
+        moduli <- Mod(eigen(B_rule, only.values = TRUE)$values)
+        modulus[[j]] <- min(moduli)
+        lost <- sum(moduli <= tau)
+      }
+      if (lost == 0L) {
+        step <- tryCatch(solve(B, newton[, j]), error = function(e) NULL)
+        if (is.null(step)) {
+          return(NULL)
+        }
+        steps[j, ] <- Tm %*% step
+        next
+      }
+      if (lost == q) {
+        flags[j, ] <- TRUE
+        next
+      }
+      decomposed <- svd(B_rule)
+      left_out <- seq_len(q) > q - lost
+      kept <- !left_out
+      if (max(decomposed$d[left_out]) > guard * min(decomposed$d[kept])) {
+        separated <- FALSE
+      }
+      rhs <- crossprod(decomposed$u[, kept, drop = FALSE], C %*% newton[, j])
+      steps[j, ] <- rule %*%
+        (decomposed$v[, kept, drop = FALSE] %*% (rhs / decomposed$d[kept]))
+      directions <- rule %*% decomposed$v[, left_out, drop = FALSE]
+      flags[j, ] <- sqrt(rowSums(directions^2)) > entry * rule_rows
+    }
+  }
+
+  variance <- crossprod(steps) * (G - 1) / G
+  flagged <- colSums(flags) > 0
+  variance[flagged, ] <- NA_real_
+  variance[, flagged] <- NA_real_
+  if (!is.null(names(theta))) {
+    dimnames(variance) <- list(names(theta), names(theta))
+  }
+  singular <- lapply(which(rowSums(flags) > 0), function(j) {
+    list(cluster = j, positions = which(flags[j, ]))
+  })
+
+  list(
+    variance = variance,
+    flagged = flagged,
+    singular = singular,
+    separated = separated,
+    modulus = modulus,
+    s = s,
+    A = A
+  )
+}
+
+# The delete-one-cluster variance of a solve, checked against the same
+# variance taken with longer steps, as `ipw_solve_variance()` checks the
+# sandwich.
+#
+# The per-cluster derivatives are taken along the coordinates `phi` of the
+# solve, `theta = theta_hat + Tm phi`, from the equations in those coordinates,
+# `psi(phi)`, with one column per cluster, at the root `phi`, and with steps
+# `step` times each multiple `ipw_solve_ladder()` gives. Two neighboring steps
+# agree when the singular-cluster rule separated its directions at both, they
+# flag the same parameters, and their standard errors for the parameters in
+# `resolve` that neither flags agree to within `tolerance`, as the sandwich's
+# do; the longer of the first pair that agrees is used. So the standard errors
+# that are checked are the ones reported, and so are the flags. A ladder with
+# no agreeing pair returns `NULL`, and `record$flags_unsettled` says whether
+# the flags or the separation were among what disagreed.
+#
+# Where all the per-cluster derivatives would not fit within
+# `ipw_jackknife_limit()`, they are taken in blocks of clusters, twice: once
+# for their sum, the summed derivative, and once for the rule. That is
+# announced once per fit, through `record`.
+# `patch`, where it is given, replaces some columns of each cluster's
+# derivatives (see `ipw_solve_cluster_columns()`).
+#
+# A parameter that is neither compared nor flagged can have a variance of
+# zero, as one in a clustered stack can, and its rounding is settled as the
+# sandwich's is, against its squared scale (see `ipw_settle_unresolved()`).
+#
+# Returns the variance in the parameters, the bread, `-A / n_obs` in the
+# coordinates of the solve, and what the rule found at the step used.
+ipw_jackknife_ladder <- function(
+  psi,
+  phi,
+  step,
+  Tm,
+  theta,
+  n_obs,
+  resolve = NULL,
+  patch = NULL,
+  record = NULL,
+  tolerance = 5e-3
+) {
+  q <- length(phi)
+  if (is.null(resolve)) {
+    resolve <- seq_len(q)
+  }
+  root <- psi(phi)
+  G <- ncol(root)
+  blocked <- G * q^2 > ipw_jackknife_limit()
+  if (blocked) {
+    ipw_jackknife_announce_blocks(G, q, record)
+  }
+
+  at_step <- function(stretch) {
+    h <- stretch * step
+    tryCatch(
+      {
+        if (blocked) {
+          jacobians <- function(clusters) {
+            J <- ipw_cluster_jacobians(psi, phi, h, clusters)
+            if (!is.null(patch)) {
+              J <- patch(J, clusters)
+            }
+            J
+          }
+          ipw_jackknife_variance(jacobians, root, theta, Tm = Tm)
+        } else {
+          J <- ipw_cluster_jacobians(psi, phi, h)
+          if (!is.null(patch)) {
+            J <- patch(J)
+          }
+          ipw_jackknife_variance(J, root, theta, Tm = Tm)
+        }
+      },
+      error = function(e) NULL
+    )
+  }
+  se <- function(value, compared) {
+    out <- sqrt(diag(value$variance))[compared]
+    if (!all(is.finite(out))) {
+      return(NULL)
+    }
+    out
+  }
+  scale <- max(abs(theta))
+  agree <- function(a, b) {
+    if (is.null(a) || is.null(b)) {
+      return(FALSE)
+    }
+    floor <- 1e3 * .Machine$double.eps * max(scale, a, b)
+    reported <- pmax(a, b) > floor
+    !any(reported) ||
+      max(abs(a - b)[reported] / pmax(a, b)[reported]) <= tolerance
+  }
+
+  stretches <- ipw_solve_ladder()
+  previous <- at_step(stretches[[1]])
+  for (stretch in stretches[-1]) {
+    current <- at_step(stretch)
+    if (!is.null(previous) && !is.null(current)) {
+      settled <- previous$separated &&
+        current$separated &&
+        identical(previous$flagged, current$flagged)
+      if (!settled) {
+        if (!is.null(record)) {
+          record$flags_unsettled <- TRUE
+        }
+      } else {
+        compared <- setdiff(resolve, which(current$flagged))
+        if (agree(se(previous, compared), se(current, compared))) {
+          variance <- current$variance
+          others <- setdiff(seq_len(q), c(resolve, which(current$flagged)))
+          if (length(others) > 0L) {
+            variance <- ipw_settle_unresolved(
+              variance,
+              others = others,
+              scale = current$s^2
+            )$variance
+          }
+          return(list(
+            variance = variance,
+            bread = -current$A / n_obs,
+            jackknife = current
+          ))
+        }
+      }
+    }
+    previous <- current
+  }
+  NULL
+}
+
+# Say once per fit that the per-cluster derivatives are taken block by block,
+# because the fit takes longer for it. `record` is the fit's record, which
+# remembers that it has been said; the noun it holds names what each unit of
+# the delete-one variance is.
+ipw_jackknife_announce_blocks <- function(G, q, record) {
+  if (is.null(record) || isTRUE(record$blocks_announced)) {
+    return(invisible(NULL))
+  }
+  record$blocks_announced <- TRUE
+  if (be_quiet()) {
+    return(invisible(NULL))
+  }
+  noun <- record$noun
+  if (is.null(noun)) {
+    noun <- "cluster"
+  }
+  n_blocks <- length(ipw_jackknife_blocks(G, q))
+  size <- format(
+    structure(8 * G * q^2, class = "object_size"),
+    units = "auto",
+    standard = "SI"
+  )
+  inform(
+    c(
+      "Computing the standard errors in {n_blocks} blocks of {noun}s.",
+      i = "The derivatives for all {G} {noun}s at once would need {size} of \\
+      memory, so they are taken block by block, which takes longer."
+    ),
+    message_class = "propensity_ipw_jackknife_blocks_message",
+    call = NULL
+  )
+  invisible(NULL)
+}
+
+# The delete-one-cluster variance of a weighted outcome model with its weights
+# held as known constants, which `se_method = "robust"` reports for a
+# continuous exposure. With the weights held, the model's equations are
+# `X' W r` in its working weights and residuals, and their derivative is
+# `-X' W X`. In the coordinates of the Cholesky factor of that information,
+# `X' W X = R' R`, the summed derivative is the identity and cluster j's part
+# of it is `Z_j' W_j Z_j`, with `Z = X R^-1`. Each `B_j` is then symmetric, so
+# its eigenvalues are its singular values, and none of it depends on the units
+# of the data. Without clusters the eigenvalue of unit i is `1 - h_i`, with
+# `h_i` its weighted leverage, and the variance is (n - 1) / n times HC3.
+#
+# `id` gives the cluster of each row of the model, numbered from 1, or is
+# `NULL` for each row its own. The singular-cluster rule is applied in these
+# coordinates (see `ipw_jackknife_variance()`), and the derivatives are taken
+# in blocks of clusters above `ipw_jackknife_limit()`, which is announced
+# through `record`. Returns `NULL` where the information cannot be factored.
+ipw_robust_jackknife <- function(outcome_mod, id = NULL, record = NULL) {
+  X <- stats::model.matrix(outcome_mod)
+  W <- as.double(outcome_mod$weights)
+  r <- as.double(outcome_mod$residuals)
+  n <- nrow(X)
+  k <- ncol(X)
+  if (is.null(id)) {
+    id <- seq_len(n)
+  }
+  G <- max(id)
+
+  R <- tryCatch(chol(crossprod(X, W * X)), error = function(e) NULL)
+  if (is.null(R)) {
+    return(NULL)
+  }
+  Tm <- backsolve(R, diag(k))
+  Z <- X %*% Tm
+  psi <- t(rowsum(Z * (W * r), id, reorder = TRUE))
+  products <- W *
+    Z[, rep(seq_len(k), k), drop = FALSE] *
+    Z[, rep(seq_len(k), each = k), drop = FALSE]
+  jacobians <- function(clusters) {
+    rows <- id %in% clusters
+    per_cluster <- rowsum(products[rows, , drop = FALSE], id[rows])
+    array(per_cluster, c(length(clusters), k, k))
+  }
+  if (length(ipw_jackknife_blocks(G, k)) > 1L) {
+    ipw_jackknife_announce_blocks(G, k, record)
+  }
+
+  ipw_jackknife_variance(
+    jacobians,
+    psi,
+    stats::coef(outcome_mod),
+    Tm = Tm,
+    A = diag(k),
+    scale = FALSE
+  )
+}
+
+# Say which coefficients the delete-one-cluster variance found estimated from
+# one cluster alone, or from one unit alone without clusters (see
+# `ipw_jackknife_variance()`). A reported row among them has no standard error,
+# which is a warning; the others were held fixed in the standard errors of the
+# rest, which is a message.
+#
+# `singular` is the rule's list of the clusters it found singular and the
+# positions each flags, `labels` the name of each position, `models` the
+# argument each position is a coefficient of (missing for a position of
+# neither model), and `reported` the positions of the rows the result reports
+# in the reading it records. `cluster` is the fit's cluster record, and `rows`
+# names each unit where there are no clusters.
+ipw_jackknife_conditions <- function(
+  singular,
+  labels,
+  models,
+  reported,
+  cluster = NULL,
+  rows = NULL,
+  call = rlang::caller_env()
+) {
+  if (length(singular) == 0L) {
+    return(invisible(NULL))
+  }
+
+  units <- vapply(singular, function(s) as.integer(s$cluster), integer(1))
+  clustered <- !is.null(cluster)
+  if (clustered) {
+    levels <- as.character(cluster$labels)[units]
+    name <- cluster$name
+  } else {
+    levels <- if (is.null(rows)) as.character(units) else rows[units]
+  }
+  source <- function(i) {
+    if (clustered) {
+      paste0("cluster {.val {levels[[", i, "]]}} of {.code {name}}")
+    } else {
+      paste0("one observation (row {levels[[", i, "]]})")
+    }
+  }
+  several <- length(singular) > 1L
+  that <- if (clustered) "cluster" else "observation"
+
+  held <- lapply(singular, function(s) setdiff(s$positions, reported))
+  held_any <- sort(unique(unlist(held)))
+  if (length(held_any) > 0L && !be_quiet()) {
+    sets <- list()
+    lines <- character()
+    for (i in which(lengths(held) > 0L)) {
+      owners <- models[held[[i]]]
+      owners[is.na(owners)] <- ""
+      by_model <- split(held[[i]], factor(owners, levels = unique(owners)))
+      for (model in names(by_model)) {
+        sets[[length(sets) + 1L]] <- labels[by_model[[model]]]
+        m <- length(sets)
+        of <- if (model == "") "" else paste0(" of {.arg ", model, "}")
+        lines <- c(
+          lines,
+          paste0(
+            "{cli::qty(sets[[",
+            m,
+            "]])}The coefficient{?s} {.field {sets[[",
+            m,
+            "]]}}",
+            of,
+            " {?is/are} estimated from ",
+            source(i),
+            " alone."
+          )
+        )
+      }
+    }
+    held_names <- labels[held_any]
+    left_out <- if (several) {
+      paste0("With each of those ", that, "s left out")
+    } else {
+      paste0("With that ", that, " left out")
+    }
+    inform(
+      c(
+        lines,
+        i = paste0(
+          left_out,
+          " {cli::qty(held_names)}{?it has/they have} no estimate, so \\
+          {?it was/they were} held fixed in the standard errors of the other \\
+          estimates."
+        )
+      ),
+      message_class = "propensity_ipw_jackknife_singular_message",
+      call = NULL
+    )
+  }
+
+  missing <- lapply(singular, function(s) intersect(s$positions, reported))
+  missing_any <- sort(unique(unlist(missing)))
+  if (length(missing_any) == 0L) {
+    return(invisible(NULL))
+  }
+  missing_names <- labels[missing_any]
+  reason <- if (clustered) {
+    "a cluster-robust standard error cannot be estimated from one cluster"
+  } else {
+    "a standard error cannot be estimated from one observation"
+  }
+  with_rows <- which(lengths(missing) > 0L)
+  if (length(with_rows) == 1L) {
+    because <- c(
+      x = paste0(
+        "{cli::qty(missing_names)}{?It is/They are} estimated from ",
+        source(with_rows),
+        " alone, and ",
+        reason,
+        "."
+      )
+    )
+  } else {
+    sets <- lapply(missing, function(positions) labels[positions])
+    because <- vapply(
+      with_rows,
+      function(i) {
+        paste0(
+          "{cli::qty(sets[[",
+          i,
+          "]])}{.field {sets[[",
+          i,
+          "]]}} {?is/are} estimated from ",
+          source(i),
+          " alone."
+        )
+      },
+      character(1)
+    )
+    names(because) <- rep("x", length(because))
+    because <- c(
+      because,
+      x = paste0(toupper(substring(reason, 1, 1)), substring(reason, 2), ".")
+    )
+  }
+  warn(
+    c(
+      "{.fun ipw} cannot compute a standard error for {.field {missing_names}}.",
+      because,
+      i = "{cli::qty(missing_names)}The estimate{?s} {?is/are} reported with a \\
+      missing standard error and interval. The other estimates are not \\
+      affected."
+    ),
+    warning_class = "propensity_ipw_jackknife_unidentified_warning",
+    call = call
+  )
+  invisible(NULL)
+}
+
 # The sums over the units of the stacked equations `psi`, each row first scaled
 # by `row_scale` where one is given, as the solve in balanced coordinates
 # scales them. This is the reduction deli takes of a stacked system it is
@@ -4336,6 +5157,14 @@ ipw_scaled_product <- function(out, x, dimnames) {
 # are compared, and the variance read, with those columns as the fit reports
 # them. A step at which the equations cannot be evaluated is one that does not
 # resolve them.
+#
+# `jackknife`, where it is given, asks for the delete-one-cluster variance in
+# place of the sandwich, on the same ladder of steps (see
+# `ipw_jackknife_ladder()`). It holds the equations in the coordinates of the
+# solve with one column per cluster, `psi`, a replacement of some columns of
+# their per-cluster derivatives, `patch`, and the fit's record, `record`. The
+# variance is then returned in the parameters, beside the bread and what the
+# singular-cluster rule found.
 ipw_solve_variance <- function(
   summed_phi,
   fit,
@@ -4343,13 +5172,28 @@ ipw_solve_variance <- function(
   theta,
   tolerance = 5e-3,
   resolve = NULL,
-  patch = NULL
+  patch = NULL,
+  jackknife = NULL
 ) {
   if (is.null(resolve)) {
     resolve <- seq_along(theta)
   }
   phi <- unname(fit@theta)
   own_step <- pmax(1e-9, 1e4 * .Machine$double.eps * abs(phi))
+  if (!is.null(jackknife)) {
+    return(ipw_jackknife_ladder(
+      jackknife$psi,
+      phi,
+      own_step,
+      Tm,
+      theta,
+      fit@n_obs,
+      resolve = resolve,
+      patch = jackknife$patch,
+      record = jackknife$record,
+      tolerance = tolerance
+    ))
+  }
   sandwich <- function(bread) {
     tryCatch(
       {
@@ -4480,6 +5324,63 @@ ipw_solve_columns <- function(fit, summed, theta, columns, coordinates) {
   }
 }
 
+# The same replacement for the per-cluster derivatives of the delete-one-cluster
+# variance (see `ipw_jackknife_ladder()`): the derivatives of each cluster's
+# equations, `psi` with one column per cluster, along the parameters at
+# `columns$positions`, in the coordinates the equations were written in, by
+# central differences with one Richardson step. They are taken once, for every
+# cluster.
+#
+# What is returned is a function of an array of per-cluster derivatives in
+# balanced coordinates, those of the clusters at `clusters` or of every
+# cluster, that returns it with those columns replaced in each cluster, still
+# in balanced coordinates. `NULL` when a derivative cannot be computed.
+ipw_solve_cluster_columns <- function(psi, theta, columns, coordinates) {
+  row_scale <- coordinates$row_scale
+  Tm <- coordinates$T
+  T_inv <- coordinates$T_inv
+  positions <- columns$positions
+  steps <- columns$steps(theta)
+
+  difference <- function(k, step) {
+    upper <- theta
+    upper[[k]] <- upper[[k]] + step
+    lower <- theta
+    lower[[k]] <- lower[[k]] - step
+    (psi(upper) - psi(lower)) / (2 * step)
+  }
+  derivatives <- lapply(seq_along(positions), function(i) {
+    k <- positions[[i]]
+    step <- steps[[i]]
+    tryCatch(
+      (4 * difference(k, step / 2) - difference(k, step)) / 3,
+      error = function(e) NA_real_
+    )
+  })
+  if (!all(is.finite(unlist(derivatives)))) {
+    return(NULL)
+  }
+  # One matrix per cluster of the replaced columns, indexed by cluster first.
+  replaced <- aperm(
+    array(unlist(derivatives), c(dim(derivatives[[1]]), length(positions))),
+    c(2, 1, 3)
+  )
+
+  function(J, clusters = NULL) {
+    new <- if (is.null(clusters)) {
+      replaced
+    } else {
+      replaced[clusters, , , drop = FALSE]
+    }
+    for (b in seq_len(dim(J)[[1]])) {
+      original <- ipw_scale_rows(J[b, , ], 1 / row_scale) %*% T_inv
+      original[, positions] <- new[b, , ]
+      J[b, , ] <- ipw_scale_rows(original, row_scale) %*% Tm
+    }
+    J
+  }
+}
+
 # Settle the variances of the parameters a solve did not compare, at the
 # positions `others`. Such a parameter can have a variance of zero, as one in a
 # clustered stack can, and reading the variance back from the coordinates it
@@ -4554,6 +5455,7 @@ ipw_solve_coordinates <- function(jacobian, iterations = 20L) {
 
   list(
     row_scale = row_scale,
+    col_scale = col_scale,
     T = col_scale * inverse,
     T_inv = ipw_scale_cols(balanced, 1 / col_scale),
     inverted = TRUE
@@ -4871,13 +5773,27 @@ ipw_degenerate_arm_label <- function(values, family) {
 # claims nothing about the effects. An error, for the reason the no-variance
 # report below is one: standard errors that are wrong in their leading digits
 # look like any others once they are printed.
-abort_ipw_imprecise <- function(call = rlang::caller_env()) {
+#
+# `flags` names what each unit of a delete-one variance is, a cluster or a
+# unit, where the coefficients that variance found estimated from one of them
+# alone changed from one step to the next, which the report then says too.
+abort_ipw_imprecise <- function(flags = NULL, call = rlang::caller_env()) {
+  flag_line <- NULL
+  if (!is.null(flags)) {
+    single <- if (identical(flags, "unit")) "observation" else flags
+    flag_line <- c(
+      x = "{.fun ipw} could not tell which coefficients are estimated from a \\
+      single {single}, because the answer changed from one step length to the \\
+      next."
+    )
+  }
   abort(
     c(
       "Can't compute standard errors for this fit in double precision.",
       x = "The derivatives of the estimating equations change in their \\
       leading digits with the step they are taken over, so the variance built \\
       from them is not determined.",
+      flag_line,
       i = "A variable whose values sit far from zero beside their spread is \\
       the usual cause, such as a covariate near a million that varies by a few \\
       units, or an outcome or an offset shifted far from zero.",

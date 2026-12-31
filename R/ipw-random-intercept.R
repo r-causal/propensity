@@ -545,7 +545,9 @@ ipw_re_inferred_cluster <- function(
   list(
     id = id,
     n_clusters = n_groups,
-    correction = ipw_cluster_correction()
+    correction = ipw_cluster_correction(),
+    labels = unique(group),
+    name = group_name
   )
 }
 

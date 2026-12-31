@@ -305,7 +305,10 @@ Both account for the uncertainty of estimating the propensity scores.
 the linearization route with the correction for having estimated the
 propensity score dropped, so it reports the sandwich the weighted outcome
 model computes for itself: the delta-method reading of
-\code{sandwich::vcovHC(outcome_mod, type = "HC0")}, exactly. Ignoring that the
+\code{sandwich::vcovHC(outcome_mod, type = "HC0")}, exactly. For a continuous
+exposure it is the delete-one form of that sandwich: \eqn{(n - 1) / n}
+times HC3 without clusters, and the delete-one-cluster form with them.
+Ignoring that the
 weights were estimated can move the standard error in either direction: for
 the \code{ate} with a correctly specified propensity score model fit by maximum
 likelihood it is conservative, while for the \code{att}, \code{ato}, and \code{atm} it can
@@ -315,7 +318,8 @@ way says so when printed and marks the tables it coerces to; see
 \strong{Standard errors as a diagnostic} below.
 
 Which exposure types support which: \code{"mestimation"} supports every one of
-them; \code{"linearization"} and \code{"robust"} support a binary exposure alone. A
+them; \code{"linearization"} supports a binary exposure alone; \code{"robust"}
+supports a binary exposure and a continuous one. A
 categorical exposure supports sandwich standard errors for every fit it
 accepts. The same holds for a binary exposure, except when \code{ipw()} cannot
 reconstruct the penalized score of a binomial \code{\link[mgcv:gam]{mgcv::gam()}} fit; see
@@ -325,9 +329,12 @@ weights built with a \code{"kernel"} density, or for a \code{\link[MASS:rlm]{MAS
 \code{\link[mgcv:gam]{mgcv::gam()}} fit whose score it cannot write into the stacked equations,
 and rejects them. See \strong{Continuous propensity score models} below.
 
-\code{"linearization"} and \code{"robust"} support only an outcome model of the
-exposure alone, fit with an intercept; a covariate-adjusted outcome model
-requires \code{"mestimation"}. For a binary or categorical exposure, every
+For a binary exposure, \code{"linearization"} and \code{"robust"} support only an
+outcome model of the exposure alone, fit with an intercept; a
+covariate-adjusted outcome model requires \code{"mestimation"}. For a continuous
+exposure, \code{"robust"} accepts the outcome models \code{"mestimation"} accepts,
+except one in which the exposure enters through more than one term. For a
+binary or categorical exposure, every
 method requires an outcome model that can represent a baseline, so a
 numeric no-intercept coding such as \code{y ~ z - 1} errors on any of them. The
 standard errors of the conditional reading described under \code{effects}
@@ -1796,6 +1803,32 @@ kernel bandwidth, under the writer's control. It is also how to carry a
 smoothing choice that the additive route conditions on: a bootstrap that
 refits the \code{\link[mgcv:gam]{mgcv::gam()}} each time re-chooses the smoothing parameters along
 with everything else.
+
+The standard errors of a continuous exposure are delete-one standard errors,
+for a propensity score model of any of the four classes above. Each cluster
+named in \code{.cluster}, or each unit without clusters, is left out in turn, the
+stacked system takes one Newton step to its estimates without it, and the
+variance is \eqn{(G - 1) / G} times the sum of the squared changes over the
+G clusters (the CR3, or jackknife, variance). Confidence intervals and
+p-values use the t distribution with \eqn{G - 1} degrees of freedom with
+clusters and the standard normal without. A coefficient that rests mostly on
+one cluster, or on one unit without clusters, gets a large standard error,
+and that is intended: the estimate would move by that much without it. A
+coefficient that rests on one cluster or unit entirely, or on all but about
+0.03\% of its weight, has no estimate once that cluster is left out. If it is
+a reported estimate, it is reported with a missing standard error and
+interval, and a warning of class
+\code{propensity_ipw_jackknife_unidentified_warning} names it and the cluster. If
+it is any other coefficient of either model, it is held fixed in the
+standard errors of the others, and a message of class
+\code{propensity_ipw_jackknife_singular_message} says so. With sum-to-zero or
+other contrasts that mix the levels of a factor, a level held by one cluster
+leaves the intercept and every contrast of that factor without a standard
+error. When one cluster holds nearly all of the data, every estimate depends
+on that cluster and \code{ipw()} reports every standard error as missing; a
+cluster-robust standard error needs the data to be spread over several
+clusters. Without clusters the standard errors take one small solve for each
+unit, on the order of a minute for a million units.
 }
 
 \subsection{Standard errors by linearization}{
@@ -1876,11 +1909,12 @@ A result fit this way carries the class \code{"ipw_diagnostic_se"} ahead of
 \code{"ipw"}, and printing it writes one line naming the method, so the numbers
 are not read as accounting for the propensity score model. \code{as.data.frame()}
 and \code{\link[=tidy.ipw]{tidy()}} carry the same mark as an \code{ipw_se_diagnostic}
-attribute on the table. Every requirement of the linearization route applies
-here: a binary exposure, the \code{ate}, \code{att}, \code{ato}, and \code{atm} estimands, an
-outcome model of the exposure alone fit with an intercept, no \code{.by}, and no
-conditional reading. The categorical, continuous, and joint treatment routes
-refuse it as they refuse linearization.
+attribute on the table. For a binary exposure every requirement of the
+linearization route applies here: the \code{ate}, \code{att}, \code{ato}, and \code{atm}
+estimands, an outcome model of the exposure alone fit with an intercept, no
+\code{.by}, and no conditional reading. The categorical and joint treatment routes
+refuse it as they refuse linearization. For a continuous exposure see
+\code{se_method} above.
 
 The printed mark does not survive \code{\link[=pool_ipw]{pool_ipw()}}: a pooled object is a summary
 of results rather than a result, and what says its standard errors are the
@@ -1905,7 +1939,9 @@ to \code{sandwich::vcovCL(outcome_mod, type = "HC1")} computed on the same
 clusters. A result estimated with \code{.cluster} records the number of clusters
 as \code{n_clusters}, which \code{\link[=glance.ipw]{glance()}} reports.
 
-Every clustered variance takes the CR1 small-sample correction. With G
+Every clustered variance takes the CR1 small-sample correction, except that
+of a continuous exposure, which is the delete-one-cluster variance described
+under \strong{Continuous propensity score models}. With G
 clusters, n observations, and p parameters, the sandwich is multiplied by
 \eqn{G / (G - 1) \times (n - 1) / (n - p)}, the variance correction used by
 \code{sandwich::vcovCL(type = "HC1")} and by the \code{regress} command in Stata with

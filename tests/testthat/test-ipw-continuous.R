@@ -2474,7 +2474,9 @@ test_that("the sandwich SE for a robust Huber propensity model tracks a bootstra
 # weights agree to floating-point noise (pinned in detail in
 # test-weights-continuous.R).
 #
-# The two sandwiches are assembled differently and still agree to about seven
+# `ipw()` reports the delete-one standard error for a continuous exposure, so
+# the comparison is with the sandwich built from the fit's bread and meat. The
+# two sandwiches are assembled differently and still agree to about seven
 # significant digits. WeightIt parameterizes the conditional variance as
 # `log(s2)`, which is a reparameterization the sandwich for the outcome
 # coefficients is invariant to; it folds the treatment score in through a
@@ -2555,8 +2557,17 @@ test_that("ipw() continuous m-estimation standard errors match WeightIt", {
       unname(coef(theirs)[["A"]]),
       tolerance = 1e-8
     )
+    # `ipw()` reports the delete-one standard error for a continuous exposure.
+    # The sandwich of the stack's own bread and meat is the asymptotic
+    # variance WeightIt reports.
+    bread_inverse <- solve(ours$fit@bread)
+    sandwich <- bread_inverse %*%
+      ours$fit@meat %*%
+      t(bread_inverse) /
+      ours$fit@n_obs
+    q <- length(ours$fit@theta)
     expect_equal(
-      ours$estimates$std.err,
+      sqrt(sandwich[q, q]),
       sqrt(vcov(theirs)["A", "A"]),
       tolerance = 1e-4,
       ignore_attr = TRUE

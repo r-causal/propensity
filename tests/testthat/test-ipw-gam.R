@@ -290,14 +290,16 @@ test_that("the gam route reports the estimates and errors it reports today", {
   # different places. The tolerance is looser than the recording because REML
   # fits drift in their last digits across BLAS implementations, while a design
   # built differently moves these values by orders more than the tolerance or
-  # not at all.
+  # not at all. The standard errors are the delete-one ones a continuous
+  # exposure reports; delete-one refits of the first fit, with its smoothing
+  # parameters held, give 0.0692 against its 0.0700.
   identity_mods <- fit_gam_models(
     dat,
     mgcv::gam(A ~ s(x1) + s(x2), data = dat, method = "REML")
   )
   identity_res <- ipw(identity_mods$ps_mod, identity_mods$outcome_mod)
   expect_equal(identity_res$estimates$estimate, 1.0735436968, tolerance = 1e-4)
-  expect_equal(identity_res$estimates$std.err, 0.0534830856, tolerance = 1e-4)
+  expect_equal(identity_res$estimates$std.err, 0.0699731852, tolerance = 1e-4)
 
   log_mods <- fit_gam_models(
     dat,
@@ -311,7 +313,7 @@ test_that("the gam route reports the estimates and errors it reports today", {
   )
   log_res <- ipw(log_mods$ps_mod, log_mods$outcome_mod)
   expect_equal(log_res$estimates$estimate, 1.0722820530, tolerance = 1e-4)
-  expect_equal(log_res$estimates$std.err, 0.0528567734, tolerance = 1e-4)
+  expect_equal(log_res$estimates$std.err, 0.0683757926, tolerance = 1e-4)
 
   ps_mod <- mgcv::gam(A ~ s(x1) + s(x2), data = dat, method = "REML")
   num_mod <- mgcv::gam(A ~ s(x1), data = dat, method = "REML")
@@ -329,7 +331,7 @@ test_that("the gam route reports the estimates and errors it reports today", {
     lm(yc ~ A, data = dat, weights = num_wts)
   ))
   expect_equal(num_res$estimates$estimate, 1.1204143741, tolerance = 1e-4)
-  expect_equal(num_res$estimates$std.err, 0.0570892981, tolerance = 1e-4)
+  expect_equal(num_res$estimates$std.err, 0.0678889258, tolerance = 1e-4)
 })
 
 # ---- the least squares route, read as a gam ---------------------------------
