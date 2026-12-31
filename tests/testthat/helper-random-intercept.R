@@ -468,13 +468,15 @@ re_hand_dose_fit <- function(
 # A binary exposure with a random intercept of standard deviation `tau` on
 # `n_clusters` groups of `sizes` units each, and an outcome that depends on the
 # exposure, a covariate, and the group. `sizes` is recycled to one size per
-# group, and `intercept` is the intercept of the exposure's linear predictor.
+# group, and `intercept` and `slope` are the intercept and the coefficient of
+# the covariate in the exposure's linear predictor.
 sim_re_binary <- function(
   seed,
   n_clusters = 20,
   sizes = 12,
   tau = 0.8,
-  intercept = -0.2
+  intercept = -0.2,
+  slope = 0.6
 ) {
   withr::with_seed(seed, {
     sizes <- rep_len(sizes, n_clusters)
@@ -482,7 +484,7 @@ sim_re_binary <- function(
     n <- length(g)
     u <- stats::rnorm(n_clusters)
     x <- stats::rnorm(n)
-    z <- stats::rbinom(n, 1, stats::plogis(intercept + 0.6 * x + tau * u[g]))
+    z <- stats::rbinom(n, 1, stats::plogis(intercept + slope * x + tau * u[g]))
     y <- 1 + 0.5 * z + 0.3 * x + u[g] + stats::rnorm(n)
     data.frame(g, x, z, y)
   })

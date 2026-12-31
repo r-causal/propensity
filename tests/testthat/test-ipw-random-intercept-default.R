@@ -263,6 +263,55 @@ test_that("a default gaussian fit solved directly has the standard errors of the
   )
 })
 
+test_that("a default gaussian fit has a slope standard error that does not depend on where the dose is centered", {
+  # With the dose far from zero beside its residual SD, a step in the
+  # intercept that is a fixed fraction of it moves the mean dose of every unit
+  # by most of a residual SD. The weights are exponential in that mean, so the
+  # difference across such a step does not measure the derivative of the
+  # outcome rows. The step of each shared coefficient is bounded by its move
+  # of the linear predictor in residual SDs.
+  dat <- sim_re_clusters()
+  shifted <- dat
+  shifted$dose <- shifted$dose + 2000
+  estimates <- lapply(list(dat, shifted), function(d) {
+    ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = d)
+    re_ipw(ps_mod, re_outcome_model(ps_mod, d))$estimates
+  })
+  expect_equal(
+    estimates[[2]]$estimate[[1]],
+    estimates[[1]]$estimate[[1]],
+    tolerance = 1e-6
+  )
+  expect_equal(
+    estimates[[2]]$std.err[[1]],
+    estimates[[1]]$std.err[[1]],
+    tolerance = 1e-3
+  )
+})
+
+test_that("a default gaussian fit has a slope standard error that does not depend on the units of the dose", {
+  # In thousands of its units, the dose has a residual SD near 0.001, and a
+  # step in a shared coefficient of a thousandth of the unit change in the
+  # linear predictor moves the mean dose by about a residual SD.
+  dat <- sim_re_dose(3304, n_clusters = 20, sizes = 12, tau = 0.6)
+  scaled <- dat
+  scaled$dose <- scaled$dose * 0.001
+  estimates <- lapply(list(dat, scaled), function(d) {
+    ps_mod <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = d)
+    re_ipw(ps_mod, re_outcome_model(ps_mod, d))$estimates
+  })
+  expect_equal(
+    estimates[[2]]$estimate[[1]] * 0.001,
+    estimates[[1]]$estimate[[1]],
+    tolerance = 1e-6
+  )
+  expect_equal(
+    estimates[[2]]$std.err[[1]] * 0.001,
+    estimates[[1]]$std.err[[1]],
+    tolerance = 1e-3
+  )
+})
+
 test_that("a large gaussian smoothing parameter is held at the boundary", {
   # With no group effect in the dose, the GCV estimate of the smoothing
   # parameter is near 1e11, where the fit is the model without the random
@@ -415,16 +464,29 @@ test_that("a default binomial fit has standard errors that do not depend on wher
   # system is solved directly and its variance built again in balanced
   # coordinates at the root. The rows of the random intercept's block cancel
   # badly at the ladder's short steps there, and they are taken one parameter
-  # at a time at every step of the ladder.
-  dat <- sim_re_binary(4242, sizes = 30, tau = 1)
-  shifted <- dat
-  shifted$x <- shifted$x + 2500
-  effects <- lapply(list(dat, shifted), function(d) {
-    ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = d, family = binomial())
-    re_effect_row(re_ipw(ps_mod, re_outcome_model(ps_mod, d)))
-  })
-  expect_equal(effects[[2]]$estimate, effects[[1]]$estimate, tolerance = 1e-6)
-  expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
+  # at a time at every step of the ladder. With a coefficient near 4, a step
+  # of that coefficient that is a fixed fraction of it moves the linear
+  # predictor by several units at the shifted covariate, which the weights do
+  # not take, so that step is bounded by its move of the linear predictor.
+  for (slope in c(0.6, 4)) {
+    dat <- sim_re_binary(4242, sizes = 30, tau = 1, slope = slope)
+    shifted <- dat
+    shifted$x <- shifted$x + 2500
+    effects <- lapply(list(dat, shifted), function(d) {
+      ps_mod <- mgcv::gam(
+        z ~ x + s(g, bs = "re"),
+        data = d,
+        family = binomial()
+      )
+      re_effect_row(re_ipw(ps_mod, re_outcome_model(ps_mod, d)))
+    })
+    expect_equal(
+      effects[[2]]$estimate,
+      effects[[1]]$estimate,
+      tolerance = 1e-6
+    )
+    expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
+  }
 })
 
 test_that("a large binomial smoothing parameter is held at the boundary", {
