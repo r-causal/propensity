@@ -6582,3 +6582,57 @@ test_that("the .treated deprecation is attributed to the caller", {
   expect_length(messages, 1)
   expect_false(deprecation_misattributed(messages))
 })
+
+# ---- a continuous exposure that does not vary --------------------------------
+
+test_that("an exposure that does not vary is refused under the marginal numerator of wt_ate()", {
+  withr::local_options(propensity.quiet = TRUE)
+
+  n <- 50
+  dat <- data.frame(x = seq(-1, 1, length.out = n), a = rep(2, n))
+  mu <- dat$x + 2
+  model <- lm(a ~ x, data = dat)
+
+  for (spec in list(dens_normal(), dens_t(4))) {
+    expect_error(
+      wt_ate(mu, dat$a, exposure_type = "continuous", .density = spec),
+      class = "propensity_density_error"
+    )
+    expect_error(
+      wt_ate(model, exposure_type = "continuous", .density = spec),
+      class = "propensity_density_error"
+    )
+  }
+  expect_error(
+    wt_cens(mu, dat$a, exposure_type = "continuous"),
+    class = "propensity_density_error"
+  )
+
+  expect_propensity_error(wt_ate(mu, dat$a, exposure_type = "continuous"))
+  expect_propensity_error(wt_ate(model, exposure_type = "continuous"))
+
+  # One unit with a fitted mean leaves one exposure to read the density from,
+  # and the message counts the fitted means that are missing.
+  one_mean <- rep(NA_real_, n)
+  one_mean[3] <- 0.5
+  expect_propensity_error(
+    wt_ate(one_mean, dat$x, exposure_type = "continuous")
+  )
+
+  # Weights that read no marginal density are built as before.
+  unstabilized <- wt_ate(
+    mu,
+    dat$a,
+    exposure_type = "continuous",
+    stabilize = FALSE
+  )
+  expect_false(anyNA(unstabilized))
+  scored <- wt_ate(
+    mu,
+    dat$a,
+    exposure_type = "continuous",
+    stabilize = TRUE,
+    stabilization_score = rep(0.5, n)
+  )
+  expect_false(anyNA(scored))
+})

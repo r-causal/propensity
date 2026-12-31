@@ -559,6 +559,72 @@ test_that("an exposure and fitted means that no unit has together are refused", 
   )
 })
 
+test_that("an exposure that does not vary is refused under the marginal numerator", {
+  dat <- dose_overlap_data()
+  constant <- rep(2, nrow(dat))
+  model <- lm(a ~ x1 + x2 + x3, data = transform(dat, a = 2))
+
+  for (spec in list(dens_normal(), dens_t(4))) {
+    expect_error(
+      wt_dose_overlap(
+        dat$mu,
+        constant,
+        exposure_type = "continuous",
+        .density = spec
+      ),
+      class = "propensity_density_error"
+    )
+    expect_error(
+      wt_dose_overlap(model, exposure_type = "continuous", .density = spec),
+      class = "propensity_density_error"
+    )
+  }
+
+  expect_propensity_error(
+    wt_dose_overlap(dat$mu, constant, exposure_type = "continuous")
+  )
+  expect_propensity_error(
+    wt_dose_overlap(
+      dat$mu,
+      constant,
+      exposure_type = "continuous",
+      .density = dens_t(4)
+    )
+  )
+  expect_propensity_error(
+    wt_dose_overlap(model, exposure_type = "continuous")
+  )
+  expect_propensity_error(
+    wt_dose_overlap(model, exposure_type = "continuous", .density = dens_t(4))
+  )
+})
+
+test_that("one unit with an exposure and a fitted mean is refused for its missing fitted means", {
+  dat <- dose_overlap_data()
+  mu <- rep(NA_real_, nrow(dat))
+  mu[3] <- dat$mu[3]
+
+  cnd <- rlang::catch_cnd(
+    wt_dose_overlap(mu, dat$a, exposure_type = "continuous")
+  )
+  expect_s3_class(cnd, "propensity_tilt_exposure_error")
+  expect_match(conditionMessage(cnd), "Only unit 3 has both")
+
+  expect_propensity_error(
+    wt_dose_overlap(mu, dat$a, exposure_type = "continuous")
+  )
+})
+
+test_that("a score modified for a binary exposure is refused for its exposure type", {
+  ps <- c(0.2, 0.4, 0.6, 0.8)
+  z <- c(0, 1, 0, 1)
+
+  expect_error(
+    wt_dose_overlap(ps_trunc(ps), z),
+    class = "causalgenerics_unsupported_exposure_type"
+  )
+})
+
 test_that("the existing refusals of a continuous exposure reach wt_dose_overlap()", {
   dat <- dose_overlap_data()
   a <- dat$a

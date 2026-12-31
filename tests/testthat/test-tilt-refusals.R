@@ -241,6 +241,28 @@ test_that("one unit with an exposure and a fitted mean is reported as missing fi
   expect_propensity_error(wt_ato(mu, dat$a, exposure_type = "continuous"))
 })
 
+test_that("one unit with an exposure, the rest with none, is reported by the exposure", {
+  dat <- refusal_data()
+  a <- rep(NA_real_, nrow(dat))
+  a[3] <- dat$a[3]
+
+  cnd <- rlang::catch_cnd(wt_ato(dat$mu, a, exposure_type = "continuous"))
+  expect_s3_class(cnd, "propensity_tilt_alpha_error")
+  expect_no_match(conditionMessage(cnd), "fitted means are missing")
+
+  cnd <- rlang::catch_cnd(
+    wt_dose_overlap(dat$mu, a, exposure_type = "continuous")
+  )
+  expect_s3_class(cnd, "propensity_density_error")
+  expect_match(conditionMessage(cnd), "does not vary")
+  expect_no_match(conditionMessage(cnd), "fitted means are missing")
+
+  expect_propensity_error(wt_ato(dat$mu, a, exposure_type = "continuous"))
+  expect_propensity_error(
+    wt_dose_overlap(dat$mu, a, exposure_type = "continuous")
+  )
+})
+
 # ---- a range that holds no unit ----------------------------------------------
 
 test_that("a dose range that no unit's dose lies inside is refused", {
