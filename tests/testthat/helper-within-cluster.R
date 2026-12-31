@@ -331,3 +331,57 @@ sim_dose_lone_level <- function(seed = 5201, n = 200, lead = FALSE) {
   }
   dat
 }
+
+# The levels but the first of the factor `var` of `dat` as numeric indicator
+# columns named `<var>_<level>`. A dose model fit to them is the same fit as
+# one fit to the factor, while none of its terms is a factor, so it leaves no
+# unit alone in a level of one. Returns the data with the columns and the
+# labels of the columns.
+within_dose_indicators <- function(dat, var) {
+  values <- factor(dat[[var]])
+  labels <- character()
+  for (level in levels(values)[-1]) {
+    label <- make.names(paste0(var, "_", level))
+    dat[[label]] <- as.numeric(values == level)
+    labels <- c(labels, label)
+  }
+  list(dat = dat, labels = labels)
+}
+
+# The models of a dose fit whose weights are built from the fitted values of
+# the dose model `ps_formula`, as the numeric method of `wt_ate()` builds
+# them. Such weights give a unit alone in its level of a factor a weight, so
+# the outcome model keeps it. The data are returned with the weights as `w`.
+within_dose_fitted_fits <- function(dat, ps_formula, out_formula = y ~ a) {
+  ps <- stats::lm(ps_formula, data = dat)
+  dat$w <- wt_ate(
+    stats::fitted(ps),
+    .exposure = dat$a,
+    exposure_type = "continuous"
+  )
+  out <- stats::lm(out_formula, data = dat, weights = w)
+  list(ps = ps, out = out, dat = dat)
+}
+
+# Checks that each coefficient of the dose model `ps` that the covariance of
+# `result$wt_mod` names has the fit's value in the stack, or a missing
+# variance. Returns the names whose variance is missing.
+expect_dose_coefficients <- function(result, ps, label = NULL) {
+  V <- stats::vcov(result$wt_mod)
+  theta <- stats::setNames(
+    unname(result$fit@theta[seq_len(nrow(V))]),
+    rownames(V)
+  )
+  coefs <- stats::coef(ps)
+  shared <- intersect(rownames(V), names(coefs))
+  missing <- shared[is.na(diag(V)[shared])]
+  for (name in setdiff(shared, missing)) {
+    expect_equal(
+      theta[[name]],
+      coefs[[name]],
+      tolerance = 1e-6,
+      label = paste(label, name)
+    )
+  }
+  missing
+}

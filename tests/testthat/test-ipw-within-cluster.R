@@ -1079,6 +1079,322 @@ test_that("the joint route refuses a dose model with a unit alone in its level",
   )
 })
 
+# Weights built from the fitted values of a dose model give a unit alone in
+# its level a weight, so the outcome model keeps it, and `ipw()` keeps it too.
+# The analysis is then the one of the same fit with the factor written as
+# indicator columns, which leave no unit alone in a level of a factor.
+
+test_that("ipw() keeps a unit alone in its level of a covariate factor when it has a weight", {
+  coded <- within_dose_indicators(sim_dose_lone_level(), "race")
+  fits <- within_dose_fitted_fits(coded$dat, a ~ x + race)
+  indicators <- stats::lm(
+    stats::reformulate(c("x", coded$labels), response = "a"),
+    data = fits$dat
+  )
+  expect_false(anyNA(fits$dat$w))
+  expect_identical(stats::nobs(fits$out), 200L)
+
+  calls <- list(
+    none = list(),
+    site = list(.cluster = quote(site)),
+    robust = list(se_method = "robust")
+  )
+  results <- list()
+  for (label in names(calls)) {
+    seen <- jk_conditions(
+      do.call(ipw, c(list(fits$ps, fits$out, .data = fits$dat), calls[[label]]))
+    )
+    reference <- jk_conditions(
+      do.call(
+        ipw,
+        c(list(indicators, fits$out, .data = fits$dat), calls[[label]])
+      )
+    )
+    expect_identical(seen$classes, reference$classes, label = label)
+    expect_dose_estimates(seen$value, reference$value, label = label)
+    expect_null(seen$value$within_cluster)
+    results[[label]] <- seen$value
+  }
+  bare <- jk_conditions(ipw(fits$ps, fits$out))
+  expect_dose_estimates(bare$value, results$none)
+
+  # The estimate and standard errors the route gave before it read units alone
+  # in a level.
+  expect_equal(results$none$estimates$estimate, 1.0371078, tolerance = 1e-7)
+  expect_equal(results$none$estimates$std.err, 0.0886440, tolerance = 1e-6)
+  expect_equal(results$site$estimates$std.err, 0.1056777, tolerance = 1e-6)
+  expect_equal(results$robust$estimates$std.err, 0.1012555, tolerance = 1e-6)
+})
+
+test_that("ipw() keeps units alone in their cluster when they have a weight", {
+  coded <- within_dose_indicators(sim_within_dose(singles = 3), "g")
+  fits <- within_dose_fitted_fits(coded$dat, a ~ x + factor(g))
+  indicators <- stats::lm(
+    stats::reformulate(c("x", coded$labels), response = "a"),
+    data = fits$dat
+  )
+  expect_false(anyNA(fits$dat$w))
+
+  calls <- list(
+    none = list(),
+    cluster = list(.cluster = quote(g)),
+    robust = list(se_method = "robust"),
+    robust_cluster = list(.cluster = quote(g), se_method = "robust")
+  )
+  for (label in names(calls)) {
+    seen <- jk_conditions(
+      do.call(ipw, c(list(fits$ps, fits$out, .data = fits$dat), calls[[label]]))
+    )
+    reference <- jk_conditions(
+      do.call(
+        ipw,
+        c(list(indicators, fits$out, .data = fits$dat), calls[[label]])
+      )
+    )
+    expect_identical(seen$classes, reference$classes, label = label)
+    expect_dose_estimates(seen$value, reference$value, label = label)
+    expect_null(seen$value$within_cluster)
+  }
+  bare <- ipw(fits$ps, fits$out, .cluster = fits$dat$g)
+  reference <- ipw(indicators, fits$out, .cluster = fits$dat$g)
+  expect_dose_estimates(bare, reference)
+})
+
+test_that("ipw() reads which units alone in their level have a weight from the outcome model", {
+  dat <- sim_dose_lone_level()
+  ps <- stats::lm(a ~ x + race, data = dat)
+
+  # A unit alone in its level that has a weight but no outcome is left out by
+  # the outcome model for its outcome, which the refusal of the rows names.
+  fitted_weights <- wt_ate(
+    stats::fitted(ps),
+    .exposure = dat$a,
+    exposure_type = "continuous"
+  )
+  missing_y <- dat
+  missing_y$w <- fitted_weights
+  missing_y$y[[7]] <- NA
+  out <- stats::lm(y ~ a, data = missing_y, weights = w)
+  for (se_method in c("mestimation", "robust")) {
+    expect_error(
+      ipw(ps, out, .data = missing_y, se_method = se_method),
+      class = "propensity_ipw_rows_mismatch_error",
+      label = se_method
+    )
+  }
+  expect_error(ipw(ps, out), class = "propensity_ipw_rows_mismatch_error")
+
+  # Weights written in the call as an expression are not read again, and the
+  # units the outcome model left out are taken to have no weight.
+  dat$w <- wt_ate(ps)
+  column <- stats::lm(y ~ a, data = dat, weights = w)
+  inline <- stats::lm(y ~ a, data = dat, weights = wt_ate(ps))
+  reference <- ipw(ps, column, .data = dat)
+  expect_dose_estimates(ipw(ps, inline, .data = dat), reference)
+  expect_dose_estimates(ipw(ps, inline), reference)
+
+  # An outcome model given other rows than the dose model pairs no unit of
+  # one with a row of the other, and the rows are refused.
+  short <- stats::lm(y ~ a, data = dat[-1, ], weights = w)
+  expect_error(ipw(ps, short), class = "propensity_ipw_rows_mismatch_error")
+})
+
+test_that("the joint route keeps a unit alone in its level when it has a weight", {
+  cases <- list(
+    race = list(
+      dat = sim_dose_lone_level(n = 400),
+      var = "race",
+      formula = "a ~ z * x + race"
+    ),
+    cluster = list(
+      dat = sim_within_dose(singles = 3),
+      var = "g",
+      formula = "a ~ z * x + factor(g)"
+    )
+  )
+  for (label in names(cases)) {
+    case <- cases[[label]]
+    coded <- within_dose_indicators(case$dat, case$var)
+    dat <- coded$dat
+    dat$z <- withr::with_seed(
+      5401,
+      stats::rbinom(nrow(dat), 1, stats::plogis(0.3 * dat$x))
+    )
+    ps_z <- stats::glm(z ~ x, data = dat, family = stats::binomial())
+    ps_a <- stats::lm(stats::as.formula(case$formula), data = dat)
+    indicators <- stats::lm(
+      stats::reformulate(c("z * x", coded$labels), response = "a"),
+      data = dat
+    )
+    dat$w <- wt_joint(
+      wt_ate(ps_z),
+      wt_ate(
+        stats::fitted(ps_a),
+        .exposure = dat$a,
+        exposure_type = "continuous"
+      ),
+      exposure_type = c("binary", "continuous")
+    )
+    out <- stats::lm(y ~ z + a, data = dat, weights = w)
+    expect_false(anyNA(dat$w), label = label)
+
+    seen <- jk_conditions(ipw(joint_wt_models(z = ps_z, a = ps_a), out))
+    reference <- jk_conditions(
+      ipw(joint_wt_models(z = ps_z, a = indicators), out)
+    )
+    expect_identical(seen$classes, reference$classes, label = label)
+    expect_dose_estimates(seen$value, reference$value, label = label)
+  }
+})
+
+test_that("ipw() refuses a numerator model beside units it leaves out", {
+  dat <- sim_dose_lone_level()
+  ps <- stats::lm(a ~ x + race, data = dat)
+  dat$w <- wt_ate(ps, stabilize = stats::lm(a ~ 1, data = dat))
+  out <- stats::lm(y ~ a, data = dat, weights = w)
+
+  # The numerator model was fit to every unit, the one left out included, so
+  # its equations read over the other units would move it and the weights.
+  expect_error(
+    ipw(ps, out, .data = dat),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_error(
+    ipw(ps, out),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_error(
+    ipw(ps, out, .data = dat, .cluster = site),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_snapshot(ipw(ps, out, .data = dat), error = TRUE)
+
+  # The robust standard errors read the weights as known, and the estimate is
+  # the outcome model's coefficient.
+  robust <- list(
+    ipw(ps, out, .data = dat, se_method = "robust"),
+    ipw(ps, out, .data = dat, .cluster = site, se_method = "robust")
+  )
+  for (result in robust) {
+    expect_equal(
+      result$estimates$estimate,
+      stats::coef(out)[["a"]],
+      tolerance = 1e-10
+    )
+  }
+
+  # The same holds where the fixed effect per cluster is profiled.
+  dat <- sim_within_dose(singles = 3)
+  alone <- within_dose_alone(dat)
+  dat$a[alone] <- dat$a[alone] + 5
+  ps <- stats::lm(a ~ x + factor(g), data = dat)
+  dat$w <- wt_ate(ps, stabilize = stats::lm(a ~ 1, data = dat))
+  out <- stats::lm(y ~ a, data = dat, weights = w)
+  expect_error(
+    ipw(ps, out, .data = dat, .cluster = g),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_error(
+    ipw(ps, out, .cluster = dat$g),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_error(
+    ipw(ps, out, .data = dat),
+    class = "propensity_ipw_within_dose_numerator_error"
+  )
+  expect_snapshot(ipw(ps, out, .data = dat, .cluster = g), error = TRUE)
+  robust <- list(
+    ipw(ps, out, .data = dat, se_method = "robust"),
+    ipw(ps, out, .data = dat, .cluster = g, se_method = "robust")
+  )
+  for (result in robust) {
+    expect_equal(
+      result$estimates$estimate,
+      stats::coef(out)[["a"]],
+      tolerance = 1e-10
+    )
+  }
+})
+
+test_that("the covariance of a dose model leaves out the coefficients read again", {
+  # Without the unit alone in the reference level, the intercept is the sum
+  # of the other levels' indicators, and the coefficients the stack reads
+  # again from the fitted values are not the fit's. Each has a missing
+  # variance; the slope of `x` keeps its own.
+  dat <- sim_dose_lone_level(lead = TRUE)
+  fits <- within_dose_fits(dat, a ~ x + race)
+  result <- ipw(fits$ps, fits$out, .data = fits$dat)
+  missing <- expect_dose_coefficients(result, fits$ps)
+  expect_true("x" %in% rownames(stats::vcov(result$wt_mod)))
+  expect_false("x" %in% missing)
+  expect_true(length(missing) > 0L)
+  bare <- ipw(fits$ps, fits$out)
+  expect_identical(expect_dose_coefficients(bare, fits$ps), missing)
+
+  # The same where the fixed effect per cluster is profiled and the unit is
+  # alone in the reference level of another factor.
+  dat <- sim_within_dose()
+  shift <- withr::with_seed(
+    5301,
+    sample(c("day", "night"), nrow(dat), replace = TRUE)
+  )
+  shift[[5]] <- "early"
+  dat$shift <- factor(shift, levels = c("early", "day", "night"))
+  fits <- within_dose_fits(dat, a ~ x + factor(g) + shift)
+  expect_identical(which(is.na(fits$dat$w)), 5L)
+  result <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
+  missing <- expect_dose_coefficients(result, fits$ps)
+  expect_identical(missing, "shiftday")
+  expect_true(is.finite(stats::vcov(result$wt_mod)[["x", "x"]]))
+})
+
+test_that("the rows refusal counts the units the dose model was fit to", {
+  dat <- sim_within_dose(singles = 3)
+  dat$y[[1]] <- NA
+  fits <- within_dose_fits(dat)
+  expect_error(
+    ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g),
+    "fit to 153 observations",
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+  expect_error(
+    ipw(fits$ps, fits$out),
+    "fit to 153 observations",
+    class = "propensity_ipw_rows_mismatch_error"
+  )
+})
+
+test_that("a parametric fixed effect per cluster in a gam leaves units alone without a weight", {
+  skip_if_not_installed("mgcv")
+  dat <- sim_within_dose(singles = 3)
+  from_lm <- within_dose_fits(dat)
+  from_gam <- within_dose_fits(dat, fit_fn = mgcv::gam)
+  expect_identical(is.na(from_gam$dat$w), is.na(from_lm$dat$w))
+  expect_equal(
+    as.numeric(from_gam$dat$w),
+    as.numeric(from_lm$dat$w),
+    tolerance = 1e-8
+  )
+
+  calls <- list(none = list(), cluster = list(.cluster = quote(g)))
+  for (label in names(calls)) {
+    seen <- jk_conditions(
+      do.call(
+        ipw,
+        c(list(from_gam$ps, from_gam$out, .data = from_gam$dat), calls[[label]])
+      )
+    )
+    reference <- jk_conditions(
+      do.call(
+        ipw,
+        c(list(from_lm$ps, from_lm$out, .data = from_lm$dat), calls[[label]])
+      )
+    )
+    expect_identical(seen$classes, reference$classes, label = label)
+    expect_dose_estimates(seen$value, reference$value, label = label)
+  }
+})
+
 test_that("stabilized weights from a dose model read the moments without the units alone", {
   dat <- sim_dose_lone_level()
   alone <- seq_len(nrow(dat)) == 7L
@@ -1099,19 +1415,21 @@ test_that("stabilized weights from a dose model read the moments without the uni
 })
 
 test_that("ipw() on a fixed effect per cluster with units alone reads na.exclude", {
-  # The units alone come first, so a row the fit dropped follows them and the
-  # rows it reports would sit three places off if the restricted fit kept them.
+  # The units alone come last and the row the fit drops follows them, so a
+  # restricted fit that kept the record of the dropped row would pad what it
+  # predicts to more rows than it holds.
   dat <- sim_within_dose(singles = 3)
-  dat <- dat[order(!within_dose_alone(dat)), ]
+  dat <- dat[order(within_dose_alone(dat)), ]
+  dat <- rbind(dat, dat[1, ])
   rownames(dat) <- NULL
-  dat$x[[10]] <- NA
+  dat$x[[nrow(dat)]] <- NA
   alone <- within_dose_alone(dat)
   excluding <- function(formula, data) {
     stats::lm(formula, data = data, na.action = stats::na.exclude)
   }
   fits <- within_dose_fits(dat, fit_fn = excluding)
   rest <- within_dose_fits(droplevels(dat[!alone, ]), fit_fn = excluding)
-  expect_identical(which(is.na(fits$dat$w)), c(which(alone), 10L))
+  expect_identical(which(is.na(fits$dat$w)), c(which(alone), nrow(dat)))
 
   result <- ipw(fits$ps, fits$out, .data = fits$dat, .cluster = g)
   reference <- ipw(rest$ps, rest$out, .data = rest$dat, .cluster = g)

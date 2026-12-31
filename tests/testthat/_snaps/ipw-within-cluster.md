@@ -113,3 +113,25 @@
       i Joint weights leave such a unit out, while the other treatment model keeps it, and every model has to be fit to the same units.
       i Merge each such level with another, or refit both treatment models without those units.
 
+# ipw() refuses a numerator model beside units it leaves out
+
+    Code
+      ipw(ps, out, .data = dat)
+    Condition
+      Error in `ipw()`:
+      ! 1 unit of `wt_mod` has no weight, because it is alone in its level of a factor, and the weights carry a numerator model.
+      * `race`: level "other".
+      i The numerator model was fit to every unit, that one included, while the outcome model left it out, and every model has to be fit to the same units.
+      i Merge each such level with another, or refit the dose model and the numerator model without those units.
+
+---
+
+    Code
+      ipw(ps, out, .data = dat, .cluster = g)
+    Condition
+      Error in `ipw()`:
+      ! 3 units of `wt_mod` have no weight, because they are alone in their level of a factor, and the weights carry a numerator model.
+      * `factor(g)`: levels "h31", "h32", and "h33".
+      i The numerator model was fit to every unit, those included, while the outcome model left them out, and every model has to be fit to the same units.
+      i Merge each such level with another, or refit the dose model and the numerator model without those units.
+
