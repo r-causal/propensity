@@ -137,6 +137,24 @@ tilt_dose_range <- function(exposure, alpha, call = rlang::caller_env()) {
     )
   }
 
+  # With few units and `alpha` close to 0.5, both quantiles can fall between the
+  # same two doses, which leaves no unit for the weights to describe.
+  if (!any(kept >= range[1] & kept <= range[2])) {
+    lower <- alpha
+    upper <- 1 - alpha
+    abort(
+      c(
+        "The dose range for the overlap tilt holds no unit.",
+        x = "No unit's dose lies inside the range from {.val {range[1]}} to
+             {.val {range[2]}}, the {lower} and {upper} quantiles of the
+             exposure.",
+        i = "Use a smaller {.arg alpha}."
+      ),
+      error_class = "propensity_tilt_alpha_error",
+      call = call
+    )
+  }
+
   range
 }
 

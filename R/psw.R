@@ -447,9 +447,9 @@ stabilization_score <- function(wt) {
 #' Weights that carry a density record print it under their values, as the
 #' lines `format()` renders: the density family, the numerator, and the scale,
 #' followed by the formula of the model supplied to `stabilize` when a model
-#' estimated the numerator, and for overlap weights the dose range. Weights that carry none, which is every set of
-#' weights for a binary or categorical exposure, print exactly as they always
-#' have.
+#' estimated the numerator, and for overlap weights the dose range. Weights
+#' that carry none, which is every set of weights for a binary or categorical
+#' exposure, print exactly as they always have.
 #'
 #' @param wt A `psw` or `causal_wts` object.
 #' @param x A density record, as returned by `density_meta()`.

@@ -329,10 +329,11 @@ or a value at or below zero or without a bound are refused with an error of
 class \code{propensity_sigma_error}. In \code{wt_ate()} and \code{wt_cens()} it is the
 third argument, so a value meant for \code{exposure_type} and supplied without
 a name arrives here: name \code{exposure_type} when you supply it. In
-\code{wt_ato()} it comes after \code{...} and can only be supplied by name. A \code{.sigma} together with a density
-built with \code{sigma_method = "mle"}, which estimates the scale from the
-residuals, are two instructions about the same quantity and are refused
-with an error of class \code{propensity_density_error}.}
+\code{wt_ato()} it comes after \code{...} and can only be supplied by name. A
+\code{.sigma} together with a density built with \code{sigma_method = "mle"}, which
+estimates the scale from the residuals, are two instructions about the same
+quantity and are refused with an error of class
+\code{propensity_density_error}.}
 
 \item{exposure_type}{The exposure type: \code{"auto"} (the default),
 \code{"binary"}, \code{"categorical"}, or \code{"continuous"}. With \code{"auto"} the type is
@@ -1118,12 +1119,14 @@ exposure's mean and scale for the marginal one.
 
 The tilt is the continuous counterpart of the overlap tilt for a categorical
 exposure (Li and Li, 2019), \eqn{(\sum_k 1/e_k)^{-1}}, read over finer and
-finer bins of the dose range. In the weighted population the covariates have the same
-distribution at every dose, so the exposure is independent of them. The tilt
-has no units, so it does not change when the exposure is rescaled, and it is
-at most \eqn{1 / (1 - 2\alpha)^2}. A unit whose conditional density is zero
-on part of the dose range has a tilt of zero: it has no chance of some doses
-in the range, and no weight.
+finer bins of the dose range. In the weighted population the covariates have
+the same distribution at every dose, so the exposure is independent of them.
+The tilt has no units, so it does not change when the exposure is rescaled.
+It is at most \eqn{1 / (1 - 2\alpha)^2} when the fitted marginal density
+matches the distribution of the doses. With a fitted density and the
+quantiles of the observed doses, the tilt can be slightly above that bound. A
+unit whose conditional density is zero on part of the dose range has a tilt
+of zero: it has no chance of some doses in the range, and no weight.
 
 The dose range and \code{alpha}:
 \itemize{
@@ -1147,9 +1150,10 @@ a function the package cannot tell. Where the integral is not known to be
 finite, \code{alpha = 0} is refused with an error of class
 \code{propensity_tilt_divergent_error}.
 \item A range of no width, which a constant or nearly constant exposure gives,
-is refused with an error of class \code{propensity_tilt_alpha_error}, and an
-exposure missing for every unit with one of class
-\code{propensity_tilt_exposure_error}.
+and a range that no unit's dose lies inside, which an \code{alpha} close to 0.5
+can give with few units, are refused with an error of class
+\code{propensity_tilt_alpha_error}. An exposure or a fitted mean missing for
+every unit is refused with one of class \code{propensity_tilt_exposure_error}.
 }
 
 The tilt can be far smaller than the smallest positive double when the dose

@@ -531,12 +531,14 @@
 #'
 #' The tilt is the continuous counterpart of the overlap tilt for a categorical
 #' exposure (Li and Li, 2019), \eqn{(\sum_k 1/e_k)^{-1}}, read over finer and
-#' finer bins of the dose range. In the weighted population the covariates have the same
-#' distribution at every dose, so the exposure is independent of them. The tilt
-#' has no units, so it does not change when the exposure is rescaled, and it is
-#' at most \eqn{1 / (1 - 2\alpha)^2}. A unit whose conditional density is zero
-#' on part of the dose range has a tilt of zero: it has no chance of some doses
-#' in the range, and no weight.
+#' finer bins of the dose range. In the weighted population the covariates have
+#' the same distribution at every dose, so the exposure is independent of them.
+#' The tilt has no units, so it does not change when the exposure is rescaled.
+#' It is at most \eqn{1 / (1 - 2\alpha)^2} when the fitted marginal density
+#' matches the distribution of the doses. With a fitted density and the
+#' quantiles of the observed doses, the tilt can be slightly above that bound. A
+#' unit whose conditional density is zero on part of the dose range has a tilt
+#' of zero: it has no chance of some doses in the range, and no weight.
 #'
 #' The dose range and `alpha`:
 #'
@@ -560,9 +562,10 @@
 #'   finite, `alpha = 0` is refused with an error of class
 #'   `propensity_tilt_divergent_error`.
 #' * A range of no width, which a constant or nearly constant exposure gives,
-#'   is refused with an error of class `propensity_tilt_alpha_error`, and an
-#'   exposure missing for every unit with one of class
-#'   `propensity_tilt_exposure_error`.
+#'   and a range that no unit's dose lies inside, which an `alpha` close to 0.5
+#'   can give with few units, are refused with an error of class
+#'   `propensity_tilt_alpha_error`. An exposure or a fitted mean missing for
+#'   every unit is refused with one of class `propensity_tilt_exposure_error`.
 #'
 #' The tilt can be far smaller than the smallest positive double when the dose
 #' model explains much of the exposure, so it is computed on the log scale and
@@ -729,10 +732,11 @@
 #'   class `propensity_sigma_error`. In `wt_ate()` and `wt_cens()` it is the
 #'   third argument, so a value meant for `exposure_type` and supplied without
 #'   a name arrives here: name `exposure_type` when you supply it. In
-#'   `wt_ato()` it comes after `...` and can only be supplied by name. A `.sigma` together with a density
-#'   built with `sigma_method = "mle"`, which estimates the scale from the
-#'   residuals, are two instructions about the same quantity and are refused
-#'   with an error of class `propensity_density_error`.
+#'   `wt_ato()` it comes after `...` and can only be supplied by name. A
+#'   `.sigma` together with a density built with `sigma_method = "mle"`, which
+#'   estimates the scale from the residuals, are two instructions about the same
+#'   quantity and are refused with an error of class
+#'   `propensity_density_error`.
 #' @param .density The family of the conditional density for continuous
 #'   exposures, described under **Continuous exposures** in Details. One of the
 #'   strings `"normal"` (the default), `"laplace"`, or `"kernel"`; a
@@ -2857,6 +2861,7 @@ ato_continuous <- function(
   # The range, the marginal moments, and the count outside all run over the
   # units with a fitted mean, the units the weights describe.
   kept <- !is.na(.exposure) & !is.na(.propensity)
+  check_tilt_fitted_means(.exposure, .propensity, call = call)
   dose_range <- tilt_dose_range(
     ifelse(kept, .exposure, NA_real_),
     alpha,
@@ -2965,6 +2970,40 @@ ato_continuous <- function(
   )
 
   wt
+}
+
+# `tilt_dose_range()` sees the exposure of the units with a fitted mean only, so
+# where no unit has both, the missing fitted means are named here rather than
+# reported there as a missing exposure. A missing exposure is left to it.
+check_tilt_fitted_means <- function(
+  .exposure,
+  .propensity,
+  call = rlang::caller_env()
+) {
+  observed <- !is.na(.exposure)
+  if (!any(observed) || any(observed & !is.na(.propensity))) {
+    return(invisible(NULL))
+  }
+
+  n <- length(.propensity)
+  cause <- if (all(is.na(.propensity))) {
+    "The fitted means are missing for all {n} unit{?s}."
+  } else {
+    "No unit has both: the fitted means are missing for every unit with an
+     exposure."
+  }
+
+  abort(
+    c(
+      "The overlap tilt needs at least one unit with an exposure and a fitted
+       mean.",
+      x = cause,
+      i = "Check the dose model, or the fitted means passed as
+           {.arg .propensity}."
+    ),
+    error_class = "propensity_tilt_exposure_error",
+    call = call
+  )
 }
 
 # The dose range overlap weights were built on, how many units it left out,

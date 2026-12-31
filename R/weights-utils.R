@@ -1635,6 +1635,18 @@ check_modified_ps_exposure <- function(
       calib = "ps_calibrate"
     )
 
+    # `wt_ato()` refuses a density-trimmed dose model, so its remedy must not
+    # be to trim one.
+    remedy <- if (identical(fn, "wt_ato")) {
+      "Pass {.fun wt_ato} the untrimmed dose model: the model itself, or its
+       fitted means with {.arg .sigma}."
+    } else {
+      "Trim the dose model itself with
+       {.code ps_trim(method = \"density\")}, or build weights from the
+       dose model with {.fun {fn}} and hold down extreme weights with
+       {.fun wt_trunc}."
+    }
+
     abort(
       c(
         "Weights for a continuous exposure cannot be built from {verb}
@@ -1642,10 +1654,7 @@ check_modified_ps_exposure <- function(
         x = "A continuous exposure has no propensity score, so the values
              {.fun {modifier}} {verb} were conditional means rather than
              probabilities.",
-        i = "Trim the dose model itself with
-             {.code ps_trim(method = \"density\")}, or build weights from the
-             dose model with {.fun {fn}} and hold down extreme weights with
-             {.fun wt_trunc}."
+        i = remedy
       ),
       error_class = "propensity_modified_continuous_error",
       call = call
