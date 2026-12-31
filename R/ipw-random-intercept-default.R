@@ -974,19 +974,20 @@ ipw_re_bread_columns <- function(fns, layout) {
 # with a small residual standard deviation, otherwise moves the weights so far
 # that the difference no longer measures the derivative of the outcome rows.
 # The bound is taken at the largest value rather than at the root mean square
-# because the two differ widely for a rare indicator, where a bound at the
-# root mean square moves the units that have the indicator by several tenths
-# of `scale`.
+# because the two differ widely for a rare indicator. For an indicator that
+# five of 2000 units have, a bound at the root mean square lets a step move the
+# linear predictor of those units by about two `scale`.
 #
 # A helper's rows are linear in it, so its differences are exact at any step,
 # and its step is a thousandth of the larger of it and 1. The smoothing
 # parameter moves the rows of the random intercept, and through the predicted
 # intercepts it also moves the weights and the outcome rows. Its step is a
-# thousandth of it, which keeps it positive. At fixed coefficients, a relative
-# change in the smoothing parameter, or in the variance, changes each
-# predicted intercept by that relative change times `1 - share` times the
-# intercept, where `share` is its group's shrinkage share. The step therefore
-# moves each predicted intercept by at most a thousandth of itself, whatever
+# thousandth of it, which keeps it positive. At fixed coefficients, a small
+# relative increase in the smoothing parameter shrinks each predicted
+# intercept by that increase times `1 - share` times the intercept, and a small
+# relative increase in the variance grows it by the same amount, where `share`
+# is its group's shrinkage share. To first order, the step therefore moves each
+# predicted intercept by at most a thousandth of itself, whatever
 # the location, units, or coefficients of the model, which is less than the
 # tenth of `scale` allowed a shared coefficient for any predicted intercept
 # smaller than a hundred times `scale`. With groups of several hundred units,
