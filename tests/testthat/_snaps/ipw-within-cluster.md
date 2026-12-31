@@ -82,25 +82,3 @@
       Clustered standard errors: 30 clusters, delete-one-cluster (CR3) variance; intervals and p-values use t(29)
       Within-cluster dose model: 30 of 33 levels of factor(g) have two units or more
 
-# ipw() needs clusters of whole clusters to leave out units alone in theirs
-
-    Code
-      ipw(fits$ps, fits$out, .data = fits$dat)
-    Condition
-      Error in `ipw()`:
-      ! 3 units of `wt_mod` have no weight, because they are alone in their level of `factor(g)`.
-      x No `.cluster` was given.
-      i Units alone in their level are left out of the stacked system only when the term is profiled out of it, which needs clusters that keep each of its levels in one cluster.
-      i Name a `.cluster` whose clusters each hold whole levels of `factor(g)`, such as `.cluster = g`.
-
----
-
-    Code
-      ipw(fits$ps, fits$out, .data = fits$dat, .cluster = half)
-    Condition
-      Error in `ipw()`:
-      ! 3 units of `wt_mod` have no weight, because they are alone in their level of `factor(g)`.
-      x `.cluster` splits a level of `factor(g)` across clusters.
-      i Units alone in their level are left out of the stacked system only when the term is profiled out of it, which needs clusters that keep each of its levels in one cluster.
-      i Name a `.cluster` whose clusters each hold whole levels of `factor(g)`, such as `.cluster = g`.
-

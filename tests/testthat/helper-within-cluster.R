@@ -305,3 +305,29 @@ within_dose_hand_stack <- function(
     )
   )
 }
+
+# Data for a dose model with factors that are not clusters. Unit 7 alone holds
+# the level "other" of `race`, and unit 11 alone holds the level "swing" of
+# `shift`. `site` holds clusters of ten units, which split the levels of both.
+# With `lead`, `race` is a factor whose first level is "other", so that the
+# level held by one unit is the reference level of the model.
+sim_dose_lone_level <- function(seed = 5201, n = 200, lead = FALSE) {
+  dat <- withr::with_seed(seed, {
+    x <- stats::rnorm(n)
+    race <- sample(c("a", "b", "c"), n, replace = TRUE)
+    race[[7]] <- "other"
+    shift <- sample(c("day", "night"), n, replace = TRUE)
+    shift[[11]] <- "swing"
+    a <- 0.3 *
+      x +
+      0.5 * (race == "b") -
+      0.4 * (shift == "night") +
+      stats::rnorm(n)
+    y <- a + 0.5 * x + 0.3 * (race == "c") + stats::rnorm(n)
+    data.frame(x, race, shift, site = rep(seq_len(n / 10), each = 10), a, y)
+  })
+  if (lead) {
+    dat$race <- factor(dat$race, levels = c("other", "a", "b", "c"))
+  }
+  dat
+}
