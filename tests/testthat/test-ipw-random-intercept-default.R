@@ -496,45 +496,51 @@ test_that("a default binomial fit is stacked in its smoothing parameter", {
 })
 
 test_that("a default binomial fit has standard errors that do not depend on where its covariate is centered", {
-  # With the covariate shifted far from zero beside its spread, the solve in
-  # balanced coordinates from the fit leaves the equations unsolved, so the
+  # Each pair compares a fit with its covariate shifted far from zero beside
+  # its spread with the unshifted fit. For the shifted fit of the first pair,
+  # the first solve in balanced coordinates is reported as failed, so the
   # system is solved directly and its variance built again in balanced
-  # coordinates at the root. The rows of the random intercept's block cancel
-  # badly at the ladder's short steps there, and they are taken one parameter
-  # at a time at every step of the ladder. With a coefficient near 4, a step
-  # of that coefficient that is a fixed fraction of it moves the linear
-  # predictor by several units at the shifted covariate, which the weights do
-  # not take, so that step is bounded by its move of the linear predictor.
-  # That error reaches the standard errors of the covariate's coefficient and
-  # of the smoothing parameter well before it reaches the effect's.
-  fit_pair <- function(slope, shift) {
+  # coordinates at the root, with the columns of the bread for the random
+  # intercept's block taken one parameter at a time. In the second pair the
+  # covariate's coefficient is near 7, and a step of a thousandth of it moves
+  # the linear predictor by about three units at the shifted covariate, which
+  # the weights do not take, so the step of each shared coefficient is bounded
+  # by its move of the linear predictor.
+  fit <- function(d) {
+    ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = d, family = binomial())
+    re_ipw(ps_mod, re_outcome_model(ps_mod, d))
+  }
+  fit_solved_directly <- function(d) {
+    balanced <- ipw_solve_balanced
+    seen <- new.env(parent = emptyenv())
+    seen$calls <- 0L
+    local_mocked_bindings(
+      ipw_solve_balanced = function(...) {
+        seen$calls <- seen$calls + 1L
+        if (seen$calls == 1L) NULL else balanced(...)
+      }
+    )
+    result <- fit(d)
+    expect_identical(seen$calls, 2L)
+    result
+  }
+  expect_same_fit <- function(slope, shift, fit_shifted) {
     dat <- sim_re_binary(4242, sizes = 30, tau = 1, slope = slope)
     shifted <- dat
     shifted$x <- shifted$x + shift
-    lapply(list(dat, shifted), function(d) {
-      ps_mod <- mgcv::gam(
-        z ~ x + s(g, bs = "re"),
-        data = d,
-        family = binomial()
-      )
-      re_ipw(ps_mod, re_outcome_model(ps_mod, d))
+    results <- list(fit(dat), fit_shifted(shifted))
+    effects <- lapply(results, re_effect_row)
+    expect_equal(effects[[2]]$estimate, effects[[1]]$estimate, tolerance = 1e-6)
+    expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
+    ps_se <- lapply(results, function(result) {
+      sqrt(diag(stats::vcov(result$wt_mod)))[c("x", "re_sp")]
     })
+    expect_equal(ps_se[[2]][["x"]], ps_se[[1]][["x"]], tolerance = 1e-4)
+    expect_equal(ps_se[[2]][["re_sp"]], ps_se[[1]][["re_sp"]], tolerance = 1e-4)
   }
 
-  results <- fit_pair(0.6, 2500)
-  effects <- lapply(results, re_effect_row)
-  expect_equal(effects[[2]]$estimate, effects[[1]]$estimate, tolerance = 1e-6)
-  expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
-
-  results <- fit_pair(4, 1000)
-  effects <- lapply(results, re_effect_row)
-  expect_equal(effects[[2]]$estimate, effects[[1]]$estimate, tolerance = 1e-6)
-  expect_equal(effects[[2]]$std.err, effects[[1]]$std.err, tolerance = 1e-4)
-  ps_se <- lapply(results, function(result) {
-    sqrt(diag(stats::vcov(result$wt_mod)))[c("x", "re_sp")]
-  })
-  expect_equal(ps_se[[2]][["x"]], ps_se[[1]][["x"]], tolerance = 1e-4)
-  expect_equal(ps_se[[2]][["re_sp"]], ps_se[[1]][["re_sp"]], tolerance = 1e-4)
+  expect_same_fit(0.6, 300, fit_solved_directly)
+  expect_same_fit(8, 400, fit)
 })
 
 test_that("a large binomial smoothing parameter is held at the boundary", {
