@@ -714,8 +714,9 @@ inform_within_dose_alone <- function(n, labels) {
 # where it is built, by `ipw_within_dose_block()` where a fixed effect is
 # profiled and by `ipw_within_dose_reduced()` where none is. `levels` records
 # the levels left out of each term, by its label, and `outcome_rows` the
-# number of rows the outcome model was given where the units of the two
-# models are paired by that count (see `ipw_within_dose_unweighted()`).
+# number of rows the outcome model was given where the checks of the rows
+# have to compare the units of the two fits (see
+# `ipw_within_dose_unweighted()`).
 ipw_within_dose_units <- function(wt_mod, outcome_mod, .data, .cluster) {
   singles <- ipw_within_dose_left_out(wt_mod, outcome_mod, .data)
   if (!any(singles$alone)) {
@@ -751,8 +752,8 @@ ipw_within_dose_units <- function(wt_mod, outcome_mod, .data, .cluster) {
 # effect and that the outcome model left out, as `within_dose_singletons()`
 # reports units alone, with the labels of the terms that leave them alone and
 # their levels. `outcome_rows` is the number of rows the outcome model was
-# given where the units of the two models are paired by that count (see
-# `ipw_within_dose_unweighted()`), and `NULL` otherwise.
+# given where the checks of the rows have to compare the units of the two
+# fits (see `ipw_within_dose_unweighted()`), and `NULL` otherwise.
 ipw_within_dose_left_out <- function(wt_mod, outcome_mod, .data = NULL) {
   singles <- within_dose_singletons(wt_mod)
   if (!any(singles$alone)) {
@@ -785,23 +786,37 @@ ipw_within_dose_left_out <- function(wt_mod, outcome_mod, .data = NULL) {
 # weight that is missing or by not being given its row, read for the units
 # `alone`, those alone in their level of a fixed effect.
 #
-# The units of the two models are paired by the number of rows the outcome
-# model was given, which is one of three. The rows the dose model was given
-# are paired with those given to the outcome model in order, and a unit of
-# the dose model is the row it was given among those it did not leave out.
-# The rows the dose model analyzed, fewer than it was given where it left a
-# row out itself, as one fit with `na.omit` to data with a missing covariate
-# does, are paired with those given to the outcome model in order: the
-# weights built from such a fit can only be attached to those rows. The rows
-# the dose model analyzed less those of the units alone, as an outcome model
-# fit to the data without the rows whose weight is missing or with them left
-# out by its `subset` is given, were given none of the units alone, and those
-# are read as left out; the others are paired in order. With a unit alone,
-# the third count is below the other two, and the first two differ wherever
-# the dose model left out a row and pair the units the same way where it
-# left out none, so the count says which pairing applies. Where the
-# pairing rests on a count other than the rows the dose model was given, that
-# count is recorded as the attribute `outcome_rows`, for the checks of the
+# The analysis is defined where the outcome model analyzed the units of the
+# dose model in order, with or without each unit alone. Three counts of the
+# rows the outcome model was given pair the two fits row by row. The rows the
+# dose model was given are paired with those given to the outcome model in
+# order, and a unit of the dose model is the row it was given among those it
+# did not leave out. The rows the dose model analyzed, fewer than it was given
+# where it left a row out itself, as one fit with `na.omit` to data with a
+# missing covariate does, are paired with those given to the outcome model in
+# order: the weights built from such a fit can only be attached to those
+# rows. The rows the dose model analyzed less those of the units alone, as an
+# outcome model fit to the data without the rows whose weight is missing or
+# with them left out by its `subset` is given, hold none of the units alone,
+# and those are read as left out.
+#
+# An outcome model can be given any other number of rows, as one given
+# weights joined back onto a larger data frame is, since it leaves out every
+# row without a weight. It is then paired on the rows it analyzed: where they
+# are as many as the units of the dose model less those alone, and their
+# doses are those units' doses in order, the units alone are read as left
+# out. The same reading is taken on the first two counts where none of the
+# rows they pair with the units alone was left out, as happens where an
+# outcome model given data filtered on the level of a unit alone, beside a
+# dose model that left out a row itself, was given as many rows as the
+# second count by chance. The doses are compared before that reading, so
+# that an outcome model that left out another unit for a missing outcome,
+# beside weights that give the units alone a weight, is still read by the
+# first two pairings or, given another count, as leaving out no unit, and the
+# checks of the rows name the missing outcome. Wherever the units alone are
+# read as left out, and wherever a pairing rests on a count other than the
+# rows the dose model was given, the number of rows the outcome model was
+# given is recorded as the attribute `outcome_rows`, for the checks of the
 # rows to compare the units of the two fits.
 #
 # Paired either of the first two ways, the outcome model leaves out a row
@@ -810,9 +825,8 @@ ipw_within_dose_left_out <- function(wt_mod, outcome_mod, .data = NULL) {
 # `.data` or from the data the outcome model was given, a row left out for
 # another reason, such as a missing outcome, is told apart by its weight,
 # which is not missing; otherwise every row left out is taken to have no
-# weight. Where the outcome model was given any other number of rows,
-# nothing pairs them, and no unit is taken to be left out, for the checks of
-# the rows to report on.
+# weight. Where no pairing applies, no unit is taken to be left out, for the
+# checks of the rows to report on.
 ipw_within_dose_unweighted <- function(
   wt_mod,
   outcome_mod,
@@ -824,24 +838,64 @@ ipw_within_dose_unweighted <- function(
   out_dropped <- as.integer(outcome_mod$na.action)
   n_given <- n_dose + length(dose_dropped)
   n_outcome <- NROW(outcome_mod$fitted.values) + length(out_dropped)
+  left_out <- structure(alone, outcome_rows = n_outcome)
   if (n_outcome == n_dose - sum(alone)) {
-    return(structure(alone, outcome_rows = n_outcome))
+    return(left_out)
+  }
+  analyzed <- function() {
+    NROW(outcome_mod$fitted.values) == n_dose - sum(alone) &&
+      ipw_within_dose_doses_agree(wt_mod, outcome_mod, alone)
   }
   if (n_outcome != n_given && n_outcome != n_dose) {
+    if (analyzed()) {
+      return(left_out)
+    }
     return(rep(FALSE, n_dose))
   }
-  unweighted <- seq_len(n_outcome) %in% out_dropped
+  dropped <- seq_len(n_outcome) %in% out_dropped
+  unweighted <- dropped
   weights <- ipw_outcome_weights_given(outcome_mod, .data)
   if (length(weights) == n_outcome) {
     unweighted <- unweighted & is.na(weights)
   }
+  if (n_outcome == n_given && length(dose_dropped)) {
+    dropped <- dropped[-dose_dropped]
+    unweighted <- unweighted[-dose_dropped]
+  }
+  if (!any(alone & dropped) && analyzed()) {
+    return(left_out)
+  }
   if (n_outcome == n_given) {
-    if (length(dose_dropped)) {
-      unweighted <- unweighted[-dose_dropped]
-    }
     return(unweighted)
   }
   structure(unweighted, outcome_rows = n_outcome)
+}
+
+# Whether the doses of the units of a dose model other than those `alone` are,
+# in order, the doses of the rows an outcome model analyzed, read from the
+# column of the dose model's response that both model frames hold and
+# compared as `check_model_rows()` compares a dose. Where the doses cannot be
+# read that way, as for an outcome model that reads the dose only through a
+# transformation of it, nothing here tells the readings apart, and the
+# checks that follow compare what they can.
+ipw_within_dose_doses_agree <- function(wt_mod, outcome_mod, alone) {
+  frames <- tryCatch(
+    list(
+      wt = within_dose_frame(wt_mod),
+      outcome = stats::model.frame(outcome_mod)
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(frames$wt) || !is.data.frame(frames$outcome)) {
+    return(TRUE)
+  }
+  exposure <- names(frames$wt)[[1]]
+  if (!exposure %in% names(frames$outcome)) {
+    return(TRUE)
+  }
+  x <- rows_as_column(frames$wt[[exposure]])[!alone]
+  y <- rows_as_column(frames$outcome[[exposure]])
+  !any(rows_values_differ(x, y)) || rows_same_coding(x, y)
 }
 
 # The weights an outcome model was given, over the rows it was given, where

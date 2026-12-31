@@ -382,9 +382,9 @@ abort_model_rows_differ <- function(
   differ <- if (n_differ > 0 && n_fit > n) {
     n_alone <- n_fit - n
     c(
-      x = "{.arg wt_mod} was fit to {n_fit} observations and \\
-      {.arg outcome_mod} to {n}, as {n_alone} unit{?s} alone in \\
-      {?its/their} level of a factor {?is/are} left out.",
+      x = "{.arg wt_mod} was fit to {n_fit} observations, {n} without the \\
+      {cli::qty(n_alone)}unit{?s} alone in {?its/their} level of a factor, \\
+      and {.arg outcome_mod} to {n}.",
       x = "{.val {column}} differs between them in {n_differ} of those rows."
     )
   } else if (n_differ > 0) {
