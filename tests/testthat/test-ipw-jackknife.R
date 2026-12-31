@@ -33,25 +33,6 @@ jk_ipw_direct <- function(fits, clustered = TRUE, ...) {
   )
 }
 
-# Runs `code` and records the arguments of every call to
-# `ipw_jackknife_variance()` it makes, in order, beside the value of the call.
-jk_capture <- function(code) {
-  real <- ipw_jackknife_variance
-  seen <- new.env(parent = emptyenv())
-  seen$calls <- list()
-  seen$values <- list()
-  result <- with_mocked_bindings(
-    code,
-    ipw_jackknife_variance = function(...) {
-      value <- real(...)
-      seen$calls[[length(seen$calls) + 1L]] <- list(...)
-      seen$values[[length(seen$values) + 1L]] <- value
-      value
-    }
-  )
-  list(result = result, calls = seen$calls, values = seen$values)
-}
-
 # The smallest eigenvalue modulus of `B_j` for every cluster at the step a
 # captured fit settled on, computed for every cluster rather than only for
 # those the Frobenius bound does not clear.

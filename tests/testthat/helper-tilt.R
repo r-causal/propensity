@@ -188,3 +188,173 @@ hand_ato_normal <- function(a, mu, alpha = 0.01, sigma = NULL) {
     sigma_a = sigma_a
   )
 }
+
+# ---- the stacked system of ipw() ---------------------------------------------
+
+# The data of the design's hand-built stack (`gen()` of `s2-stack.R`), copied
+# so that a seed named in a test is the seed the design measured: five standard
+# normal covariates, the first exponential less one in the skewed scenario, a
+# dose linear in them with normal errors, the paper's outcome, and `G` clusters
+# of `m` units in order.
+tilt_stack_data <- function(
+  seed,
+  scenario = c("good", "r35", "moderate", "skew"),
+  G = 100,
+  m = 10
+) {
+  scenario <- rlang::arg_match(scenario)
+  base <- c(1.2, 1.2, 0.6, 0, 0)
+  setting <- switch(
+    scenario,
+    good = list(coef = c(0.5, 0.5, 0, 0, 0), s = 1.5, skew = FALSE),
+    r35 = list(coef = 0.4 * base, s = 1, skew = FALSE),
+    moderate = list(coef = base, s = 1, skew = FALSE),
+    skew = list(coef = c(1.2, 0.5, 0, 0, 0), s = 1, skew = TRUE)
+  )
+
+  withr::with_seed(seed, {
+    n <- G * m
+    x <- matrix(
+      stats::rnorm(n * 5),
+      n,
+      5,
+      dimnames = list(NULL, paste0("x", 1:5))
+    )
+    if (setting$skew) {
+      x[, 1] <- stats::rexp(n) - 1
+    }
+    a <- drop(x %*% setting$coef) + setting$s * stats::rnorm(n)
+    y <- 1 +
+      0.6 * a +
+      0.4 * a * x[, 1] +
+      x[, 2] -
+      0.3 * x[, 3]^2 +
+      stats::rnorm(n)
+
+    data.frame(x, a = a, y = y, g = rep(seq_len(G), each = m))
+  })
+}
+
+# The log tilt of the normal family for every unit, from a tanh-sinh rule of
+# fixed step on [lo, hi] (`log_h()` of `s2-stack.R`), written out here with no
+# code shared with the package.
+tilt_stack_log_h <- function(mu, s, lo, hi, mu_a, sigma_a, h = 1 / 16) {
+  t <- seq(-3.2, 3.2, by = h)
+  u <- (pi / 2) * sinh(t)
+  half <- (hi - lo) / 2
+  d <- half * 2 / (1 + exp(2 * abs(u)))
+  nodes <- ifelse(t < 0, lo + d, hi - d)
+  log_w <- log(half * (pi / 2) * cosh(t) / cosh(u)^2 * h)
+
+  z2 <- outer(mu, nodes, "-")^2 / (2 * s^2)
+  log_f <- stats::dnorm(nodes, mu_a, sigma_a, log = TRUE)
+  terms <- z2 +
+    rep(2 * log_f + log_w + log(s) + 0.5 * log(2 * pi), each = length(mu))
+  top <- terms[cbind(seq_along(mu), max.col(terms, "first"))]
+  -(top + log(rowSums(exp(terms - top))))
+}
+
+# One fit of the hand-built stack (`ato_fit()` of `s2-stack.R`): the dose model
+# `a ~ x1 + ... + x5`, the pooled conditional scale, the marginal moments, the
+# dose range at `alpha`, the in-range set, and the slope of `y ~ a` under the
+# overlap weights. `q` and `inside` hold the range and the set where given.
+tilt_stack_fit <- function(data, q = NULL, inside = NULL, alpha = 0.01) {
+  fit <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  mu <- unname(stats::fitted(fit))
+  s <- sqrt(mean(stats::residuals(fit)^2))
+  mu_a <- mean(data$a)
+  sigma_a <- sqrt(mean((data$a - mu_a)^2))
+  if (is.null(q)) {
+    q <- stats::quantile(
+      data$a,
+      c(alpha, 1 - alpha),
+      type = 7,
+      names = FALSE
+    )
+  }
+  if (is.null(inside)) {
+    inside <- data$a >= q[1] & data$a <= q[2]
+  }
+
+  log_h <- tilt_stack_log_h(mu, s, q[1], q[2], mu_a, sigma_a)
+  w <- inside *
+    exp(log_h - max(log_h[inside])) *
+    stats::dnorm(data$a, mu_a, sigma_a) /
+    stats::dnorm(data$a, mu, s)
+  slope <- stats::coef(stats::lm(y ~ a, data = data, weights = w))[["a"]]
+
+  list(slope = slope, weights = w, q = q, inside = inside)
+}
+
+# The brute-force delete-one-cluster jackknife of the slope, refitting the
+# stack without each cluster of `g` in turn. `hold` says what is held at its
+# full-sample value in every refit: the in-range set (`"limits"`), the set and
+# the dose range (`"frozen"`), or nothing (`"none"`).
+tilt_refit_jackknife <- function(
+  data,
+  hold = c("limits", "frozen", "none"),
+  alpha = 0.01
+) {
+  hold <- rlang::arg_match(hold)
+  full <- tilt_stack_fit(data, alpha = alpha)
+  clusters <- sort(unique(data$g))
+
+  slopes <- vapply(
+    clusters,
+    function(j) {
+      keep <- data$g != j
+      switch(
+        hold,
+        limits = tilt_stack_fit(
+          data[keep, ],
+          inside = full$inside[keep],
+          alpha = alpha
+        ),
+        frozen = tilt_stack_fit(
+          data[keep, ],
+          q = full$q,
+          inside = full$inside[keep],
+          alpha = alpha
+        ),
+        none = tilt_stack_fit(data[keep, ], alpha = alpha)
+      )$slope
+    },
+    numeric(1)
+  )
+
+  n_g <- length(clusters)
+  sqrt((n_g - 1) / n_g * sum((slopes - mean(slopes))^2))
+}
+
+# The density at the `alpha` and `1 - alpha` quantiles of `a` that the quantile
+# rows of the stack read: the difference quotient of type-7 empirical quantiles
+# at the Hall and Sheather bandwidth, written out from the formula.
+hand_quantile_density <- function(a, alpha) {
+  n <- length(a)
+  vapply(
+    c(alpha, 1 - alpha),
+    function(p) {
+      z <- stats::qnorm(p)
+      d <- n^(-1 / 3) *
+        stats::qnorm(0.975)^(2 / 3) *
+        (1.5 * stats::dnorm(z)^2 / (2 * z^2 + 1))^(1 / 3)
+      lo <- max(p - d, 0)
+      hi <- min(p + d, 1)
+      q <- stats::quantile(a, c(lo, hi), type = 7, names = FALSE)
+      (hi - lo) / (q[2] - q[1])
+    },
+    numeric(1)
+  )
+}
+
+# The delete-one-cluster standard error of a limit of the dose range that its
+# quantile row alone implies: deleting cluster j moves the limit by
+# `sum_{i in j} (p - 1{A_i <= q}) / ((n - n_j) f)`.
+hand_quantile_se <- function(a, g, q, f) {
+  n <- length(a)
+  p <- mean(a <= q)
+  n_j <- tapply(a, g, length)
+  moved <- tapply(p - (a <= q), g, sum) / ((n - n_j) * f)
+  n_g <- length(n_j)
+  sqrt((n_g - 1) / n_g * sum(moved^2))
+}

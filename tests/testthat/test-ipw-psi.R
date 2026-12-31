@@ -1014,7 +1014,7 @@ test_that("ipw_weight_fn errors on unsupported estimand/exposure combinations", 
     class = "propensity_ipw_estimand_error"
   )
   expect_error(
-    ipw_weight_fn("continuous", "ato"),
+    ipw_weight_fn("continuous", "atm"),
     class = "propensity_ipw_estimand_error"
   )
 })

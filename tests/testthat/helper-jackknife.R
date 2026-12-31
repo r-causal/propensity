@@ -298,3 +298,34 @@ jk_conditions <- function(expr) {
   )
   list(value = value, classes = seen$classes)
 }
+
+# Runs `code` and records the arguments of every call to
+# `ipw_jackknife_variance()` it makes, in order, beside the value of the call.
+# A fit whose ladder finds no agreeing pair of steps stops with an error, and
+# the values of the steps it tried are the evidence of why. With `catch`, a
+# condition of that class ends `code` and is returned as `result`, and the
+# values recorded before it are kept.
+jk_capture <- function(code, catch = NULL) {
+  real <- ipw_jackknife_variance
+  seen <- new.env(parent = emptyenv())
+  seen$calls <- list()
+  seen$values <- list()
+  run <- function() {
+    with_mocked_bindings(
+      code,
+      ipw_jackknife_variance = function(...) {
+        value <- real(...)
+        seen$calls[[length(seen$calls) + 1L]] <- list(...)
+        seen$values[[length(seen$values) + 1L]] <- value
+        value
+      }
+    )
+  }
+  result <- if (is.null(catch)) {
+    run()
+  } else {
+    handlers <- stats::setNames(list(function(cnd) cnd), catch)
+    do.call(tryCatch, c(list(quote(run())), handlers), envir = environment())
+  }
+  list(result = result, calls = seen$calls, values = seen$values)
+}

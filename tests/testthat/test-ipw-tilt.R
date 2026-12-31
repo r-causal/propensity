@@ -1,0 +1,712 @@
+# ipw() with overlap weights for a continuous exposure
+#
+# The weights are `w_i = 1{q_lo <= A_i <= q_hi} h_i f(A_i) / f(A_i | x_i)`,
+# with `h_i` the tilt of `tilt_log_integral()` and `q_lo`, `q_hi` the dose
+# range. The stacked system carries the two limits as parameters with
+# linearized quantile rows, recomputes the tilt at every evaluation on one
+# quadrature rule, and holds the in-range set and the normalizing constant at
+# the values the weights recorded. The delete-one-cluster variance is then the
+# one a continuous `"ate"` fit reports. Several tests name a seed of
+# `tilt_stack_data()`: those are the seeds the design measured on its
+# hand-built stack, and the figure beside each bound is that measurement.
+
+# ---- fits ---------------------------------------------------------------------
+
+# The dose model of the hand-built stack, overlap weights built from it, and a
+# marginal structural model of the outcome on the dose.
+tilt_fits <- function(
+  data,
+  alpha = 0.01,
+  .density = "normal",
+  formula = y ~ a
+) {
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ato(dm, .density = .density, alpha = alpha)
+  )
+  om <- stats::lm(formula, data = data, weights = w)
+
+  list(dm = dm, om = om, data = data, w = data$w)
+}
+
+# `ipw()` on those fits, clustered on `g` unless `clustered` is false.
+tilt_ipw <- function(fits, clustered = TRUE, ...) {
+  if (clustered) {
+    ipw(fits$dm, fits$om, .data = fits$data, .cluster = g, ...)
+  } else {
+    ipw(fits$dm, fits$om, ...)
+  }
+}
+
+# The same with the solve in balanced coordinates refused, so that the system
+# is solved directly.
+tilt_ipw_direct <- function(fits, clustered = TRUE, ...) {
+  with_mocked_bindings(
+    tilt_ipw(fits, clustered, ...),
+    ipw_solve_balanced = function(...) NULL
+  )
+}
+
+# The standard error of the dose slope, the one row a model `y ~ a` reports.
+slope_se <- function(result) {
+  result$estimates$std.err[[1]]
+}
+
+# The standard error of a parameter of the stack, by its label.
+theta_se <- function(result, label) {
+  theta <- result$fit@theta
+  pos <- match(label, names(theta))
+  sqrt(diag(result$fit@variance))[[pos]]
+}
+
+# The weights the stacked system rebuilds at its seed, the seed itself, and the
+# stacked equations evaluated there.
+tilt_seed <- function(fits, .data = NULL) {
+  spec <- ipw_spec_continuous(fits$dm, fits$om, .data = .data)
+  layout <- ipw_theta_layout(spec)
+  list(
+    spec = spec,
+    layout = layout,
+    weights = as.double(ipw_weights_at_init(spec, layout)),
+    psi = build_ipw_psi(spec, layout)(layout$init)
+  )
+}
+
+# The largest relative difference between two sets of weights over the units
+# with a positive weight, and whether the two have their zeros in the same
+# places.
+expect_same_weights <- function(got, expected, tolerance) {
+  expect_identical(got == 0, expected == 0)
+  positive <- expected > 0
+  expect_lte(max(abs(got[positive] / expected[positive] - 1)), tolerance)
+}
+
+# ---- the weights at the seed ------------------------------------------------
+
+test_that("the weights ipw() rebuilds at the seed are the weights wt_ato() gave", {
+  # Both sides read one quadrature level for every unit, and the range and the
+  # constant the weights recorded, so what is left is rounding in the exposure
+  # the dose model's fit carries, which reached 2.2e-16 in the density ratio.
+  # Without trimming the normal family's integral is a closed form, which
+  # exists only while the marginal variance is below twice the conditional
+  # one, as it is in good overlap and not in moderate overlap.
+  cases <- list(
+    list(scenario = "moderate", alpha = 0.01, density = "normal"),
+    list(scenario = "good", alpha = 0, density = "normal"),
+    list(scenario = "moderate", alpha = 0.01, density = dens_t(5)),
+    list(scenario = "moderate", alpha = 0.01, density = "laplace")
+  )
+
+  for (case in cases) {
+    fits <- tilt_fits(
+      tilt_stack_data(1, case$scenario),
+      alpha = case$alpha,
+      .density = case$density
+    )
+    seed <- tilt_seed(fits)
+
+    expect_same_weights(seed$weights, as.double(fits$w), 1e-10)
+
+    # Every row is at its root at the seed, the quantile rows included.
+    expect_false(anyNA(seed$psi))
+    expect_lt(max(abs(rowSums(seed$psi))) / ncol(seed$psi), 1e-10)
+  }
+})
+
+test_that("the tilt block holds the recorded dose range as q_lo and q_hi", {
+  data <- tilt_stack_data(1, "good")
+  fits <- tilt_fits(data)
+  seed <- tilt_seed(fits)
+  idx <- seed$layout$idx
+
+  expect_named(
+    idx,
+    c("ps", "stab", "tilt", "out", "mu", "contrast", "by_mu", "by_contrast")
+  )
+  tilt <- seed$layout$init[idx$tilt]
+  expect_named(tilt, c("q_lo", "q_hi"))
+  expect_identical(unname(tilt), density_meta(fits$w)$dose_range)
+
+  # The quantile rows are the two rows of the block.
+  expect_identical(nrow(seed$psi), length(seed$layout$init))
+
+  # Without trimming there are no limits to estimate.
+  untrimmed <- tilt_seed(tilt_fits(data, alpha = 0))
+  expect_length(untrimmed$layout$idx$tilt, 0L)
+  expect_false(any(c("q_lo", "q_hi") %in% names(untrimmed$layout$init)))
+})
+
+test_that("the layout of an ate fit is unchanged", {
+  data <- tilt_stack_data(1, "good")
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- wt_ate(dm, stabilize = TRUE)
+  om <- stats::lm(y ~ a, data = data, weights = w)
+  layout <- ipw_theta_layout(ipw_spec_continuous(dm, om))
+
+  expect_named(
+    layout$idx,
+    c("ps", "stab", "out", "mu", "contrast", "by_mu", "by_contrast")
+  )
+})
+
+test_that("a dose equal to a limit of the range keeps its weight in ipw()", {
+  skip_on_cran()
+  # At n = 1001 and alpha = 0.01, (n - 1) alpha is a whole number, so the lower
+  # limit is the 11th smallest dose exactly. A limit recomputed from the dose
+  # model's fitted values plus residuals can differ from it in the last bit,
+  # which would move that unit out of the range.
+  data <- tilt_stack_data(1, "good", G = 1001, m = 1)
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  range <- stats::quantile(data$a, c(0.01, 0.99), type = 7, names = FALSE)
+  expect_identical(range[1], sort(data$a)[11])
+  at_limit <- match(range, data$a)
+
+  quietly <- function(code) {
+    withr::with_options(list(propensity.quiet = TRUE), code)
+  }
+  routes <- list(
+    model = quietly(wt_ato(dm)),
+    means = quietly(wt_ato(as.double(stats::fitted(dm)), .exposure = data$a))
+  )
+
+  for (route in names(routes)) {
+    data$w <- routes[[route]]
+    om <- stats::lm(y ~ a, data = data, weights = w)
+    fits <- list(dm = dm, om = om, data = data, w = data$w)
+
+    expect_identical(density_meta(fits$w)$dose_range, range, label = route)
+    seed <- tilt_seed(fits)
+    expect_true(all(seed$weights[at_limit] > 0), label = route)
+
+    expect_no_error(tilt_ipw(fits, clustered = FALSE))
+    expect_no_error(ipw(dm, om, .data = data))
+  }
+})
+
+test_that("a subset of the rows reads the range and the constant from the record", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good", G = 1001, m = 1)
+  # The covariate the outcome model reads is missing for 40 units, so the
+  # analyzed rows are fewer than the rows the weights were built on.
+  data$v <- stats::rnorm(nrow(data))
+  data$v[seq(5, nrow(data), by = 25)] <- NA
+  kept <- !is.na(data$v)
+  fits <- tilt_fits(data, formula = y ~ a + v)
+
+  # The quadrature level is chosen again over the units that remain, so the
+  # weights agree to the accuracy of the quadrature rather than bit for bit.
+  seed <- tilt_seed(fits, .data = fits$data)
+  expect_same_weights(seed$weights, as.double(fits$w)[kept], 1e-9)
+  expect_identical(
+    unname(seed$layout$init[seed$layout$idx$tilt]),
+    density_meta(fits$w)$dose_range
+  )
+})
+
+# ---- the variance against refits ---------------------------------------------
+
+test_that("the standard error of the slope agrees with a delete-one-cluster refit", {
+  skip_on_cran()
+
+  # Good overlap: measured 0.989 to 1.007 on the hand-built stack over seeds 1
+  # to 12. Moderate overlap: measured 0.894 to 1.058. The gap there is the
+  # one-step approximation at an effective sample size of 8 to 126, not the
+  # quantile rows: without the rows, against the refit with the range also
+  # held, it was 0.891 to 0.998.
+  bounds <- list(good = 0.05, moderate = 0.15)
+  ratios <- list()
+  for (scenario in names(bounds)) {
+    for (seed in 1:4) {
+      data <- tilt_stack_data(seed, scenario)
+      result <- tilt_ipw(tilt_fits(data))
+      refit <- tilt_refit_jackknife(data, hold = "limits")
+      ratio <- slope_se(result) / refit
+      ratios[[scenario]] <- c(ratios[[scenario]], ratio)
+      expect_lte(
+        abs(ratio - 1),
+        bounds[[scenario]],
+        label = paste(scenario, "seed", seed)
+      )
+    }
+  }
+
+  # The refit that also re-estimates the in-range set is larger than the one
+  # that holds it in at least one of the seeds in good overlap, where the
+  # units at the boundary have ordinary weights: measured 1.01, 1.31, 1.03,
+  # and 1.58 on seeds 1 to 4. In moderate overlap they agreed in all four, so
+  # nothing is asserted there.
+  moved <- vapply(
+    1:4,
+    function(seed) {
+      data <- tilt_stack_data(seed, "good")
+      tilt_refit_jackknife(data, hold = "none") /
+        tilt_refit_jackknife(data, hold = "limits")
+    },
+    numeric(1)
+  )
+  expect_true(any(moved > 1.05))
+})
+
+test_that("the quantile rows move the standard error where overlap is moderate", {
+  skip_on_cran()
+  without_rows <- function(code) {
+    with_mocked_bindings(code, ipw_tilt_quantile_rows = function() FALSE)
+  }
+
+  # Good overlap: the rows change the slope's standard error by less than 2%
+  # (measured 0.992 to 1.007 over 12 seeds).
+  for (seed in 1:2) {
+    fits <- tilt_fits(tilt_stack_data(seed, "good"))
+    with_rows <- tilt_ipw(fits)
+    without <- without_rows(tilt_ipw(fits))
+    expect_false("q_lo" %in% names(without$fit@theta))
+    expect_lt(abs(slope_se(without) / slope_se(with_rows) - 1), 0.02)
+  }
+
+  # Moderate overlap at seed 2: at least 5% smaller without them (measured
+  # 0.133 against 0.153). The rows do not always raise the standard error, so
+  # no direction is asserted in general.
+  fits <- tilt_fits(tilt_stack_data(2, "moderate"))
+  expect_lt(
+    slope_se(without_rows(tilt_ipw(fits))),
+    0.95 * slope_se(tilt_ipw(fits))
+  )
+})
+
+# ---- the density in the quantile rows ------------------------------------------
+
+test_that("the density at the quantiles is the Hall and Sheather difference quotient", {
+  for (n in c(200, 1000, 5000)) {
+    a <- withr::with_seed(n, stats::rexp(n))
+    expect_equal(
+      tilt_quantile_density(a, 0.01),
+      hand_quantile_density(a, 0.01),
+      tolerance = 1e-12
+    )
+  }
+
+  # Rescaling the dose rescales the density exactly.
+  a <- withr::with_seed(1, stats::rnorm(1000))
+  expect_equal(
+    tilt_quantile_density(a * 1e3, 0.01) * 1e3,
+    tilt_quantile_density(a, 0.01),
+    tolerance = 1e-12
+  )
+})
+
+test_that("the standard error of a limit is the one its quantile row implies", {
+  skip_on_cran()
+  # The quantile row depends on its limit alone, so the stack and the formula
+  # differ only by the differencing.
+  data <- tilt_stack_data(1, "skew")
+  fits <- tilt_fits(data)
+  result <- tilt_ipw(fits)
+
+  range <- density_meta(fits$w)$dose_range
+  f <- hand_quantile_density(data$a, 0.01)
+  expect_equal(
+    theta_se(result, "q_lo"),
+    hand_quantile_se(data$a, data$g, range[1], f[1]),
+    tolerance = 1e-6
+  )
+  expect_equal(
+    theta_se(result, "q_hi"),
+    hand_quantile_se(data$a, data$g, range[2], f[2]),
+    tolerance = 1e-6
+  )
+})
+
+test_that("the standard error of a limit tracks the spread of the empirical quantile", {
+  skip_on_cran()
+  # Measured over 2,000 data sets of the skewed scenario: 1.12 for the lower
+  # limit and 1.17 for the upper. The working marginal density gives 0.61 and
+  # 2.88, and a kernel estimate 0.81 and 0.89, so the band fails both.
+  draws <- vapply(
+    1:300,
+    function(seed) {
+      data <- tilt_stack_data(seed, "skew")
+      range <- stats::quantile(
+        data$a,
+        c(0.01, 0.99),
+        type = 7,
+        names = FALSE
+      )
+      f <- tilt_quantile_density(data$a, 0.01)
+      c(
+        q_lo = range[1],
+        q_hi = range[2],
+        se_lo = hand_quantile_se(data$a, data$g, range[1], f[1]),
+        se_hi = hand_quantile_se(data$a, data$g, range[2], f[2])
+      )
+    },
+    numeric(4)
+  )
+
+  ratio_lo <- mean(draws["se_lo", ]) / stats::sd(draws["q_lo", ])
+  ratio_hi <- mean(draws["se_hi", ]) / stats::sd(draws["q_hi", ])
+  expect_gte(ratio_lo, 0.95)
+  expect_lte(ratio_lo, 1.40)
+  expect_gte(ratio_hi, 0.95)
+  expect_lte(ratio_hi, 1.40)
+})
+
+test_that("a limit that many units share is held fixed in the standard errors", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+  data$a <- round(data$a)
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ato(dm, exposure_type = "continuous")
+  )
+  om <- stats::lm(y ~ a, data = data, weights = w)
+  fits <- list(dm = dm, om = om, data = data, w = data$w)
+
+  range <- density_meta(fits$w)$dose_range
+  expect_true(all(range %in% data$a))
+  held <- is.infinite(tilt_quantile_density(data$a, 0.01))
+  expect_true(any(held))
+
+  # The message is said once for the fit, with its class.
+  withr::local_options(propensity.quiet = FALSE)
+  expect_snapshot(result <- tilt_ipw(fits), cnd_class = TRUE)
+
+  for (limit in c("q_lo", "q_hi")[held]) {
+    expect_identical(theta_se(result, limit), 0, label = limit)
+  }
+  outcome <- utils::tail(sqrt(diag(result$fit@variance)), 2L)
+  expect_true(all(is.finite(outcome) & outcome > 0))
+  expect_true(all(is.finite(result$estimates$std.err)))
+})
+
+# ---- units ----------------------------------------------------------------------
+
+test_that("the estimates and standard errors do not depend on the units of the dose", {
+  skip_on_cran()
+  # The tolerances of the continuous ate fit's test of units, whose measured
+  # changes were 5.5e-8 on the direct solve and 4.3e-5 on the balanced one.
+  # What the overlap weights add was measured on the hand-built stack: the
+  # weights changed by at most 4.9e-13, the density at the quantiles by
+  # 1.9e-15, and the standard errors by at most 1.1e-11. So a failure here at
+  # 1e-6 on the direct solve points at the overlap weights.
+  #
+  # A dose in millionths is checked under "robust" only. On the stacked
+  # solves the bread's finite differences give the dose model's equations no
+  # finite derivative at that scale, for the continuous ate fit as well, so
+  # neither fit returns estimates there.
+  fit_at <- function(data, scale, path) {
+    data$a <- data$a * scale
+    fits <- tilt_fits(data)
+    switch(
+      path,
+      balanced = jk_capture(tilt_ipw(fits)),
+      direct = jk_capture(tilt_ipw_direct(fits)),
+      robust = list(result = tilt_ipw(fits, se_method = "robust"))
+    )
+  }
+  tolerances <- c(balanced = 5e-4, direct = 1e-6, robust = 1e-6)
+
+  for (scenario in c("good", "moderate")) {
+    data <- tilt_stack_data(1, scenario)
+    for (path in names(tolerances)) {
+      base <- fit_at(data, 1, path)
+      scales <- if (identical(path, "robust")) c(1e3, 1e-6) else 1e3
+      for (scale in scales) {
+        label <- paste(scenario, path, scale)
+        scaled <- fit_at(data, scale, path)
+
+        expect_equal(
+          scaled$result$estimates$estimate * scale,
+          base$result$estimates$estimate,
+          tolerance = 1e-9,
+          label = label
+        )
+        expect_equal(
+          scaled$result$estimates$std.err * scale,
+          base$result$estimates$std.err,
+          tolerance = tolerances[[path]],
+          label = label
+        )
+        if (!identical(path, "robust")) {
+          accepted <- function(captured) {
+            captured$values[[length(captured$values)]]$flagged
+          }
+          expect_identical(accepted(scaled), accepted(base), label = label)
+        }
+      }
+    }
+  }
+})
+
+# ---- smoothness -----------------------------------------------------------------
+
+test_that("the standard errors agree between the accepted step and the one before", {
+  skip_on_cran()
+  # Measured on the hand-built stack at steps of 1e-9 and 1e-8: 0.9e-7 to
+  # 1.9e-7 over 12 samples, which is rounding in the differences and not
+  # curvature, far inside the ladder's own 5e-3.
+  for (scenario in c("good", "moderate")) {
+    captured <- jk_capture(tilt_ipw(tilt_fits(tilt_stack_data(1, scenario))))
+    steps <- length(captured$values)
+    expect_gte(steps, 2L)
+
+    se_at <- function(i) sqrt(diag(captured$values[[i]]$variance))
+    longer <- se_at(steps)
+    shorter <- se_at(steps - 1L)
+    finite <- is.finite(longer) & longer > 0
+    expect_lte(
+      max(abs(longer[finite] - shorter[finite]) / longer[finite]),
+      1e-5,
+      label = scenario
+    )
+  }
+})
+
+test_that("an in-range set that follows the limits leaves the ladder no agreeing pair", {
+  skip_on_cran()
+  # The negative control for the test above. At n = 1001 a dose equals each
+  # limit, and a set that moved with the limits changed the standard errors
+  # by a factor of 10 between every pair of steps in three of three samples,
+  # where the set held fixed changed them by 0.9e-7 to 1.0e-7. In seeds 1, 3,
+  # and 5 the moving set still found a pair that agreed at the top of the
+  # ladder, with standard errors near 1e3 times the fixed set's, so the
+  # control uses seed 2, where no pair agrees.
+  fits <- tilt_fits(tilt_stack_data(2, "good", G = 1001, m = 1))
+  captured <- jk_capture(
+    with_mocked_bindings(
+      tilt_ipw(fits, clustered = FALSE),
+      ipw_tilt_set_follows_limits = function() TRUE
+    ),
+    catch = "propensity_ipw_precision_error"
+  )
+
+  expect_s3_class(captured$result, "propensity_ipw_precision_error")
+  expect_gte(length(captured$values), 2L)
+  first <- sqrt(diag(captured$values[[1]]$variance))
+  second <- sqrt(diag(captured$values[[2]]$variance))
+  finite <- is.finite(first) & is.finite(second) & second > 0
+  expect_gt(max(abs(first[finite] - second[finite]) / second[finite]), 1e-5)
+
+  # The same fit with the set held fixed is precise.
+  expect_no_error(tilt_ipw(fits, clustered = FALSE))
+})
+
+# ---- what is reported ------------------------------------------------------------
+
+test_that("an overlap fit is reported as a continuous ate fit is", {
+  skip_on_cran()
+  fits <- tilt_fits(tilt_stack_data(1, "good"))
+  result <- tilt_ipw(fits)
+
+  expect_identical(result$estimand, "ato")
+  expect_identical(result$estimates$effect, "slope")
+  expect_identical(result$readings, c("marginal", "conditional"))
+  expect_equal(
+    result$estimates$estimate,
+    unname(stats::coef(fits$om)[["a"]]),
+    tolerance = 1e-8
+  )
+  expect_identical(result$cluster_correction, "CR3")
+})
+
+test_that("an overlap fit records the dose range and the effective sample size", {
+  skip_on_cran()
+  fits <- tilt_fits(tilt_stack_data(1, "good"))
+  result <- tilt_ipw(fits)
+  meta <- density_meta(fits$w)
+  w <- as.double(fits$w)
+  inside <- w > 0
+
+  expect_s3_class(result, "ipw_overlap")
+  expect_identical(result$overlap$alpha, 0.01)
+  expect_identical(result$overlap$dose_range, meta$dose_range)
+  expect_identical(result$overlap$n_outside, sum(!inside))
+  expect_identical(result$overlap$n_inside, sum(inside))
+  expect_equal(
+    result$overlap$ess,
+    sum(w[inside])^2 / sum(w[inside]^2),
+    tolerance = 1e-12
+  )
+
+  glanced <- glance(result)
+  expect_named(
+    glanced,
+    c(
+      "estimand",
+      "nobs",
+      "df.residual",
+      "n_clusters",
+      "alpha",
+      "dose_lower",
+      "dose_upper",
+      "ess"
+    )
+  )
+  expect_identical(glanced$alpha, 0.01)
+  expect_identical(glanced$dose_lower, meta$dose_range[1])
+  expect_identical(glanced$dose_upper, meta$dose_range[2])
+  expect_identical(glanced$ess, result$overlap$ess)
+})
+
+test_that("print() shows the dose range under the estimand", {
+  skip_on_cran()
+  fits <- tilt_fits(tilt_stack_data(1, "good"))
+  result <- tilt_ipw(fits)
+  printed <- utils::capture.output(print(result))
+
+  range <- signif(density_meta(fits$w)$dose_range, 3)
+  line <- paste0(
+    "Overlap population, doses from ",
+    range[1],
+    " to ",
+    range[2],
+    " (alpha = 0.01); effective sample size ",
+    round(result$overlap$ess),
+    " of ",
+    result$overlap$n_inside,
+    " units in the range"
+  )
+  at <- match(line, printed)
+  expect_false(is.na(at))
+  expect_match(printed[at - 1L], "^Estimand: ATO")
+
+  # The rest of what an ipw result prints is still there, the clustered
+  # standard errors included.
+  expect_true(any(grepl("^Clustered standard errors", printed)))
+
+  untrimmed <- tilt_ipw(tilt_fits(tilt_stack_data(1, "good"), alpha = 0))
+  expect_true(any(grepl(
+    "^Overlap population, every dose \\(alpha = 0\\); effective sample size",
+    utils::capture.output(print(untrimmed))
+  )))
+})
+
+test_that("an ate fit prints and glances as it did", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- wt_ate(dm, stabilize = TRUE)
+  om <- stats::lm(y ~ a, data = data, weights = w)
+  result <- ipw(dm, om)
+
+  expect_false(inherits(result, "ipw_overlap"))
+  expect_null(result$overlap)
+  expect_named(glance(result), c("estimand", "nobs", "df.residual"))
+  expect_false(any(grepl(
+    "Overlap population",
+    utils::capture.output(print(result))
+  )))
+})
+
+# ---- se_method = "robust" ----------------------------------------------------
+
+test_that("robust standard errors are available for overlap weights", {
+  skip_on_cran()
+  fits <- tilt_fits(tilt_stack_data(1, "good"))
+  robust <- tilt_ipw(fits, se_method = "robust")
+  mest <- tilt_ipw(fits)
+
+  expect_identical(robust$effects, "marginal")
+  expect_s3_class(robust, "ipw_overlap")
+  expect_s3_class(robust, "ipw_diagnostic_se")
+  printed <- utils::capture.output(print(robust))
+  expect_true(any(grepl("^Overlap population, doses from", printed)))
+  expect_true(any(grepl("^Standard errors: robust", printed)))
+
+  # The weights are read as known, which in this scenario costs a few percent.
+  # Measured on the hand-built stack: 1.10 at this seed, 0.999 to 1.132 over
+  # seeds 1 to 12.
+  ratio <- slope_se(robust) / slope_se(mest)
+  expect_gte(ratio, 1.05)
+  expect_lte(ratio, 1.15)
+})
+
+test_that("robust standard errors are refused for overlap weights and a dose basis", {
+  skip_on_cran()
+  fits <- tilt_fits(
+    tilt_stack_data(1, "good"),
+    formula = y ~ splines::ns(a, df = 3)
+  )
+  expect_error(
+    tilt_ipw(fits, se_method = "robust"),
+    class = "propensity_method_error"
+  )
+  expect_propensity_error(tilt_ipw(fits, se_method = "robust"))
+})
+
+# ---- refusals ----------------------------------------------------------------
+
+test_that("ipw() names the estimands a continuous exposure supports", {
+  fits <- tilt_fits(tilt_stack_data(1, "good"))
+  expect_error(
+    ipw(fits$dm, fits$om, estimand = "atm"),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_propensity_error(ipw(fits$dm, fits$om, estimand = "atm"))
+})
+
+test_that("overlap weights for a dose with no record of their range are refused", {
+  data <- tilt_stack_data(1, "good")
+  fits <- tilt_fits(data)
+
+  data$hand <- psw(as.double(fits$w), "ato")
+  hand <- stats::lm(y ~ a, data = data, weights = hand)
+  expect_error(
+    ipw(fits$dm, hand),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_propensity_error(ipw(fits$dm, hand))
+
+  data$plain <- as.double(fits$w)
+  plain <- stats::lm(y ~ a, data = data, weights = plain)
+  expect_error(
+    ipw(fits$dm, plain, estimand = "ato"),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_propensity_error(ipw(fits$dm, plain, estimand = "ato"))
+})
+
+test_that("overlap weights with a numerator other than the marginal one are refused", {
+  data <- tilt_stack_data(1, "good")
+  fits <- tilt_fits(data)
+  w <- fits$w
+  meta <- density_meta(w)
+  meta$numerator <- "integrated"
+  attr(w, "density_meta") <- meta
+  data$w <- w
+  om <- stats::lm(y ~ a, data = data, weights = w)
+
+  expect_error(ipw(fits$dm, om), class = "propensity_ipw_estimand_error")
+  expect_propensity_error(ipw(fits$dm, om))
+})
+
+test_that("overlap weights ipw() cannot rebuild are refused as other weights are", {
+  data <- tilt_stack_data(1, "good")
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  quietly <- function(code) {
+    withr::with_options(list(propensity.quiet = TRUE), code)
+  }
+
+  # A spread for each unit.
+  data$w1 <- quietly(wt_ato(dm, .sigma = rep(1.4, nrow(data))))
+  om1 <- stats::lm(y ~ a, data = data, weights = w1)
+  expect_error(ipw(dm, om1), class = "propensity_ipw_sigma_error")
+  expect_propensity_error(ipw(dm, om1))
+
+  # Weights bounded with wt_trunc().
+  data$w2 <- wt_trunc(quietly(wt_ato(dm)), method = "wt", upper = 0.5)
+  om2 <- stats::lm(y ~ a, data = data, weights = w2)
+  expect_error(ipw(dm, om2), class = "propensity_ipw_wt_truncated_error")
+  expect_propensity_error(ipw(dm, om2))
+
+  # A product with censoring weights.
+  uncensored <- withr::with_seed(2, stats::runif(nrow(data)) > 0.1)
+  cens <- wt_cens(
+    stats::glm(uncensored ~ x1, family = stats::binomial(), data = data)
+  )
+  data$w3 <- suppressWarnings(quietly(wt_ato(dm)) * cens)
+  om3 <- stats::lm(y ~ a, data = data, weights = w3)
+  expect_error(ipw(dm, om3), class = "propensity_ipw_estimand_error")
+  expect_propensity_error(ipw(dm, om3))
+})
