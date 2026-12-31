@@ -1450,7 +1450,9 @@ check_density_kernel_fit <- function(
 # used only to say how extreme the exposure was where the density failed.
 # `remedy` is how to fix a density that came back negative, which a family the
 # caller chose and a density read off an interpolation are fixed in different
-# ways.
+# ways. `zero_everywhere_ok` lets through a density that is zero at every point
+# it was asked about, for a caller that reads it at points far from the
+# observations, where zero is a legitimate value.
 check_density_values <- function(
   p,
   n,
@@ -1460,6 +1462,7 @@ check_density_values <- function(
   remedy = "A density is non-negative everywhere. Check that {.arg {what}}
             returns a density rather than a log density or a distribution
             function.",
+  zero_everywhere_ok = FALSE,
   call = rlang::caller_env()
 ) {
   # Styled once, here, rather than by each message below: a template cannot
@@ -1529,7 +1532,7 @@ check_density_values <- function(
     )
   }
 
-  if (length(p) > 0 && all(p == 0)) {
+  if (!zero_everywhere_ok && length(p) > 0 && all(p == 0)) {
     abort(
       c(
         "{subject} must not be zero everywhere.",
