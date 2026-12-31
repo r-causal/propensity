@@ -268,6 +268,7 @@ check_model_rows <- function(
     c("binary", "categorical", "continuous")
   )
   n_wt <- NROW(wt_mod$fitted.values)
+  n_fit <- ipw_fit_rows(wt_mod)
   n_out <- NROW(outcome_mod$fitted.values)
   if (!identical(n_wt, n_out)) {
     return(invisible(TRUE))
@@ -310,6 +311,7 @@ check_model_rows <- function(
         sum(differs),
         is_exposure = TRUE,
         error_class = error_class,
+        n_fit = n_fit,
         route = exposure_type,
         call = call
       )
@@ -325,6 +327,7 @@ check_model_rows <- function(
         pairing$n_differ,
         is_exposure = TRUE,
         error_class = error_class,
+        n_fit = n_fit,
         problem = pairing$problem,
         route = exposure_type,
         call = call
@@ -342,6 +345,7 @@ check_model_rows <- function(
       sum(differs),
       is_exposure = FALSE,
       error_class = error_class,
+      n_fit = n_fit,
       call = call
     )
   }
@@ -359,7 +363,9 @@ check_model_rows <- function(
 # which a count of the rows that differ does not, and is read with `column`
 # in scope. `route` names the recodings that route refuses: a dose on the
 # continuous route, and on the joint route fewer than on the binary one, since
-# it reads a treatment only through its designs.
+# it reads a treatment only through its designs. `n_fit` is the number of
+# units `wt_mod` was fit to, more than the `n` compared where the units alone
+# in their level of a factor were left out of it (see `ipw_fit_rows()`).
 abort_model_rows_differ <- function(
   column,
   n,
@@ -369,10 +375,19 @@ abort_model_rows_differ <- function(
   data_supplied = FALSE,
   problem = NULL,
   route = c("binary", "categorical", "continuous", "joint"),
+  n_fit = n,
   call = rlang::caller_env()
 ) {
   route <- rlang::arg_match(route)
-  differ <- if (n_differ > 0) {
+  differ <- if (n_differ > 0 && n_fit > n) {
+    n_alone <- n_fit - n
+    c(
+      x = "{.arg wt_mod} was fit to {n_fit} observations and \\
+      {.arg outcome_mod} to {n}, as {n_alone} unit{?s} alone in \\
+      {?its/their} level of a factor {?is/are} left out.",
+      x = "{.val {column}} differs between them in {n_differ} of those rows."
+    )
+  } else if (n_differ > 0) {
     c(
       x = "Both were fit to {n} observations, but {.val {column}} \\
       differs between them in {n_differ} of those rows."

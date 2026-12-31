@@ -2912,9 +2912,10 @@ ipw_continuous_estimate <- function(
   .data <- dose$data
   .cluster <- dose$cluster
 
-  # An outcome model given none of the units alone is paired in order with
-  # the other units of the dose model, so the two fits have to hold the same
-  # units, whether or not `.data` is supplied.
+  # An outcome model given none of the units alone, or given the rows a dose
+  # model that left out a row itself analyzed, is paired in order with the
+  # units of the dose model, so the two fits have to hold the same units,
+  # whether or not `.data` is supplied.
   if (!is.null(dose$outcome_rows)) {
     check_model_rows(
       wt_used,
