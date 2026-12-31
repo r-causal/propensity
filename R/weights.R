@@ -467,7 +467,9 @@
 #' same estimator is applied separately to the deviations of the exposure from
 #' its mean, giving \eqn{s_A}; the conditional scale comes from the model's
 #' residuals, so the two are estimated the same way from different quantities
-#' and generally differ.
+#' and generally differ. An exposure that takes one value over the units with a
+#' fitted mean leaves \eqn{s_A} at zero, and is refused under
+#' `numerator = "marginal"` with an error of class `propensity_density_error`.
 #'
 #' Every model class has its scale estimated the same way, [MASS::rlm()]
 #' included. `rlm` reports a robust scale estimate of its own in `fit$s`, which
@@ -623,14 +625,19 @@
 #' \eqn{1 / r_i} inverts. The densities are those of **Continuous exposures**,
 #' read at each unit's own dose. The weight lies in \eqn{(0, 1]} wherever the
 #' marginal density is positive, and is at most 1 however poorly the dose model
-#' overlaps, so it needs no dose range, no `alpha`, and no integral. It is
-#' computed on the log scale, as `plogis()` of the difference of the two log
-#' densities, so a dose far enough into the tails that both densities are
-#' smaller than the smallest positive double still gets the weight their ratio
-#' gives rather than a missing one. A marginal density of zero at a
-#' unit's dose gives it a weight of 0, and a conditional density of zero there
-#' is refused with an error of class `propensity_density_error`, as it is for
-#' `wt_ate()`.
+#' overlaps, so it needs no dose range, no `alpha`, and no integral.
+#'
+#' For the normal, t, and Laplace families under `numerator = "marginal"`, the
+#' weight is computed on the log scale, as `plogis()` of the difference of the
+#' two log densities, so a dose far enough into the tails that both densities
+#' are smaller than the smallest positive double still gets the weight their
+#' ratio gives. A kernel density, a density function, and the integrated
+#' numerator are computed on the natural scale, where a conditional density too
+#' small for a double underflows to zero. A conditional density of zero at a
+#' unit's dose is refused with an error of class `propensity_density_error`, as
+#' it is for `wt_ate()`, and a marginal density of zero there gives the unit a
+#' weight of 0. An exposure that takes one value over the units with a fitted
+#' mean is refused with the same class under `numerator = "marginal"`.
 #'
 #' Every family `.density` accepts works, a kernel density included, because
 #' the weights read the densities only at the observed doses. Both numerators
@@ -1779,6 +1786,7 @@ ate_continuous <- function(
       .density,
       call = call
     )
+    check_marginal_scale(sigma_a, .exposure, .propensity, call = call)
   }
 
   # Whether the weights this call is about to build have a finite second moment.
@@ -3210,6 +3218,8 @@ wt_dose_overlap.numeric <- function(
   .density = "normal",
   numerator = c("marginal", "integrated"),
   call = rlang::current_env(),
+  # Not read here. The route from a modified score passes it to every numeric
+  # method, and without the argument it would be refused as an unused one.
   user_env = rlang::caller_env()
 ) {
   check_call_arg(call)
@@ -3413,6 +3423,10 @@ dose_overlap_continuous <- function(
     )
     wt <- stats::plogis(log(ratio))
   } else {
+    # With one unit that has both, the marginal scale would be zero because of
+    # the missing fitted means, so that cause is named first.
+    check_tilt_fitted_means(.exposure, .propensity, call = call)
+
     # The marginal density is the family read at the exposure's mean, with its
     # scale read by the estimator the conditional scale was, over the units
     # with a fitted mean, as in `wt_ate()`.
@@ -3424,6 +3438,7 @@ dose_overlap_continuous <- function(
       .density,
       call = call
     )
+    check_marginal_scale(sigma_a, .exposure, .propensity, call = call)
 
     # A conditional density of zero at a unit's own dose is refused, as it is
     # for `wt_ate()`, although the weight there would be 1: the density family
@@ -3454,6 +3469,46 @@ dose_overlap_continuous <- function(
   )
 
   wt
+}
+
+# A marginal density read from an exposure that takes one value over the units
+# with a fitted mean has a scale of zero. Every standardized dose is then 0 / 0,
+# and every weight would be missing.
+check_marginal_scale <- function(
+  sigma_a,
+  .exposure,
+  .propensity,
+  call = rlang::caller_env()
+) {
+  if (!isTRUE(sigma_a == 0)) {
+    return(invisible(NULL))
+  }
+
+  observed <- !is.na(.exposure)
+  kept <- observed & !is.na(.propensity)
+  value <- .exposure[kept][[1]]
+  n_missing <- sum(observed & !kept)
+  missing_means <- if (n_missing > 0) {
+    c(
+      x = "The fitted means are missing for {n_missing} unit{?s} with an
+           exposure."
+    )
+  }
+
+  abort(
+    c(
+      "{.arg numerator} = {.val marginal} cannot be used with an exposure that
+       does not vary.",
+      x = "Every exposure with a fitted conditional mean is {.val {value}}, so
+           the marginal density has a scale of zero.",
+      missing_means,
+      i = "The marginal density is read at the mean and scale of
+           {.arg .exposure}. Check that it is the continuous exposure you meant
+           to weight."
+    ),
+    error_class = "propensity_density_error",
+    call = call
+  )
 }
 
 # The marginal density is read over the units with an exposure and a fitted

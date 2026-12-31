@@ -89,6 +89,26 @@
       x Only unit 3 has both: the fitted means are missing for the other 299 units with an exposure.
       i Check the dose model, or the fitted means passed as `.propensity`.
 
+# one unit with an exposure, the rest with none, is reported by the exposure
+
+    Code
+      expr
+    Condition <propensity_tilt_alpha_error>
+      Error in `wt_ato()`:
+      ! The dose range for the overlap tilt has no width.
+      x The 0.01 and 0.99 quantiles of the exposure are both -2.57975159023194.
+      i The exposure has too few distinct values between its `alpha` and `1 - alpha` quantiles. Use a smaller `alpha`, or check that the exposure is continuous.
+
+---
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_dose_overlap()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is -2.57975159023194, so the marginal density has a scale of zero.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
 # a dose range that no unit's dose lies inside is refused
 
     Code

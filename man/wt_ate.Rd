@@ -1084,7 +1084,9 @@ would estimate the same quantity. Under the default marginal numerator the
 same estimator is applied separately to the deviations of the exposure from
 its mean, giving \eqn{s_A}; the conditional scale comes from the model's
 residuals, so the two are estimated the same way from different quantities
-and generally differ.
+and generally differ. An exposure that takes one value over the units with a
+fitted mean leaves \eqn{s_A} at zero, and is refused under
+\code{numerator = "marginal"} with an error of class \code{propensity_density_error}.
 
 Every model class has its scale estimated the same way, \code{\link[MASS:rlm]{MASS::rlm()}}
 included. \code{rlm} reports a robust scale estimate of its own in \code{fit$s}, which
@@ -1243,14 +1245,19 @@ where \eqn{r_i} is the ratio that the stabilized \code{wt_ate()} weight
 \eqn{1 / r_i} inverts. The densities are those of \strong{Continuous exposures},
 read at each unit's own dose. The weight lies in \eqn{(0, 1]} wherever the
 marginal density is positive, and is at most 1 however poorly the dose model
-overlaps, so it needs no dose range, no \code{alpha}, and no integral. It is
-computed on the log scale, as \code{plogis()} of the difference of the two log
-densities, so a dose far enough into the tails that both densities are
-smaller than the smallest positive double still gets the weight their ratio
-gives rather than a missing one. A marginal density of zero at a
-unit's dose gives it a weight of 0, and a conditional density of zero there
-is refused with an error of class \code{propensity_density_error}, as it is for
-\code{wt_ate()}.
+overlaps, so it needs no dose range, no \code{alpha}, and no integral.
+
+For the normal, t, and Laplace families under \code{numerator = "marginal"}, the
+weight is computed on the log scale, as \code{plogis()} of the difference of the
+two log densities, so a dose far enough into the tails that both densities
+are smaller than the smallest positive double still gets the weight their
+ratio gives. A kernel density, a density function, and the integrated
+numerator are computed on the natural scale, where a conditional density too
+small for a double underflows to zero. A conditional density of zero at a
+unit's dose is refused with an error of class \code{propensity_density_error}, as
+it is for \code{wt_ate()}, and a marginal density of zero there gives the unit a
+weight of 0. An exposure that takes one value over the units with a fitted
+mean is refused with the same class under \code{numerator = "marginal"}.
 
 Every family \code{.density} accepts works, a kernel density included, because
 the weights read the densities only at the observed doses. Both numerators

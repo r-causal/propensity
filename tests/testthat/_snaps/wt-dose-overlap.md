@@ -86,6 +86,56 @@
       x The exposure is missing for all 500 units.
       i Check the exposure and the dose model, or the fitted means passed as `.propensity`.
 
+# an exposure that does not vary is refused under the marginal numerator
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_dose_overlap()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is 2, so the marginal density has a scale of zero.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
+---
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_dose_overlap()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is 2, so the marginal density has a scale of zero.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
+---
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_dose_overlap()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is 2, so the marginal density has a scale of zero.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
+---
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_dose_overlap()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is 2, so the marginal density has a scale of zero.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
+# one unit with an exposure and a fitted mean is refused for its missing fitted means
+
+    Code
+      expr
+    Condition <propensity_tilt_exposure_error>
+      Error in `wt_dose_overlap()`:
+      ! The overlap tilt needs more than one unit with an exposure and a fitted mean.
+      x Only unit 3 has both: the fitted means are missing for the other 499 units with an exposure.
+      i Check the dose model, or the fitted means passed as `.propensity`.
+
 # the existing refusals of a continuous exposure reach wt_dose_overlap()
 
     Code

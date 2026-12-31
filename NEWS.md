@@ -441,6 +441,11 @@
 
 ## Minor improvements and fixes
 
+* `wt_ate()` and `wt_cens()` refuse a continuous exposure that takes one value
+  over the units with a fitted mean under `numerator = "marginal"`, with an
+  error of class `propensity_density_error`. The marginal density has a scale
+  of zero there, and every weight used to be returned missing.
+
 * For an `mgcv::gam()` propensity score model fit with
   `na.action = na.exclude`, `ipw()` uses only the rows retained in the fit.
 

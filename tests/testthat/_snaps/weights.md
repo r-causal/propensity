@@ -387,3 +387,34 @@
       i `.propensity` has length 18
       i `.exposure` has length 20
 
+# an exposure that does not vary is refused under the marginal numerator of wt_ate()
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_ate()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is 2, so the marginal density has a scale of zero.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
+---
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_ate()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is 2, so the marginal density has a scale of zero.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
+---
+
+    Code
+      expr
+    Condition <propensity_density_error>
+      Error in `wt_ate()`:
+      ! `numerator` = "marginal" cannot be used with an exposure that does not vary.
+      x Every exposure with a fitted conditional mean is -0.918367346938776, so the marginal density has a scale of zero.
+      x The fitted means are missing for 49 units with an exposure.
+      i The marginal density is read at the mean and scale of `.exposure`. Check that it is the continuous exposure you meant to weight.
+
