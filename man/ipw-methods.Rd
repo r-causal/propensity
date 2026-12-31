@@ -260,7 +260,10 @@ than the outcome model's.
 
 The cluster must have no missing values on the observations the models
 were fit to and must identify at least two clusters. Every standard error
-method supports it and applies the CR1 small-sample correction.
+method supports it and applies the CR1 small-sample correction, except for
+a continuous exposure, whose clustered standard errors are
+delete-one-cluster standard errors; see \strong{Continuous propensity score
+models}.
 Intervals and p-values, for marginal and conditional estimates alike, use
 the t distribution with one fewer degree of freedom than there are
 clusters; see \strong{Clustered data}.

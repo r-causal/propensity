@@ -4922,14 +4922,16 @@ ipw_robust_jackknife <- function(outcome_mod, id = NULL, record = NULL) {
 # `singular` is the rule's list of the clusters it found singular and the
 # positions each flags, `labels` the name of each position, `models` the
 # argument each position is a coefficient of (missing for a position of
-# neither model), and `reported` the positions of the rows the result reports
-# in the reading it records. `cluster` is the fit's cluster record, and `rows`
-# names each unit where there are no clusters.
+# neither model), `roles` what each position of neither model belongs to, in
+# words (missing where there is nothing to say), and `reported` the positions
+# of the rows the result reports in the reading it records. `cluster` is the
+# fit's cluster record, and `rows` names each unit where there are no clusters.
 ipw_jackknife_conditions <- function(
   singular,
   labels,
   models,
   reported,
+  roles = NULL,
   cluster = NULL,
   rows = NULL,
   call = rlang::caller_env()
@@ -4961,20 +4963,41 @@ ipw_jackknife_conditions <- function(
   if (length(held_any) > 0L && !be_quiet()) {
     sets <- list()
     lines <- character()
+    # A position of neither model is a parameter of the stack rather than a
+    # coefficient, and is described by what it belongs to where that is known.
+    if (is.null(roles)) {
+      roles <- rep(NA_character_, length(labels))
+    }
     for (i in which(lengths(held) > 0L)) {
-      owners <- models[held[[i]]]
-      owners[is.na(owners)] <- ""
-      by_model <- split(held[[i]], factor(owners, levels = unique(owners)))
-      for (model in names(by_model)) {
-        sets[[length(sets) + 1L]] <- labels[by_model[[model]]]
+      positions <- held[[i]]
+      owners <- ifelse(
+        is.na(models[positions]),
+        paste0("role:", roles[positions]),
+        paste0("model:", models[positions])
+      )
+      by_owner <- split(positions, factor(owners, levels = unique(owners)))
+      for (k in seq_along(by_owner)) {
+        sets[[length(sets) + 1L]] <- labels[by_owner[[k]]]
         m <- length(sets)
-        of <- if (model == "") "" else paste0(" of {.arg ", model, "}")
+        first <- by_owner[[k]][[1]]
+        model <- models[[first]]
+        role <- roles[[first]]
+        noun <- if (is.na(model)) "parameter" else "coefficient"
+        of <- if (!is.na(model)) {
+          paste0(" of {.arg ", model, "}")
+        } else if (!is.na(role)) {
+          paste0(" of ", role)
+        } else {
+          ""
+        }
         lines <- c(
           lines,
           paste0(
             "{cli::qty(sets[[",
             m,
-            "]])}The coefficient{?s} {.field {sets[[",
+            "]])}The ",
+            noun,
+            "{?s} {.field {sets[[",
             m,
             "]]}}",
             of,

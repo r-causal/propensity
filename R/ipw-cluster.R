@@ -550,7 +550,8 @@ ipw_cluster_reading <- function(x, effects = NULL) {
 #' Methods for a clustered inverse probability weighted result
 #'
 #' A result of [ipw()] estimated with `.cluster` takes the CR1 small-sample
-#' correction, and its confidence intervals and p-values use the
+#' correction, or the delete-one-cluster variance for a continuous exposure,
+#' and its confidence intervals and p-values use the
 #' t distribution with \eqn{G - 1} degrees of freedom, where G is the number of
 #' clusters; see **Clustered data** in [ipw()]. Such a result carries the class
 #' `ipw_clustered` ahead of `ipw`, and these methods keep the intervals,

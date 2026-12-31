@@ -297,8 +297,10 @@
   to and gives cluster-robust standard errors under every `se_method`, with an
   independence working correlation and the CR1 small-sample correction,
   `G / (G - 1) * (n - 1) / (n - p)` for `G` clusters, `n` observations, and
-  `p` parameters. Confidence intervals and p-values use the t distribution
-  with `G - 1` degrees of freedom. That applies to marginal and conditional
+  `p` parameters. A continuous exposure is the exception: its clustered
+  standard errors are delete-one-cluster standard errors, described below.
+  Confidence intervals and p-values use the t distribution with `G - 1`
+  degrees of freedom. That applies to marginal and conditional
   estimates alike, including when the propensity score model has a fixed effect
   per cluster. A clustered result reports `G - 1` from `df.residual()`, which
   `pool_ipw()` and `mice::pool()` use as the complete-data degrees of freedom,
@@ -352,6 +354,18 @@
 
 * `ipw()` gains `se_method = "robust"`, a diagnostic that treats the weights
   as known.
+
+* For a continuous exposure, `ipw()` reports delete-one standard errors: each
+  cluster named in `.cluster`, or each unit without clusters, is left out in
+  turn, and the variance is `(G - 1) / G` times the sum of the squared changes
+  in the estimates over the `G` clusters or units (the CR3, or jackknife,
+  variance).
+  A reported estimate that rests on one cluster or unit alone has a missing
+  standard error, with a warning; any other such coefficient is held fixed in
+  the standard errors of the others, with a message. `se_method = "robust"` supports a
+  continuous exposure, with the delete-one form of the weighted outcome
+  model's sandwich, except when the exposure enters the outcome model through
+  more than one term.
 
 * An `ipw()` result answers `coef()`, `confint()`, `vcov()`, `nobs()`,
   `df.residual()`, and `weights()`. Under M-estimation, the stored `wt_mod` and

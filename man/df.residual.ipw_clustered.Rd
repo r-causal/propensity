@@ -36,7 +36,8 @@ for any \code{\link[=ipw]{ipw()}} result, with the intervals on the t distributi
 }
 \description{
 A result of \code{\link[=ipw]{ipw()}} estimated with \code{.cluster} takes the CR1 small-sample
-correction, and its confidence intervals and p-values use the
+correction, or the delete-one-cluster variance for a continuous exposure,
+and its confidence intervals and p-values use the
 t distribution with \eqn{G - 1} degrees of freedom, where G is the number of
 clusters; see \strong{Clustered data} in \code{\link[=ipw]{ipw()}}. Such a result carries the class
 \code{ipw_clustered} ahead of \code{ipw}, and these methods keep the intervals,

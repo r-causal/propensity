@@ -173,7 +173,10 @@
 #'
 #'   The cluster must have no missing values on the observations the models
 #'   were fit to and must identify at least two clusters. Every standard error
-#'   method supports it and applies the CR1 small-sample correction.
+#'   method supports it and applies the CR1 small-sample correction, except for
+#'   a continuous exposure, whose clustered standard errors are
+#'   delete-one-cluster standard errors; see **Continuous propensity score
+#'   models**.
 #'   Intervals and p-values, for marginal and conditional estimates alike, use
 #'   the t distribution with one fewer degree of freedom than there are
 #'   clusters; see **Clustered data**.
@@ -2988,11 +2991,20 @@ ipw_continuous_estimate <- function(
   models <- rep(NA_character_, length(layout$init))
   models[layout$idx$ps] <- "wt_mod"
   models[layout$idx$out] <- "outcome_mod"
+  # The parameters of neither model stabilize the weights, and the message
+  # names what they describe.
+  roles <- rep(NA_character_, length(layout$init))
+  if (identical(spec$numerator, "marginal")) {
+    roles[layout$idx$stab] <- "the marginal distribution of the exposure"
+  } else if (identical(spec$numerator, "model")) {
+    roles[layout$idx$stab] <- "the numerator model of the weights"
+  }
   ipw_jackknife_conditions(
     fit$jackknife$singular,
     labels = names(layout$init),
     models = models,
     reported = reported,
+    roles = roles,
     cluster = spec$cluster,
     rows = ipw_jackknife_rows(spec, length(fit$jackknife$modulus)),
     call = call
@@ -3037,7 +3049,10 @@ ipw_continuous_estimate <- function(
     )
   }
 
-  ipw_record_clusters(ipw_record_cr3(result, spec$cluster), spec$cluster)
+  ipw_record_clusters(
+    ipw_record_cr3(result, spec$cluster, fit$jackknife),
+    spec$cluster
+  )
 }
 
 # Refuse `se_method = "robust"` for a continuous exposure where it has no
@@ -3149,7 +3164,7 @@ ipw_continuous_robust <- function(
     fit = NULL,
     effects = effects
   )
-  result <- ipw_record_cr3(result, spec$cluster)
+  result <- ipw_record_cr3(result, spec$cluster, jackknife)
   ipw_mark_diagnostic_se(ipw_record_clusters(result, spec$cluster))
 }
 
@@ -3167,9 +3182,12 @@ ipw_jackknife_rows <- function(spec, n_units) {
 
 # Record that a clustered result of a continuous exposure carries the
 # delete-one-cluster (CR3) variance rather than the CR1 sandwich, so that what
-# it prints names the variance it has.
-ipw_record_cr3 <- function(result, cluster) {
-  if (!is.null(cluster)) {
+# it prints names the variance it has. `jackknife` is what the rule found when
+# that variance was computed, and `NULL` where it was not: a direct solve that
+# left the equations unsolved, or one whose summed derivative could not be
+# inverted, carries the sandwich of that solve.
+ipw_record_cr3 <- function(result, cluster, jackknife) {
+  if (!is.null(cluster) && !is.null(jackknife)) {
     result$cluster_correction <- "CR3"
   }
   result
