@@ -3932,7 +3932,7 @@ test_that("an invalid exposure_type on the numeric method names wt_ato()", {
     unwrap_condition_message(cnd),
     paste(
       "`exposure_type` must be one of \"auto\", \"binary\",",
-      "or \"categorical\", not \"wrong\"."
+      "\"categorical\", or \"continuous\", not \"wrong\"."
     ),
     fixed = TRUE
   )

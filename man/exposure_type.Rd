@@ -27,7 +27,8 @@ density_meta(wt)
 \item \code{exposure_type()}: a single string, or \code{NULL}.
 \item \code{density_meta()}: a list of class \code{propensity_density_meta} with the
 elements \code{density}, \code{numerator}, \code{sigma}, \code{sigma_value}, and
-\code{numerator_model}, or \code{NULL}.
+\code{numerator_model}, and for overlap weights also \code{alpha}, \code{dose_range},
+\code{n_outside}, and \code{log_tilt_max}, or \code{NULL}.
 \item \code{print()} and \code{format()}: the record, invisibly, and a character vector of
 one line per choice the record describes.
 }
@@ -88,10 +89,27 @@ scale that changes with the observation is not, so the record holds where
 it came from and nothing more.
 }
 
+Overlap weights for a continuous exposure, from \code{\link[=wt_ato]{wt_ato()}}, record four more
+elements, which are absent from every other record:
+\itemize{
+\item \code{alpha}, the trimming level the weights were built at.
+\item \code{dose_range}, the \code{alpha} and \code{1 - alpha} quantiles of the exposure, or
+\code{c(-Inf, Inf)} when \code{alpha} is 0.
+\item \code{n_outside}, the number of units outside the dose range, whose weight is
+0. It is the count when the weights were built, and subsetting does not
+change it.
+\item \code{log_tilt_max}, the largest log tilt among the units inside the dose
+range. The tilt is reported relative to it, so the largest tilt in the
+range is 1.
+}
+
+For these weights \code{numerator} is \code{"marginal"}, the marginal density in the
+weight being part of the tilt rather than a numerator that stabilizes it.
+
 Weights that carry a density record print it under their values, as the
 lines \code{format()} renders: the density family, the numerator, and the scale,
 followed by the formula of the model supplied to \code{stabilize} when a model
-estimated the numerator. Weights that carry none, which is every set of
+estimated the numerator, and for overlap weights the dose range. Weights that carry none, which is every set of
 weights for a binary or categorical exposure, print exactly as they always
 have.
 }

@@ -107,6 +107,13 @@
 #' drops `exposure_type` for a disagreement drops the density record with it,
 #' without a second warning: the record has nothing left to be about.
 #'
+#' Overlap weights for a continuous exposure, from [wt_ato()], also record the
+#' trimming level, the dose range, and the scale of the tilt. Two such records
+#' agree only when all three are the same, so weights built at different values
+#' of `alpha` lose their density record under arithmetic, with the warning
+#' above, and are combined with [c()] only as numbers. Their printed type names
+#' the trimming level, as in `psw{estimand = ato, alpha = 0.01}`.
+#'
 #' A `stabilization_score` is carried only when the result is stabilized, which
 #' takes both operands. A result that is not stabilized drops the score without
 #' comment.
@@ -421,10 +428,26 @@ stabilization_score <- function(wt) {
 #'   scale that changes with the observation is not, so the record holds where
 #'   it came from and nothing more.
 #'
+#' Overlap weights for a continuous exposure, from [wt_ato()], record four more
+#' elements, which are absent from every other record:
+#'
+#' * `alpha`, the trimming level the weights were built at.
+#' * `dose_range`, the `alpha` and `1 - alpha` quantiles of the exposure, or
+#'   `c(-Inf, Inf)` when `alpha` is 0.
+#' * `n_outside`, the number of units outside the dose range, whose weight is
+#'   0. It is the count when the weights were built, and subsetting does not
+#'   change it.
+#' * `log_tilt_max`, the largest log tilt among the units inside the dose
+#'   range. The tilt is reported relative to it, so the largest tilt in the
+#'   range is 1.
+#'
+#' For these weights `numerator` is `"marginal"`, the marginal density in the
+#' weight being part of the tilt rather than a numerator that stabilizes it.
+#'
 #' Weights that carry a density record print it under their values, as the
 #' lines `format()` renders: the density family, the numerator, and the scale,
 #' followed by the formula of the model supplied to `stabilize` when a model
-#' estimated the numerator. Weights that carry none, which is every set of
+#' estimated the numerator, and for overlap weights the dose range. Weights that carry none, which is every set of
 #' weights for a binary or categorical exposure, print exactly as they always
 #' have.
 #'
@@ -436,7 +459,8 @@ stabilization_score <- function(wt) {
 #' * `exposure_type()`: a single string, or `NULL`.
 #' * `density_meta()`: a list of class `propensity_density_meta` with the
 #'   elements `density`, `numerator`, `sigma`, `sigma_value`, and
-#'   `numerator_model`, or `NULL`.
+#'   `numerator_model`, and for overlap weights also `alpha`, `dose_range`,
+#'   `n_outside`, and `log_tilt_max`, or `NULL`.
 #' * `print()` and `format()`: the record, invisibly, and a character vector of
 #'   one line per choice the record describes.
 #'
@@ -554,26 +578,53 @@ numerator_model <- function(wt) {
 # the caller supplied, the number itself. A spread of one number is a constant
 # the ratio can be rebuilt from; one number per observation is not, and is
 # recorded only as having been supplied.
+#
+# Overlap weights add four fields: the trimming level `alpha`, the `dose_range`
+# it gave, the number of units outside that range, and `log_tilt_max`, the
+# largest log tilt among the units inside it, which the tilt is taken relative
+# to. They are left out of every other record rather than stored as `NULL`, so
+# that a record of any other weights has exactly the fields it always had.
 new_density_meta <- function(
   density,
   numerator,
   sigma,
   sigma_value = NULL,
-  numerator_model = NULL
+  numerator_model = NULL,
+  alpha = NULL,
+  dose_range = NULL,
+  n_outside = NULL,
+  log_tilt_max = NULL
 ) {
-  structure(
-    list(
-      density = density,
-      numerator = numerator,
-      sigma = sigma,
-      sigma_value = sigma_value,
-      # The model a caller stabilized on, kept whole rather than as the
-      # numerator it evaluates to: `ipw()` rebuilds that numerator at every
-      # value of theta, which takes the model's design and its coefficients.
-      numerator_model = numerator_model
-    ),
-    class = "propensity_density_meta"
+  fields <- list(
+    density = density,
+    numerator = numerator,
+    sigma = sigma,
+    sigma_value = sigma_value,
+    # The model a caller stabilized on, kept whole rather than as the
+    # numerator it evaluates to: `ipw()` rebuilds that numerator at every
+    # value of theta, which takes the model's design and its coefficients.
+    numerator_model = numerator_model
   )
+
+  if (!is.null(alpha)) {
+    fields <- c(
+      fields,
+      list(
+        alpha = alpha,
+        dose_range = dose_range,
+        n_outside = n_outside,
+        log_tilt_max = log_tilt_max
+      )
+    )
+  }
+
+  structure(fields, class = "propensity_density_meta")
+}
+
+# Whether a density record describes overlap weights, which record the dose
+# range they were built on.
+is_tilt_density_meta <- function(meta) {
+  !is.null(meta$alpha)
 }
 
 # The density record left of one whose weights are no longer stabilized. The
@@ -583,8 +634,15 @@ new_density_meta <- function(
 # what the weights were divided into, which an unstabilized result was not
 # divided into at all, so they are reduced to the record of no numerator that
 # unstabilized weights are built with in the first place.
+#
+# Overlap weights are never stabilized: the marginal density in them is part of
+# the tilt rather than a numerator divided in, so their record is left whole.
 unstabilized_density_meta <- function(meta) {
-  if (is.null(meta) || identical(meta$numerator, "none")) {
+  if (
+    is.null(meta) ||
+      identical(meta$numerator, "none") ||
+      is_tilt_density_meta(meta)
+  ) {
     return(meta)
   }
 
@@ -640,9 +698,37 @@ format.propensity_density_meta <- function(x, ...) {
     values <- c(values, formula)
   }
 
+  if (is_tilt_density_meta(x)) {
+    labels <- c(labels, "dose range:")
+    values <- c(values, format_dose_range(x))
+  }
+
   # `format()` pads the labels to the longest of them, so the values read down
   # the same column.
   paste(format(labels), values)
+}
+
+# The dose range of overlap weights, as one line: its ends, the trimming level,
+# and how many units it left out.
+format_dose_range <- function(x) {
+  if (all(is.infinite(x$dose_range))) {
+    return(paste0("every dose (alpha = ", format(x$alpha), ")"))
+  }
+
+  ends <- format(signif(x$dose_range, 3))
+  units <- if (identical(x$n_outside, 1L)) "unit" else "units"
+  paste0(
+    trimws(ends[1]),
+    " to ",
+    trimws(ends[2]),
+    " (alpha = ",
+    format(x$alpha),
+    "), ",
+    x$n_outside,
+    " ",
+    units,
+    " outside"
+  )
 }
 
 # The formula a numerator model reads, as one line. A fitted model that cannot
@@ -680,12 +766,24 @@ print.propensity_density_meta <- function(x, ...) {
 # because a record holds the function that evaluates the density and
 # `dens_normal()` builds a fresh closure on every call: two sets of weights
 # built the same way in two calls would otherwise be read as a disagreement.
+#
+# Overlap weights built at different trimming levels, or on different doses,
+# target different populations, so the dose range and the scale of the tilt are
+# compared too. The count of units outside is not: it describes the sample the
+# weights were built on, not the population they target.
 density_meta_agrees <- function(x, y) {
-  identical(x$numerator, y$numerator) &&
+  dose_ranges_agree(x, y) &&
+    identical(x$numerator, y$numerator) &&
     identical(x$sigma, y$sigma) &&
     identical(x$sigma_value, y$sigma_value) &&
     numerator_models_agree(x$numerator_model, y$numerator_model) &&
     density_specs_agree(x$density, y$density)
+}
+
+dose_ranges_agree <- function(x, y) {
+  identical(x$alpha, y$alpha) &&
+    identical(x$dose_range, y$dose_range) &&
+    identical(x$log_tilt_max, y$log_tilt_max)
 }
 
 # Two numerator models describe the same numerator when they read the same
@@ -1048,6 +1146,19 @@ psw_record_disagreement <- function(x, y) {
     }
   }
 
+  # Overlap weights of a dose built at different trimming levels, or on
+  # different doses, target different populations. Weights of another kind
+  # carry no dose range to disagree on.
+  x_meta <- density_meta(x)
+  y_meta <- density_meta(y)
+  if (
+    is_tilt_density_meta(x_meta) &&
+      is_tilt_density_meta(y_meta) &&
+      !dose_ranges_agree(x_meta, y_meta)
+  ) {
+    return("different dose ranges")
+  }
+
   NULL
 }
 
@@ -1118,10 +1229,17 @@ vec_ptype_full.psw <- function(x, ...) {
     stabilized <- NULL
   }
 
+  # Overlap weights of a dose name the trimming level they were built at,
+  # since it is part of the population they target.
+  meta <- density_meta(x)
+  alpha <- if (is_tilt_density_meta(meta)) {
+    paste0(", alpha = ", format(meta$alpha))
+  }
+
   if (is.null(estimand)) {
-    paste0("psw{estimand = unknown", stabilized, "}")
+    paste0("psw{estimand = unknown", stabilized, alpha, "}")
   } else {
-    paste0("psw{estimand = ", estimand, stabilized, "}")
+    paste0("psw{estimand = ", estimand, stabilized, alpha, "}")
   }
 }
 

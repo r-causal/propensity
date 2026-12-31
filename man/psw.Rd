@@ -192,6 +192,13 @@ A \code{density_meta} record describes a continuous exposure, so a result that
 drops \code{exposure_type} for a disagreement drops the density record with it,
 without a second warning: the record has nothing left to be about.
 
+Overlap weights for a continuous exposure, from \code{\link[=wt_ato]{wt_ato()}}, also record the
+trimming level, the dose range, and the scale of the tilt. Two such records
+agree only when all three are the same, so weights built at different values
+of \code{alpha} lose their density record under arithmetic, with the warning
+above, and are combined with \code{\link[=c]{c()}} only as numbers. Their printed type names
+the trimming level, as in \verb{psw\{estimand = ato, alpha = 0.01\}}.
+
 A \code{stabilization_score} is carried only when the result is stabilized, which
 takes both operands. A result that is not stabilized drops the score without
 comment.

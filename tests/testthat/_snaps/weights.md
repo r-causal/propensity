@@ -216,7 +216,7 @@
       expr
     Condition <rlang_error>
       Error in `wt_ato()`:
-      ! `exposure_type` must be one of "auto", "binary", or "categorical", not "wrong".
+      ! `exposure_type` must be one of "auto", "binary", "categorical", or "continuous", not "wrong".
 
 # an invalid exposure_type on the glm method names wt_ate()
 

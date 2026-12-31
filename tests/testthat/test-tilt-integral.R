@@ -550,7 +550,7 @@ test_that("rescaling the exposure does not change the tilt under any family", {
         range * k
       )
 
-      # Measured: MEASURED_RESCALE.
+      # Measured: at most 3.6e-15, for the Laplace family at k = 1000.
       expect_lt(
         max(abs(exp(base$log_i - scaled$log_i) - 1)),
         1e-9,
@@ -575,7 +575,10 @@ test_that("a marginal density of zero on part of the range adds nothing there", 
   reference <- vapply(
     mu,
     function(m) {
-      integrate_log_i(function(a) 2 * log(g(a)) - log(g((a - m) / 1.2) / 1.2), c(-1, 1))
+      integrate_log_i(
+        function(a) 2 * log(g(a)) - log(g((a - m) / 1.2) / 1.2),
+        c(-1, 1)
+      )
     },
     numeric(1)
   )
@@ -765,7 +768,10 @@ test_that("a unit with no scale has a missing integral", {
 })
 
 test_that("a unit infinite at two levels has settled", {
-  expect_identical(tilt_change(c(Inf, -Inf, 1), c(Inf, -Inf, 1.5)), c(0, 0, 0.5))
+  expect_identical(
+    tilt_change(c(Inf, -Inf, 1), c(Inf, -Inf, 1.5)),
+    c(0, 0, 0.5)
+  )
   expect_identical(tilt_change(-Inf, 2), Inf)
 })
 

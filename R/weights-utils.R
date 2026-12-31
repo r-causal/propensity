@@ -1552,8 +1552,11 @@ density_record_label <- function(density) {
 # describe a dose is a density trim of a dose model, which in turn describes no
 # binary or categorical exposure.
 #
-# Only the ATE and censoring weights read a continuous exposure, so only they
-# are gated here; the other estimands refuse a continuous exposure on their own.
+# Only the ATE, overlap, and censoring weights read a continuous exposure, so
+# only they are gated here; the other estimands refuse a continuous exposure on
+# their own. Overlap weights refuse a density trim as well: the tilt integrates
+# the conditional density over the whole dose range, and among the units a trim
+# kept by their own dose that density is cut off on part of it.
 # The type is the resolved one, since `"auto"` reaches continuous from a numeric
 # exposure of many values. It is resolved quietly because the numeric method
 # resolves it again and announces it there, and resolved against every type
@@ -1568,6 +1571,8 @@ check_modified_ps_exposure <- function(
 ) {
   fn <- if (identical(weight_fn, wt_ate.numeric)) {
     "wt_ate"
+  } else if (identical(weight_fn, wt_ato.numeric)) {
+    "wt_ato"
   } else if (identical(weight_fn, wt_cens.numeric)) {
     "wt_cens"
   }
@@ -1596,6 +1601,25 @@ check_modified_ps_exposure <- function(
   }
   density_record <- isTRUE(meta$method %in% c("density", "resid"))
   continuous <- identical(exposure_type, "continuous")
+
+  if (continuous && density_record && identical(fn, "wt_ato")) {
+    abort(
+      c(
+        "Overlap weights for a continuous exposure cannot be built from a
+         trimmed dose model.",
+        x = "The trim kept each unit by how plausible its own dose was, so
+             among the units it kept the conditional density is cut off on
+             part of the dose range.",
+        i = "The overlap tilt integrates the conditional density over the
+             whole dose range, and has no population to describe once that
+             density is cut off. Build overlap weights from the untrimmed dose
+             model: the tilt already gives units with little overlap little
+             weight."
+      ),
+      error_class = "propensity_tilt_modified_error",
+      call = call
+    )
+  }
 
   if (continuous && !density_record) {
     verb <- switch(

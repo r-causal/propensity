@@ -141,10 +141,13 @@ paper_scenario <- function(name, n, seed) {
 # itself: the in-range indicator, the tilt relative to its largest in-range
 # value, and the ratio of the marginal density to the conditional one, all on
 # the log scale. `mu` are the fitted means, and the scales are the pooled root
-# mean squares the package estimates by default.
-hand_ato_normal <- function(a, mu, alpha = 0.01) {
+# mean squares the package estimates by default, unless `sigma` fixes the
+# conditional one, as one number or one per unit.
+hand_ato_normal <- function(a, mu, alpha = 0.01, sigma = NULL) {
   kept <- !is.na(a) & !is.na(mu)
-  sigma <- sqrt(mean((a - mu)[kept]^2))
+  if (is.null(sigma)) {
+    sigma <- sqrt(mean((a - mu)[kept]^2))
+  }
   mu_a <- mean(a[kept])
   sigma_a <- sqrt(mean((a[kept] - mu_a)^2))
   range <- if (alpha == 0) {
@@ -157,7 +160,7 @@ hand_ato_normal <- function(a, mu, alpha = 0.01) {
   log_i <- rep(NA_real_, length(a))
   log_i[inside] <- tilt_log_integral(
     mu[inside],
-    sigma,
+    if (length(sigma) == 1) sigma else sigma[inside],
     dens_normal(),
     mu_a,
     sigma_a,

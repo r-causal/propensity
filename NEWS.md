@@ -184,6 +184,16 @@
   stabilized normal weights have no finite variance, and refuse a zero
   conditional density or an infinite value.
 
+* `wt_ato()` supports a continuous exposure, with overlap weights for a dose:
+  each unit's tilt is one over the integral of the squared marginal density
+  divided by its conditional density, over the dose range from the `alpha` to
+  the `1 - alpha` quantile of the exposure, and units outside that range get
+  weight 0. `wt_ato()` gains `.sigma`, `.density`, `numerator`, and `alpha`
+  (default 0.01) after `...`, and methods for `lm()` and a gaussian `glm()`.
+  Each call reports the dose range and the effective sample size of the units
+  inside it, and the weights record `alpha`, the dose range, and the number of
+  units outside it in `density_meta()` and in their printed type.
+
 * The check that the coefficients of an `mgcv::gam()` dose model solve its
   penalized score reads each element against the root mean squares of its
   design column and of the residuals, so a covariate or a dose in large units,

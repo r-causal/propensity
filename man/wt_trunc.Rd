@@ -104,6 +104,10 @@ weight present, censored units included, since the censoring weights
 describe the whole sample rather than the uncensored part of it. A plain
 numeric vector records no estimand, so a zero in one is read as a weight
 like any other.
+
+Overlap weights for a continuous exposure, from \code{\link[=wt_ato]{wt_ato()}}, give a unit
+outside the dose range a weight of exactly 0, and their zeros are read the
+same way.
 }
 
 \subsection{One-sided by default}{

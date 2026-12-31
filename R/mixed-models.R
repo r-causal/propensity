@@ -280,6 +280,10 @@ wt_ato.glmerMod <- function(
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated"),
+  alpha = 0.01,
   .treated = NULL,
   .untreated = NULL,
   call = rlang::current_env()
@@ -304,6 +308,10 @@ wt_ato.glmerMod <- function(
     exposure_type = args$exposure_type,
     .focal_level = args$focal_level,
     .reference_level = args$reference_level,
+    .sigma = .sigma,
+    .density = .density,
+    numerator = numerator,
+    alpha = alpha,
     call = call,
     ...
   )

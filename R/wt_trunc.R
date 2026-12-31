@@ -79,6 +79,10 @@
 #' numeric vector records no estimand, so a zero in one is read as a weight
 #' like any other.
 #'
+#' Overlap weights for a continuous exposure, from [wt_ato()], give a unit
+#' outside the dose range a weight of exactly 0, and their zeros are read the
+#' same way.
+#'
 #' ## One-sided by default
 #'
 #' Each method bounds only the upper tail unless `lower` is supplied, and
@@ -762,8 +766,14 @@ format_psw_trunc_line <- function(x) {
 # one of them divides by a probability the weight functions keep away from 0
 # and 1. Weights that record no censoring have no zero to read this way, and a
 # plain numeric vector records nothing, so every weight in them counts.
+#
+# Overlap weights for a continuous exposure give a unit outside the dose range
+# weight zero, for the same kind of reason: the unit is outside the population
+# the weights describe. Their zeros are set aside alike.
 wt_trunc_censored <- function(.weights, x) {
-  if (!estimand_records_censoring(estimand(.weights))) {
+  set_aside <- estimand_records_censoring(estimand(.weights)) ||
+    is_tilt_density_meta(density_meta(.weights))
+  if (!set_aside) {
     return(rep(FALSE, length(x)))
   }
 

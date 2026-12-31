@@ -95,11 +95,24 @@ density_log_present <- function(spec, z, ..., call = rlang::caller_env()) {
 tilt_dose_range <- function(exposure, alpha, call = rlang::caller_env()) {
   check_tilt_alpha(alpha, call = call)
 
+  kept <- exposure[!is.na(exposure)]
+  if (length(kept) == 0) {
+    abort(
+      c(
+        "The overlap tilt needs at least one unit with an exposure.",
+        x = "The exposure is missing for all {length(exposure)} unit{?s}.",
+        i = "The dose range is read from the observed doses. Check that the
+             exposure was supplied and that its values are not all missing."
+      ),
+      error_class = "propensity_tilt_exposure_error",
+      call = call
+    )
+  }
+
   if (alpha == 0) {
     return(c(-Inf, Inf))
   }
 
-  kept <- exposure[!is.na(exposure)]
   range <- stats::quantile(
     kept,
     c(alpha, 1 - alpha),
@@ -251,6 +264,13 @@ check_tilt_divergence <- function(
 
   narrowest <- min(sigma, na.rm = TRUE)
 
+  # With one scale for every unit, the ratio of the conditional variance to the
+  # marginal one is the share of the exposure's variance the dose model leaves
+  # unexplained. With a scale per unit, the narrowest scale is only the one
+  # that decides whether the integral is finite.
+  varying <- length(unique(sigma[!is.na(sigma)])) > 1
+  which_scale <- if (varying) "the smallest conditional" else "the conditional"
+
   if (identical(density$family, "normal")) {
     if (sigma_a^2 < 2 * narrowest^2) {
       return(invisible(TRUE))
@@ -260,15 +280,23 @@ check_tilt_divergence <- function(
     var_d <- signif(narrowest^2, 3)
     r2 <- round(100 * (1 - narrowest^2 / sigma_a^2))
 
+    why <- if (varying) {
+      "With {.code alpha = 0} the tilt integrates over every dose, and that
+       integral is finite only while the marginal variance stays below twice
+       every unit's conditional variance."
+    } else {
+      "With {.code alpha = 0} the tilt integrates over every dose, and that
+       integral is finite only while the marginal variance stays below twice
+       the conditional one. The dose model explains {r2}% of the exposure's
+       variance; the limit is 50%."
+    }
+
     abort(
       c(
         header,
         x = "The marginal variance of the exposure is {var_a}, which is at
-             least twice the conditional variance {var_d}.",
-        i = "With {.code alpha = 0} the tilt integrates over every dose, and
-             that integral is finite only while the marginal variance stays
-             below twice the conditional one. The dose model explains {r2}% of
-             the exposure's variance; the limit is 50%.",
+             least twice {which_scale} variance {var_d}.",
+        i = why,
         i = remedy
       ),
       error_class = "propensity_tilt_divergent_error",
@@ -283,15 +311,24 @@ check_tilt_divergence <- function(
 
     scale_a <- signif(sigma_a, 3)
     scale_d <- signif(narrowest, 3)
+    each <- if (varying) {
+      "every unit's conditional scale"
+    } else {
+      "the conditional one"
+    }
+    laplace_why <- paste(
+      "With {.code alpha = 0} the tilt integrates over every dose, and under",
+      "the Laplace family that integral is finite only while the marginal",
+      "scale stays below twice",
+      paste0(each, ".")
+    )
 
     abort(
       c(
         header,
         x = "The marginal scale of the exposure is {scale_a}, which is at least
-             twice the conditional scale {scale_d}.",
-        i = "With {.code alpha = 0} the tilt integrates over every dose, and
-             under the Laplace family that integral is finite only while the
-             marginal scale stays below twice the conditional one.",
+             twice {which_scale} scale {scale_d}.",
+        i = laplace_why,
         i = remedy
       ),
       error_class = "propensity_tilt_divergent_error",
@@ -322,12 +359,12 @@ check_tilt_divergence <- function(
 # marginal density is not has an infinite integral and a tilt of zero: it has
 # no chance of some doses in the range, and its weight is zero. When that is
 # true of every unit, there is nothing left to weight.
+#
+# An integral of zero is the opposite case. The integrand is zero only where
+# the marginal density is, so an integral of zero means the marginal density is
+# zero over the whole range, and the tilt is infinite for every unit.
 check_tilt_support <- function(log_i, dose_range, call = rlang::caller_env()) {
   known <- log_i[!is.na(log_i)]
-
-  if (length(known) == 0 || !all(known == Inf)) {
-    return(invisible(TRUE))
-  }
 
   where <- if (all(is.finite(dose_range))) {
     lower <- signif(dose_range[1], 3)
@@ -335,6 +372,27 @@ check_tilt_support <- function(log_i, dose_range, call = rlang::caller_env()) {
     paste("from", lower, "to", upper)
   } else {
     "over every dose"
+  }
+
+  if (any(known == -Inf)) {
+    abort(
+      c(
+        "The overlap tilt is infinite.",
+        x = "The marginal density of the exposure is zero over the whole dose
+             range, {where}.",
+        i = "The tilt divides by an integral of the squared marginal density
+             over the range, which is zero. The marginal density is read in
+             the same family as the conditional one, at the mean and standard
+             deviation of the exposure. Use a family whose support covers the
+             observed doses."
+      ),
+      error_class = "propensity_tilt_support_error",
+      call = call
+    )
+  }
+
+  if (length(known) == 0 || !all(known == Inf)) {
+    return(invisible(TRUE))
   }
 
   abort(
@@ -520,6 +578,10 @@ tilt_unconverged <- function(change, density, call = rlang::caller_env()) {
     "A density with a kink or a jump converges slowly. Use a smooth density,
      or a built-in family such as {.fun dens_laplace}, whose integral is
      computed exactly."
+  } else if (identical(density$family, "t")) {
+    "The conditional density is so much narrower than the dose range that
+     the integral lies in a layer too thin for the quadrature. A t density
+     with fewer degrees of freedom has heavier tails, which widen it."
   } else {
     "The conditional density is so much narrower than the dose range that
      the integral lies in a layer too thin for the quadrature. A family with

@@ -8,6 +8,16 @@
       x The tilt integrates the conditional density over the whole dose range, far beyond the residuals a kernel estimate is fit on.
       i Use a parametric family such as `dens_normal()` or `dens_t()`, or `wt_dose_overlap()`, which reads the density at observed doses only.
 
+# a marginal density of zero over the whole range is refused
+
+    Code
+      expr
+    Condition <propensity_tilt_support_error>
+      Error:
+      ! The overlap tilt is infinite.
+      x The marginal density of the exposure is zero over the whole dose range, from -2 to 2.
+      i The tilt divides by an integral of the squared marginal density over the range, which is zero. The marginal density is read in the same family as the conditional one, at the mean and standard deviation of the exposure. Use a family whose support covers the observed doses.
+
 # a conditional density that covers the range for no unit is refused
 
     Code
@@ -39,6 +49,17 @@
       i The integral is refined to 410 nodes, until the log of every unit's integral changes by at most 1e-9.
       i A density with a kink or a jump converges slowly. Use a smooth density, or a built-in family such as `dens_laplace()`, whose integral is computed exactly.
 
+# the remedy for a t family that has not converged is not another t family
+
+    Code
+      expr
+    Condition <propensity_tilt_quadrature_error>
+      Error:
+      ! The overlap tilt integral did not converge.
+      x The log of the integral changed by up to 0.001 for 1 unit between the last two levels of the quadrature.
+      i The integral is refined to 410 nodes, until the log of every unit's integral changes by at most 1e-9.
+      i The conditional density is so much narrower than the dose range that the integral lies in a layer too thin for the quadrature. A t density with fewer degrees of freedom has heavier tails, which widen it.
+
 # a built-in family that has not converged at the last level is refused
 
     Code
@@ -59,6 +80,28 @@
       ! The overlap tilt does not exist without trimming for this exposure.
       x The marginal variance of the exposure is 4.24, which is at least twice the conditional variance 1.
       i With `alpha = 0` the tilt integrates over every dose, and that integral is finite only while the marginal variance stays below twice the conditional one. The dose model explains 76% of the exposure's variance; the limit is 50%.
+      i Use `alpha` greater than 0, such as the default 0.01. The trimming level is part of the estimand.
+
+# alpha = 0 is refused for the normal family when any unit's scale is past the limit
+
+    Code
+      expr
+    Condition <propensity_tilt_divergent_error>
+      Error:
+      ! The overlap tilt does not exist without trimming for this exposure.
+      x The marginal variance of the exposure is 2.76, which is at least twice the smallest conditional variance 0.81.
+      i With `alpha = 0` the tilt integrates over every dose, and that integral is finite only while the marginal variance stays below twice every unit's conditional variance.
+      i Use `alpha` greater than 0, such as the default 0.01. The trimming level is part of the estimand.
+
+---
+
+    Code
+      expr
+    Condition <propensity_tilt_divergent_error>
+      Error:
+      ! The overlap tilt does not exist without trimming for this exposure.
+      x The marginal scale of the exposure is 2, which is at least twice the smallest conditional scale 0.9.
+      i With `alpha = 0` the tilt integrates over every dose, and under the Laplace family that integral is finite only while the marginal scale stays below twice every unit's conditional scale.
       i Use `alpha` greater than 0, such as the default 0.01. The trimming level is part of the estimand.
 
 # alpha = 0 is refused for Laplace when the marginal scale is twice the conditional one
@@ -143,4 +186,14 @@
       ! `alpha` applies only to a continuous exposure.
       x It is 0.05, and the exposure is categorical.
       i Overlap weights for a binary or categorical exposure use no dose range. Leave `alpha` at its default.
+
+# tilt_dose_range() refuses an exposure missing for every unit
+
+    Code
+      expr
+    Condition <propensity_tilt_exposure_error>
+      Error:
+      ! The overlap tilt needs at least one unit with an exposure.
+      x The exposure is missing for all 5 units.
+      i The dose range is read from the observed doses. Check that the exposure was supplied and that its values are not all missing.
 

@@ -89,7 +89,7 @@ test_that("the largest in-range tilt sets the scale of the weights", {
 # ---- 10.3.3: the units outside the range -------------------------------------
 
 test_that("units outside the dose range have weight exactly 0", {
-  expected <- c(`1000` = 20, `1002` = 22, `137` = 4, `1001` = 20)
+  expected <- c(`1000` = 20L, `1002` = 22L, `137` = 4L, `1001` = 20L)
 
   for (n in as.integer(names(expected))) {
     dat <- ato_data(n = n, seed = n)
@@ -130,7 +130,7 @@ test_that("a heaped dose is read as categorical unless the type is named", {
   rounded <- round(dat$a, 1)
 
   expect_identical(
-    causalgenerics::detect_exposure_type(rounded),
+    causalgenerics::detect_exposure_type(rounded, announce = FALSE),
     "categorical"
   )
   expect_error(wt_ato(dat$mu, rounded), class = "propensity_error")
@@ -195,7 +195,13 @@ test_that("binary and categorical overlap weights print no dose range", {
 test_that("the record of ATE weights and of a joint dose component is unchanged", {
   dat <- ato_data()
   w <- muffle_variance_warning(wt_ate(dat$mu, dat$a, stabilize = TRUE))
-  ate_names <- c("density", "numerator", "sigma", "sigma_value", "numerator_model")
+  ate_names <- c(
+    "density",
+    "numerator",
+    "sigma",
+    "sigma_value",
+    "numerator_model"
+  )
 
   expect_identical(names(density_meta(w)), ate_names)
   expect_identical(density_meta(w)$numerator, "marginal")
@@ -263,8 +269,13 @@ test_that("wt_ato() reports the dose range and the effective sample size", {
   withr::local_options(propensity.quiet = FALSE)
   dat <- ato_data()
 
+  # Catching the message stops the call, so the weights come from a second one.
+  w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ato(dat$mu, dat$a, exposure_type = "continuous")
+  )
   cnd <- rlang::catch_cnd(
-    w <- wt_ato(dat$mu, dat$a, exposure_type = "continuous"),
+    wt_ato(dat$mu, dat$a, exposure_type = "continuous"),
     classes = "propensity_tilt_dose_range_message"
   )
   expect_s3_class(cnd, "propensity_tilt_dose_range_message")
@@ -300,12 +311,21 @@ test_that("the model and data frame routes know whether alpha was supplied", {
   fit <- lm(a ~ x1 + x2 + x3, data = dat)
 
   defaulted <- function(expr) {
-    cnd <- rlang::catch_cnd(expr, classes = "propensity_tilt_dose_range_message")
+    cnd <- rlang::catch_cnd(
+      expr,
+      classes = "propensity_tilt_dose_range_message"
+    )
     grepl("was not supplied", conditionMessage(cnd), fixed = TRUE)
   }
 
-  expect_true(defaulted(wt_ato(fit, exposure_type = "continuous")))
-  expect_false(defaulted(wt_ato(fit, exposure_type = "continuous", alpha = 0.01)))
+  # The exposure is passed so the model route announces nothing else.
+  expect_true(defaulted(wt_ato(fit, dat$a, exposure_type = "continuous")))
+  expect_false(defaulted(wt_ato(
+    fit,
+    dat$a,
+    exposure_type = "continuous",
+    alpha = 0.01
+  )))
   expect_true(defaulted(
     wt_ato(data.frame(mu = dat$mu), dat$a, exposure_type = "continuous")
   ))
@@ -341,7 +361,10 @@ test_that("a unit with no exposure or fitted mean has a missing weight and is no
 
   expect_identical(which(is.na(as.numeric(w))), c(3L, 7L, 11L))
   expect_identical(as.numeric(w)[kept], as.numeric(complete))
-  expect_identical(density_meta(w)$dose_range, density_meta(complete)$dose_range)
+  expect_identical(
+    density_meta(w)$dose_range,
+    density_meta(complete)$dose_range
+  )
   expect_identical(density_meta(w)$n_outside, density_meta(complete)$n_outside)
 })
 
@@ -401,15 +424,17 @@ test_that("a unit outside the range with the largest tilt does not set the scale
   mu <- dat$mu
   a <- dat$a
 
-  # The unit whose fitted mean is nearest the exposure's mean has the largest
-  # tilt. Moving its dose past every other dose puts it outside the range.
-  j <- which.min(abs(mu - mean(a)))
-  a[j] <- max(a) + 1
+  # The unit with the largest dose is outside the range. A conditional scale
+  # ten times the others' gives it by far the largest tilt, while the moments
+  # and the range, which a scale per unit does not enter, stay as they were.
+  sigma <- rep(sqrt(mean((a - mu)^2)), length(a))
+  j <- which.max(a)
+  sigma[j] <- 10 * sigma[j]
 
-  hand <- hand_ato_normal(a, mu)
+  hand <- hand_ato_normal(a, mu, sigma = sigma)
   everyone <- tilt_log_integral(
     mu,
-    hand$sigma,
+    sigma,
     dens_normal(),
     hand$mu_a,
     hand$sigma_a,
@@ -417,9 +442,10 @@ test_that("a unit outside the range with the largest tilt does not set the scale
   )$log_i
   expect_identical(which.min(everyone), j)
   expect_false(hand$inside[j])
-  expect_gt(-everyone[j], hand$log_tilt_max)
+  # Measured: 3.4 against 126 for the largest tilt inside the range.
+  expect_gt(-everyone[j], hand$log_tilt_max + 100)
 
-  w <- as.numeric(wt_ato(mu, a))
+  w <- as.numeric(wt_ato(mu, a, .sigma = sigma))
   expect_identical(w[j], 0)
   expect_equal(max(w), max(hand$weights), tolerance = 1e-12)
   expect_equal(w, hand$weights, tolerance = 1e-12)

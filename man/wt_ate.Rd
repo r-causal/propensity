@@ -123,10 +123,14 @@ wt_atm(
 wt_ato(
   .propensity,
   .exposure,
-  exposure_type = c("auto", "binary", "categorical"),
+  exposure_type = c("auto", "binary", "categorical", "continuous"),
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated"),
+  alpha = 0.01,
   .treated = NULL,
   .untreated = NULL
 )
@@ -134,10 +138,14 @@ wt_ato(
 \method{wt_ato}{data.frame}(
   .propensity,
   .exposure,
-  exposure_type = c("auto", "binary", "categorical"),
+  exposure_type = c("auto", "binary", "categorical", "continuous"),
   .focal_level = NULL,
   .reference_level = NULL,
   ...,
+  .sigma = NULL,
+  .density = "normal",
+  numerator = c("marginal", "integrated"),
+  alpha = 0.01,
   .propensity_col = NULL,
   .treated = NULL,
   .untreated = NULL
@@ -248,7 +256,7 @@ covariates and its cluster's count of exposed units, and a unit of a
 cluster in which every unit has the same exposure has none, so its
 weight is missing. For a
 continuous exposure, which
-only \code{wt_ate()} and \code{wt_cens()} accept, it is a
+\code{wt_ate()}, \code{wt_ato()}, and \code{wt_cens()} accept, it is a
 model of the conditional mean: \code{\link[=lm]{lm()}}, a \code{\link[=glm]{glm()}} fit with \code{\link[=gaussian]{gaussian()}}
 under any of its links, an \code{\link[mgcv:gam]{mgcv::gam()}} fit with \code{\link[=gaussian]{gaussian()}}, or a
 \code{\link[MASS:rlm]{MASS::rlm()}}. For a categorical exposure it is an \code{\link[nnet:multinom]{nnet::multinom()}},
@@ -318,22 +326,27 @@ weights missing, the way a missing score does; every other value must be
 positive and finite. A \code{.sigma} of another type, one supplied for another
 exposure type, one missing for every observation, and one holding a \code{NaN}
 or a value at or below zero or without a bound are refused with an error of
-class \code{propensity_sigma_error}. It is the third argument, so a value meant
-for \code{exposure_type} and supplied without a name arrives here: name
-\code{exposure_type} when you supply it. A \code{.sigma} together with a density
+class \code{propensity_sigma_error}. In \code{wt_ate()} and \code{wt_cens()} it is the
+third argument, so a value meant for \code{exposure_type} and supplied without
+a name arrives here: name \code{exposure_type} when you supply it. In
+\code{wt_ato()} it comes after \code{...} and can only be supplied by name. A \code{.sigma} together with a density
 built with \code{sigma_method = "mle"}, which estimates the scale from the
 residuals, are two instructions about the same quantity and are refused
 with an error of class \code{propensity_density_error}.}
 
 \item{exposure_type}{The exposure type: \code{"auto"} (the default),
 \code{"binary"}, \code{"categorical"}, or \code{"continuous"}. With \code{"auto"} the type is
-detected from \code{.exposure}. Only \code{wt_ate()} and \code{wt_cens()} support
-continuous exposures, and \code{wt_cens()} does not support categorical ones;
-see \strong{Exposure types} in Details. An unsupported type, whether named or
-detected, is an error of class \code{causalgenerics_unsupported_exposure_type}.
-A fitted \code{\link[=lm]{lm()}} passed to a weight function other than \code{wt_ate()} and
-\code{wt_cens()} is refused before its exposure is read, with an error of class
-\code{propensity_method_error}.}
+detected from \code{.exposure}. Only \code{wt_ate()}, \code{wt_ato()}, and \code{wt_cens()}
+support continuous exposures, and \code{wt_cens()} does not support categorical
+ones; see \strong{Exposure types} in Details. An unsupported type, whether named
+or detected, is an error of class
+\code{causalgenerics_unsupported_exposure_type}. A fitted \code{\link[=lm]{lm()}} passed to a
+weight function other than these three is refused before its exposure is
+read, with an error of class \code{propensity_method_error}.
+
+Detection reads a numeric exposure as categorical when it has fewer
+distinct values than a fifth of its length, so a dose that is rounded or
+heaped usually needs \code{exposure_type = "continuous"}.}
 
 \item{.focal_level}{The value of \code{.exposure} representing the focal
 (treated) group. Every binary coding honors it: 0/1 numeric, logical,
@@ -460,7 +473,11 @@ with \code{\link[=density_meta]{density_meta()}}.
 Weights built from a dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} are read under the
 family the trim recorded, whatever the default says. A \code{.density} that
 names another family, other parameters, or another \code{sigma_method} is
-refused with an error of class \code{propensity_density_error}.}
+refused with an error of class \code{propensity_density_error}.
+
+\code{wt_ato()} refuses a kernel density for a continuous exposure, with an
+error of class \code{propensity_tilt_kernel_error}; see \strong{Overlap weights for a
+continuous exposure} in Details.}
 
 \item{numerator}{How the marginal density that stabilizes a continuous
 exposure's weights is estimated:
@@ -484,7 +501,13 @@ ignored outside a continuous one.
 
 \code{numerator} comes after \code{...} and so can only be supplied by name. The
 numerator the weights were built from is recorded on the result and read
-back with \code{\link[=density_meta]{density_meta()}}.}
+back with \code{\link[=density_meta]{density_meta()}}.
+
+\code{wt_ato()} reads the marginal density in the tilt as well as in the
+weight, and for a continuous exposure supports \code{"marginal"} only:
+\code{"integrated"} is refused there with an error of class
+\code{propensity_numerator_error}, or of class \code{propensity_tilt_divergent_error}
+when \code{alpha} is 0.}
 
 \item{.treated}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{.focal_level} instead.}
 
@@ -515,6 +538,18 @@ levels to read the names against, so nothing distinguishes one column of
 conditional means from another and there is no position worth trusting.
 
 Ignored for categorical exposures, where all columns are used.}
+
+\item{alpha}{For \code{wt_ato()} with a continuous exposure, the trimming level
+of the dose range: a single number at least 0 and less than 0.5. The range
+runs from the \code{alpha} to the \code{1 - alpha} quantile of \code{.exposure}, and units
+outside it have a weight of 0. The default, 0.01, keeps 98\% of the doses.
+\code{alpha} is part of the estimand, so report it with the estimate. \code{0} asks
+for no trimming, which is refused when the tilt does not exist over every
+dose. See \strong{Overlap weights for a continuous exposure} in Details.
+
+Any other value is refused with an error of class
+\code{propensity_tilt_alpha_error}, as is a value other than the default for a
+binary or categorical exposure, which has no dose range.}
 }
 \value{
 A \code{\link{psw}} vector (a double vector with class \code{psw}) carrying
@@ -533,7 +568,9 @@ for, read back with \code{\link[=exposure_type]{exposure_type()}}.
 weights were built from densities: the density family, the numerator
 that stabilized the weights (or \code{"none"}), where the residual scale came
 from, the single scale they were read at when there was one, and any
-numerator model. Read back with \code{\link[=density_meta]{density_meta()}}. \code{NULL} for a binary or
+numerator model. Overlap weights also record the trimming level, the
+dose range, the number of units outside it, and the largest log tilt
+inside it. Read back with \code{\link[=density_meta]{density_meta()}}. \code{NULL} for a binary or
 categorical exposure.
 \item \code{numerator_model}: for a binary or categorical exposure, the model
 supplied to \code{stabilize}, or \code{NULL}. Read back with \code{\link[=numerator_model]{numerator_model()}},
@@ -553,7 +590,8 @@ untreated (reference) group. \code{wt_atc()} is an alias.
 \item \code{wt_atm()}: \strong{Average Treatment Effect for the Evenly Matchable} --
 units with the most overlap.
 \item \code{wt_ato()}: \strong{Average Treatment Effect for the Overlap Population} --
-weights proportional to overlap.
+weights proportional to overlap. For a continuous exposure, the overlap
+population of a dose; see \strong{Overlap weights for a continuous exposure}.
 \item \code{wt_entropy()}: \strong{Entropy-weighted Average Treatment Effect} --
 the entropy-tilted population.
 \item \code{wt_cens()}: \strong{Inverse probability of censoring weights} -- labels the
@@ -596,8 +634,8 @@ estimand, stabilization status, and any trimming or truncation applied.
 \details{
 \subsection{Exposure types}{
 
-All weight functions support binary exposures. \code{wt_ate()} and \code{wt_cens()}
-also support continuous exposures. All except \code{wt_cens()} support
+All weight functions support binary exposures. \code{wt_ate()}, \code{wt_ato()}, and
+\code{wt_cens()} also support continuous exposures. All except \code{wt_cens()} support
 categorical exposures; naming a categorical exposure to \code{wt_cens()}, or
 handing it one detection reads as categorical, is an error of class
 \code{causalgenerics_unsupported_exposure_type}.
@@ -620,7 +658,9 @@ or a model those means are read from. \code{.density} specifies the family of
 the conditional density. By default the weights are stabilized: the
 marginal density of the exposure divided by its conditional density, both
 evaluated at the observed exposure. \code{stabilize = FALSE} gives the inverse
-of the conditional density instead.
+of the conditional density instead. \code{wt_ato()} builds overlap weights
+from the same densities, described under \strong{Overlap weights for a
+continuous exposure}.
 \item \strong{Auto} (default): Detects the exposure type from \code{.exposure}.
 }
 }
@@ -640,7 +680,9 @@ the estimator; see \strong{Effect modification} in \code{\link[=ipw]{ipw()}}. Wh
 exposure the marginal density in the family \code{.density} names, evaluated at
 the sample mean of \code{.exposure} over the rows the propensity model kept and at
 the scale the same estimator gives for it. Stabilization is supported for ATE
-and censoring weights (\code{wt_ate()} and \code{wt_cens()}) alone.
+and censoring weights (\code{wt_ate()} and \code{wt_cens()}) alone. Overlap weights for
+a continuous exposure also contain the marginal density, as part of the tilt
+rather than as a numerator, and they are never stabilized.
 
 Whether it is applied is read from the exposure type unless \code{stabilize} says
 so outright. A continuous exposure is stabilized, since the unstabilized
@@ -897,8 +939,8 @@ moment constraints rather than tilting a fitted propensity score.
 
 \subsection{Continuous exposures}{
 
-Only \code{wt_ate()} and \code{wt_cens()} support continuous exposures. By default
-both build the stabilized weight
+\code{wt_ate()}, \code{wt_ato()}, and \code{wt_cens()} support continuous exposures. By
+default \code{wt_ate()} and \code{wt_cens()} build the stabilized weight
 \eqn{w_i = f_A(A_i) / f_{A|X}(A_i \mid X_i)}, where \eqn{f_A(A_i)} is the
 marginal density of the exposure at the observed exposure and
 \eqn{f_{A|X}(A_i \mid X_i)} is the generalized propensity score (Hirano and
@@ -967,7 +1009,8 @@ so \code{.exposure} must be supplied when weights are built from it, or from its
 \code{\link[=ps_refit]{ps_refit()}}.
 
 The conditional means in \code{.propensity} can be read from the model that fit
-them. \code{wt_ate()} and \code{wt_cens()} take a fitted \code{\link[=lm]{lm()}}, a \code{\link[=glm]{glm()}} fit with
+them. \code{wt_ate()}, \code{wt_ato()}, and \code{wt_cens()} take a fitted \code{\link[=lm]{lm()}}, a
+\code{\link[=glm]{glm()}} fit with
 \code{\link[=gaussian]{gaussian()}} under any of its links, an \code{\link[mgcv:gam]{mgcv::gam()}} fit with \code{\link[=gaussian]{gaussian()}},
 and a \code{\link[MASS:rlm]{MASS::rlm()}}, and read the exposure from the model's response when
 \code{.exposure} is not supplied. Each of these reports its conditional mean on
@@ -1053,6 +1096,95 @@ nothing is reported for an unstabilized weight, a supplied
 \code{.sigma}.
 }
 
+\subsection{Overlap weights for a continuous exposure}{
+
+\code{wt_ato()} gives a continuous exposure the overlap weights of Li, Morgan,
+and Zaslavsky (2018), extended to a dose. For unit \eqn{i} with covariates
+\eqn{X_i} and dose \eqn{A_i}, the tilt is
+
+\deqn{h_i = 1 \Big/ \int_{q_{lo}}^{q_{hi}} \frac{f_A(a)^2}{f_{A|X}(a \mid X_i)} \, da}
+
+and the weight is
+
+\deqn{w_i = 1\{q_{lo} \le A_i \le q_{hi}\} \, h_i \,
+  \frac{f_A(A_i)}{f_{A|X}(A_i \mid X_i)}}
+
+where \eqn{q_{lo}} and \eqn{q_{hi}} are the \code{alpha} and \code{1 - alpha}
+quantiles of \code{.exposure}, the type 7 quantiles of \code{\link[stats:quantile]{stats::quantile()}}, over
+the units with an exposure and a fitted mean. The densities are those of
+\strong{Continuous exposures}: the family \code{.density} names, read at each unit's
+fitted mean and the residual scale for the conditional density, and at the
+exposure's mean and scale for the marginal one.
+
+The tilt is the continuous counterpart of the overlap tilt for a categorical
+exposure (Li and Li, 2019), \eqn{(\sum_k 1/e_k)^{-1}}, read over finer and
+finer bins of the dose range. In the weighted population the covariates have the same
+distribution at every dose, so the exposure is independent of them. The tilt
+has no units, so it does not change when the exposure is rescaled, and it is
+at most \eqn{1 / (1 - 2\alpha)^2}. A unit whose conditional density is zero
+on part of the dose range has a tilt of zero: it has no chance of some doses
+in the range, and no weight.
+
+The dose range and \code{alpha}:
+\itemize{
+\item The range is read from the observed doses rather than from the fitted
+marginal density, so it holds about \eqn{1 - 2\alpha} of the doses whether
+or not the marginal model is right. A dose that is rounded or heaped puts
+ties at the quantiles, and fewer units are then outside the range.
+\item A unit outside the range has a weight of exactly 0, which \code{\link[=wt_trunc]{wt_trunc()}}
+leaves alone. With the indicator, the weights have a finite variance for
+every model and every degree of overlap. Without it, the tilt would be
+integrated over every dose, and under the normal family the weights would
+have no finite variance in exactly the cases where trimming was needed.
+The fitted curve also describes only the doses in the range.
+\item \code{alpha = 0} integrates over every dose. That integral is finite under the
+normal family only while the marginal variance of the exposure is below
+twice every unit's conditional variance, that is, while the dose model
+explains less than half of the exposure's variance; under the Laplace
+family only while the marginal scale is below twice every unit's
+conditional scale; and under Student's t always. For a density written as
+a function the package cannot tell. Where the integral is not known to be
+finite, \code{alpha = 0} is refused with an error of class
+\code{propensity_tilt_divergent_error}.
+\item A range of no width, which a constant or nearly constant exposure gives,
+is refused with an error of class \code{propensity_tilt_alpha_error}, and an
+exposure missing for every unit with one of class
+\code{propensity_tilt_exposure_error}.
+}
+
+The tilt can be far smaller than the smallest positive double when the dose
+model explains much of the exposure, so it is computed on the log scale and
+reported relative to its largest value among the units inside the range.
+Weighted estimates do not depend on that scale. The integral is exact for
+the Laplace family, and for the normal family when \code{alpha} is 0. Otherwise
+it is computed by tanh-sinh quadrature, refined until the log of every unit's
+integral changes by at most 1e-9. If it does not converge, the error has
+class \code{propensity_tilt_quadrature_error}; a density written as a function
+that converges only to within 1e-4, as one with a kink can, gives a warning
+of class \code{propensity_tilt_accuracy_warning}. A marginal density of zero over
+the whole range, or a conditional density that covers the range for no
+unit, is refused with an error of class \code{propensity_tilt_support_error}.
+
+A kernel density is refused, with an error of class
+\code{propensity_tilt_kernel_error}. The integral divides by the conditional
+density over the whole dose range, and a kernel estimate is rounding error
+beyond a few bandwidths from the residuals it was fit on.
+\code{numerator = "integrated"} is not available for these weights.
+
+A dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} is refused, refit or not, with an
+error of class \code{propensity_tilt_modified_error}: the trim kept units by their
+own dose, so among them the conditional density is cut off on part of the
+range. Truncated and calibrated scores are refused for a continuous exposure
+as they are for \code{wt_ate()}. \code{\link[=wt_joint]{wt_joint()}} refuses overlap weights as a
+component.
+
+Each call reports the dose range, the number of units outside it, and the
+effective sample size of the units inside it, \eqn{(\sum w)^2 / \sum w^2},
+in a message of class \code{propensity_tilt_dose_range_message}. A call that left
+\code{alpha} at its default is told so, since \code{alpha} is part of the estimand.
+\code{options(propensity.quiet = TRUE)} silences the message.
+}
+
 \subsection{Categorical exposures}{
 
 For \eqn{K}-level treatments, weights take the tilting-function form
@@ -1135,6 +1267,10 @@ w_int <- wt_ate(
 num_model <- lm(dose ~ x1)
 w_cond <- wt_ate(dose_model, stabilize = num_model)
 
+# Overlap weights for the dose, over the doses between its 0.01 and 0.99
+# quantiles; units outside that range have a weight of 0
+wt_ato(dose_model)
+
 # What each set of weights records about how it was built
 density_meta(w_dose)
 density_meta(w_int)
@@ -1207,6 +1343,10 @@ propensity score analysis. \emph{The International Journal of Biostatistics},
 Li, F., Morgan, K. L., & Zaslavsky, A. M. (2018). Balancing covariates via
 propensity score weighting. \emph{Journal of the American Statistical
 Association}, 113(521), 390--400. (ATO weights)
+
+Li, F., & Li, F. (2019). Propensity score weighting for causal inference
+with multiple treatments. \emph{The Annals of Applied Statistics}, 13(4),
+2389--2415. (Overlap weights for a categorical exposure)
 
 Zhou, Y., Matsouaka, R. A., & Thomas, L. (2020). Propensity score weighting
 under limited overlap and model misspecification. \emph{Statistical Methods in
