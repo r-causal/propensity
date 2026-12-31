@@ -503,9 +503,9 @@ test_that("a default binomial fit has standard errors that do not depend on wher
   # coordinates at the root, with the columns of the bread for the random
   # intercept's block taken one parameter at a time. In the second pair the
   # covariate's coefficient is near 7, and a step of a thousandth of it moves
-  # the linear predictor by about three units at the shifted covariate, which
-  # the weights do not take, so the step of each shared coefficient is bounded
-  # by its move of the linear predictor.
+  # the linear predictor by about two and a half units at the shifted
+  # covariate, which the weights do not take, so the step of each shared
+  # coefficient is bounded by its move of the linear predictor.
   fit <- function(d) {
     ps_mod <- mgcv::gam(z ~ x + s(g, bs = "re"), data = d, family = binomial())
     re_ipw(ps_mod, re_outcome_model(ps_mod, d))
@@ -540,7 +540,7 @@ test_that("a default binomial fit has standard errors that do not depend on wher
   }
 
   expect_same_fit(0.6, 300, fit_solved_directly)
-  expect_same_fit(8, 400, fit)
+  expect_same_fit(8, 350, fit)
 })
 
 test_that("a large binomial smoothing parameter is held at the boundary", {
