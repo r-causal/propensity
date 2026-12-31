@@ -427,7 +427,8 @@
       Warning in `ipw()`:
       The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
       i On average 47% of a group's departure from the average is kept, so 53% or more of such confounding remains, however many groups there are.
-      i To remove it, fit the within-cluster model: `within_logit(z ~ x + s(x2), cluster = g)`.
+      i To remove it, fit the within-cluster model: `within_logit(z ~ x, cluster = g)`.
+      i `within_logit()` takes parametric terms only, so the smooth terms of `wt_mod` are left out of it. Write them as parametric terms, such as polynomials, to keep them.
       i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?propensity::ipw.glm()` for how to silence this warning.
 
 # ipw() warns once about a dose model with shrunk intercepts
@@ -450,5 +451,17 @@
       The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
       i On average 33% of a group's departure from the average is kept, so 67% or more of such confounding remains, however many groups there are.
       i To remove it, fit the within-cluster model: `within_logit(z ~ x, cluster = g)`.
+      i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?propensity::ipw.glm()` for how to silence this warning.
+
+# the suggested within-cluster model leaves out terms constant within groups
+
+    Code
+      invisible(ipw(ps_mod, outcome_mod))
+    Condition
+      Warning in `ipw()`:
+      The intercepts of `wt_mod` for the groups of `g` are shrunk toward their average, so confounding by `g` is only partly removed.
+      i On average 36% of a group's departure from the average is kept, so 64% or more of such confounding remains, however many groups there are.
+      i To remove it, fit the within-cluster model: `within_logit(z ~ x, cluster = g)`.
+      i `size` has the same value for every unit of a group, so the within-cluster model holds it fixed and leaves it out.
       i This is expected unless groups are large. If `g` is not a confounder, the bias that remains is small. See `?propensity::ipw.glm()` for how to silence this warning.
 

@@ -13,9 +13,9 @@ test_that("fitted() of a within_logit fit is the enumerated conditional probabil
 
   # The units of a cluster with one exposure level have no probability.
   informative <- within_informative(dat)
-  expect_true(any(!informative))
+  expect_true(!all(informative))
   expect_true(all(is.na(stats::fitted(fit)[!informative])))
-  expect_true(all(!is.na(stats::fitted(fit)[informative])))
+  expect_true(!anyNA(stats::fitted(fit)[informative]))
 
   # The probabilities of a cluster sum to its number of treated units.
   sums <- tapply(stats::fitted(fit)[informative], dat$g[informative], sum)

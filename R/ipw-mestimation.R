@@ -336,7 +336,7 @@ ipw_spec_binary <- function(
   ps_gam = NULL,
   call = rlang::caller_env()
 ) {
-  assert_class(ps_mod, "glm")
+  assert_class(ps_mod, c("glm", "within_logit"))
   assert_class(outcome_mod, c("glm", "lm"))
   check_ipw_ps_response(ps_mod, call = call)
   check_ipw_offset(outcome_mod, call = call)
@@ -390,13 +390,16 @@ ipw_spec_binary <- function(
     check_exposure_levels = TRUE,
     ps_X = ps_gam$design,
     numerator_mod = numerator_mod,
-    linearization_hint = ipw_linearization_offered(
-      outcome_mod,
-      exposure_name,
-      wts,
-      estimand = estimand,
-      .by = .by
-    ),
+    # The linearization reads no within-cluster model, so a refusal offers it
+    # for none.
+    linearization_hint = !identical(ps_gam$kind, "within") &&
+      ipw_linearization_offered(
+        outcome_mod,
+        exposure_name,
+        wts,
+        estimand = estimand,
+        .by = .by
+      ),
     call = call
   )
   exposure <- extracted$exposure
@@ -498,6 +501,15 @@ ipw_spec_binary <- function(
     }
     ps_coefs <- re$init
     warn_ipw_re_held(re, call = call)
+  } else if (identical(ps_gam$kind, "within")) {
+    # A within-cluster model is stacked through its own block too, read over
+    # the analyzed units: the conditional likelihood's score of each unit, and
+    # the probability of each unit given its cluster's number of treated
+    # units. The cluster and the offset of each unit are the fit's, or read
+    # from `.data` where the design was rebuilt from it.
+    within_rows <- ipw_within_rows(ps_mod, mm_data, from_data = !is.null(.data))
+    re_group <- within_rows$group
+    re_fns <- ipw_within_binary_fns(ps_X, z, re_group, within_rows$offset)
   }
 
   check_ipw_binary_exposure_coding(
@@ -624,7 +636,7 @@ ipw_spec_binary <- function(
           data_rows = extracted$data_rows,
           call = call
         ),
-        ps_gam$re,
+        if (is.null(ps_gam$cluster_re)) ps_gam$re else ps_gam$cluster_re,
         data = mm_data,
         group = re_group,
         n = length(exposure),
@@ -1594,8 +1606,14 @@ ipw_ps_terms_per_equation <- function(ps_mod) {
 
 # Variable names a model's right-hand side reads, so a rebuild from `.data` can
 # be told which columns it needs before it goes looking for them.
+#
+# The cluster of a within-cluster model is read from `.data` as well.
 ipw_model_covariates <- function(mod) {
-  all.vars(stats::delete.response(stats::terms(mod)))
+  vars <- all.vars(stats::delete.response(stats::terms(mod)))
+  if (inherits(mod, "within_logit")) {
+    vars <- unique(c(vars, all.vars(mod$cluster_expr)))
+  }
+  vars
 }
 
 # The columns of `.data` the rebuilds read. Both models' covariates are needed,
@@ -2196,7 +2214,16 @@ ipw_rebuild_design <- function(
   )
   frame <- ipw_relevel_frame(frame, mod$xlevels, call = call)
 
-  model.matrix(mod_terms, data = frame, contrasts.arg = mod$contrasts)
+  design <- model.matrix(mod_terms, data = frame, contrasts.arg = mod$contrasts)
+
+  # A within-cluster model has no intercept, since its clusters take its
+  # place, and its terms keep one only so that its factors are coded against
+  # a reference level.
+  if (inherits(mod, "within_logit")) {
+    design <- design[, colnames(design) != "(Intercept)", drop = FALSE]
+  }
+
+  design
 }
 
 # Re-level the categorical columns of a rebuilt model frame to the levels the

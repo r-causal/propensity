@@ -241,7 +241,12 @@ or a binomial fit whose response is detected as other than binary under
 \code{causalgenerics_unsupported_exposure_type}; and an \code{\link[lme4:lmer]{lme4::lmer()}} fit
 has no method, an error of class \code{propensity_method_error}. \code{\link[=ipw]{ipw()}} has
 no standard error for weights from a random-effects model; see
-\strong{Clustered data} there. For a
+\strong{Clustered data} there. A within-cluster model fit with
+\code{\link[=within_logit]{within_logit()}} is read by every function here but \code{wt_cens()}; its
+fitted values are each unit's probability of exposure given its
+covariates and its cluster's count of exposed units, and a unit of a
+cluster in which every unit has the same exposure has none, so its
+weight is missing. For a
 continuous exposure, which
 only \code{wt_ate()} and \code{wt_cens()} accept, it is a
 model of the conditional mean: \code{\link[=lm]{lm()}}, a \code{\link[=glm]{glm()}} fit with \code{\link[=gaussian]{gaussian()}}

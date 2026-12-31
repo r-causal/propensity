@@ -554,6 +554,9 @@ ipw_re_inferred_cluster <- function(
 # random effects, of which it is the coarsest grouping factor when they have
 # several.
 ipw_re_cluster_source <- function(re) {
+  if (!is.null(re$source)) {
+    return(re$source)
+  }
   terms <- re$terms
   if (length(terms) == 1L && identical(terms[[1]]$kind, "intercept")) {
     return("the grouping factor of the random intercept")
@@ -1689,6 +1692,21 @@ check_ipw_re_shrinkage <- function(
     fixed <- within$formula
     smooth <- within$smooth
   }
+
+  # `within_logit()` takes parametric terms only and refuses a term constant
+  # within every group, so the model suggested for a binary exposure is
+  # written without either, and the message says what was left out.
+  constant <- character(0)
+  if (identical(route, "binary")) {
+    constant <- ipw_re_group_constant_terms(ps_mod, record$group)
+    fixed <- ipw_re_within_terms(
+      ps_mod,
+      function(spec) "",
+      drop = constant,
+      drop_unread = TRUE
+    )$formula
+  }
+
   warn_ipw_re_shrinkage(
     record$share,
     record$group,
@@ -1696,10 +1714,57 @@ check_ipw_re_shrinkage <- function(
     route = route,
     smooth = smooth,
     block = !is.null(local),
+    constant = constant,
     label = label,
     call = call
   )
   invisible(TRUE)
+}
+
+# The parametric terms of a fitted `gam` whose columns are constant within
+# every group of `group` that has both exposure levels, the ones a
+# within-cluster model has no coefficient for. None are found where the fit
+# keeps no frame holding `group`.
+ipw_re_group_constant_terms <- function(ps_mod, group) {
+  frame <- ps_mod$model
+  pterms <- ps_mod$pterms
+  if (
+    !is.data.frame(frame) ||
+      !group %in% names(frame) ||
+      is.null(pterms) ||
+      length(ps_mod$y) != nrow(frame)
+  ) {
+    return(character(0))
+  }
+  labels <- attr(pterms, "term.labels")
+  if (length(labels) == 0L) {
+    return(character(0))
+  }
+  X <- tryCatch(
+    stats::model.matrix(pterms, frame, contrasts.arg = ps_mod$contrasts),
+    error = function(e) NULL
+  )
+  if (is.null(X)) {
+    return(character(0))
+  }
+
+  id <- match(frame[[group]], unique(frame[[group]]))
+  treated <- as.vector(rowsum(ps_mod$y, id, reorder = TRUE))
+  informative <- (treated > 0 & treated < tabulate(id))[id]
+  if (!any(informative)) {
+    return(character(0))
+  }
+  constant <- within_cluster_constant(
+    X[informative, , drop = FALSE],
+    id[informative]
+  )
+  assign <- attr(X, "assign")
+  is_constant <- vapply(
+    seq_along(labels),
+    function(k) any(assign == k) && all(constant[assign == k]),
+    logical(1)
+  )
+  labels[is_constant]
 }
 
 # The formula of a model with its random intercept on `group` left out, from
@@ -1764,8 +1829,15 @@ ipw_re_smooth_of_spec <- function(smooth, spec) {
 # the within-cluster model is written, as `ipw_re_fixed_formula()` describes.
 # `replace(spec)` is given the specification of each smooth term and returns
 # `NULL` to keep the term, `""` to leave it out, or the term to write in its
-# place. `smooth` is whether a smooth term is left.
-ipw_re_within_terms <- function(ps_mod, replace) {
+# place. `smooth` is whether a smooth term is left. The parametric terms named
+# in `drop` are left out, and with `drop_unread`, so is a smooth term whose
+# specification cannot be read.
+ipw_re_within_terms <- function(
+  ps_mod,
+  replace,
+  drop = character(0),
+  drop_unread = FALSE
+) {
   formula <- stats::formula(ps_mod)
   model_terms <- stats::terms(formula)
   env <- environment(formula)
@@ -1784,11 +1856,17 @@ ipw_re_within_terms <- function(ps_mod, replace) {
   for (i in seq_along(labels)) {
     call <- str2lang(labels[[i]])
     if (!ipw_re_is_smooth_call(call, constructors)) {
+      if (labels[[i]] %in% drop) {
+        written[[i]] <- ""
+      }
       next
     }
     is_smooth[[i]] <- TRUE
     spec <- tryCatch(eval(call, smooths), error = function(e) NULL)
     if (is.null(spec)) {
+      if (drop_unread) {
+        written[[i]] <- ""
+      }
       next
     }
     replacement <- replace(spec)
@@ -1847,7 +1925,10 @@ ipw_re_is_smooth_call <- function(call, fns) {
 # whether it has a smooth, in which case the within-cluster model of a dose is
 # fit with `mgcv::gam()` rather than `lm()`. With `block`, the cluster terms
 # are more than a random intercept, and the warning is about their random
-# effects as a whole, without naming any term.
+# effects as a whole, without naming any term. For a binary exposure, `fixed`
+# holds the parametric terms alone, and `constant` names the terms left out of
+# it for being constant within every group; the message says why each smooth
+# and each such term is missing.
 warn_ipw_re_shrinkage <- function(
   share,
   group,
@@ -1855,6 +1936,7 @@ warn_ipw_re_shrinkage <- function(
   route,
   smooth = FALSE,
   block = FALSE,
+  constant = character(0),
   label = "wt_mod",
   call = rlang::caller_env()
 ) {
@@ -1863,7 +1945,8 @@ warn_ipw_re_shrinkage <- function(
   # pushed up by rounding error.
   kept <- ceiling(round(100 * share, 8))
   remains <- 100 - kept
-  remedy <- if (identical(route, "binary")) {
+  binary <- identical(route, "binary")
+  remedy <- if (binary) {
     within <- paste0("within_logit(", fixed, ", cluster = ", group, ")")
     "To remove it, fit the within-cluster model: {.code {within}}."
   } else {
@@ -1882,6 +1965,16 @@ warn_ipw_re_shrinkage <- function(
       kept, so {remains}% or more of such confounding remains, however many \\
       groups there are.",
       i = remedy,
+      i = if (binary && smooth) {
+        "{.fun within_logit} takes parametric terms only, so the smooth \\
+        terms of {.arg {label}} are left out of it. Write them as parametric \\
+        terms, such as polynomials, to keep them."
+      },
+      i = if (binary && length(constant) > 0L) {
+        "{.var {constant}} {cli::qty(constant)}{?has/have} the same value for \\
+        every unit of a group, so the within-cluster model holds \\
+        {?it/them} fixed and leaves {?it/them} out."
+      },
       i = "This is expected unless groups are large. If {.code {group}} is \\
       not a confounder, the bias that remains is small. See \\
       {.help propensity::ipw.glm} for how to silence this warning."

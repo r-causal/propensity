@@ -709,6 +709,19 @@ print.ipw_clustered <- function(x, ...) {
     ))
   }
 
+  within <- x$within_cluster
+  if (!is.null(within)) {
+    cat(paste0(
+      "Within-cluster propensity score: ",
+      within$n_clusters_used,
+      " of ",
+      within$n_clusters,
+      " clusters of ",
+      within$group,
+      " have treated and untreated units\n"
+    ))
+  }
+
   invisible(x)
 }
 

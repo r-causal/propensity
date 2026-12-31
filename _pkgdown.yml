@@ -20,6 +20,7 @@ reference:
     and continuous exposures.
   contents:
   - wt_ate
+  - within_logit
 - title: Weight objects
   desc: Construct propensity score weights and read what they record.
   contents:

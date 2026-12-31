@@ -45,6 +45,7 @@ Suggests:
     rmarkdown,
     sandwich,
     spelling,
+    survival,
     testthat (>= 3.1.9),
     tidyr,
     WeightIt,

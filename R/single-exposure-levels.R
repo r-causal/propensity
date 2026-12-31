@@ -428,6 +428,13 @@ warn_wt_single_exposure_levels <- function(
   estimand,
   call = rlang::caller_env()
 ) {
+  # A within-cluster model compares units only within their clusters, and a
+  # level at which one exposure occurs among the units it compares leaves it
+  # without a finite fit, so a fitted one has none to warn about.
+  if (inherits(model, "within_logit")) {
+    return(invisible(FALSE))
+  }
+
   found <- single_exposure_levels(model)
   if (length(found) == 0) {
     return(invisible(FALSE))

@@ -28,13 +28,14 @@ test_that("weights from a within_logit fit are those of its conditional probabil
     as.numeric(wt_ate(fit)),
     ifelse(z == 1, 1 / pi, 1 / (1 - pi))
   )
+  # A unit with no propensity score has no weight, whatever its exposure.
   expect_equal(
     as.numeric(wt_att(fit)),
-    ifelse(z == 1, 1, pi / (1 - pi))
+    ifelse(is.na(pi), NA, ifelse(z == 1, 1, pi / (1 - pi)))
   )
   expect_equal(
     as.numeric(wt_atu(fit)),
-    ifelse(z == 1, (1 - pi) / pi, 1)
+    ifelse(is.na(pi), NA, ifelse(z == 1, (1 - pi) / pi, 1))
   )
   expect_equal(as.numeric(wt_atc(fit)), as.numeric(wt_atu(fit)))
   expect_equal(
@@ -57,7 +58,7 @@ test_that("weights from a within_logit fit are those of its conditional probabil
 
   # The units of a cluster with one exposure level have no weight.
   expect_true(all(is.na(as.numeric(wt_ate(fit))[!informative])))
-  expect_true(all(!is.na(as.numeric(wt_ate(fit))[informative])))
+  expect_true(!anyNA(as.numeric(wt_ate(fit))[informative]))
   expect_identical(estimand(wt_att(fit)), "att")
 })
 
@@ -67,7 +68,7 @@ test_that("weights from a within_logit fit say which units have no weight", {
   withr::local_options(propensity.quiet = FALSE)
 
   expect_message(
-    wt_ate(fit, exposure_type = "binary"),
+    wt_ate(fit, .exposure = dat$z, exposure_type = "binary"),
     class = "propensity_wt_within_dropped_message"
   )
   expect_snapshot(invisible(wt_ate(fit, exposure_type = "binary")))

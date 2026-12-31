@@ -546,7 +546,12 @@
 #'     `causalgenerics_unsupported_exposure_type`; and an [lme4::lmer()] fit
 #'     has no method, an error of class `propensity_method_error`. [ipw()] has
 #'     no standard error for weights from a random-effects model; see
-#'     **Clustered data** there. For a
+#'     **Clustered data** there. A within-cluster model fit with
+#'     [within_logit()] is read by every function here but `wt_cens()`; its
+#'     fitted values are each unit's probability of exposure given its
+#'     covariates and its cluster's count of exposed units, and a unit of a
+#'     cluster in which every unit has the same exposure has none, so its
+#'     weight is missing. For a
 #'     continuous exposure, which
 #'     only `wt_ate()` and `wt_cens()` accept, it is a
 #'     model of the conditional mean: [lm()], a [glm()] fit with [gaussian()]

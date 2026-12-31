@@ -330,6 +330,23 @@
   `ps_refit()` refuses to refit one. The `ipw()` error suggests a fixed-effect
   model, a cluster-mean model, or a cluster bootstrap instead.
 
+* New `within_logit()` fits a within-cluster propensity score model of a binary
+  exposure by conditional logistic regression, which compares each unit only
+  with the other units of its cluster, so confounding by anything constant
+  within a cluster is removed however many clusters there are and however
+  small they are. Its fitted values are each unit's probability of exposure
+  given its covariates and its cluster's count of exposed units. A cluster in
+  which every unit has the same exposure has no such probability, so its units
+  get missing weights, with a message saying how many there are.
+
+  `wt_ate()`, `wt_att()`, `wt_atu()`, `wt_atm()`, `wt_ato()`, and
+  `wt_entropy()` accept a `within_logit()` fit, and `ipw()` estimates on one
+  under `se_method = "mestimation"` and `"robust"`, with cluster-robust standard
+  errors on the cluster of the model unless `.cluster` names a coarser one. The
+  estimate is for the clusters that have both exposure levels. The model takes
+  parametric terms only and refuses a term that is constant within every
+  cluster.
+
 * `ipw()` gains `se_method = "robust"`, a diagnostic that treats the weights
   as known.
 
