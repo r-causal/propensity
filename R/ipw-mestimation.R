@@ -3295,22 +3295,23 @@ ipw_continuous_tilt_spec <- function(
   tilt
 }
 
-# Overlap weights for a dose are rebuilt with the marginal numerator only. The
-# record names the function that built the weights, `fn`, in the remedy.
+# Overlap weights for a dose are rebuilt with the marginal or the integrated
+# numerator. The record names the function that built the weights, `fn`, in the
+# remedy.
 check_ipw_overlap_numerator <- function(
   numerator,
   fn,
   weights = "overlap weights",
   call = rlang::caller_env()
 ) {
-  if (identical(numerator, "marginal")) {
+  if (numerator %in% c("marginal", "integrated")) {
     return(invisible(TRUE))
   }
 
   abort(
     c(
       "{.fun ipw} supports {weights} for a continuous exposure with \\
-      the {.val marginal} numerator only.",
+      the {.val marginal} or {.val integrated} numerator only.",
       x = "The weights supplied to {.arg outcome_mod} record the \\
       {.val {numerator}} numerator.",
       i = "Build the weights with {.fun {fn}} and its default \\

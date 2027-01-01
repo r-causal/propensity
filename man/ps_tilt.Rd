@@ -68,8 +68,8 @@ its number of distinct values, and needs \code{.exposure} or a model of a dose.}
 
 \item{numerator}{How the marginal density of a continuous exposure is read,
 \code{"marginal"} or \code{"integrated"}, as in \code{\link[=wt_ate]{wt_ate()}}. \code{"integrated"} is
-refused for the \code{"ato"} tilt, as \code{\link[=wt_ato]{wt_ato()}} refuses it, and for a binary or
-categorical exposure.}
+refused for a binary or categorical exposure, and for the \code{"ato"} tilt
+with \code{alpha = 0}, as \code{\link[=wt_ato]{wt_ato()}} refuses it.}
 
 \item{alpha}{For the \code{"ato"} tilt of a continuous exposure, the trimming
 level of the dose range the tilt integrates over, as in \code{\link[=wt_ato]{wt_ato()}}: a
@@ -168,8 +168,9 @@ whose own dose falls outside the range keeps its tilt. The tilt can be far
 smaller than the smallest positive double, so it is returned relative to its
 largest value in the
 sample, and the largest tilt is exactly 1. A weighted mean does not depend
-on that scale. A kernel density and \code{numerator = "integrated"} are refused
-as \code{\link[=wt_ato]{wt_ato()}} refuses them.
+on that scale. A kernel density is refused as \code{\link[=wt_ato]{wt_ato()}} refuses it, and
+\code{numerator = "integrated"} reads the marginal density inside the integral as
+\code{\link[=wt_ato]{wt_ato()}} does, as the exact average of the conditional densities.
 
 The \code{"dose_overlap"} tilt is read at each unit's own dose, or, with
 \code{.at = a0}, at the dose \code{a0} for every unit. The population it describes is

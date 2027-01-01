@@ -1395,8 +1395,7 @@ test_that("the integrated standard error of the slope agrees with a delete-one-c
   # Good overlap: measured 0.982 to 1.001 on the hand-built stack over seeds 1
   # to 6. Moderate overlap: measured 0.898 to 1.032. The refit removes each
   # deleted cluster from the average the marginal density is, which the
-  # one-step variance does not, and the measured ratios are those of the
-  # marginal numerator, so the omission is not visible at this size.
+  # one-step variance does not; the measured ratios include that difference.
   bounds <- list(good = 0.05, moderate = 0.15)
   for (scenario in names(bounds)) {
     for (seed in 1:4) {

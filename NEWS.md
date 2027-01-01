@@ -241,8 +241,16 @@
   not named. `effects = "marginal"` and `se_method = "robust"` are refused.
   `print()` says that the target population changes with the dose and gives
   the effective sample size, and `glance()` gains `ess`. Weights for the
-  `"dose_overlap"` estimand with no density record, or built with the
-  integrated numerator, are refused.
+  `"dose_overlap"` estimand with no density record are refused.
+
+* `wt_ato()` for a continuous exposure, the `"ato"` tilt of `ps_tilt()`, and
+  `ipw()` with either overlap weights for a dose support
+  `numerator = "integrated"`. The marginal density is the average of the
+  conditional densities: the tilt integral reads that average exactly at each
+  of its points, exactly for the Laplace family, and the weight reads it at
+  each unit's own dose from the grid and cubic spline `wt_ate()` uses. It is
+  refused with `alpha = 0`, since the integral is then finite in every sample,
+  and with any `.sigma`, as in `wt_ate()`.
 
 * The check that the coefficients of an `mgcv::gam()` dose model solve its
   penalized score reads each element against the root mean squares of its

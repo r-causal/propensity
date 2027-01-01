@@ -494,6 +494,11 @@ check_tilt_support <- function(log_i, dose_range, call = rlang::caller_env()) {
 # the location and scale of the marginal density in the same family, and
 # `dose_range` the range from `tilt_dose_range()`.
 #
+# `mu_avg` switches to the integrated numerator: the marginal density is then
+# the average of the conditional densities at the fitted means `mu_avg`, with
+# the one scale `sigma`, and `mu_a` and `sigma_a` are not read. The average is
+# evaluated exactly wherever the integral reads it.
+#
 # `step` freezes the quadrature at one level instead of refining it until every
 # unit has converged. A caller that evaluates the integral again at nearby
 # parameters needs one rule throughout, or the difference between two
@@ -509,16 +514,24 @@ tilt_log_integral <- function(
   sigma_a,
   dose_range,
   step = NULL,
+  mu_avg = NULL,
   call = rlang::caller_env()
 ) {
   check_tilt_density(density, call = call)
 
+  integrated <- !is.null(mu_avg)
   whole_line <- all(is.infinite(dose_range))
   if (whole_line) {
-    check_tilt_divergence(density, "marginal", sigma, sigma_a, call = call)
+    numerator <- if (integrated) "integrated" else "marginal"
+    check_tilt_divergence(density, numerator, sigma, sigma_a, call = call)
   }
 
-  out <- if (identical(density$family, "laplace")) {
+  out <- if (integrated && identical(density$family, "laplace")) {
+    list(
+      log_i = tilt_log_integral_laplace_mixture(mu, sigma, mu_avg, dose_range),
+      step = NULL
+    )
+  } else if (identical(density$family, "laplace")) {
     list(
       log_i = tilt_log_integral_laplace(mu, sigma, mu_a, sigma_a, dose_range),
       step = NULL
@@ -537,6 +550,7 @@ tilt_log_integral <- function(
       sigma_a,
       dose_range,
       step = step,
+      mu_avg = mu_avg,
       call = call
     )
   }
@@ -562,9 +576,11 @@ tilt_quadrature <- function(
   sigma_a,
   dose_range,
   step = NULL,
+  mu_avg = NULL,
   call = rlang::caller_env()
 ) {
   n <- length(mu)
+  sigma_avg <- sigma[1]
   sigma <- rep_len(sigma, n)
   present <- !is.na(mu) & !is.na(sigma)
 
@@ -579,7 +595,9 @@ tilt_quadrature <- function(
       density,
       mu_a,
       sigma_a,
-      new_only = !is.null(log_i)
+      new_only = !is.null(log_i),
+      mu_avg = mu_avg,
+      sigma_avg = sigma_avg
     )
     sums <- tilt_log_sums(
       nodes$dose,
@@ -698,14 +716,19 @@ tilt_unconverged <- function(change, density, call = rlang::caller_env()) {
 # put the node at infinity. The weight on the dose scale is the weight in p
 # divided by f(a).
 #
-# `new_only` returns only the nodes this level adds to the one before it.
+# `new_only` returns only the nodes this level adds to the one before it. With
+# `mu_avg` the marginal density at each node is the exact average of the
+# conditional densities at the fitted means `mu_avg`, with the scale
+# `sigma_avg`; the whole line never reaches the rule with it.
 tilt_nodes <- function(
   step,
   dose_range,
   density,
   mu_a,
   sigma_a,
-  new_only = FALSE
+  new_only = FALSE,
+  mu_avg = NULL,
+  sigma_avg = NULL
 ) {
   t <- seq(-tilt_t_max, tilt_t_max, by = step)
   if (new_only) {
@@ -723,7 +746,11 @@ tilt_nodes <- function(
 
     dose <- ifelse(t < 0, lo + width * share, hi - width * share)
     log_weight <- log(width) + log_unit_weight
-    log_f_a <- density_log_eval(density, (dose - mu_a) / sigma_a) - log(sigma_a)
+    log_f_a <- if (is.null(mu_avg)) {
+      density_log_eval(density, (dose - mu_a) / sigma_a) - log(sigma_a)
+    } else {
+      tilt_log_mixture(dose, mu_avg, sigma_avg, density)
+    }
 
     return(list(
       dose = dose,
@@ -789,6 +816,30 @@ tilt_log_sums <- function(
   }
 
   out
+}
+
+# The log of the integrated marginal density at each dose: the average over the
+# fitted means `mu_avg` of the conditional density with the one scale `sigma`,
+# summed on the log scale. The density is evaluated over the doses and a block
+# of means at a time, so that no block holds more than `tilt_block_cells`
+# cells.
+tilt_log_mixture <- function(dose, mu_avg, sigma, density) {
+  k <- length(dose)
+  n <- length(mu_avg)
+  block <- max(1, floor(tilt_block_cells / k))
+
+  out <- rep(-Inf, k)
+  for (first in seq(1, n, by = block)) {
+    means <- mu_avg[first:min(n, first + block - 1)]
+    z <- outer(means, dose, function(m, a) (a - m) / sigma)
+    log_dens <- matrix(
+      density_log_eval(density, as.vector(z)),
+      nrow = length(means)
+    )
+    out <- log_add_exp(out, col_log_sum_exp(log_dens))
+  }
+
+  out - log(n) - log(sigma)
 }
 
 # The log of the column sums of exp(m), taken against each column's largest
@@ -890,4 +941,122 @@ tilt_log_integral_laplace <- function(mu, sigma, mu_a, sigma_a, dose_range) {
     log_add_exp(piece(rep(lo, n), first), piece(first, second)),
     piece(second, rep(hi, n))
   )
+}
+
+# The Laplace family with the integrated numerator, on a finite range. The
+# conditional densities share the scale `sigma`, so with
+# F(a) = mean_j exp(-|a - m_j| / sigma) over the fitted means m_j in `mu_avg`,
+#
+#   I_i = (1 / 2) integral of exp(|a - mu_i| / sigma) F(a)^2 da / sigma.
+#
+# The means inside the range split it into segments on none of which F has a
+# kink. On a segment of width x sigma, with u = (a - left end) / sigma,
+# F = A exp(-u) + B exp(u), and the integral of F^2 against exp(u) or exp(-u)
+# is exact. A unit's own kink at mu_i splits one more segment, so each
+# integral is a sum of exact pieces, taken on the log scale: the quadrature
+# would crawl across one kink for every mean in the range.
+tilt_log_integral_laplace_mixture <- function(mu, sigma, mu_avg, dose_range) {
+  lo <- dose_range[1]
+  hi <- dose_range[2]
+  log_n <- log(length(mu_avg))
+
+  inside <- mu_avg[mu_avg > lo & mu_avg < hi]
+  knots <- sort(unique(inside))
+  ends <- c(lo, knots, hi)
+  k <- length(ends) - 1
+  left <- ends[-(k + 1)]
+  width <- diff(ends) / sigma
+
+  # The means at each interior end, which join F's left half as a segment
+  # passes them and leave its right half.
+  log_at <- log(tabulate(match(inside, knots), length(knots))) - log_n
+
+  # log A on each segment, read at its left end, and log B', read at its right
+  # end, so that B = B' exp(-x).
+  log_a <- numeric(k)
+  log_a[1] <- log_mean_exp(ifelse(mu_avg <= lo, (mu_avg - lo) / sigma, -Inf))
+  for (j in seq_len(k)[-1]) {
+    log_a[j] <- log_add_exp(log_a[j - 1] - width[j - 1], log_at[j - 1])
+  }
+
+  log_b_end <- numeric(k)
+  log_b_end[k] <- log_mean_exp(
+    ifelse(mu_avg >= hi, (hi - mu_avg) / sigma, -Inf)
+  )
+  for (j in rev(seq_len(k))[-1]) {
+    log_b_end[j] <- log_add_exp(log_b_end[j + 1] - width[j + 1], log_at[j])
+  }
+  log_b <- log_b_end - width
+
+  # Each segment whole, against exp(-u) and against exp(u), accumulated from
+  # the left for the doses below a unit's mean and from the right for those
+  # above it. Each term is written against the range's end it accumulates
+  # from.
+  down <- laplace_segment_log(log_a, log_b, width, rising = FALSE)
+  up <- laplace_segment_log(log_a, log_b, width, rising = TRUE)
+  from_lo <- laplace_log_cumsum(down - (left - lo) / sigma)
+  from_hi <- rev(laplace_log_cumsum(rev(up - (hi - left) / sigma)))
+
+  n <- length(mu)
+  out <- rep(NA_real_, n)
+  present <- !is.na(mu)
+  m <- mu[present]
+
+  kink <- pmin(pmax(m, lo), hi)
+  seg <- pmin(findInterval(kink, ends), k)
+  offset <- (kink - left[seg]) / sigma
+  rest <- width[seg] - offset
+
+  terms <- cbind(
+    (m - lo) / sigma + c(-Inf, from_lo)[seg],
+    (m - left[seg]) /
+      sigma +
+      laplace_segment_log(log_a[seg], log_b[seg], offset, rising = FALSE),
+    (kink - m) /
+      sigma +
+      laplace_segment_log(
+        log_a[seg] - offset,
+        log_b[seg] + offset,
+        rest,
+        rising = TRUE
+      ),
+    (hi - m) / sigma + c(from_hi, -Inf)[seg + 1]
+  )
+
+  out[present] <- col_log_sum_exp(t(terms)) - log(2)
+  out
+}
+
+# The log of the integral over u in [0, x] of (A exp(-u) + B exp(u))^2 against
+# exp(u) (`rising`) or exp(-u), from log A and log B.
+laplace_segment_log <- function(log_a, log_b, x, rising) {
+  terms <- if (rising) {
+    cbind(
+      2 * log_a + log1mexp(x),
+      log(2) + log_a + log_b + x + log1mexp(x),
+      2 * log_b + 3 * x + log1mexp(3 * x) - log(3)
+    )
+  } else {
+    cbind(
+      2 * log_a + log1mexp(3 * x) - log(3),
+      log(2) + log_a + log_b + log1mexp(x),
+      2 * log_b + x + log1mexp(x)
+    )
+  }
+
+  col_log_sum_exp(t(terms))
+}
+
+# log(1 - exp(-x)) for x >= 0, which is -Inf at 0.
+log1mexp <- function(x) {
+  ifelse(x > log(2), log1p(-exp(-x)), log(-expm1(-x)))
+}
+
+# The running log of the sum of exp(x).
+laplace_log_cumsum <- function(x) {
+  out <- x
+  for (j in seq_along(x)[-1]) {
+    out[j] <- log_add_exp(out[j - 1], x[j])
+  }
+  out
 }

@@ -57,14 +57,14 @@
       i The trimming level is part of the estimand and can't be recovered from the weights themselves.
       i Build the weights with `wt_ato()`.
 
-# overlap weights with a numerator other than the marginal one are refused
+# overlap weights with a numerator other than the marginal or integrated one are refused
 
     Code
       expr
     Condition <propensity_ipw_estimand_error>
       Error in `ipw()`:
-      ! `ipw()` supports overlap weights for a continuous exposure with the "marginal" numerator only.
-      x The weights supplied to `outcome_mod` record the "integrated" numerator.
+      ! `ipw()` supports overlap weights for a continuous exposure with the "marginal" or "integrated" numerator only.
+      x The weights supplied to `outcome_mod` record the "none" numerator.
       i Build the weights with `wt_ato()` and its default `numerator`.
 
 # overlap weights ipw() cannot rebuild are refused as other weights are
@@ -159,16 +159,6 @@
       ! `ipw()` can't rebuild dose-overlap weights for a continuous exposure without a record of their density.
       x The weights supplied to `outcome_mod` have the "dose_overlap" estimand and no record of the density they were built with.
       i Build the weights with `wt_dose_overlap()`.
-
----
-
-    Code
-      expr
-    Condition <propensity_ipw_estimand_error>
-      Error in `ipw()`:
-      ! `ipw()` supports dose-overlap weights for a continuous exposure with the "marginal" numerator only.
-      x The weights supplied to `outcome_mod` record the "integrated" numerator.
-      i Build the weights with `wt_dose_overlap()` and its default `numerator`.
 
 # a binary exposure does not take the dose_overlap estimand
 

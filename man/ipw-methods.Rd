@@ -1922,8 +1922,13 @@ the same weights for those rows. Weights for the \code{"ato"} estimand of a dose
 with no such record, such as any written with \code{\link[=psw]{psw()}} by hand or numeric
 weights passed with \code{estimand = "ato"}, error with class
 \code{propensity_ipw_estimand_error}, because the trimming share is part of the
-estimand and cannot be recovered from the weights. So do weights built with
-a numerator other than the marginal one.
+estimand and cannot be recovered from the weights. Weights built with the
+marginal or the integrated numerator are rebuilt. An integrated numerator is
+built from the propensity score block and the data alone, as for \code{"ate"},
+and adds no parameter. Its average runs over the units the propensity score
+model was fit to, and a delete-one step does not remove the deleted
+cluster's units from it; in simulations that left the standard error of the
+slope within about 10\% of the one refitting gives.
 
 The two limits of the dose range are estimated quantiles of the dose, and
 when \code{alpha} is above zero the stacked system carries them as two
@@ -1993,8 +1998,8 @@ at each unit's own dose and nothing else, so the stacked system has the
 layout of an \code{"ate"} fit with no parameter added. Weights for the
 \code{"dose_overlap"} estimand with no density record, such as any written with
 \code{\link[=psw]{psw()}} by hand or numeric weights passed with \code{estimand = "dose_overlap"},
-error with class \code{propensity_ipw_estimand_error}, and so do weights built
-with a numerator other than the marginal one. In the same simulations, 95\%
+error with class \code{propensity_ipw_estimand_error}. Weights built with the
+marginal or the integrated numerator are rebuilt. In the same simulations, 95\%
 intervals for the slope of a linear marginal structural model fit with these
 weights covered 95\% to 96\% of the time at every degree of overlap tried.
 The figures above are coverage of a known slope. These are coverage of the

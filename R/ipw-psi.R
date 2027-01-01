@@ -274,7 +274,9 @@ ipw_continuous_weight_fn <- function(estimand, call = rlang::caller_env()) {
 #
 # The arithmetic is `ato_continuous_log_parts()`, the function `wt_ato()` builds
 # the weights with, so the weights rebuilt at the seed are the weights the user
-# was given.
+# was given. Under the integrated numerator it reads the average and the grid
+# from `extras`, as the registry for `"ate"` does, and there are no marginal
+# moments.
 ipw_continuous_ato_weight_fn <- function(call = rlang::caller_env()) {
   function(ps, exposure, extras) {
     tilt <- extras$tilt
@@ -299,10 +301,12 @@ ipw_continuous_ato_weight_fn <- function(call = rlang::caller_env()) {
       sigma = sqrt(extras$sigma2_d),
       density = density,
       mu_a = extras$mu_a,
-      sigma_a = sqrt(extras$sigma2_a),
+      sigma_a = if (!is.null(extras$sigma2_a)) sqrt(extras$sigma2_a),
       dose_range = tilt$dose_range,
       index = inside,
       step = tilt$step,
+      mu_avg = extras$mu_avg,
+      grid = extras$grid,
       call = call
     )
 
@@ -314,14 +318,16 @@ ipw_continuous_ato_weight_fn <- function(call = rlang::caller_env()) {
   }
 }
 
-# Dose-overlap weights, `f(A) / (f(A | x) + f(A))`, under the marginal
-# numerator, the only one the stacked system rebuilds them with. They read the
-# conditional density and the marginal density at each unit's own dose and
-# nothing else, so they hold nothing fixed and add no parameter.
+# Dose-overlap weights, `f(A) / (f(A | x) + f(A))`, under the marginal or the
+# integrated numerator. They read the conditional density and the marginal
+# density at each unit's own dose and nothing else, so they hold nothing fixed
+# and add no parameter.
 #
-# The arithmetic is `dose_overlap_marginal_weights()`, the function
-# `wt_dose_overlap()` builds the weights with, so the weights rebuilt at the
-# seed are the weights the user was given.
+# The arithmetic is `dose_overlap_marginal_weights()` or
+# `dose_overlap_integrated_weights()`, the functions `wt_dose_overlap()` builds
+# the weights with, so the weights rebuilt at the seed are the weights the user
+# was given. The integrated numerator reads the average and the grid from
+# `extras`, as the registry for `"ate"` does.
 ipw_continuous_dose_overlap_weight_fn <- function(
   call = rlang::caller_env()
 ) {
@@ -329,6 +335,18 @@ ipw_continuous_dose_overlap_weight_fn <- function(
     density <- extras$density
     if (is.null(density)) {
       density <- dens_normal()
+    }
+
+    if (identical(extras$numerator, "integrated")) {
+      return(dose_overlap_integrated_weights(
+        exposure = exposure,
+        mu = ps,
+        sigma = sqrt(extras$sigma2_d),
+        density = density,
+        grid = extras$grid,
+        mu_avg = extras$mu_avg,
+        call = call
+      ))
     }
 
     dose_overlap_marginal_weights(
@@ -1633,8 +1651,9 @@ ipw_tilt_seed_step <- function(
     sqrt(extras$sigma2_d),
     extras$density,
     extras$mu_a,
-    sqrt(extras$sigma2_a),
+    if (!is.null(extras$sigma2_a)) sqrt(extras$sigma2_a),
     extras$tilt$dose_range,
+    mu_avg = extras$mu_avg,
     call = call
   )$step
 }

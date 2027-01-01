@@ -531,12 +531,12 @@ numerator the weights were built from is recorded on the result and read
 back with \code{\link[=density_meta]{density_meta()}}.
 
 \code{wt_ato()} reads the marginal density in the tilt as well as in the
-weight, and for a continuous exposure supports \code{"marginal"} only:
-\code{"integrated"} is refused there with an error of class
-\code{propensity_numerator_error}, or of class \code{propensity_tilt_divergent_error}
-when \code{alpha} is 0. \code{wt_dose_overlap()} reads the marginal density in the
-weight alone and supports both, with \code{"integrated"} refused with any
-\code{.sigma} as it is in \code{wt_ate()}.}
+weight, and for a continuous exposure supports both. Under \code{"integrated"}
+it reads the exact average inside the tilt integral and the interpolated
+one at each unit's own dose, and it refuses \code{alpha = 0} with an error of
+class \code{propensity_tilt_divergent_error}. \code{wt_dose_overlap()} reads the
+marginal density in the weight alone and supports both. Both refuse
+\code{"integrated"} with any \code{.sigma}, as \code{wt_ate()} does.}
 
 \item{.treated}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{.focal_level} instead.}
 
@@ -1216,7 +1216,17 @@ A kernel density is refused, with an error of class
 \code{propensity_tilt_kernel_error}. The integral divides by the conditional
 density over the whole dose range, and a kernel estimate is rounding error
 beyond a few bandwidths from the residuals it was fit on.
-\code{numerator = "integrated"} is not available for these weights.
+
+With \code{numerator = "integrated"}, the marginal density in the tilt and in the
+weight is the average of the conditional densities of the units with an
+exposure and a fitted mean. The integral reads the exact average at each
+point the quadrature uses, and for the Laplace family the integral is exact.
+The weight reads the interpolated average at each unit's own dose, from the
+grid and cubic spline \code{wt_ate()} uses. An average of conditional densities
+makes the integral over every dose finite in every sample whether or not it
+is finite in the population, so \code{alpha = 0} is refused with it, with an
+error of class \code{propensity_tilt_divergent_error}. Any \code{.sigma} is refused
+with it, as in \code{wt_ate()}.
 
 A dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} is refused, refit or not, with an
 error of class \code{propensity_tilt_modified_error}: the trim kept units by their

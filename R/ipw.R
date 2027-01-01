@@ -1543,8 +1543,13 @@
 #' with no such record, such as any written with [psw()] by hand or numeric
 #' weights passed with `estimand = "ato"`, error with class
 #' `propensity_ipw_estimand_error`, because the trimming share is part of the
-#' estimand and cannot be recovered from the weights. So do weights built with
-#' a numerator other than the marginal one.
+#' estimand and cannot be recovered from the weights. Weights built with the
+#' marginal or the integrated numerator are rebuilt. An integrated numerator is
+#' built from the propensity score block and the data alone, as for `"ate"`,
+#' and adds no parameter. Its average runs over the units the propensity score
+#' model was fit to, and a delete-one step does not remove the deleted
+#' cluster's units from it; in simulations that left the standard error of the
+#' slope within about 10% of the one refitting gives.
 #'
 #' The two limits of the dose range are estimated quantiles of the dose, and
 #' when `alpha` is above zero the stacked system carries them as two
@@ -1614,8 +1619,8 @@
 #' layout of an `"ate"` fit with no parameter added. Weights for the
 #' `"dose_overlap"` estimand with no density record, such as any written with
 #' [psw()] by hand or numeric weights passed with `estimand = "dose_overlap"`,
-#' error with class `propensity_ipw_estimand_error`, and so do weights built
-#' with a numerator other than the marginal one. In the same simulations, 95%
+#' error with class `propensity_ipw_estimand_error`. Weights built with the
+#' marginal or the integrated numerator are rebuilt. In the same simulations, 95%
 #' intervals for the slope of a linear marginal structural model fit with these
 #' weights covered 95% to 96% of the time at every degree of overlap tried.
 #' The figures above are coverage of a known slope. These are coverage of the

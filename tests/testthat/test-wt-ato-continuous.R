@@ -538,17 +538,28 @@ test_that("wt_ato() under the integrated numerator takes every family but the ke
 
   for (family in names(families)) {
     w <- as.numeric(
-      wt_ato(dat$mu, dat$a, .density = families[[family]], numerator = "integrated")
+      wt_ato(
+        dat$mu,
+        dat$a,
+        .density = families[[family]],
+        numerator = "integrated"
+      )
     )
     expect_true(all(is.finite(w)), label = family)
     expect_identical(w[outside], rep(0, sum(outside)), label = family)
     expect_true(all(w[!outside] > 0), label = family)
   }
 
-  # The t family and a density function equal to it give the same weights.
+  # The t family and a density function equal to it give the same weights
+  # when both are spread by the root mean square.
   expect_equal(
     as.numeric(
-      wt_ato(dat$mu, dat$a, .density = families$t, numerator = "integrated")
+      wt_ato(
+        dat$mu,
+        dat$a,
+        .density = dens_t(5, sigma_method = "rms"),
+        numerator = "integrated"
+      )
     ),
     as.numeric(
       wt_ato(dat$mu, dat$a, .density = families$fn, numerator = "integrated")

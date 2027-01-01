@@ -597,7 +597,17 @@
 #' `propensity_tilt_kernel_error`. The integral divides by the conditional
 #' density over the whole dose range, and a kernel estimate is rounding error
 #' beyond a few bandwidths from the residuals it was fit on.
-#' `numerator = "integrated"` is not available for these weights.
+#'
+#' With `numerator = "integrated"`, the marginal density in the tilt and in the
+#' weight is the average of the conditional densities of the units with an
+#' exposure and a fitted mean. The integral reads the exact average at each
+#' point the quadrature uses, and for the Laplace family the integral is exact.
+#' The weight reads the interpolated average at each unit's own dose, from the
+#' grid and cubic spline `wt_ate()` uses. An average of conditional densities
+#' makes the integral over every dose finite in every sample whether or not it
+#' is finite in the population, so `alpha = 0` is refused with it, with an
+#' error of class `propensity_tilt_divergent_error`. Any `.sigma` is refused
+#' with it, as in `wt_ate()`.
 #'
 #' A dose model trimmed with [ps_trim()] is refused, refit or not, with an
 #' error of class `propensity_tilt_modified_error`: the trim kept units by their
@@ -871,12 +881,12 @@
 #'   back with [density_meta()].
 #'
 #'   `wt_ato()` reads the marginal density in the tilt as well as in the
-#'   weight, and for a continuous exposure supports `"marginal"` only:
-#'   `"integrated"` is refused there with an error of class
-#'   `propensity_numerator_error`, or of class `propensity_tilt_divergent_error`
-#'   when `alpha` is 0. `wt_dose_overlap()` reads the marginal density in the
-#'   weight alone and supports both, with `"integrated"` refused with any
-#'   `.sigma` as it is in `wt_ate()`.
+#'   weight, and for a continuous exposure supports both. Under `"integrated"`
+#'   it reads the exact average inside the tilt integral and the interpolated
+#'   one at each unit's own dose, and it refuses `alpha = 0` with an error of
+#'   class `propensity_tilt_divergent_error`. `wt_dose_overlap()` reads the
+#'   marginal density in the weight alone and supports both. Both refuse
+#'   `"integrated"` with any `.sigma`, as `wt_ate()` does.
 #' @param alpha For `wt_ato()` with a continuous exposure, the trimming level
 #'   of the dose range: a single number at least 0 and less than 0.5. The range
 #'   runs from the `alpha` to the `1 - alpha` quantile of `.exposure`, and units
@@ -2974,6 +2984,8 @@ ato_continuous <- function(
     sigma_a = sigma_a,
     dose_range = dose_range,
     index = inside,
+    mu_avg = setup$mu_avg,
+    grid = setup$grid,
     call = call
   )
   log_tilt_max <- max(parts$log_tilt, na.rm = TRUE)
@@ -3020,6 +3032,13 @@ ato_continuous <- function(
 # units for a conditional density of zero at a unit's own dose, which is
 # refused as it is for `wt_ate()`. It is read on the log scale, where a density
 # in the far tail is small but not zero.
+#
+# `mu_avg` and `grid` switch to the integrated numerator, the average of the
+# conditional densities at the fitted means `mu_avg`. The integral reads that
+# average exactly at each of its nodes, and the ratio at a unit's own dose reads
+# it off `grid` and the spline, as `wt_ate()` does. Fitted means that do not
+# vary leave every conditional density equal to the average, and the ratio is
+# one exactly, as it is there.
 ato_continuous_log_parts <- function(
   exposure,
   mu,
@@ -3030,6 +3049,8 @@ ato_continuous_log_parts <- function(
   dose_range,
   index = seq_along(exposure),
   step = NULL,
+  mu_avg = NULL,
+  grid = NULL,
   call = rlang::caller_env()
 ) {
   z <- (exposure - mu) / sigma
@@ -3041,12 +3062,23 @@ ato_continuous_log_parts <- function(
     call = call
   )
 
-  log_marginal <- density_log_eval(
-    density,
-    (exposure - mu_a) / sigma_a,
-    call = call
-  ) -
-    log(sigma_a)
+  log_marginal <- if (is.null(mu_avg)) {
+    density_log_eval(density, (exposure - mu_a) / sigma_a, call = call) -
+      log(sigma_a)
+  } else if (is_constant(mu_avg, scale = sigma)) {
+    log_cond
+  } else {
+    log(continuous_numerator_integrated(
+      exposure = exposure,
+      z = z,
+      grid = grid,
+      standardized = outer(grid, mu_avg, "-") / sigma,
+      sigma = sigma,
+      density = density,
+      span = NULL,
+      call = call
+    ))
+  }
 
   integral <- tilt_log_integral(
     mu,
@@ -3056,6 +3088,7 @@ ato_continuous_log_parts <- function(
     sigma_a,
     dose_range,
     step = step,
+    mu_avg = mu_avg,
     call = call
   )
 
@@ -3070,7 +3103,9 @@ ato_continuous_log_parts <- function(
 # integral: the refusals of the overlap tilt, the dose range, the conditional
 # scale, and the marginal moments. The range, the moments, and the scale all run
 # over the units with an exposure and a fitted mean, the units the weights
-# describe.
+# describe. With the integrated numerator there are no moments to read: the
+# marginal density is the average of the conditional densities at those units'
+# fitted means, `mu_avg`, interpolated to a unit's own dose from `grid`.
 ato_tilt_setup <- function(
   .propensity,
   .exposure,
@@ -3092,22 +3127,9 @@ ato_tilt_setup <- function(
     call = call
   )
 
-  if (identical(numerator, "integrated")) {
-    if (alpha == 0) {
-      check_tilt_divergence(.density, numerator, NULL, NULL, call = call)
-    }
-
-    abort(
-      c(
-        "Overlap weights for a continuous exposure do not yet support
-         {.arg numerator} = {.val integrated}.",
-        x = "The tilt integral reads the marginal density in the family of
-             the conditional one, at the mean and scale of the exposure.",
-        i = "Use {.arg numerator} = {.val marginal}, the default."
-      ),
-      error_class = "propensity_numerator_error",
-      call = call
-    )
+  integrated <- identical(numerator, "integrated")
+  if (integrated && alpha == 0) {
+    check_tilt_divergence(.density, numerator, NULL, NULL, call = call)
   }
 
   sigma_i <- continuous_sigma(
@@ -3117,6 +3139,18 @@ ato_tilt_setup <- function(
     density = .density,
     call = call
   )
+
+  if (integrated) {
+    return(list(
+      kept = kept,
+      dose_range = dose_range,
+      sigma_i = sigma_i,
+      mu_a = NULL,
+      sigma_a = NULL,
+      mu_avg = .propensity[kept],
+      grid = ipw_numerator_grid(.exposure[kept], numerator)
+    ))
+  }
 
   moments <- marginal_moments(.exposure, .propensity, .density, call = call)
 
@@ -3521,15 +3555,13 @@ dose_overlap_continuous <- function(
   )
 
   if (identical(numerator, "integrated")) {
-    ratio <- continuous_density_ratio(
+    wt <- dose_overlap_integrated_weights(
       exposure = .exposure,
       mu = .propensity,
       sigma = sigma_i,
       density = .density,
-      numerator = "integrated",
       call = call
     )
-    wt <- stats::plogis(log(ratio))
   } else {
     # With one unit that has both, the marginal scale would be zero because of
     # the missing fitted means, so that cause is named first.
@@ -3591,6 +3623,34 @@ dose_overlap_marginal_weights <- function(
   log_marginal <- density_log_eval(density, z_a, call = call) - log(sigma_a)
 
   stats::plogis(log_marginal - log_cond)
+}
+
+# The arithmetic of a dose-overlap weight under the integrated numerator: the
+# ratio `wt_ate()` reads, passed through `s / (1 + s)`. `grid` and `mu_avg` are
+# those of `continuous_integrated_ratio()`, and left alone they are the
+# weighted units' own. `wt_dose_overlap()` builds its weights with this and
+# `ipw()` rebuilds them with it, so the two compute one weight.
+dose_overlap_integrated_weights <- function(
+  exposure,
+  mu,
+  sigma,
+  density,
+  grid = NULL,
+  mu_avg = NULL,
+  call = rlang::caller_env()
+) {
+  ratio <- continuous_density_ratio(
+    exposure = exposure,
+    mu = mu,
+    sigma = sigma,
+    density = density,
+    numerator = "integrated",
+    grid = grid,
+    mu_avg = mu_avg,
+    call = call
+  )
+
+  stats::plogis(log(ratio))
 }
 
 # A marginal density read from an exposure that takes one value over the units

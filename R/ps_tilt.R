@@ -93,8 +93,9 @@
 #' smaller than the smallest positive double, so it is returned relative to its
 #' largest value in the
 #' sample, and the largest tilt is exactly 1. A weighted mean does not depend
-#' on that scale. A kernel density and `numerator = "integrated"` are refused
-#' as [wt_ato()] refuses them.
+#' on that scale. A kernel density is refused as [wt_ato()] refuses it, and
+#' `numerator = "integrated"` reads the marginal density inside the integral as
+#' [wt_ato()] does, as the exact average of the conditional densities.
 #'
 #' The `"dose_overlap"` tilt is read at each unit's own dose, or, with
 #' `.at = a0`, at the dose `a0` for every unit. The population it describes is
@@ -232,8 +233,8 @@
 #'   its number of distinct values, and needs `.exposure` or a model of a dose.
 #' @param numerator How the marginal density of a continuous exposure is read,
 #'   `"marginal"` or `"integrated"`, as in [wt_ate()]. `"integrated"` is
-#'   refused for the `"ato"` tilt, as [wt_ato()] refuses it, and for a binary or
-#'   categorical exposure.
+#'   refused for a binary or categorical exposure, and for the `"ato"` tilt
+#'   with `alpha = 0`, as [wt_ato()] refuses it.
 #' @param alpha For the `"ato"` tilt of a continuous exposure, the trimming
 #'   level of the dose range the tilt integrates over, as in [wt_ato()]: a
 #'   single number at least 0 and less than 0.5, where 0 integrates over every
@@ -964,6 +965,7 @@ tilt_continuous_ato <- function(
     setup$mu_a,
     setup$sigma_a,
     setup$dose_range,
+    mu_avg = setup$mu_avg,
     call = call
   )$log_i
 
