@@ -235,10 +235,13 @@
 #'   supports a binary exposure and a continuous one. For a continuous
 #'   exposure it is available with `"ate"` and `"ato"` weights and not with
 #'   `"dose_overlap"` weights, whose fit has only the conditional reading;
-#'   those error with class `propensity_ipw_se_method_unavailable_error`. A
-#'   categorical exposure supports sandwich standard errors for every fit it
-#'   accepts. The same holds for a binary exposure, except when `ipw()` cannot
-#'   reconstruct the penalized score of a binomial [mgcv::gam()] fit; see
+#'   those error with class `propensity_ipw_se_method_unavailable_error`.
+#'   `"robust"` is also not available when the propensity score model of a
+#'   continuous exposure has a random effect for clusters, such as
+#'   `s(g, bs = "re")`. A categorical exposure supports sandwich standard errors
+#'   for every fit it accepts. The same holds for a binary exposure, except when
+#'   `ipw()` cannot reconstruct the penalized score of a binomial [mgcv::gam()]
+#'   fit; see
 #'   **Additive propensity score models for a binary exposure** below. For a
 #'   continuous exposure, `ipw()` computes no sandwich standard error for
 #'   weights built with a `"kernel"` density, or for a [MASS::rlm()] or
@@ -3108,7 +3111,7 @@ ipw_continuous_estimate <- function(
   #
   # Dose-overlap weights are read before the dose basis, so that a fit with
   # them gets their own reason whatever its outcome model is: the dose basis's
-  # reason, that the exposure enters through several terms, is false of
+  # reason, that the model has several exposure coefficients, is false of
   # `y ~ a`.
   dose_basis <- ipw_is_dose_basis(spec)
   dose_overlap <- identical(spec$estimand, "dose_overlap")
@@ -3438,8 +3441,8 @@ check_ipw_continuous_robust <- function(
   if (dose_basis) {
     abort(
       c(
-        "{.fun ipw} does not support {.val robust} standard errors when the \\
-        exposure enters {.arg outcome_mod} through more than one term.",
+        "{.fun ipw} does not support {.val robust} standard errors when \\
+        {.arg outcome_mod} has more than one exposure coefficient.",
         x = "Such a fit has only the conditional reading, and \\
         {.code se_method = \"robust\"} reports only the marginal one.",
         i = "Use {.code se_method = \"mestimation\"}."

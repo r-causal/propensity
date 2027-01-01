@@ -424,8 +424,8 @@
   standard error, with a warning; any other such coefficient is held fixed in
   the standard errors of the others, with a message. `se_method = "robust"` supports a
   continuous exposure, with the delete-one form of the weighted outcome
-  model's sandwich, except when the exposure enters the outcome model through
-  more than one term.
+  model's sandwich, except when the outcome model has more than one exposure
+  coefficient.
 
 * An `ipw()` result answers `coef()`, `confint()`, `vcov()`, `nobs()`,
   `df.residual()`, and `weights()`. Under M-estimation, the stored `wt_mod` and

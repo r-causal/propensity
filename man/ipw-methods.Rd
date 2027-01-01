@@ -326,10 +326,13 @@ them; \code{"linearization"} supports a binary exposure alone; \code{"robust"}
 supports a binary exposure and a continuous one. For a continuous
 exposure it is available with \code{"ate"} and \code{"ato"} weights and not with
 \code{"dose_overlap"} weights, whose fit has only the conditional reading;
-those error with class \code{propensity_ipw_se_method_unavailable_error}. A
-categorical exposure supports sandwich standard errors for every fit it
-accepts. The same holds for a binary exposure, except when \code{ipw()} cannot
-reconstruct the penalized score of a binomial \code{\link[mgcv:gam]{mgcv::gam()}} fit; see
+those error with class \code{propensity_ipw_se_method_unavailable_error}.
+\code{"robust"} is also not available when the propensity score model of a
+continuous exposure has a random effect for clusters, such as
+\code{s(g, bs = "re")}. A categorical exposure supports sandwich standard errors
+for every fit it accepts. The same holds for a binary exposure, except when
+\code{ipw()} cannot reconstruct the penalized score of a binomial \code{\link[mgcv:gam]{mgcv::gam()}}
+fit; see
 \strong{Additive propensity score models for a binary exposure} below. For a
 continuous exposure, \code{ipw()} computes no sandwich standard error for
 weights built with a \code{"kernel"} density, or for a \code{\link[MASS:rlm]{MASS::rlm()}} or
@@ -547,9 +550,11 @@ method is not available for a continuous exposure. The robust diagnostic is
 available with \code{"ate"} and \code{"ato"} weights when the outcome model has one
 exposure coefficient. It reports only the marginal reading, so it is refused
 for a dose-response curve and for a fit with \code{"dose_overlap"} weights, since
-both have only the conditional reading. The package offers no resampling
-method, so a fit the stacked system cannot write has no standard error here,
-and the refusal points at a bootstrap of the whole pipeline written by hand. See
+both have only the conditional reading. It is also refused when the
+propensity score model has a random effect for clusters, such as
+\code{s(g, bs = "re")}. The package offers no resampling method, so a fit the
+stacked system cannot write has no standard error here, and the refusal
+points at a bootstrap of the whole pipeline written by hand. See
 \strong{Continuous propensity score models} in \code{\link[=ipw]{ipw()}}.
 
 Every term of the marginal structural model that reads the exposure must read

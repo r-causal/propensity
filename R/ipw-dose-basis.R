@@ -10,9 +10,9 @@ ipw_is_dose_basis <- function(spec) {
 # exposure and there is no row of the surface that answers the question the
 # marginal reading is asked.
 ipw_dose_basis_lead <- function() {
-  "{.fun ipw} reports only the conditional reading because the exposure \\
-  enters {.arg outcome_mod} through more than one term, such as a spline or \\
-  polynomial."
+  "{.fun ipw} reports only the conditional reading because \\
+  {.arg outcome_mod} has more than one exposure coefficient, as with a spline \\
+  or polynomial."
 }
 
 # Why there is one reading, and where the estimand this package does not compute
@@ -74,7 +74,7 @@ check_ipw_dose_basis_effects <- function(effects, call = rlang::caller_env()) {
 # compares different populations at different doses and no coefficient of it
 # is the effect of the dose in one population. That is true however the dose
 # enters the outcome model, so the text is the estimand's own rather than the
-# dose basis's, which says the exposure enters through several terms.
+# dose basis's, which says the model has several exposure coefficients.
 ipw_dose_overlap_lead <- function() {
   "{.fun ipw} reports a fit with {.val dose_overlap} weights in the \\
   conditional reading only."

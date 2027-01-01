@@ -135,9 +135,11 @@ ipw.multinom <- function(
 #' available with `"ate"` and `"ato"` weights when the outcome model has one
 #' exposure coefficient. It reports only the marginal reading, so it is refused
 #' for a dose-response curve and for a fit with `"dose_overlap"` weights, since
-#' both have only the conditional reading. The package offers no resampling
-#' method, so a fit the stacked system cannot write has no standard error here,
-#' and the refusal points at a bootstrap of the whole pipeline written by hand. See
+#' both have only the conditional reading. It is also refused when the
+#' propensity score model has a random effect for clusters, such as
+#' `s(g, bs = "re")`. The package offers no resampling method, so a fit the
+#' stacked system cannot write has no standard error here, and the refusal
+#' points at a bootstrap of the whole pipeline written by hand. See
 #' **Continuous propensity score models** in [ipw()].
 #'
 #' Every term of the marginal structural model that reads the exposure must read
