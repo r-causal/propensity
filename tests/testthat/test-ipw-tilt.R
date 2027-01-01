@@ -1559,21 +1559,25 @@ test_that("a cluster of units outside the dose range keeps its dose model and qu
   expect_true(all(abs(sums[layout$idx$tilt]) > 0))
 
   # The limits' standard errors are the ones their quantile rows imply over
-  # the 101 clusters, the one outside the range included. Without it they
-  # would differ.
+  # the 101 clusters, the one outside the range included. That cluster holds
+  # every unit below the lower limit and every unit above the upper one, so
+  # its delete-one move of each limit is most of the variance: the same sum
+  # over the other 100 clusters alone is less than half as large.
   range <- density_meta(fits$w)$dose_range
   f <- hand_quantile_density(data$a, 0.01)
+  n <- length(data$a)
+  n_j <- tapply(data$a, fits$data$g, length)
   for (k in 1:2) {
     label <- c("q_lo", "q_hi")[[k]]
     expected <- hand_quantile_se(data$a, fits$data$g, range[k], f[k])
     expect_equal(theta_se(result, label), expected, tolerance = 1e-6)
-    without <- hand_quantile_se(
-      data$a[!outside],
-      fits$data$g[!outside],
-      range[k],
-      f[k]
-    )
-    expect_gt(abs(expected / without - 1), 0.01)
+
+    p <- mean(data$a <= range[k])
+    moved <- tapply(p - (data$a <= range[k]), fits$data$g, sum) /
+      ((n - n_j) * f[k])
+    others <- names(moved) != "0"
+    without <- sqrt(100 / 101 * sum(moved[others]^2))
+    expect_gt(theta_se(result, label), 2 * without)
   }
 })
 
