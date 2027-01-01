@@ -68,3 +68,52 @@ check_ipw_dose_basis_effects <- function(effects, call = rlang::caller_env()) {
     call = call
   )
 }
+
+# The claim `ipw()` makes about a fit with dose-overlap weights, and why. The
+# population those weights target changes with the dose, so the fitted curve
+# compares different populations at different doses and no coefficient of it
+# is the effect of the dose in one population. That is true however the dose
+# enters the outcome model, so the text is the estimand's own rather than the
+# dose basis's, which says the exposure enters through several terms.
+ipw_dose_overlap_lead <- function() {
+  "{.fun ipw} reports a fit with {.val dose_overlap} weights in the \\
+  conditional reading only."
+}
+
+ipw_dose_overlap_reason <- function() {
+  "The population they target changes with the dose, so no coefficient of \\
+  the fitted curve is the effect of a unit of dose in one population."
+}
+
+# Announced once at construction when the caller named no reading, as the
+# reading of a dose-basis fit is.
+ipw_dose_overlap_announce <- function() {
+  alert_info(ipw_dose_overlap_lead())
+  alert_info(ipw_dose_overlap_reason())
+  alert_info("Set {.code effects = \"conditional\"} to silence this message.")
+
+  invisible(NULL)
+}
+
+# The refusal of the marginal reading for such a fit. Every other door into
+# that reading is refused by the result class, which reads the one reading
+# the fit declares.
+check_ipw_dose_overlap_effects <- function(
+  effects,
+  call = rlang::caller_env()
+) {
+  if (!identical(effects, "marginal")) {
+    return(invisible(effects))
+  }
+
+  abort(
+    c(
+      ipw_dose_overlap_lead(),
+      x = "{.code effects = \"marginal\"} is not available for these weights.",
+      i = ipw_dose_overlap_reason(),
+      i = "Use {.code effects = \"conditional\"} or omit {.arg effects}."
+    ),
+    error_class = "propensity_ipw_effects_error",
+    call = call
+  )
+}

@@ -31,9 +31,9 @@
       expr
     Condition <propensity_ipw_estimand_error>
       Error in `ipw()`:
-      ! `ipw()` supports the "ate" and "ato" estimands for a continuous exposure.
+      ! `ipw()` supports the "ate", "ato", and "dose_overlap" estimands for a continuous exposure.
       x The "atm" estimand is not available for a continuous exposure.
-      i Use `estimand = "ate"` or `estimand = "ato"`, or omit `estimand`.
+      i Use `estimand = "ate"`, `estimand = "ato"`, or `estimand = "dose_overlap"`, or omit `estimand`.
 
 # overlap weights for a dose with no record of their range are refused
 
@@ -96,6 +96,86 @@
       Error in `ipw()`:
       ! The weights supplied to `outcome_mod` record an estimand `ipw()` does not know.
       x Their estimand is "ato, uncensored".
-      i Valid estimands: "ate", "att", "atu", "atm", "ato", and "entropy".
+      i Valid estimands: "ate", "att", "atu", "atm", "ato", "entropy", and "dose_overlap".
       i Rebuild the weights with a weight function such as `wt_ate()`, or record one of those estimands in `psw()`.
+
+# a dose-overlap fit announces the reading it reports
+
+    Code
+      result <- tilt_ipw(fits)
+    Message
+      i `ipw()` reports a fit with "dose_overlap" weights in the conditional reading only.
+      i The population they target changes with the dose, so no coefficient of the fitted curve is the effect of a unit of dose in one population.
+      i Set `effects = "conditional"` to silence this message.
+
+# a dose-overlap fit refuses the marginal reading
+
+    Code
+      expr
+    Condition <propensity_ipw_effects_error>
+      Error in `ipw()`:
+      ! `ipw()` reports a fit with "dose_overlap" weights in the conditional reading only.
+      x `effects = "marginal"` is not available for these weights.
+      i The population they target changes with the dose, so no coefficient of the fitted curve is the effect of a unit of dose in one population.
+      i Use `effects = "conditional"` or omit `effects`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_effects_error>
+      Error in `ipw()`:
+      ! `ipw()` reports a fit with "dose_overlap" weights in the conditional reading only.
+      x `effects = "marginal"` is not available for these weights.
+      i The population they target changes with the dose, so no coefficient of the fitted curve is the effect of a unit of dose in one population.
+      i Use `effects = "conditional"` or omit `effects`.
+
+# robust standard errors are refused for dose-overlap weights
+
+    Code
+      expr
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "robust" standard errors for "dose_overlap" weights.
+      x A fit with these weights has only the conditional reading, and `se_method = "robust"` reports only the marginal one.
+      i Use `se_method = "mestimation"`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "robust" standard errors for "dose_overlap" weights.
+      x A fit with these weights has only the conditional reading, and `se_method = "robust"` reports only the marginal one.
+      i Use `se_method = "mestimation"`.
+
+# dose-overlap weights ipw() cannot rebuild are refused
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw()`:
+      ! `ipw()` can't rebuild dose-overlap weights for a continuous exposure without a record of their density.
+      x The weights supplied to `outcome_mod` have the "dose_overlap" estimand and no record of the density they were built with.
+      i Build the weights with `wt_dose_overlap()`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw()`:
+      ! `ipw()` supports dose-overlap weights for a continuous exposure with the "marginal" numerator only.
+      x The weights supplied to `outcome_mod` record the "integrated" numerator.
+      i Build the weights with `wt_dose_overlap()` and its default `numerator`.
+
+# a binary exposure does not take the dose_overlap estimand
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw_weights_at_init()`:
+      ! `ipw()` does not support the "dose_overlap" estimand for "binary" exposures.
+      i Supported estimands for "binary" exposures: "ate", "att", "atu", "atm", "ato", and "entropy".
 

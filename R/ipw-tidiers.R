@@ -385,8 +385,11 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #' per cluster; see [`df.residual()`][df.residual.ipw_clustered()].
 #'
 #' The columns and their types are the same on every route [ipw()] takes, so the
-#' rows of several results stack into one table. The one exception is
-#' `n_clusters`, which only a result estimated with `.cluster` carries.
+#' rows of several results stack into one table. The exceptions are
+#' `n_clusters`, which only a result estimated with `.cluster` carries, and the
+#' columns a result fit with overlap weights for a continuous exposure adds:
+#' `alpha`, `dose_lower`, `dose_upper`, and `ess` for weights from [wt_ato()],
+#' and `ess` alone for weights from [wt_dose_overlap()].
 #'
 #' @param x An `ipw` object, as returned by [ipw()].
 #' @param ... These dots are for future extensions and must be empty.
@@ -409,6 +412,14 @@ check_exponentiate_link <- function(outcome_mod, call = rlang::caller_env()) {
 #'   \item{`n_clusters`}{The number of clusters in the cluster-robust
 #'     variance. Present only for a result estimated with `.cluster`; see
 #'     **Clustered data** in [ipw()].}
+#'   \item{`alpha`}{The share of the doses trimmed from each end. Present only
+#'     for a result fit with weights from [wt_ato()] for a continuous
+#'     exposure.}
+#'   \item{`dose_lower`, `dose_upper`}{The limits of the dose range the
+#'     weights describe. Present only where `alpha` is.}
+#'   \item{`ess`}{The effective sample size of the weighted units. Present only
+#'     for a result fit with weights from [wt_ato()] or [wt_dose_overlap()] for
+#'     a continuous exposure.}
 #' }
 #'
 #' @examples
@@ -453,12 +464,15 @@ glance.ipw <- function(x, ...) {
 
   # A result fit with overlap weights for a dose describes the units in a dose
   # range, so it reports the share trimmed from each end, the range, and the
-  # effective sample size of the units inside it.
+  # effective sample size of the units inside it. Dose-overlap weights have no
+  # range, so such a fit reports the effective sample size alone.
   overlap <- x$overlap
   if (!is.null(overlap)) {
-    out$alpha <- overlap$alpha
-    out$dose_lower <- overlap$dose_range[1]
-    out$dose_upper <- overlap$dose_range[2]
+    if (!is.null(overlap$alpha)) {
+      out$alpha <- overlap$alpha
+      out$dose_lower <- overlap$dose_range[1]
+      out$dose_upper <- overlap$dose_range[2]
+    }
     out$ess <- overlap$ess
   }
 

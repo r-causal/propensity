@@ -30,6 +30,14 @@ by \code{\link[stats:df.residual]{stats::df.residual()}}.}
 \item{\code{n_clusters}}{The number of clusters in the cluster-robust
 variance. Present only for a result estimated with \code{.cluster}; see
 \strong{Clustered data} in \code{\link[=ipw]{ipw()}}.}
+\item{\code{alpha}}{The share of the doses trimmed from each end. Present only
+for a result fit with weights from \code{\link[=wt_ato]{wt_ato()}} for a continuous
+exposure.}
+\item{\code{dose_lower}, \code{dose_upper}}{The limits of the dose range the
+weights describe. Present only where \code{alpha} is.}
+\item{\code{ess}}{The effective sample size of the weighted units. Present only
+for a result fit with weights from \code{\link[=wt_ato]{wt_ato()}} or \code{\link[=wt_dose_overlap]{wt_dose_overlap()}} for
+a continuous exposure.}
 }
 }
 \description{
@@ -58,8 +66,11 @@ the clusters, as they do for a propensity score model with a fixed effect
 per cluster; see \code{\link[=df.residual.ipw_clustered]{df.residual()}}.
 
 The columns and their types are the same on every route \code{\link[=ipw]{ipw()}} takes, so the
-rows of several results stack into one table. The one exception is
-\code{n_clusters}, which only a result estimated with \code{.cluster} carries.
+rows of several results stack into one table. The exceptions are
+\code{n_clusters}, which only a result estimated with \code{.cluster} carries, and the
+columns a result fit with overlap weights for a continuous exposure adds:
+\code{alpha}, \code{dose_lower}, \code{dose_upper}, and \code{ess} for weights from \code{\link[=wt_ato]{wt_ato()}},
+and \code{ess} alone for weights from \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}.
 }
 \examples{
 set.seed(123)

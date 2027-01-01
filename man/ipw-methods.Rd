@@ -273,10 +273,11 @@ unit has the same exposure is refused whether or not \code{.cluster} is
 supplied; see \strong{Clustered data}.}
 
 \item{estimand}{A character string specifying the causal estimand: one of
-\code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or \code{"entropy"}. The available
-estimands depend on the exposure type: a binary or categorical exposure
-supports all six, while a continuous exposure supports \code{"ate"} and
-\code{"ato"}. For a categorical exposure, \code{"att"} and \code{"atu"} require a focal level (see
+\code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, \code{"entropy"}, or
+\code{"dose_overlap"}. The available estimands depend on the exposure type: a
+binary or categorical exposure supports the first six, while a continuous
+exposure supports \code{"ate"}, \code{"ato"}, and \code{"dose_overlap"}. For a
+categorical exposure, \code{"att"} and \code{"atu"} require a focal level (see
 \code{.focal_level}). See the \strong{Estimands} section for the full support matrix.
 If \code{NULL}, the estimand is inferred from the weights in \code{outcome_mod}, which
 requires weights created with a propensity weight function such as
@@ -322,8 +323,10 @@ way says so when printed and marks the tables it coerces to; see
 
 Which exposure types support which: \code{"mestimation"} supports every one of
 them; \code{"linearization"} supports a binary exposure alone; \code{"robust"}
-supports a binary exposure and a continuous one, and for a continuous
-exposure it is available with \code{"ate"} and \code{"ato"} weights alike. A
+supports a binary exposure and a continuous one. For a continuous
+exposure it is available with \code{"ate"} and \code{"ato"} weights and not with
+\code{"dose_overlap"} weights, whose fit has only the conditional reading;
+those error with class \code{propensity_ipw_se_method_unavailable_error}. A
 categorical exposure supports sandwich standard errors for every fit it
 accepts. The same holds for a binary exposure, except when \code{ipw()} cannot
 reconstruct the penalized score of a binomial \code{\link[mgcv:gam]{mgcv::gam()}} fit; see
@@ -666,14 +669,17 @@ The available estimands depend on the exposure type:\tabular{lccc}{
    \code{"atm"} \tab yes \tab yes \tab no \cr
    \code{"ato"} \tab yes \tab yes \tab yes \cr
    \code{"entropy"} \tab yes \tab yes \tab no \cr
+   \code{"dose_overlap"} \tab no \tab no \tab yes \cr
 }
 
 
-A continuous exposure supports \code{"ate"} and \code{"ato"}; any other request errors.
-Overlap weights for a dose are those \code{\link[=wt_ato]{wt_ato()}} builds, which trim a share
-\code{alpha} of the doses from each end and record the dose range that leaves;
-\code{ipw()} reads the range from that record, so weights without it are refused
-(see \strong{Continuous propensity score models}). For a
+A continuous exposure supports \code{"ate"}, \code{"ato"}, and \code{"dose_overlap"}; any
+other request errors. Overlap weights for a dose are those \code{\link[=wt_ato]{wt_ato()}}
+builds, which trim a share \code{alpha} of the doses from each end and record the
+dose range that leaves; \code{ipw()} reads the range from that record, so weights
+without it are refused (see \strong{Continuous propensity score models}).
+Dose-overlap weights are those \code{\link[=wt_dose_overlap]{wt_dose_overlap()}} builds, whose target
+population changes with the dose (see \strong{Effect measures}). For a
 categorical exposure, \code{"att"} and \code{"atu"} require a focal level, supplied
 through \code{.focal_level} or taken from the weights (see the \code{multinom} method).
 
@@ -759,6 +765,31 @@ inside it, \eqn{(\sum w)^2 / \sum w^2} (\code{ess}). \code{print()} gives the ra
 \code{alpha}, and the effective sample size out of the number of units inside the
 range in a line under the estimand, and \code{\link[=glance.ipw]{glance()}} adds the
 columns \code{alpha}, \code{dose_lower}, \code{dose_upper}, and \code{ess}.
+
+Dose-overlap weights, built with \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}, are reported
+differently. Among the units at dose \eqn{a} they weight to a covariate
+distribution that depends on \eqn{a}, so the population they target changes
+with the dose. The weighted mean outcome at each dose is the mean in that
+dose's own population, and the marginal structural model is fit to the curve
+those means trace. A difference between two doses on that curve, or its
+slope, mixes the effect of the dose with the change in population between
+the two doses, so no coefficient of it is the effect of a unit of dose in
+one population. Even where the outcome depends on the dose linearly, the
+weighted means at the doses need not lie on a line, so a spline or
+polynomial of the dose is the better model for them. Every exposure coefficient is reported under \code{coef}, at every
+link and however many there are, with the \code{contrast} column naming the
+coefficient; none is labeled \code{slope}, \code{log(or)}, or \code{log(rr)}, since each of
+those claims an effect per unit of dose.
+
+Such a fit has the conditional reading only, as a dose-basis fit does. The
+result declares that one reading, so the marginal reading is refused
+wherever it is asked for, and \code{effects = "marginal"} errors with class
+\code{propensity_ipw_effects_error}. The reading is announced once when \code{effects}
+is not named. The result's \code{overlap} element records the number of analyzed
+units (\code{n}) and their effective sample size (\code{ess}). \code{print()} adds two
+lines under the estimand, one saying that the target population changes
+with the dose and one giving the effective sample size out of the number of
+units, and \code{\link[=glance.ipw]{glance()}} adds the column \code{ess}.
 
 Every term of the marginal structural model that reads the exposure must read
 the exposure and nothing else. The requirement is on what a term reads rather
@@ -1927,6 +1958,19 @@ That figure is the one to look at. A finite second moment of the weights,
 which overlap weights have, does not by itself give a valid interval when
 few units carry the weight. \code{se_method = "robust"} covered within a point
 of the default and is no remedy.
+
+Dose-overlap weights, built with \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}, are rebuilt from the
+density record they carry. They read the conditional and marginal densities
+at each unit's own dose and nothing else, so the stacked system has the
+layout of an \code{"ate"} fit with no parameter added. Weights for the
+\code{"dose_overlap"} estimand with no density record, such as any written with
+\code{\link[=psw]{psw()}} by hand or numeric weights passed with \code{estimand = "dose_overlap"},
+error with class \code{propensity_ipw_estimand_error}, and so do weights built
+with a numerator other than the marginal one. In the same simulations, 95\%
+intervals for the slope of a linear marginal structural model fit with these
+weights covered 95\% to 96\% of the time at every degree of overlap tried. The
+weights are at most 1, and their effective sample size was about 830 of
+1,000 units where overlap was moderate.
 }
 
 \subsection{Standard errors by linearization}{

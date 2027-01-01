@@ -232,6 +232,18 @@
   weights with no record of their range are refused, and so is an `alpha` too
   small for the density at the limits to be computed in double precision.
 
+* `ipw()` accepts `wt_dose_overlap()` weights for a continuous exposure under
+  `se_method = "mestimation"`, rebuilding them from their density record with
+  no parameter added. The population these weights target changes with the
+  dose, so no coefficient of the fitted curve is the effect of a unit of dose:
+  every exposure coefficient is reported under `coef`, at every link, and the
+  fit has the conditional reading only, which is announced when `effects` is
+  not named. `effects = "marginal"` and `se_method = "robust"` are refused.
+  `print()` says that the target population changes with the dose and gives
+  the effective sample size, and `glance()` gains `ess`. Weights for the
+  `"dose_overlap"` estimand with no density record, or built with the
+  integrated numerator, are refused.
+
 * The check that the coefficients of an `mgcv::gam()` dose model solve its
   penalized score reads each element against the root mean squares of its
   design column and of the residuals, so a covariate or a dose in large units,

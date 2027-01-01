@@ -3074,10 +3074,10 @@ ipw_spec_continuous <- function(
   # as though it were one and merely unsupported for this exposure type.
   check_estimand_known(estimand, from_weights = FALSE, call = call)
 
-  # A continuous exposure supports the ate and ato estimands. This guard fires
-  # before check_estimand() so an unsupported request errors with its own class
-  # rather than as an estimand-versus-weights mismatch.
-  supported <- c("ate", "ato")
+  # A continuous exposure supports the ate, ato, and dose_overlap estimands.
+  # This guard fires before check_estimand() so an unsupported request errors
+  # with its own class rather than as an estimand-versus-weights mismatch.
+  supported <- ipw_continuous_estimands
   if (!is.null(estimand) && !estimand %in% supported) {
     abort(
       c(
@@ -3085,14 +3085,20 @@ ipw_spec_continuous <- function(
         continuous exposure.",
         x = "The {.val {estimand}} estimand is not available for a continuous \\
         exposure.",
-        i = "Use {.code estimand = \"ate\"} or {.code estimand = \"ato\"}, \\
-        or omit {.arg estimand}."
+        i = "Use {.code estimand = \"ate\"}, {.code estimand = \"ato\"}, or \\
+        {.code estimand = \"dose_overlap\"}, or omit {.arg estimand}."
       ),
       error_class = "propensity_ipw_estimand_error",
       call = call
     )
   }
   estimand <- check_estimand(wts, estimand, call = call)
+
+  # Dose-overlap weights are rebuilt from the density record they carry, with
+  # the marginal numerator.
+  if (identical(estimand, "dose_overlap")) {
+    check_ipw_dose_overlap_record(wts, ratio, call = call)
+  }
 
   # Overlap weights are rebuilt from the dose range and the scale they
   # recorded, which nothing else can recover.
@@ -3191,6 +3197,7 @@ ipw_spec_continuous <- function(
         exposure_cols,
         colnames(out_X),
         out_link,
+        estimand = estimand,
         call = call
       ),
       cluster = ipw_re_cluster(
@@ -3257,21 +3264,7 @@ ipw_continuous_tilt_spec <- function(
     )
   }
 
-  if (!identical(ratio$numerator, "marginal")) {
-    numerator <- ratio$numerator
-    abort(
-      c(
-        "{.fun ipw} supports overlap weights for a continuous exposure with \\
-        the {.val marginal} numerator only.",
-        x = "The weights supplied to {.arg outcome_mod} record the \\
-        {.val {numerator}} numerator.",
-        i = "Build the weights with {.fun wt_ato} and its default \\
-        {.arg numerator}."
-      ),
-      error_class = "propensity_ipw_estimand_error",
-      call = call
-    )
-  }
+  check_ipw_overlap_numerator(ratio$numerator, "wt_ato", call = call)
 
   dose_range <- ratio$dose_range
   inside <- exposure >= dose_range[1] & exposure <= dose_range[2]
@@ -3300,6 +3293,65 @@ ipw_continuous_tilt_spec <- function(
   }
 
   tilt
+}
+
+# Overlap weights for a dose are rebuilt with the marginal numerator only. The
+# record names the function that built the weights, `fn`, in the remedy.
+check_ipw_overlap_numerator <- function(
+  numerator,
+  fn,
+  weights = "overlap weights",
+  call = rlang::caller_env()
+) {
+  if (identical(numerator, "marginal")) {
+    return(invisible(TRUE))
+  }
+
+  abort(
+    c(
+      "{.fun ipw} supports {weights} for a continuous exposure with \\
+      the {.val marginal} numerator only.",
+      x = "The weights supplied to {.arg outcome_mod} record the \\
+      {.val {numerator}} numerator.",
+      i = "Build the weights with {.fun {fn}} and its default \\
+      {.arg numerator}."
+    ),
+    error_class = "propensity_ipw_estimand_error",
+    call = call
+  )
+}
+
+# What the stacked system reads from dose-overlap weights is their density
+# record: the family, the spread, and the numerator. Weights with the estimand
+# and no record, such as a `psw()` written by hand or plain numeric weights
+# with `estimand = "dose_overlap"`, are refused, since how the weights were
+# built can't be read from the weights themselves.
+check_ipw_dose_overlap_record <- function(
+  wts,
+  ratio,
+  call = rlang::caller_env()
+) {
+  if (is.null(density_meta(wts))) {
+    abort(
+      c(
+        "{.fun ipw} can't rebuild dose-overlap weights for a continuous \\
+        exposure without a record of their density.",
+        x = "The weights supplied to {.arg outcome_mod} have the \\
+        {.val dose_overlap} estimand and no record of the density they were \\
+        built with.",
+        i = "Build the weights with {.fun wt_dose_overlap}."
+      ),
+      error_class = "propensity_ipw_estimand_error",
+      call = call
+    )
+  }
+
+  check_ipw_overlap_numerator(
+    ratio$numerator,
+    "wt_dose_overlap",
+    weights = "dose-overlap weights",
+    call = call
+  )
 }
 
 # The exposure the dose model was fit to, over its own rows, read exactly where
@@ -3348,12 +3400,29 @@ ipw_continuous_fit_response <- function(ps_mod, fallback, exposure = NULL) {
 # several columns has no such row. No one of those coefficients is the slope,
 # since a curve has a different slope at every dose, so each row is named after
 # the coefficient it reports and the scale word steps back to `coef`.
+#
+# Dose-overlap weights target a population that changes with the dose, so no
+# coefficient of the curve they fit is an effect of the dose in one population,
+# whatever the link. Every row is a `coef` named after its coefficient, as the
+# coefficient surface of a product weight's dose names its rows.
 ipw_continuous_coefficient_rows <- function(
   exposure_cols,
   column_names,
   link,
+  estimand = NULL,
   call = rlang::caller_env()
 ) {
+  if (identical(estimand, "dose_overlap")) {
+    # The link is still read, so that one no continuous fit supports is
+    # refused as it is for every other estimand.
+    ipw_effect_label(link, "coef", call = call)
+    return(ipw_coefficient_rows(
+      col = exposure_cols,
+      effect = rep("coef", length(exposure_cols)),
+      contrast = column_names[exposure_cols]
+    ))
+  }
+
   named <- length(exposure_cols) > 1L
 
   ipw_coefficient_rows(

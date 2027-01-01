@@ -3536,28 +3536,16 @@ dose_overlap_continuous <- function(
     check_tilt_fitted_means(.exposure, .propensity, call = call)
 
     moments <- marginal_moments(.exposure, .propensity, .density, call = call)
-    mu_a <- moments$mu_a
-    sigma_a <- moments$sigma_a
 
-    # A conditional density of zero at a unit's own dose is refused, as it is
-    # for `wt_ate()`, although the weight there would be 1: the density family
-    # says that unit could not have received its dose.
-    z <- (.exposure - .propensity) / sigma_i
-    log_cond <- density_log_eval(.density, z, call = call) - log(sigma_i)
-    check_density_denominator(
-      ifelse(log_cond == -Inf, 0, 1),
-      z,
+    wt <- dose_overlap_marginal_weights(
+      exposure = .exposure,
+      mu = .propensity,
+      sigma = sigma_i,
+      density = .density,
+      mu_a = moments$mu_a,
+      sigma_a = moments$sigma_a,
       call = call
     )
-
-    # A kernel is fit on the standardized doses of the units the conditional
-    # density reads, as the marginal numerator of `wt_ate()` fits it.
-    z_a <- (.exposure - mu_a) / sigma_a
-    z_a[is.na(z)] <- NA_real_
-    log_marginal <- density_log_eval(.density, z_a, call = call) -
-      log(sigma_a)
-
-    wt <- stats::plogis(log_marginal - log_cond)
   }
 
   attr(wt, "density_meta") <- new_density_meta(
@@ -3568,6 +3556,41 @@ dose_overlap_continuous <- function(
   )
 
   wt
+}
+
+# The arithmetic of a dose-overlap weight under the marginal numerator, on the
+# log scale: `plogis()` of the log marginal density at each unit's own dose
+# less the log conditional density there. `wt_dose_overlap()` builds its
+# weights with this and `ipw()` rebuilds them with it at every value of its
+# parameters, so the two compute one weight.
+#
+# A conditional density of zero at a unit's own dose is refused, as it is for
+# `wt_ate()`, although the weight there would be 1: the density family says
+# that unit could not have received its dose. A kernel is fit on the
+# standardized doses of the units the conditional density reads, as the
+# marginal numerator of `wt_ate()` fits it.
+dose_overlap_marginal_weights <- function(
+  exposure,
+  mu,
+  sigma,
+  density,
+  mu_a,
+  sigma_a,
+  call = rlang::caller_env()
+) {
+  z <- (exposure - mu) / sigma
+  log_cond <- density_log_eval(density, z, call = call) - log(sigma)
+  check_density_denominator(
+    ifelse(log_cond == -Inf, 0, 1),
+    z,
+    call = call
+  )
+
+  z_a <- (exposure - mu_a) / sigma_a
+  z_a[is.na(z)] <- NA_real_
+  log_marginal <- density_log_eval(density, z_a, call = call) - log(sigma_a)
+
+  stats::plogis(log_marginal - log_cond)
 }
 
 # A marginal density read from an exposure that takes one value over the units

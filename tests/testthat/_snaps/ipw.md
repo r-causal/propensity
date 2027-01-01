@@ -147,6 +147,6 @@
       Error in `ipw()`:
       ! The weights supplied to `outcome_mod` record an estimand `ipw()` does not know.
       x Their estimand is "banana".
-      i Valid estimands: "ate", "att", "atu", "atm", "ato", and "entropy".
+      i Valid estimands: "ate", "att", "atu", "atm", "ato", "entropy", and "dose_overlap".
       i Rebuild the weights with a weight function such as `wt_ate()`, or record one of those estimands in `psw()`.
 

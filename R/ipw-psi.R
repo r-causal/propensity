@@ -55,6 +55,13 @@ ipw_inv_link <- function(link, call = rlang::caller_env()) {
 # question is worth asking, and `check_estimand()` reads it for that.
 ipw_estimands <- c("ate", "att", "atu", "atm", "ato", "entropy")
 
+# The estimands of a continuous exposure, one of which, `"dose_overlap"`, has
+# no binary or categorical counterpart, and every estimand `ipw()` knows a
+# weight for under any exposure type, which is the set `check_estimand()`
+# reads for membership.
+ipw_continuous_estimands <- c("ate", "ato", "dose_overlap")
+ipw_known_estimands <- union(ipw_estimands, ipw_continuous_estimands)
+
 ipw_weight_fn <- function(
   exposure_type,
   estimand,
@@ -65,7 +72,7 @@ ipw_weight_fn <- function(
     exposure_type,
     binary = ipw_estimands,
     categorical = ipw_estimands,
-    continuous = c("ate", "ato"),
+    continuous = ipw_continuous_estimands,
     joint_models = "ate",
     abort(
       "Unsupported exposure type {.val {exposure_type}}.",
@@ -208,6 +215,9 @@ ipw_continuous_weight_fn <- function(estimand, call = rlang::caller_env()) {
   if (identical(estimand, "ato")) {
     return(ipw_continuous_ato_weight_fn(call = call))
   }
+  if (identical(estimand, "dose_overlap")) {
+    return(ipw_continuous_dose_overlap_weight_fn(call = call))
+  }
 
   function(ps, exposure, extras) {
     density <- extras$density
@@ -288,6 +298,35 @@ ipw_continuous_ato_weight_fn <- function(call = rlang::caller_env()) {
       parts$log_tilt - tilt$log_tilt_max + parts$log_ratio
     )
     weights
+  }
+}
+
+# Dose-overlap weights, `f(A) / (f(A | x) + f(A))`, under the marginal
+# numerator, the only one the stacked system rebuilds them with. They read the
+# conditional density and the marginal density at each unit's own dose and
+# nothing else, so they hold nothing fixed and add no parameter.
+#
+# The arithmetic is `dose_overlap_marginal_weights()`, the function
+# `wt_dose_overlap()` builds the weights with, so the weights rebuilt at the
+# seed are the weights the user was given.
+ipw_continuous_dose_overlap_weight_fn <- function(
+  call = rlang::caller_env()
+) {
+  function(ps, exposure, extras) {
+    density <- extras$density
+    if (is.null(density)) {
+      density <- dens_normal()
+    }
+
+    dose_overlap_marginal_weights(
+      exposure = exposure,
+      mu = ps,
+      sigma = sqrt(extras$sigma2_d),
+      density = density,
+      mu_a = extras$mu_a,
+      sigma_a = sqrt(extras$sigma2_a),
+      call = call
+    )
   }
 }
 

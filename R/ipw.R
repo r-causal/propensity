@@ -185,10 +185,11 @@
 #'   unit has the same exposure is refused whether or not `.cluster` is
 #'   supplied; see **Clustered data**.
 #' @param estimand A character string specifying the causal estimand: one of
-#'   `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or `"entropy"`. The available
-#'   estimands depend on the exposure type: a binary or categorical exposure
-#'   supports all six, while a continuous exposure supports `"ate"` and
-#'   `"ato"`. For a categorical exposure, `"att"` and `"atu"` require a focal level (see
+#'   `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, `"entropy"`, or
+#'   `"dose_overlap"`. The available estimands depend on the exposure type: a
+#'   binary or categorical exposure supports the first six, while a continuous
+#'   exposure supports `"ate"`, `"ato"`, and `"dose_overlap"`. For a
+#'   categorical exposure, `"att"` and `"atu"` require a focal level (see
 #'   `.focal_level`). See the **Estimands** section for the full support matrix.
 #'   If `NULL`, the estimand is inferred from the weights in `outcome_mod`, which
 #'   requires weights created with a propensity weight function such as
@@ -231,8 +232,10 @@
 #'
 #'   Which exposure types support which: `"mestimation"` supports every one of
 #'   them; `"linearization"` supports a binary exposure alone; `"robust"`
-#'   supports a binary exposure and a continuous one, and for a continuous
-#'   exposure it is available with `"ate"` and `"ato"` weights alike. A
+#'   supports a binary exposure and a continuous one. For a continuous
+#'   exposure it is available with `"ate"` and `"ato"` weights and not with
+#'   `"dose_overlap"` weights, whose fit has only the conditional reading;
+#'   those error with class `propensity_ipw_se_method_unavailable_error`. A
 #'   categorical exposure supports sandwich standard errors for every fit it
 #'   accepts. The same holds for a binary exposure, except when `ipw()` cannot
 #'   reconstruct the penalized score of a binomial [mgcv::gam()] fit; see
@@ -320,12 +323,15 @@
 #' | `"atm"`     | yes    | yes                     | no         |
 #' | `"ato"`     | yes    | yes                     | yes        |
 #' | `"entropy"` | yes    | yes                     | no         |
+#' | `"dose_overlap"` | no | no                   | yes        |
 #'
-#' A continuous exposure supports `"ate"` and `"ato"`; any other request errors.
-#' Overlap weights for a dose are those [wt_ato()] builds, which trim a share
-#' `alpha` of the doses from each end and record the dose range that leaves;
-#' `ipw()` reads the range from that record, so weights without it are refused
-#' (see **Continuous propensity score models**). For a
+#' A continuous exposure supports `"ate"`, `"ato"`, and `"dose_overlap"`; any
+#' other request errors. Overlap weights for a dose are those [wt_ato()]
+#' builds, which trim a share `alpha` of the doses from each end and record the
+#' dose range that leaves; `ipw()` reads the range from that record, so weights
+#' without it are refused (see **Continuous propensity score models**).
+#' Dose-overlap weights are those [wt_dose_overlap()] builds, whose target
+#' population changes with the dose (see **Effect measures**). For a
 #' categorical exposure, `"att"` and `"atu"` require a focal level, supplied
 #' through `.focal_level` or taken from the weights (see the `multinom` method).
 #'
@@ -409,6 +415,31 @@
 #' `alpha`, and the effective sample size out of the number of units inside the
 #' range in a line under the estimand, and [`glance()`][glance.ipw()] adds the
 #' columns `alpha`, `dose_lower`, `dose_upper`, and `ess`.
+#'
+#' Dose-overlap weights, built with [wt_dose_overlap()], are reported
+#' differently. Among the units at dose \eqn{a} they weight to a covariate
+#' distribution that depends on \eqn{a}, so the population they target changes
+#' with the dose. The weighted mean outcome at each dose is the mean in that
+#' dose's own population, and the marginal structural model is fit to the curve
+#' those means trace. A difference between two doses on that curve, or its
+#' slope, mixes the effect of the dose with the change in population between
+#' the two doses, so no coefficient of it is the effect of a unit of dose in
+#' one population. Even where the outcome depends on the dose linearly, the
+#' weighted means at the doses need not lie on a line, so a spline or
+#' polynomial of the dose is the better model for them. Every exposure coefficient is reported under `coef`, at every
+#' link and however many there are, with the `contrast` column naming the
+#' coefficient; none is labeled `slope`, `log(or)`, or `log(rr)`, since each of
+#' those claims an effect per unit of dose.
+#'
+#' Such a fit has the conditional reading only, as a dose-basis fit does. The
+#' result declares that one reading, so the marginal reading is refused
+#' wherever it is asked for, and `effects = "marginal"` errors with class
+#' `propensity_ipw_effects_error`. The reading is announced once when `effects`
+#' is not named. The result's `overlap` element records the number of analyzed
+#' units (`n`) and their effective sample size (`ess`). `print()` adds two
+#' lines under the estimand, one saying that the target population changes
+#' with the dose and one giving the effective sample size out of the number of
+#' units, and [`glance()`][glance.ipw()] adds the column `ess`.
 #'
 #' Every term of the marginal structural model that reads the exposure must read
 #' the exposure and nothing else. The requirement is on what a term reads rather
@@ -1564,6 +1595,19 @@
 #' which overlap weights have, does not by itself give a valid interval when
 #' few units carry the weight. `se_method = "robust"` covered within a point
 #' of the default and is no remedy.
+#'
+#' Dose-overlap weights, built with [wt_dose_overlap()], are rebuilt from the
+#' density record they carry. They read the conditional and marginal densities
+#' at each unit's own dose and nothing else, so the stacked system has the
+#' layout of an `"ate"` fit with no parameter added. Weights for the
+#' `"dose_overlap"` estimand with no density record, such as any written with
+#' [psw()] by hand or numeric weights passed with `estimand = "dose_overlap"`,
+#' error with class `propensity_ipw_estimand_error`, and so do weights built
+#' with a numerator other than the marginal one. In the same simulations, 95%
+#' intervals for the slope of a linear marginal structural model fit with these
+#' weights covered 95% to 96% of the time at every degree of overlap tried. The
+#' weights are at most 1, and their effective sample size was about 830 of
+#' 1,000 units where overlap was moderate.
 #'
 #' ## Standard errors by linearization
 #'
@@ -3045,12 +3089,30 @@ ipw_continuous_estimate <- function(
   # The readings the result declares and the one it records, settled before
   # anything is solved so that a request for a reading the fit does not have is
   # refused rather than answered after the work of building it.
+  #
+  # Dose-overlap weights are read before the dose basis, so that a fit with
+  # them gets their own reason whatever its outcome model is: the dose basis's
+  # reason, that the exposure enters through several terms, is false of
+  # `y ~ a`.
   dose_basis <- ipw_is_dose_basis(spec)
+  dose_overlap <- identical(spec$estimand, "dose_overlap")
   if (identical(se_method, "robust")) {
-    check_ipw_continuous_robust(dose_basis, ps_model, call = call)
+    check_ipw_continuous_robust(
+      dose_basis,
+      ps_model,
+      estimand = spec$estimand,
+      call = call
+    )
   }
   readings <- c("marginal", "conditional")
-  if (dose_basis) {
+  if (dose_overlap) {
+    check_ipw_dose_overlap_effects(effects, call = call)
+    if (is.null(effects)) {
+      ipw_dose_overlap_announce()
+    }
+    effects <- "conditional"
+    readings <- "conditional"
+  } else if (dose_basis) {
     check_ipw_dose_basis_effects(effects, call = call)
     if (is.null(effects)) {
       ipw_dose_basis_announce()
@@ -3117,9 +3179,9 @@ ipw_continuous_estimate <- function(
   fit$ps_vcov <- ipw_re_drop_helpers(ps_vcov, spec$ps$re)
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
-  # A dose-basis fit declares the one reading it has, so the result class
-  # refuses the other wherever it is asked for and this package adds no methods
-  # of its own to carry that refusal.
+  # A dose-basis fit, and a fit with dose-overlap weights, declares the one
+  # reading it has, so the result class refuses the other wherever it is asked
+  # for and this package adds no methods of its own to carry that refusal.
   result <- new_ipw(
     estimand = spec$estimand,
     wt_mod = components$wt_mod,
@@ -3189,9 +3251,22 @@ inform_ipw_dose_range_held <- function(tilt) {
 # the dose range, the number of analyzed units outside it, and the number
 # inside it with their effective sample size, `sum(w)^2 / sum(w^2)`. The
 # interval is too narrow when few units carry the weight, so `print()` and
-# `glance()` report the figure beside the estimates. Other results are
-# returned as they are.
+# `glance()` report the figure beside the estimates.
+#
+# Dose-overlap weights have no range, so their record is the number of
+# analyzed units and the effective sample size over all of them. Other results
+# are returned as they are.
 ipw_record_overlap <- function(result, spec) {
+  if (identical(spec$estimand, "dose_overlap")) {
+    weights <- spec$outcome$weights
+    result$overlap <- list(
+      n = length(weights),
+      ess = sum(weights)^2 / sum(weights^2)
+    )
+    class(result) <- c("ipw_overlap", class(result))
+    return(result)
+  }
+
   tilt <- spec$tilt
   if (is.null(tilt)) {
     return(result)
@@ -3220,8 +3295,14 @@ ipw_record_overlap <- function(result, spec) {
 #' narrow when few units carry the weight, so that figure is the one to check.
 #' See **Continuous propensity score models** in [ipw()].
 #'
-#' @param x An `ipw` result fit with weights from [wt_ato()] for a continuous
-#'   exposure.
+#' A result fit with dose-overlap weights from [wt_dose_overlap()] prints two
+#' lines under the estimand instead: one saying that the target population
+#' changes with the dose, so differences between doses are not effects of the
+#' dose alone, and one giving the effective sample size out of the number of
+#' units. See **Effect measures** in [ipw()].
+#'
+#' @param x An `ipw` result fit with weights from [wt_ato()] or
+#'   [wt_dose_overlap()] for a continuous exposure.
 #' @param ... Passed to the next method.
 #'
 #' @return `x`, invisibly.
@@ -3249,7 +3330,11 @@ print.ipw_overlap <- function(x, ...) {
   printed <- utils::capture.output(print(inner, ...))
 
   at <- match(TRUE, startsWith(printed, "Estimand:"))
-  line <- ipw_overlap_line(x$overlap)
+  line <- if (identical(x$estimand, "dose_overlap")) {
+    ipw_dose_overlap_lines(x$overlap)
+  } else {
+    ipw_overlap_line(x$overlap)
+  }
   if (is.na(at)) {
     printed <- c(line, printed)
   } else {
@@ -3287,15 +3372,53 @@ ipw_overlap_line <- function(overlap) {
   )
 }
 
+# The lines `print()` adds for a result fit with dose-overlap weights.
+ipw_dose_overlap_lines <- function(overlap) {
+  c(
+    paste(
+      "Dose-overlap curve: the target population changes with the dose, so",
+      "differences between doses are not effects of the dose alone."
+    ),
+    paste0(
+      "Effective sample size ",
+      format(round(overlap$ess), big.mark = ","),
+      " of ",
+      format(overlap$n, big.mark = ","),
+      " units"
+    )
+  )
+}
+
 # Refuse `se_method = "robust"` for a continuous exposure where it has no
 # reading or no released route. It reports the marginal reading alone, from the
-# weighted outcome model, and a dose-basis outcome model has only the
-# conditional one. A random-intercept dose model is refused as well.
+# weighted outcome model, and a fit with dose-overlap weights or a dose-basis
+# outcome model has only the conditional one. The estimand is checked first,
+# so the error for dose-overlap weights gives that reason whatever the outcome
+# model is, and it carries the classes every refusal of an unavailable method
+# carries. A random-intercept dose model is refused as well.
 check_ipw_continuous_robust <- function(
   dose_basis,
   ps_model,
+  estimand = NULL,
   call = rlang::caller_env()
 ) {
+  if (identical(estimand, "dose_overlap")) {
+    abort(
+      c(
+        "{.fun ipw} does not support {.val robust} standard errors for \\
+        {.val dose_overlap} weights.",
+        x = "A fit with these weights has only the conditional reading, and \\
+        {.code se_method = \"robust\"} reports only the marginal one.",
+        i = "Use {.code se_method = \"mestimation\"}."
+      ),
+      error_class = c(
+        "propensity_ipw_se_method_unavailable_error",
+        "propensity_method_error"
+      ),
+      call = call
+    )
+  }
+
   if (dose_basis) {
     abort(
       c(
@@ -6388,7 +6511,7 @@ check_estimand_known <- function(
   # would be false.
   spelled <- is.character(estimand) && length(estimand) == 1L
 
-  if (spelled && estimand %in% ipw_estimands) {
+  if (spelled && estimand %in% ipw_known_estimands) {
     return(invisible(TRUE))
   }
 
@@ -6404,7 +6527,7 @@ check_estimand_known <- function(
       "The weights supplied to {.arg outcome_mod} record an estimand \\
       {.fun ipw} does not know.",
       x = found,
-      i = "Valid estimands: {.val {ipw_estimands}}.",
+      i = "Valid estimands: {.val {ipw_known_estimands}}.",
       i = "Rebuild the weights with a weight function such as {.fun wt_ate}, \\
       or record one of those estimands in {.fun psw}."
     )
@@ -6419,7 +6542,7 @@ check_estimand_known <- function(
     c(
       "{.arg estimand} must name an estimand {.fun ipw} knows.",
       x = found,
-      i = "Valid estimands: {.val {ipw_estimands}}."
+      i = "Valid estimands: {.val {ipw_known_estimands}}."
     )
   }
 

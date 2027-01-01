@@ -7,8 +7,8 @@
 \method{print}{ipw_overlap}(x, ...)
 }
 \arguments{
-\item{x}{An \code{ipw} result fit with weights from \code{\link[=wt_ato]{wt_ato()}} for a continuous
-exposure.}
+\item{x}{An \code{ipw} result fit with weights from \code{\link[=wt_ato]{wt_ato()}} or
+\code{\link[=wt_dose_overlap]{wt_dose_overlap()}} for a continuous exposure.}
 
 \item{...}{Passed to the next method.}
 }
@@ -24,6 +24,13 @@ the dose range, the share \code{alpha} of the doses trimmed from each end, and
 the effective sample size of the units in the range. The interval is too
 narrow when few units carry the weight, so that figure is the one to check.
 See \strong{Continuous propensity score models} in \code{\link[=ipw]{ipw()}}.
+}
+\details{
+A result fit with dose-overlap weights from \code{\link[=wt_dose_overlap]{wt_dose_overlap()}} prints two
+lines under the estimand instead: one saying that the target population
+changes with the dose, so differences between doses are not effects of the
+dose alone, and one giving the effective sample size out of the number of
+units. See \strong{Effect measures} in \code{\link[=ipw]{ipw()}}.
 }
 \examples{
 set.seed(3)
