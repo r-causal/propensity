@@ -386,14 +386,62 @@ test_that("a kernel density is refused for overlap weights of a dose", {
 
 # ---- the integrated numerator ------------------------------------------------
 
-test_that("the integrated numerator is refused for overlap weights of a dose", {
+test_that("the integrated numerator is refused with alpha = 0 and with .sigma as elsewhere", {
   dat <- refusal_data()
 
+  # No trimming: the message is the one ps_tilt() gives for the same tilt.
   expect_error(
-    wt_ato(dat$mu, dat$a, numerator = "integrated"),
+    wt_ato(dat$mu, dat$a, numerator = "integrated", alpha = 0),
+    class = "propensity_tilt_divergent_error"
+  )
+  expect_identical(
+    conditionMessage(rlang::catch_cnd(
+      wt_ato(dat$mu, dat$a, numerator = "integrated", alpha = 0)
+    )),
+    conditionMessage(rlang::catch_cnd(
+      ps_tilt(
+        dat$mu,
+        "ato",
+        .exposure = dat$a,
+        numerator = "integrated",
+        alpha = 0
+      )
+    ))
+  )
+  expect_propensity_error(
+    wt_ato(dat$mu, dat$a, numerator = "integrated", alpha = 0)
+  )
+
+  # A spread of one's own: the message is the one wt_ate() and
+  # wt_dose_overlap() give.
+  expect_error(
+    wt_ato(dat$mu, dat$a, numerator = "integrated", .sigma = 1),
     class = "propensity_numerator_error"
   )
-  expect_propensity_error(wt_ato(dat$mu, dat$a, numerator = "integrated"))
+  sigma_message <- conditionMessage(rlang::catch_cnd(
+    wt_ato(dat$mu, dat$a, numerator = "integrated", .sigma = 1)
+  ))
+  expect_identical(
+    sigma_message,
+    conditionMessage(rlang::catch_cnd(
+      wt_ate(
+        dat$mu,
+        dat$a,
+        stabilize = TRUE,
+        numerator = "integrated",
+        .sigma = 1
+      )
+    ))
+  )
+  expect_identical(
+    sigma_message,
+    conditionMessage(rlang::catch_cnd(
+      wt_dose_overlap(dat$mu, dat$a, numerator = "integrated", .sigma = 1)
+    ))
+  )
+  expect_propensity_error(
+    wt_ato(dat$mu, dat$a, numerator = "integrated", .sigma = 1)
+  )
 })
 
 # ---- 10.4.8: joint weights ---------------------------------------------------

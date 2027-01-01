@@ -108,16 +108,6 @@
 
     Code
       expr
-    Condition <propensity_numerator_error>
-      Error in `ps_tilt()`:
-      ! Overlap weights for a continuous exposure do not yet support `numerator` = "integrated".
-      x The tilt integral reads the marginal density in the family of the conditional one, at the mean and scale of the exposure.
-      i Use `numerator` = "marginal", the default.
-
----
-
-    Code
-      expr
     Condition <propensity_tilt_divergent_error>
       Error in `ps_tilt()`:
       ! The overlap tilt does not exist without trimming for this exposure.

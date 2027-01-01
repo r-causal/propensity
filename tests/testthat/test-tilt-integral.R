@@ -945,3 +945,258 @@ test_that("tilt_dose_range() refuses an exposure missing for every unit", {
   }
   expect_propensity_error(tilt_dose_range(rep(NA_real_, 5), 0.01))
 })
+
+# ---- the integrated numerator ------------------------------------------------
+#
+# Under `numerator = "integrated"` the marginal density in the integral is the
+# average of the conditional densities of the units `mu_avg`, read exactly at
+# each node. The references below average the densities themselves.
+
+# The log integrand for one unit under an integrated marginal density, with
+# `log_g` the log of the standardized family and `s` the common scale.
+mixture_log_integrand <- function(log_g, mu_i, mu_avg, s) {
+  force(mu_i)
+  function(a) {
+    log_f <- vapply(
+      a,
+      function(dose) log(mean(exp(log_g((dose - mu_avg) / s)))) - log(s),
+      numeric(1)
+    )
+    2 * log_f - (log_g((a - mu_i) / s) - log(s))
+  }
+}
+
+# The same integrand on the log scale for the Laplace family, where the
+# integrand can be far larger than the largest double.
+laplace_mixture_log_integrand <- function(mu_i, mu_avg, s) {
+  force(mu_i)
+  function(a) {
+    log_f <- vapply(
+      a,
+      function(dose) {
+        terms <- log_laplace((dose - mu_avg) / s)
+        top <- max(terms)
+        top + log(mean(exp(terms - top))) - log(s)
+      },
+      numeric(1)
+    )
+    2 * log_f - (log_laplace((a - mu_i) / s) - log(s))
+  }
+}
+
+# The log integral by `stats::integrate()` of an integrand given on the log
+# scale, split at `breaks`, with the integrand on each piece divided by its
+# largest value on a grid there so that nothing overflows.
+integrate_log_i_scaled <- function(log_integrand, breaks) {
+  pieces <- vapply(
+    seq_len(length(breaks) - 1),
+    function(k) {
+      top <- max(log_integrand(seq(breaks[k], breaks[k + 1], length.out = 201)))
+      value <- stats::integrate(
+        function(a) exp(log_integrand(a) - top),
+        breaks[k],
+        breaks[k + 1],
+        rel.tol = 1e-12
+      )$value
+      top + log(value)
+    },
+    numeric(1)
+  )
+
+  top <- max(pieces)
+  top + log(sum(exp(pieces - top)))
+}
+
+test_that("the integral under the integrated numerator agrees with the reference", {
+  # The design's accuracy target for the quadrature is 1e-8 in the log of the
+  # integral; the reference is the composite Gauss-Legendre rule with the
+  # average of the conditional densities taken at every point.
+  for (scenario in c("good", "moderate")) {
+    dat <- paper_scenario(scenario, 150, 21)
+    mu <- unname(stats::fitted(stats::lm(a ~ x1 + x2 + x3, data = dat)))
+    s <- sqrt(mean((dat$a - mu)^2))
+    range <- stats::quantile(dat$a, c(alpha, 1 - alpha), names = FALSE)
+    units <- order(mu)[c(1, 40, 75, 110, 150)]
+
+    out <- tilt_log_integral(
+      mu[units],
+      s,
+      dens_normal(),
+      NULL,
+      NULL,
+      range,
+      mu_avg = mu
+    )
+    ref <- vapply(
+      units,
+      function(i) {
+        ref_log_integral(
+          mixture_log_integrand(
+            function(z) stats::dnorm(z, log = TRUE),
+            mu[i],
+            mu,
+            s
+          ),
+          range[1],
+          range[2],
+          panels = 2^10
+        )
+      },
+      numeric(1)
+    )
+
+    expect_lt(max(abs(out$log_i - ref)), 1e-8, label = scenario)
+    expect_false(is.null(out$step))
+  }
+})
+
+test_that("a marginal average of identical densities is that density", {
+  # Every unit has the same fitted mean, so the average of their conditional
+  # densities is the one normal density, and the integral is the one under the
+  # marginal numerator with that density. Both read the same nodes.
+  mu <- c(-1, 0.3, 2)
+  range <- c(-2.5, 2.5)
+  integrated <- tilt_log_integral(
+    mu,
+    1.2,
+    dens_normal(),
+    NULL,
+    NULL,
+    range,
+    mu_avg = rep(0.4, 30)
+  )
+  marginal <- tilt_log_integral(mu, 1.2, dens_normal(), 0.4, 1.2, range)
+
+  expect_lt(max(abs(integrated$log_i - marginal$log_i)), 1e-12)
+})
+
+test_that("the t integral and a density function under the integrated numerator agree", {
+  dat <- paper_scenario("good", 120, 22)
+  mu <- unname(stats::fitted(stats::lm(a ~ x1 + x2 + x3, data = dat)))
+  s <- sqrt(mean((dat$a - mu)^2))
+  range <- stats::quantile(dat$a, c(alpha, 1 - alpha), names = FALSE)
+  units <- order(mu)[c(1, 60, 120)]
+
+  t_out <- tilt_log_integral(
+    mu[units],
+    s,
+    dens_t(4),
+    NULL,
+    NULL,
+    range,
+    mu_avg = mu
+  )
+  fn_out <- tilt_log_integral(
+    mu[units],
+    s,
+    dens_fn(function(z) stats::dt(z, df = 4)),
+    NULL,
+    NULL,
+    range,
+    mu_avg = mu
+  )
+  ref <- vapply(
+    units,
+    function(i) {
+      ref_log_integral(
+        mixture_log_integrand(log_t4, mu[i], mu, s),
+        range[1],
+        range[2],
+        panels = 2^10
+      )
+    },
+    numeric(1)
+  )
+
+  expect_lt(max(abs(t_out$log_i - ref)), 1e-8)
+  expect_lt(max(abs(fn_out$log_i - ref)), 1e-8)
+  expect_lt(max(abs(t_out$log_i - fn_out$log_i)), 1e-12)
+})
+
+test_that("the Laplace integral under the integrated numerator is exact", {
+  # The integrand has a kink at every unit's fitted mean, where the quadrature
+  # would converge slowly, so the Laplace family is integrated in closed form.
+  # Units below, inside, and above the range, and one at the fitted mean of
+  # another, are each compared with integrate() split at every kink.
+  mu_avg <- withr::with_seed(23, sort(stats::rnorm(25, 0.2, 1.1)))
+  range <- c(-1.8, 2.1)
+  mu <- c(-3, -1.8, mu_avg[7], 0.05, 1.4, 2.1, 3.2)
+  s <- 0.9
+
+  out <- tilt_log_integral(
+    mu,
+    s,
+    dens_laplace(),
+    NULL,
+    NULL,
+    range,
+    mu_avg = mu_avg
+  )
+  ref <- vapply(
+    mu,
+    function(m) {
+      kinks <- c(mu_avg, m)
+      kinks <- kinks[kinks > range[1] & kinks < range[2]]
+      integrate_log_i_scaled(
+        laplace_mixture_log_integrand(m, mu_avg, s),
+        sort(unique(c(range, kinks)))
+      )
+    },
+    numeric(1)
+  )
+
+  expect_lt(max(abs(out$log_i - ref)), 1e-10)
+  expect_null(out$step)
+})
+
+test_that("the Laplace integral under the integrated numerator holds on the log scale", {
+  # A conditional scale of 0.005 on a range 6 wide puts the log of the
+  # integral near 1,200 for the units at the ends, far past the largest
+  # double, so each piece of the closed form has to be assembled on the log
+  # scale.
+  mu_avg <- c(-2.9, -1, 0.5, 2.8)
+  range <- c(-3, 3)
+  mu <- c(-3, 0, 3)
+  s <- 0.005
+
+  out <- tilt_log_integral(
+    mu,
+    s,
+    dens_laplace(),
+    NULL,
+    NULL,
+    range,
+    mu_avg = mu_avg
+  )
+  ref <- vapply(
+    mu,
+    function(m) {
+      kinks <- c(mu_avg, m)
+      kinks <- kinks[kinks > range[1] & kinks < range[2]]
+      integrate_log_i_scaled(
+        laplace_mixture_log_integrand(m, mu_avg, s),
+        sort(unique(c(range, kinks)))
+      )
+    },
+    numeric(1)
+  )
+
+  expect_true(all(is.finite(out$log_i)))
+  expect_gt(max(out$log_i), 1000)
+  expect_lt(max(abs(out$log_i - ref) / abs(ref)), 1e-10)
+})
+
+test_that("the integral under the integrated numerator is refused over every dose", {
+  expect_error(
+    tilt_log_integral(
+      c(0, 1),
+      1,
+      dens_normal(),
+      NULL,
+      NULL,
+      c(-Inf, Inf),
+      mu_avg = c(-0.5, 0, 0.5)
+    ),
+    class = "propensity_tilt_divergent_error"
+  )
+})

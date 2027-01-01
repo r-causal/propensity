@@ -179,15 +179,26 @@
       x The tilt integrates the conditional density over the whole dose range, far beyond the residuals a kernel estimate is fit on.
       i Use a parametric family such as `dens_normal()` or `dens_t()`, or `wt_dose_overlap()`, which reads the density at observed doses only.
 
-# the integrated numerator is refused for overlap weights of a dose
+# the integrated numerator is refused with alpha = 0 and with .sigma as elsewhere
+
+    Code
+      expr
+    Condition <propensity_tilt_divergent_error>
+      Error in `wt_ato()`:
+      ! The overlap tilt does not exist without trimming for this exposure.
+      x With `numerator` = "integrated" the package cannot tell whether the integral over every dose is finite.
+      i The integrated marginal density is an average of the conditional densities, so the integral is finite in every sample whether or not it is finite in the population.
+      i Use `alpha` greater than 0, such as the default 0.01. The trimming level is part of the estimand.
+
+---
 
     Code
       expr
     Condition <propensity_numerator_error>
       Error in `wt_ato()`:
-      ! Overlap weights for a continuous exposure do not yet support `numerator` = "integrated".
-      x The tilt integral reads the marginal density in the family of the conditional one, at the mean and scale of the exposure.
-      i Use `numerator` = "marginal", the default.
+      ! `numerator` = "integrated" cannot be used with `.sigma`.
+      x The marginalization reads the conditional density the propensity model estimated at every unit's fitted mean, and `.sigma` replaces the spread of that density with one of your own.
+      i Leave `.sigma` unset to spread the conditional density by the estimator its family asks for, or use `numerator` = "marginal", which takes a spread you supply.
 
 # a .sigma that is not numeric is reported without a position
 

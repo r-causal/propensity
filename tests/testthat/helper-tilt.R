@@ -237,8 +237,18 @@ tilt_stack_data <- function(
 
 # The log tilt of the normal family for every unit, from a tanh-sinh rule of
 # fixed step on [lo, hi] (`log_h()` of `s2-stack.R`), written out here with no
-# code shared with the package.
-tilt_stack_log_h <- function(mu, s, lo, hi, mu_a, sigma_a, h = 1 / 16) {
+# code shared with the package. With `integrated`, the marginal density at
+# each node is the average of the conditional densities of every unit there.
+tilt_stack_log_h <- function(
+  mu,
+  s,
+  lo,
+  hi,
+  mu_a,
+  sigma_a,
+  h = 1 / 16,
+  integrated = FALSE
+) {
   t <- seq(-3.2, 3.2, by = h)
   u <- (pi / 2) * sinh(t)
   half <- (hi - lo) / 2
@@ -247,7 +257,11 @@ tilt_stack_log_h <- function(mu, s, lo, hi, mu_a, sigma_a, h = 1 / 16) {
   log_w <- log(half * (pi / 2) * cosh(t) / cosh(u)^2 * h)
 
   z2 <- outer(mu, nodes, "-")^2 / (2 * s^2)
-  log_f <- stats::dnorm(nodes, mu_a, sigma_a, log = TRUE)
+  log_f <- if (integrated) {
+    log(colMeans(exp(-z2))) - log(s) - 0.5 * log(2 * pi)
+  } else {
+    stats::dnorm(nodes, mu_a, sigma_a, log = TRUE)
+  }
   terms <- z2 +
     rep(2 * log_f + log_w + log(s) + 0.5 * log(2 * pi), each = length(mu))
   top <- terms[cbind(seq_along(mu), max.col(terms, "first"))]
@@ -258,7 +272,18 @@ tilt_stack_log_h <- function(mu, s, lo, hi, mu_a, sigma_a, h = 1 / 16) {
 # `a ~ x1 + ... + x5`, the pooled conditional scale, the marginal moments, the
 # dose range at `alpha`, the in-range set, and the slope of `y ~ a` under the
 # overlap weights. `q` and `inside` hold the range and the set where given.
-tilt_stack_fit <- function(data, q = NULL, inside = NULL, alpha = 0.01) {
+#
+# With `integrated`, the marginal density is the average of the conditional
+# densities: exact at the nodes of the tilt integral, and at each unit's own
+# dose the average on a 50-point grid spanning the doses, interpolated by the
+# `"fmm"` spline (`mix_spline()` of `s2-stack.R`).
+tilt_stack_fit <- function(
+  data,
+  q = NULL,
+  inside = NULL,
+  alpha = 0.01,
+  integrated = FALSE
+) {
   fit <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
   mu <- unname(stats::fitted(fit))
   s <- sqrt(mean(stats::residuals(fit)^2))
@@ -276,10 +301,23 @@ tilt_stack_fit <- function(data, q = NULL, inside = NULL, alpha = 0.01) {
     inside <- data$a >= q[1] & data$a <= q[2]
   }
 
-  log_h <- tilt_stack_log_h(mu, s, q[1], q[2], mu_a, sigma_a)
+  log_h <- tilt_stack_log_h(
+    mu,
+    s,
+    q[1],
+    q[2],
+    mu_a,
+    sigma_a,
+    integrated = integrated
+  )
+  f_a <- if (integrated) {
+    hand_integrated_marginal(data$a, mu, s)
+  } else {
+    stats::dnorm(data$a, mu_a, sigma_a)
+  }
   w <- inside *
     exp(log_h - max(log_h[inside])) *
-    stats::dnorm(data$a, mu_a, sigma_a) /
+    f_a /
     stats::dnorm(data$a, mu, s)
   slope <- stats::coef(stats::lm(y ~ a, data = data, weights = w))[["a"]]
 
@@ -293,10 +331,11 @@ tilt_stack_fit <- function(data, q = NULL, inside = NULL, alpha = 0.01) {
 tilt_refit_jackknife <- function(
   data,
   hold = c("limits", "frozen", "none"),
-  alpha = 0.01
+  alpha = 0.01,
+  integrated = FALSE
 ) {
   hold <- rlang::arg_match(hold)
-  full <- tilt_stack_fit(data, alpha = alpha)
+  full <- tilt_stack_fit(data, alpha = alpha, integrated = integrated)
   clusters <- sort(unique(data$g))
 
   slopes <- vapply(
@@ -308,15 +347,21 @@ tilt_refit_jackknife <- function(
         limits = tilt_stack_fit(
           data[keep, ],
           inside = full$inside[keep],
-          alpha = alpha
+          alpha = alpha,
+          integrated = integrated
         ),
         frozen = tilt_stack_fit(
           data[keep, ],
           q = full$q,
           inside = full$inside[keep],
-          alpha = alpha
+          alpha = alpha,
+          integrated = integrated
         ),
-        none = tilt_stack_fit(data[keep, ], alpha = alpha)
+        none = tilt_stack_fit(
+          data[keep, ],
+          alpha = alpha,
+          integrated = integrated
+        )
       )$slope
     },
     numeric(1)
@@ -324,6 +369,29 @@ tilt_refit_jackknife <- function(
 
   n_g <- length(clusters)
   sqrt((n_g - 1) / n_g * sum((slopes - mean(slopes))^2))
+}
+
+# The integrated marginal density of the normal family at each dose `a`, as
+# the weights read it: the average of the conditional densities of the units
+# `mu`, of scale `s`, on a grid of 50 points from the smallest dose to the
+# largest, interpolated at each dose by the `"fmm"` spline. `exact` takes the
+# average at each dose instead.
+hand_integrated_marginal <- function(a, mu, s, exact = FALSE) {
+  if (exact) {
+    return(vapply(
+      a,
+      function(dose) mean(stats::dnorm(dose, mu, s)),
+      numeric(1)
+    ))
+  }
+
+  grid <- seq(min(a), max(a), length.out = 50)
+  on_grid <- vapply(
+    grid,
+    function(dose) mean(stats::dnorm(dose, mu, s)),
+    numeric(1)
+  )
+  stats::spline(grid, on_grid, xout = a, method = "fmm")$y
 }
 
 # The density at the `alpha` and `1 - alpha` quantiles of `a` that the quantile

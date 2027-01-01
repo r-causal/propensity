@@ -18,12 +18,13 @@ tilt_fits <- function(
   data,
   alpha = 0.01,
   .density = "normal",
-  formula = y ~ a
+  formula = y ~ a,
+  numerator = "marginal"
 ) {
   dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
   data$w <- withr::with_options(
     list(propensity.quiet = TRUE),
-    wt_ato(dm, .density = .density, alpha = alpha)
+    wt_ato(dm, .density = .density, alpha = alpha, numerator = numerator)
   )
   om <- stats::lm(formula, data = data, weights = w)
 
@@ -787,12 +788,12 @@ test_that("overlap weights for a dose with no record of their range are refused"
   expect_propensity_error(ipw(fits$dm, plain, estimand = "ato"))
 })
 
-test_that("overlap weights with a numerator other than the marginal one are refused", {
+test_that("overlap weights with a numerator other than the marginal or integrated one are refused", {
   data <- tilt_stack_data(1, "good")
   fits <- tilt_fits(data)
   w <- fits$w
   meta <- density_meta(w)
-  meta$numerator <- "integrated"
+  meta$numerator <- "none"
   attr(w, "density_meta") <- meta
   data$w <- w
   om <- stats::lm(y ~ a, data = data, weights = w)
@@ -1121,12 +1122,6 @@ test_that("dose-overlap weights ipw() cannot rebuild are refused", {
     class = "propensity_ipw_estimand_error"
   )
 
-  # The integrated numerator.
-  data$w0 <- quietly(wt_dose_overlap(dm, numerator = "integrated"))
-  om0 <- stats::lm(y ~ a, data = data, weights = w0)
-  expect_error(ipw(dm, om0), class = "propensity_ipw_estimand_error")
-  expect_propensity_error(ipw(dm, om0))
-
   # A spread for each unit.
   data$w1 <- quietly(wt_dose_overlap(dm, .sigma = rep(1.4, nrow(data))))
   om1 <- stats::lm(y ~ a, data = data, weights = w1)
@@ -1331,4 +1326,115 @@ test_that("a dose-overlap fit does not depend on the units of the dose", {
       )
     }
   }
+})
+
+# ---- the integrated numerator ----------------------------------------------------
+#
+# Under `numerator = "integrated"` the marginal density is the average of the
+# conditional densities over the dose model's rows, a function of the dose
+# block and the data. The stacked system has no block for the marginal
+# density: the average is rebuilt at every evaluation, exactly at the nodes of
+# the tilt integral and from the 50-point grid and spline at each unit's own
+# dose, as the weight functions read it.
+
+test_that("the weights ipw() rebuilds at the seed are the integrated weights the functions gave", {
+  # As for the marginal numerator, what is left is rounding in the exposure the
+  # dose model's fit carries. Supplying `.data` rebuilds the average over the
+  # dose model's own design, read from the frame.
+  cases <- list(
+    list(estimand = "ato", scenario = "good", density = "normal"),
+    list(estimand = "ato", scenario = "moderate", density = "normal"),
+    list(estimand = "ato", scenario = "moderate", density = dens_t(5)),
+    list(estimand = "ato", scenario = "moderate", density = "laplace"),
+    list(estimand = "dose_overlap", scenario = "good", density = "normal"),
+    list(estimand = "dose_overlap", scenario = "moderate", density = "laplace")
+  )
+
+  for (case in cases) {
+    label <- paste(case$estimand, case$scenario, format(case$density))
+    data <- tilt_stack_data(1, case$scenario)
+    fits <- if (identical(case$estimand, "ato")) {
+      tilt_fits(data, .density = case$density, numerator = "integrated")
+    } else {
+      dose_overlap_fits(data, .density = case$density, numerator = "integrated")
+    }
+
+    for (frame in list(NULL, fits$data)) {
+      seed <- tilt_seed(fits, .data = frame)
+
+      expect_identical(seed$spec$numerator, "integrated", label = label)
+      expect_length(seed$layout$idx$stab, 0L)
+      expect_same_weights(seed$weights, as.double(fits$w), 1e-10)
+      expect_false(anyNA(seed$psi), label = label)
+      expect_lt(
+        max(abs(rowSums(seed$psi))) / ncol(seed$psi),
+        1e-10,
+        label = label
+      )
+    }
+  }
+})
+
+test_that("an integrated overlap fit keeps the tilt block", {
+  fits <- tilt_fits(tilt_stack_data(1, "good"), numerator = "integrated")
+  seed <- tilt_seed(fits)
+
+  expect_named(
+    seed$layout$idx,
+    c("ps", "stab", "tilt", "out", "mu", "contrast", "by_mu", "by_contrast")
+  )
+  expect_identical(
+    unname(seed$layout$init[seed$layout$idx$tilt]),
+    density_meta(fits$w)$dose_range
+  )
+})
+
+test_that("the integrated standard error of the slope agrees with a delete-one-cluster refit", {
+  skip_on_cran()
+
+  # Good overlap: measured 0.982 to 1.001 on the hand-built stack over seeds 1
+  # to 6. Moderate overlap: measured 0.898 to 1.032. The refit removes each
+  # deleted cluster from the average the marginal density is, which the
+  # one-step variance does not, and the measured ratios are those of the
+  # marginal numerator, so the omission is not visible at this size.
+  bounds <- list(good = 0.05, moderate = 0.15)
+  for (scenario in names(bounds)) {
+    for (seed in 1:4) {
+      data <- tilt_stack_data(seed, scenario)
+      result <- tilt_ipw(tilt_fits(data, numerator = "integrated"))
+      refit <- tilt_refit_jackknife(data, hold = "limits", integrated = TRUE)
+      ratio <- slope_se(result) / refit
+      expect_lte(
+        abs(ratio - 1),
+        bounds[[scenario]],
+        label = paste(scenario, "seed", seed)
+      )
+    }
+  }
+})
+
+test_that("an integrated dose-overlap fit runs and reports its conditional reading", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+  fits <- dose_overlap_fits(data, numerator = "integrated")
+  result <- tilt_ipw(fits, effects = "conditional")
+
+  expect_identical(result$estimand, "dose_overlap")
+  expect_identical(result$estimates$effect, "coef")
+  expect_true(is.finite(slope_se(result)))
+  expect_gt(slope_se(result), 0)
+})
+
+test_that("robust standard errors are available for integrated overlap weights", {
+  skip_on_cran()
+  fits <- tilt_fits(tilt_stack_data(1, "good"), numerator = "integrated")
+  robust <- tilt_ipw(fits, se_method = "robust")
+
+  expect_true(is.finite(slope_se(robust)))
+  expect_gt(slope_se(robust), 0)
+  expect_equal(
+    robust$estimates$estimate,
+    tilt_ipw(fits)$estimates$estimate,
+    tolerance = 1e-8
+  )
 })

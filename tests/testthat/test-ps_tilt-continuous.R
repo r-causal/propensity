@@ -804,10 +804,6 @@ test_that("the ato tilt refuses what wt_ato() refuses", {
     class = "propensity_tilt_kernel_error"
   )
   expect_error(
-    ps_tilt(dat$mu, "ato", .exposure = dat$a, numerator = "integrated"),
-    class = "propensity_numerator_error"
-  )
-  expect_error(
     ps_tilt(
       dat$mu,
       "ato",
@@ -852,9 +848,6 @@ test_that("the ato tilt refuses what wt_ato() refuses", {
 
   expect_propensity_error(
     ps_tilt(dat$mu, "ato", .exposure = dat$a, .density = "kernel")
-  )
-  expect_propensity_error(
-    ps_tilt(dat$mu, "ato", .exposure = dat$a, numerator = "integrated")
   )
   expect_propensity_error(
     ps_tilt(narrow$mu, "ato", .exposure = narrow$a, alpha = 0)

@@ -462,3 +462,147 @@ test_that("a unit outside the range with the largest tilt does not set the scale
   expect_identical(w[hand$inside] == 0, hand$weights[hand$inside] == 0)
   expect_true(all(is.finite(w)))
 })
+
+# ---- 10.3.2: the integrated numerator ----------------------------------------
+#
+# Under `numerator = "integrated"` the marginal density is the average of the
+# conditional densities of the units with a fitted mean. The tilt integral
+# reads it exactly at each node, and the factor f(A_i) reads it from the
+# 50-point grid and spline `wt_ate()` uses, so the two places read two slightly
+# different functions.
+
+test_that("wt_ato() under the integrated numerator is the tilt times the interpolated ratio", {
+  for (scenario in c("good", "moderate")) {
+    dat <- ato_data(scenario = scenario)
+    w <- wt_ato(dat$mu, dat$a, numerator = "integrated")
+    tilt <- as.numeric(
+      ps_tilt(dat$mu, "ato", .exposure = dat$a, numerator = "integrated")
+    )
+
+    s <- sqrt(mean((dat$a - dat$mu)^2))
+    range <- stats::quantile(dat$a, c(0.01, 0.99), type = 7, names = FALSE)
+    inside <- dat$a >= range[1] & dat$a <= range[2]
+    ratio <- tilt *
+      hand_integrated_marginal(dat$a, dat$mu, s) /
+      stats::dnorm(dat$a, dat$mu, s)
+    c_hat <- as.numeric(w)[inside] / ratio[inside]
+
+    # Both sides are the same arithmetic in a different order, so what is left
+    # is rounding.
+    expect_lt(max(abs(c_hat / c_hat[1] - 1)), 1e-12, label = scenario)
+    expect_identical(as.numeric(w)[!inside], rep(0, sum(!inside)))
+    expect_identical(max(tilt), 1)
+
+    meta <- density_meta(w)
+    expect_identical(meta$numerator, "integrated")
+    expect_identical(meta$alpha, 0.01)
+    expect_identical(meta$dose_range, range)
+    expect_identical(meta$n_outside, sum(!inside))
+    expect_true(is.finite(meta$log_tilt_max))
+  }
+})
+
+test_that("the interpolated average is within 1e-4 of the exact one at every in-range dose", {
+  # Measured on the design's stack: at most 1.5e-5 relative over the in-range
+  # units, in good and moderate overlap. The figure is read off the package's
+  # weights: with the tilt and the conditional density divided out, what is
+  # left is the constant times the interpolated average.
+  for (scenario in c("good", "moderate")) {
+    data <- tilt_stack_data(1, scenario)
+    dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+    mu <- unname(stats::fitted(dm))
+    s <- sqrt(mean(stats::residuals(dm)^2))
+    w <- as.numeric(wt_ato(dm, numerator = "integrated"))
+    tilt <- as.numeric(ps_tilt(dm, "ato", numerator = "integrated"))
+
+    inside <- w > 0
+    read <- w[inside] * stats::dnorm(data$a, mu, s)[inside] / tilt[inside]
+    spline <- hand_integrated_marginal(data$a, mu, s)[inside]
+    exact <- hand_integrated_marginal(data$a, mu, s, exact = TRUE)[inside]
+    c_hat <- stats::median(read / spline)
+
+    expect_lt(max(abs(read / c_hat / exact - 1)), 1e-4, label = scenario)
+  }
+})
+
+test_that("wt_ato() under the integrated numerator takes every family but the kernel", {
+  dat <- ato_data(scenario = "moderate")
+  range <- stats::quantile(dat$a, c(0.01, 0.99), type = 7, names = FALSE)
+  outside <- dat$a < range[1] | dat$a > range[2]
+  families <- list(
+    normal = dens_normal(),
+    t = dens_t(5),
+    laplace = dens_laplace(),
+    fn = dens_fn(function(z) stats::dt(z, df = 5))
+  )
+
+  for (family in names(families)) {
+    w <- as.numeric(
+      wt_ato(dat$mu, dat$a, .density = families[[family]], numerator = "integrated")
+    )
+    expect_true(all(is.finite(w)), label = family)
+    expect_identical(w[outside], rep(0, sum(outside)), label = family)
+    expect_true(all(w[!outside] > 0), label = family)
+  }
+
+  # The t family and a density function equal to it give the same weights.
+  expect_equal(
+    as.numeric(
+      wt_ato(dat$mu, dat$a, .density = families$t, numerator = "integrated")
+    ),
+    as.numeric(
+      wt_ato(dat$mu, dat$a, .density = families$fn, numerator = "integrated")
+    ),
+    tolerance = 1e-8
+  )
+
+  expect_error(
+    wt_ato(dat$mu, dat$a, .density = "kernel", numerator = "integrated"),
+    class = "propensity_tilt_kernel_error"
+  )
+})
+
+test_that("wt_ato() under the integrated numerator gives the same weights from every route", {
+  dat <- ato_data()
+  fit <- lm(a ~ x1 + x2 + x3, data = dat)
+
+  from_model <- wt_ato(fit, numerator = "integrated")
+  expect_identical(
+    as.numeric(wt_ato(dat$mu, dat$a, numerator = "integrated")),
+    as.numeric(from_model)
+  )
+  expect_identical(
+    as.numeric(
+      wt_ato(data.frame(mu = dat$mu), dat$a, numerator = "integrated")
+    ),
+    as.numeric(from_model)
+  )
+})
+
+test_that("a unit with no fitted mean is in no part of the integrated average", {
+  dat <- ato_data()
+  mu <- dat$mu
+  mu[c(3, 50, 200)] <- NA
+  kept <- !is.na(mu)
+
+  w <- as.numeric(wt_ato(mu, dat$a, numerator = "integrated"))
+  complete <- as.numeric(
+    wt_ato(mu[kept], dat$a[kept], numerator = "integrated")
+  )
+
+  expect_true(all(is.na(w[!kept])))
+  expect_identical(w[kept], complete)
+})
+
+test_that("an intercept-only dose model gives the in-range units one weight", {
+  # With nothing to condition on, the average of the conditional densities is
+  # the conditional density itself, so the ratio is 1 and so is every tilt.
+  dat <- ato_data()
+  fit <- lm(a ~ 1, data = dat)
+  w <- as.numeric(wt_ato(fit, numerator = "integrated"))
+
+  # The fitted values of an intercept-only model are constant only to within
+  # the arithmetic that produced them, so the tilts agree to rounding.
+  inside <- w > 0
+  expect_equal(w[inside], rep(1, sum(inside)), tolerance = 1e-12)
+})
