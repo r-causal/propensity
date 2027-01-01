@@ -19,7 +19,17 @@
       expr
     Condition <propensity_method_error>
       Error in `ipw()`:
-      ! `ipw()` does not support "robust" standard errors when the exposure enters `outcome_mod` through more than one term.
+      ! `ipw()` does not support "robust" standard errors when `outcome_mod` has more than one exposure coefficient.
+      x Such a fit has only the conditional reading, and `se_method = "robust"` reports only the marginal one.
+      i Use `se_method = "mestimation"`.
+
+---
+
+    Code
+      expr
+    Condition <propensity_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "robust" standard errors when `outcome_mod` has more than one exposure coefficient.
       x Such a fit has only the conditional reading, and `se_method = "robust"` reports only the marginal one.
       i Use `se_method = "mestimation"`.
 

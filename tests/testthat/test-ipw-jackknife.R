@@ -336,6 +336,14 @@ test_that("robust standard errors for a dose refuse a curve and a random interce
   )
   expect_propensity_error(jk_ipw(fits, se_method = "robust"))
 
+  # One exposure term with two coefficients is a curve too.
+  fits <- fit_jk_models(dat, out_formula = y ~ poly(a, 2) + x)
+  expect_error(
+    jk_ipw(fits, se_method = "robust"),
+    class = "propensity_method_error"
+  )
+  expect_propensity_error(jk_ipw(fits, se_method = "robust"))
+
   fits <- fit_jk_models(dat, out_formula = y ~ a + x)
   expect_error(
     jk_ipw(fits, se_method = "linearization"),
