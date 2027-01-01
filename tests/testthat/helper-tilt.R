@@ -424,6 +424,34 @@ shifted_laplace_data <- function(shift = 0) {
   list(mu = mu, a = a, ratio = average / laplace(a - mu))
 }
 
+# An intercept-only `lm()` of 500 doses centered at `offset` with standard
+# deviation `spread`, and the Laplace density ratio under the integrated
+# numerator with no grid: the conditional densities at every fitted mean are
+# averaged directly at each unit's own dose, over the conditional density at
+# the unit's own fitted mean. The fitted values differ in their last bits at
+# these offsets, so the ratio departs from one by that rounding, about 1e-7.
+offset_intercept_data <- function(offset, spread) {
+  data <- withr::with_seed(1, {
+    a <- offset + spread * stats::rnorm(500)
+    data.frame(a = a, y = stats::rnorm(500))
+  })
+  fit <- stats::lm(a ~ 1, data = data)
+
+  a <- data$a
+  mu <- as.numeric(stats::fitted(fit))
+  s <- mean(abs(a - mu))
+  ratio <- rowMeans(exp(-abs(outer(a, mu, "-")) / s)) / exp(-abs(a - mu) / s)
+
+  list(data = data, fit = fit, ratio = ratio)
+}
+
+# The two offsets the intercept-only tests read: seconds since 1970, which put
+# a dose near 1.7e9, and a dose near 1e7 with a unit spread.
+offset_intercept_cases <- list(
+  list(offset = 1.7e9, spread = 100),
+  list(offset = 1e7, spread = 1)
+)
+
 # The density at the `alpha` and `1 - alpha` quantiles of `a` that the quantile
 # rows of the stack read: the difference quotient of type-7 empirical quantiles
 # at the Hall and Sheather bandwidth, written out from the formula. The

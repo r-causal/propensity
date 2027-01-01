@@ -618,6 +618,46 @@ test_that("an intercept-only dose model gives the in-range units one weight", {
   expect_equal(w[inside], rep(1, sum(inside)), tolerance = 1e-12)
 })
 
+test_that("an intercept-only dose model far from zero gives the in-range units their tilt alone", {
+  # The model's mean is one number, so the ratio is one exactly. Its fitted
+  # values span about 2e-7 of the residual scale at these offsets. Read through
+  # the grid and spline instead, across the sharp peak the Laplace density has
+  # at that mean, the largest weight was off by 0.033.
+  for (case in offset_intercept_cases) {
+    dat <- offset_intercept_data(case$offset, case$spread)
+    label <- paste("offset", case$offset)
+    w <- as.numeric(
+      wt_ato(
+        dat$fit,
+        numerator = "integrated",
+        alpha = 0.1,
+        .density = "laplace"
+      )
+    )
+    tilt <- as.numeric(
+      ps_tilt(
+        dat$fit,
+        "ato",
+        numerator = "integrated",
+        alpha = 0.1,
+        .density = "laplace"
+      )
+    )
+    inside <- w > 0
+    tilt <- tilt / max(tilt[inside])
+
+    expect_equal(w[inside], tilt[inside], tolerance = 1e-12, label = label)
+    # Against the conditional densities averaged directly, with no grid, whose
+    # ratio carries the rounding of the fitted values. Measured before the
+    # grid was reached here: 1.8e-7.
+    expect_lt(
+      max(abs(w - tilt * dat$ratio * inside)),
+      1e-6,
+      label = label
+    )
+  }
+})
+
 test_that("fitted means that vary are not read as constant at a large dose offset", {
   # At an offset of 2^40 the fitted means span less than 1e-12 of their mean,
   # but more than twice the residual scale. Read as constant, every ratio would

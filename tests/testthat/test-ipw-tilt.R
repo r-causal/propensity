@@ -1375,6 +1375,45 @@ test_that("the weights ipw() rebuilds at the seed are the integrated weights the
   }
 })
 
+test_that("ipw() rebuilds the integrated weights of an intercept-only dose model far from zero", {
+  # The stacked system reads the dose model's mean from its design, which is
+  # one number for every unit of an intercept-only fit, and the weight
+  # functions read it the same way. Measured before they did, one weight
+  # differed between the two by 3.4 percent.
+  for (case in offset_intercept_cases) {
+    dat <- offset_intercept_data(case$offset, case$spread)
+    data <- dat$data
+    for (estimand in c("ato", "dose_overlap")) {
+      label <- paste(estimand, "at offset", case$offset)
+      data$w <- withr::with_options(
+        list(propensity.quiet = TRUE),
+        if (identical(estimand, "ato")) {
+          wt_ato(
+            dat$fit,
+            numerator = "integrated",
+            alpha = 0.1,
+            .density = "laplace"
+          )
+        } else {
+          wt_dose_overlap(
+            dat$fit,
+            numerator = "integrated",
+            .density = "laplace"
+          )
+        }
+      )
+      om <- stats::lm(y ~ a, data = data, weights = w)
+      seed <- tilt_seed(list(dm = dat$fit, om = om))
+
+      # What is left is rounding in the doses, whose spacing at these offsets
+      # is about 2e-9 of the residual scale. The tilt integral reads it, and
+      # the largest relative difference measured was 5e-10.
+      expect_identical(seed$spec$numerator, "integrated", label = label)
+      expect_same_weights(seed$weights, as.double(data$w), 1e-8)
+    }
+  }
+})
+
 test_that("an integrated overlap fit keeps the tilt block", {
   fits <- tilt_fits(tilt_stack_data(1, "good"), numerator = "integrated")
   seed <- tilt_seed(fits)

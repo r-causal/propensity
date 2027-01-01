@@ -368,6 +368,30 @@ test_that("a unit with no exposure or fitted mean has a missing weight and is no
   )
 })
 
+test_that("an intercept-only dose model far from zero gives every unit a weight of one half", {
+  # The model's mean is one number, so the ratio is one exactly. Its fitted
+  # values span about 2e-7 of the residual scale at these offsets. Read through
+  # the grid and spline instead, across the sharp peak the Laplace density has
+  # at that mean, the weights ranged from 0.4917 to 0.5058.
+  for (case in offset_intercept_cases) {
+    dat <- offset_intercept_data(case$offset, case$spread)
+    label <- paste("offset", case$offset)
+    w <- as.numeric(
+      wt_dose_overlap(dat$fit, numerator = "integrated", .density = "laplace")
+    )
+
+    expect_identical(w, rep(0.5, length(w)), label = label)
+    # Against the conditional densities averaged directly, with no grid, whose
+    # ratio carries the rounding of the fitted values. Measured before the
+    # grid was reached here: 5.9e-8.
+    expect_lt(
+      max(abs(w - dat$ratio / (1 + dat$ratio))),
+      1e-6,
+      label = label
+    )
+  }
+})
+
 test_that("fitted means that vary are not read as constant at a large dose offset", {
   # At an offset of 2^40 the fitted means span less than 1e-12 of their mean,
   # but more than twice the residual scale. Read as constant, every ratio would
