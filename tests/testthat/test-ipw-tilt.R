@@ -983,6 +983,18 @@ test_that("a dose-overlap fit reports every exposure coefficient as coef", {
   )
   expect_identical(logit$estimates$effect, "coef")
   expect_identical(logit$estimates$contrast, "a")
+
+  # The log link, where an ate fit reports log(rr).
+  data$yc <- withr::with_seed(8, stats::rbinom(nrow(data), 1, 0.3))
+  log_link <- tilt_ipw(
+    dose_overlap_fits(
+      data,
+      formula = yc ~ a,
+      family = stats::quasibinomial(link = "log")
+    )
+  )
+  expect_identical(log_link$estimates$effect, "coef")
+  expect_identical(log_link$estimates$contrast, "a")
 })
 
 test_that("a dose-overlap fit announces the reading it reports", {
@@ -1156,6 +1168,94 @@ test_that("a binary exposure does not take the dose_overlap estimand", {
     class = "propensity_ipw_estimand_error"
   )
   expect_propensity_error(ipw(pm, om, estimand = "dose_overlap"))
+})
+
+test_that("a binary exposure refuses dose_overlap for every standard error method", {
+  # No method takes the estimand for this exposure, so the refusal names the
+  # estimand rather than sending the caller to another method.
+  data <- tilt_stack_data(1, "good")
+  data$z <- as.integer(data$a > 0)
+  pm <- stats::glm(z ~ x1 + x2, data = data, family = stats::binomial())
+  data$w <- as.double(wt_ate(pm))
+  om <- stats::lm(y ~ z, data = data, weights = w)
+
+  for (se_method in c("robust", "linearization")) {
+    err <- expect_error(
+      ipw(pm, om, estimand = "dose_overlap", se_method = se_method),
+      class = "propensity_ipw_estimand_error"
+    )
+    expect_no_match(conditionMessage(err), "mestimation", fixed = TRUE)
+  }
+  expect_propensity_error(
+    ipw(pm, om, estimand = "dose_overlap", se_method = "robust")
+  )
+  expect_propensity_error(
+    ipw(pm, om, estimand = "dose_overlap", se_method = "linearization")
+  )
+})
+
+test_that("a named estimand is read as the string it holds", {
+  skip_on_cran()
+  quietly <- function(code) {
+    withr::with_options(list(propensity.quiet = TRUE), code)
+  }
+  data <- tilt_stack_data(1, "good")
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+
+  # Numeric ate weights pass the rebuild an ate fit makes, so a name that hid
+  # the estimand from the dispatch would report an ate slope under the
+  # dose-overlap label. Read as "dose_overlap", they have no density record.
+  data$ate <- as.double(quietly(wt_ate(dm, stabilize = FALSE)))
+  om <- stats::lm(y ~ a, data = data, weights = ate)
+  expect_error(
+    ipw(dm, om, estimand = c(target = "dose_overlap")),
+    class = "propensity_ipw_estimand_error"
+  )
+
+  # Alongside weights that record the estimand, a named value fits as the
+  # bare one does.
+  fits <- dose_overlap_fits(data)
+  bare <- tilt_ipw(fits, clustered = FALSE, estimand = "dose_overlap")
+  named <- tilt_ipw(
+    fits,
+    clustered = FALSE,
+    estimand = c(target = "dose_overlap")
+  )
+  expect_identical(named$estimand, "dose_overlap")
+  expect_identical(named$estimates, bare$estimates)
+
+  # So does a name on the estimand the weights record.
+  recorded <- fits
+  attr(recorded$data$w, "estimand") <- c(target = "dose_overlap")
+  recorded$om <- stats::lm(y ~ a, data = recorded$data, weights = w)
+  from_weights <- tilt_ipw(recorded, clustered = FALSE)
+  expect_identical(from_weights$estimand, "dose_overlap")
+  expect_identical(from_weights$estimates, bare$estimates)
+
+  # The other estimands of a continuous exposure and of a binary one.
+  ato <- tilt_fits(data)
+  expect_identical(
+    tilt_ipw(ato, clustered = FALSE, estimand = c(target = "ato"))$estimates,
+    tilt_ipw(ato, clustered = FALSE, estimand = "ato")$estimates
+  )
+
+  data$z <- as.integer(data$a > 0)
+  pm <- stats::glm(z ~ x1 + x2, data = data, family = stats::binomial())
+  data$wz <- wt_ate(pm)
+  omz <- stats::lm(y ~ z, data = data, weights = wz)
+  for (se_method in c("mestimation", "linearization", "robust")) {
+    binary <- ipw(
+      pm,
+      omz,
+      estimand = c(target = "ate"),
+      se_method = se_method
+    )
+    expect_identical(binary$estimand, "ate")
+    expect_identical(
+      binary$estimates,
+      ipw(pm, omz, estimand = "ate", se_method = se_method)$estimates
+    )
+  }
 })
 
 test_that("the standard error of a dose-overlap slope agrees with a delete-one-cluster refit", {

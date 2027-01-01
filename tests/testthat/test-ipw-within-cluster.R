@@ -304,6 +304,27 @@ test_that("ipw() on a within_logit fit refuses linearization and runs the robust
   expect_true(is.finite(within_effect_row(robust)$std.err))
 })
 
+test_that("the robust diagnostic on a within_logit fit refuses dose_overlap for the exposure", {
+  # The stacked system refuses the estimand for a binary exposure too, so the
+  # refusal names the estimand rather than sending the caller there.
+  dat <- sim_within_clusters()
+  fit <- within_fit(dat)
+  outcome <- within_outcome_model(
+    fit,
+    dat,
+    weight_fn = function(fit) as.double(wt_ate(fit))
+  )
+
+  err <- expect_error(
+    ipw(fit, outcome, estimand = "dose_overlap", se_method = "robust"),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_no_match(conditionMessage(err), "mestimation", fixed = TRUE)
+  expect_propensity_error(
+    ipw(fit, outcome, estimand = "dose_overlap", se_method = "robust")
+  )
+})
+
 test_that("ipw() on a within_logit fit raises no shrinkage warning", {
   dat <- sim_within_clusters()
   fit <- within_fit(dat)
