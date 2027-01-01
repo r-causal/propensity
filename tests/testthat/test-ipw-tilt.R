@@ -191,7 +191,19 @@ test_that("a subset of the rows reads the range and the constant from the record
   # analyzed rows are fewer than the rows the weights were built on.
   data$v <- stats::rnorm(nrow(data))
   data$v[seq(5, nrow(data), by = 25)] <- NA
+
+  # The unit inside the range with the largest tilt sets the constant the
+  # weights are scaled by, and it is among the units left out. Recomputed over
+  # the units that remain, the constant would change every weight by more than
+  # the tolerance below, so agreement shows the recorded one is read.
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  inside <- withr::with_options(list(propensity.quiet = TRUE), wt_ato(dm)) > 0
+  tilt <- as.double(ps_tilt(dm, estimand = "ato"))
+  largest <- which.max(ifelse(inside, tilt, -Inf))
+  data$v[largest] <- NA
   kept <- !is.na(data$v)
+  expect_gt(1 - max(tilt[inside & kept]) / max(tilt[inside]), 1e-8)
+
   fits <- tilt_fits(data, formula = y ~ a + v)
 
   # The quadrature level is chosen again over the units that remain, so the
@@ -295,6 +307,39 @@ test_that("the density at the quantiles is the Hall and Sheather difference quot
   )
 })
 
+test_that("the bandwidth of the density is computed once from alpha", {
+  # At alpha = 1e-17, 1 - alpha rounds to 1. A bandwidth recomputed there
+  # would be 0, and the upper density 0 / 0.
+  a <- withr::with_seed(1, stats::rnorm(1001))
+  f <- tilt_quantile_density(a, 1e-17)
+  expect_true(all(is.finite(f) & f > 0))
+  expect_equal(f, hand_quantile_density(a, 1e-17), tolerance = 1e-12)
+
+  # At alpha = 1e-25 and this size the bandwidth is about 3e-18, narrower
+  # than the spacing of doubles just below 1, so the upper interval has no
+  # width.
+  expect_error(
+    tilt_quantile_density(a, 1e-25),
+    class = "propensity_tilt_alpha_error"
+  )
+})
+
+test_that("ipw() fits overlap weights at a very small alpha", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good", G = 1001, m = 1)
+  result <- tilt_ipw(tilt_fits(data, alpha = 1e-17), clustered = FALSE)
+  expect_true(is.finite(theta_se(result, "q_lo")))
+  expect_true(is.finite(theta_se(result, "q_hi")))
+  expect_true(all(is.finite(result$estimates$std.err)))
+
+  fits <- tilt_fits(data, alpha = 1e-25)
+  expect_snapshot(
+    tilt_ipw(fits, clustered = FALSE),
+    error = TRUE,
+    cnd_class = TRUE
+  )
+})
+
 test_that("the standard error of a limit is the one its quantile row implies", {
   skip_on_cran()
   # The quantile row depends on its limit alone, so the stack and the formula
@@ -380,6 +425,68 @@ test_that("a limit that many units share is held fixed in the standard errors", 
   expect_true(all(is.finite(result$estimates$std.err)))
 })
 
+test_that("a shared limit is held whether or not the dose model keeps its frame", {
+  skip_on_cran()
+  # Every dose below 0.1 is set to 0.1, so the lower limit is a value many
+  # units share. A dose model fit with `model = FALSE` records no response,
+  # and its fitted values plus residuals need not repeat the shared value
+  # exactly: here they gave a finite density at the lower limit, near 1e14.
+  # The doses in the supplied data cover the model's rows in order, so those
+  # are read instead, and the limit is held as it is with the frame.
+  data <- tilt_stack_data(2, "good")
+  data$a <- pmax(0.1, data$a + 1.5)
+  framed <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_ato(framed, exposure_type = "continuous")
+  )
+  om <- stats::lm(y ~ a, data = data, weights = w)
+  expect_identical(density_meta(data$w)$dose_range[[1]], 0.1)
+
+  results <- list()
+  for (frame in c(TRUE, FALSE)) {
+    label <- paste("model =", frame)
+    dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data, model = frame)
+    seen <- jk_conditions(ipw(dm, om, .data = data, .cluster = g))
+    expect_identical(
+      sum(seen$classes == "propensity_ipw_dose_range_held_message"),
+      1L,
+      label = label
+    )
+    expect_identical(theta_se(seen$value, "q_lo"), 0, label = label)
+    results[[label]] <- sqrt(diag(seen$value$fit@variance))
+  }
+  expect_equal(results[[2]], results[[1]], tolerance = 1e-8)
+})
+
+test_that("the density at the quantiles is read over the dose model's rows", {
+  skip_on_cran()
+  # A subset of the rows does not cover the dose model's fit, so the density
+  # at the quantiles is read from that fit, with or without its frame.
+  data <- tilt_stack_data(1, "good")
+  data$v <- stats::rnorm(nrow(data))
+  data$v[seq(5, nrow(data), by = 5)] <- NA
+  fits <- tilt_fits(data, formula = y ~ a + v)
+  full <- tilt_quantile_density(data$a, 0.01)
+  subset <- tilt_quantile_density(data$a[!is.na(data$v)], 0.01)
+  expect_gt(max(abs(subset / full - 1)), 1e-3)
+
+  for (frame in c(TRUE, FALSE)) {
+    fits$dm <- stats::lm(
+      a ~ x1 + x2 + x3 + x4 + x5,
+      data = data,
+      model = frame
+    )
+    spec <- ipw_spec_continuous(fits$dm, fits$om, .data = fits$data)
+    expect_equal(
+      spec$tilt$rows$fhat,
+      full,
+      tolerance = 1e-10,
+      label = paste("model =", frame)
+    )
+  }
+})
+
 # ---- units ----------------------------------------------------------------------
 
 test_that("the estimates and standard errors do not depend on the units of the dose", {
@@ -430,9 +537,20 @@ test_that("the estimates and standard errors do not depend on the units of the d
         )
         if (!identical(path, "robust")) {
           accepted <- function(captured) {
-            captured$values[[length(captured$values)]]$flagged
+            captured$values[[length(captured$values)]]
           }
-          expect_identical(accepted(scaled), accepted(base), label = label)
+          expect_identical(
+            accepted(scaled)$flagged,
+            accepted(base)$flagged,
+            label = label
+          )
+          # The clusters the rule singles out, and the positions of the
+          # parameters it flags in each.
+          expect_identical(
+            accepted(scaled)$singular,
+            accepted(base)$singular,
+            label = label
+          )
         }
       }
     }
@@ -463,15 +581,17 @@ test_that("the standard errors agree between the accepted step and the one befor
   }
 })
 
-test_that("an in-range set that follows the limits leaves the ladder no agreeing pair", {
+test_that("at seed 2, an in-range set that follows the limits leaves the ladder no agreeing pair", {
   skip_on_cran()
   # The negative control for the test above. At n = 1001 a dose equals each
   # limit, and a set that moved with the limits changed the standard errors
   # by a factor of 10 between every pair of steps in three of three samples,
   # where the set held fixed changed them by 0.9e-7 to 1.0e-7. In seeds 1, 3,
   # and 5 the moving set still found a pair that agreed at the top of the
-  # ladder, with standard errors near 1e3 times the fixed set's, so the
-  # control uses seed 2, where no pair agrees.
+  # ladder. At seed 1 the slope's standard errors at the last two steps were
+  # 1688 and 1683, against 0.039 with the set held fixed, more than 4e4 times
+  # as large. The ladder does not reject every such jump, so the control uses
+  # seed 2, where no pair agrees.
   fits <- tilt_fits(tilt_stack_data(2, "good", G = 1001, m = 1))
   captured <- jk_capture(
     with_mocked_bindings(

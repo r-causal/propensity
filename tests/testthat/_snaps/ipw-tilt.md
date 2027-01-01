@@ -1,3 +1,13 @@
+# ipw() fits overlap weights at a very small alpha
+
+    Code
+      tilt_ipw(fits, clustered = FALSE)
+    Condition <propensity_tilt_alpha_error>
+      Error in `ipw()`:
+      ! `ipw()` can't estimate the density of the exposure at the limits of the dose range for `alpha = 1e-25`.
+      x The density is read over an interval of probabilities around each limit, and at this `alpha` and 1001 units the interval is too narrow to be represented in double precision.
+      i Use `alpha = 0` to keep every dose, or a larger `alpha`.
+
 # a limit that many units share is held fixed in the standard errors
 
     Code

@@ -328,16 +328,17 @@ tilt_refit_jackknife <- function(
 
 # The density at the `alpha` and `1 - alpha` quantiles of `a` that the quantile
 # rows of the stack read: the difference quotient of type-7 empirical quantiles
-# at the Hall and Sheather bandwidth, written out from the formula.
+# at the Hall and Sheather bandwidth, written out from the formula. The
+# bandwidth is the same at both quantiles and is computed from `alpha`.
 hand_quantile_density <- function(a, alpha) {
   n <- length(a)
+  z <- stats::qnorm(alpha)
+  d <- n^(-1 / 3) *
+    stats::qnorm(0.975)^(2 / 3) *
+    (1.5 * stats::dnorm(z)^2 / (2 * z^2 + 1))^(1 / 3)
   vapply(
     c(alpha, 1 - alpha),
     function(p) {
-      z <- stats::qnorm(p)
-      d <- n^(-1 / 3) *
-        stats::qnorm(0.975)^(2 / 3) *
-        (1.5 * stats::dnorm(z)^2 / (2 * z^2 + 1))^(1 / 3)
       lo <- max(p - d, 0)
       hi <- min(p + d, 1)
       q <- stats::quantile(a, c(lo, hi), type = 7, names = FALSE)
