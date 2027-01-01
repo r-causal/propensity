@@ -2804,6 +2804,8 @@ wt_ato.glm <- function(
     call = call
   )
 
+  # Read as the numeric method reads it, before the means are chosen by it.
+  numerator <- rlang::arg_match(numerator, error_call = call)
   args$propensity <- integrated_dose_means(
     .propensity,
     args$propensity,
@@ -2861,6 +2863,8 @@ wt_ato.lm <- function(
     call = call
   )
 
+  # Read as the numeric method reads it, before the means are chosen by it.
+  numerator <- rlang::arg_match(numerator, error_call = call)
   args$propensity <- integrated_dose_means(
     .propensity,
     args$propensity,
@@ -3508,6 +3512,8 @@ wt_dose_overlap.lm <- function(
     call = call
   )
 
+  # Read as the numeric method reads it, before the means are chosen by it.
+  numerator <- rlang::arg_match(numerator, error_call = call)
   args$propensity <- integrated_dose_means(
     .propensity,
     args$propensity,

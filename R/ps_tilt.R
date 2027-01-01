@@ -776,10 +776,17 @@ tilt_from_dose_model <- function(
   }
 
   mu <- extract_model_propensity(model, "continuous", call = call)
+  # Read as `tilt_continuous()` reads it, before the means are chosen by it.
+  numerator <- continuous_args$numerator
+  numerator <- rlang::arg_match(
+    numerator,
+    c("marginal", "integrated"),
+    error_call = call
+  )
   mu <- integrated_dose_means(
     model,
     mu,
-    numerator = continuous_args$numerator,
+    numerator = numerator,
     exposure_type = "continuous"
   )
 
@@ -790,7 +797,7 @@ tilt_from_dose_model <- function(
     .exposure = exposure,
     .sigma = continuous_args$.sigma,
     .density = continuous_args$.density,
-    numerator = continuous_args$numerator,
+    numerator = numerator,
     alpha = continuous_args$alpha,
     .at = continuous_args$.at,
     alpha_supplied = alpha_supplied,
