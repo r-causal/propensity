@@ -273,6 +273,13 @@ ipw_spec_joint_models <- function(
       call = call
     )
     check_ipw_continuous_model(dose_model, call = call)
+    check_ipw_joint_dose_alone(
+      fits[[dose_idx]],
+      names[[dose_idx]],
+      outcome_mod,
+      .data = .data,
+      call = call
+    )
   }
 
   # Every score this route stacks is the unweighted one, so a component fit

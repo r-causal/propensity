@@ -96,32 +96,76 @@ test_that("a continuous exposure reports the delete-one-cluster variance", {
   }
 })
 
-test_that("the delete-one variance of a fixed effect per cluster holds the dummies fixed", {
+test_that("the delete-one variance of a fixed effect per cluster profiles the dummies out", {
   dat <- sim_jk_dose("near", n_clusters = 8)
   fits <- fit_jk_models(dat, ps_formula = a ~ x + factor(g), y ~ a + x)
 
+  # Each dummy is estimated from its own cluster alone, so with the dummies in
+  # the stack every cluster left one without an estimate. With `.cluster`
+  # holding whole clusters of the factor they are profiled out, and none does.
+  seen <- jk_conditions(jk_ipw(fits))
+  result <- seen$value
+  expect_identical(seen$classes, character())
+
+  hand <- within_dose_hand_stack(
+    fits$dat,
+    X = stats::model.matrix(~x, fits$dat)[, "x", drop = FALSE],
+    beta = stats::coef(fits$ps)[["x"]],
+    gamma = unname(stats::coef(fits$out)),
+    out_formula = y ~ a + x
+  )
+  reference <- hand_jackknife(hand$contributions, hand$theta)
+
+  expect_equal(
+    unname(sqrt(diag(result$fit@variance))),
+    reference$se,
+    tolerance = 1e-6
+  )
+  expect_equal(
+    result$estimates$std.err,
+    reference$se[[which(hand$names == "a")]],
+    tolerance = 1e-6
+  )
+  expect_identical(jk_missing(stats::vcov(result$wt_mod)), character())
+  expect_identical(df.residual(result), 7L)
+})
+
+test_that("the delete-one variance holds fixed a slope estimated from one cluster alone", {
+  dat <- sim_jk_dose("near", n_clusters = 8)
+  fits <- fit_jk_models(dat, ps_formula = a ~ x * factor(g), y ~ a + x)
+
+  # The cluster dummies are profiled out, and the slope of `x` in each cluster
+  # but the first is the first cluster's slope plus that cluster's own
+  # interaction, estimated from that cluster alone. Without the first cluster
+  # the slope and every interaction move together.
   seen <- jk_conditions(jk_ipw(fits))
   result <- seen$value
   expect_identical(seen$classes, "propensity_ipw_jackknife_singular_message")
 
-  # Each cluster's dummy is estimated from that cluster alone, and without the
-  # first cluster the intercept and every dummy move together.
-  hand <- jk_hand_stack(fits, cluster = dat$g)
+  X_all <- stats::model.matrix(~ x * factor(g), fits$dat)
+  slopes <- c("x", grep("^x:factor\\(g\\)", colnames(X_all), value = TRUE))
+  hand <- within_dose_hand_stack(
+    fits$dat,
+    X = X_all[, slopes, drop = FALSE],
+    beta = unname(stats::coef(fits$ps)[slopes]),
+    gamma = unname(stats::coef(fits$out)),
+    out_formula = y ~ a + x
+  )
   q <- length(hand$theta)
-  intercept <- which(hand$names == "(Intercept)")[[1]]
-  dummies <- grep("^factor\\(g\\)", hand$names)
+  interactions <- seq_along(slopes)[-1]
   null <- function(j) {
     if (j == 1L) {
       direction <- numeric(q)
-      direction[intercept] <- 1
-      direction[dummies] <- -1
+      direction[[1]] <- 1
+      direction[interactions] <- -1
       return(matrix(direction))
     }
-    hand_basis(q, dummies[[j - 1L]])
+    hand_basis(q, interactions[[j - 1L]])
   }
   reference <- hand_jackknife(hand$contributions, hand$theta, null)
-  free <- setdiff(seq_len(q), c(intercept, dummies))
+  free <- setdiff(seq_len(q), seq_along(slopes))
 
+  expect_equal(unname(result$fit@theta), hand$theta, tolerance = 1e-8)
   expect_equal(
     unname(sqrt(diag(result$fit@variance)))[free],
     reference$se[free],
@@ -132,10 +176,7 @@ test_that("the delete-one variance of a fixed effect per cluster holds the dummi
     reference$se[[which(hand$names == "a")]],
     tolerance = 1e-6
   )
-  expect_setequal(
-    jk_missing(stats::vcov(result$wt_mod)),
-    c("(Intercept)", paste0("factor(g)", 2:8))
-  )
+  expect_setequal(jk_missing(stats::vcov(result$wt_mod)), slopes)
   expect_identical(df.residual(result), 7L)
 
   withr::local_options(propensity.quiet = FALSE)
@@ -390,6 +431,25 @@ test_that("the per-cluster derivatives sum to the summed derivative", {
   # A block of clusters is the same clusters' slices of the whole array.
   block <- ipw_cluster_jacobians(psi, hand$theta, step, clusters = 5:9)
   expect_equal(block, per_cluster[5:9, , , drop = FALSE], ignore_attr = TRUE)
+})
+
+test_that("the summed derivative stops shortening a step that finds no value", {
+  # Sums with no value anywhere: the step of a parameter at zero is shortened
+  # twelve times at most, and the step of a parameter at one, already within a
+  # thousandth of it, is not shortened at all.
+  seen <- new.env(parent = emptyenv())
+  seen$calls <- 0L
+  summed <- function(theta) {
+    seen$calls <- seen$calls + 1L
+    if (seen$calls > 200L) {
+      stop("The step was shortened without end.")
+    }
+    rep(NaN, 2)
+  }
+  jacobian <- ipw_summed_jacobian(summed, c(0, 1))
+  expect_identical(dim(jacobian), c(2L, 2L))
+  expect_false(any(is.finite(jacobian[, 1])))
+  expect_lte(seen$calls, 2L * (13L + 1L))
 })
 
 test_that("the derivatives are taken block by block above the memory limit", {

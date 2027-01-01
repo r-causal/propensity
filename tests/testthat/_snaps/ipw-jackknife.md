@@ -1,16 +1,16 @@
-# the delete-one variance of a fixed effect per cluster holds the dummies fixed
+# the delete-one variance holds fixed a slope estimated from one cluster alone
 
     Code
       invisible(jk_ipw(fits))
     Message
-      The coefficients (Intercept), factor(g)2, factor(g)3, factor(g)4, factor(g)5, factor(g)6, factor(g)7, and factor(g)8 of `wt_mod` are estimated from cluster "1" of `g` alone.
-      The coefficient factor(g)2 of `wt_mod` is estimated from cluster "2" of `g` alone.
-      The coefficient factor(g)3 of `wt_mod` is estimated from cluster "3" of `g` alone.
-      The coefficient factor(g)4 of `wt_mod` is estimated from cluster "4" of `g` alone.
-      The coefficient factor(g)5 of `wt_mod` is estimated from cluster "5" of `g` alone.
-      The coefficient factor(g)6 of `wt_mod` is estimated from cluster "6" of `g` alone.
-      The coefficient factor(g)7 of `wt_mod` is estimated from cluster "7" of `g` alone.
-      The coefficient factor(g)8 of `wt_mod` is estimated from cluster "8" of `g` alone.
+      The coefficients x, x:factor(g)2, x:factor(g)3, x:factor(g)4, x:factor(g)5, x:factor(g)6, x:factor(g)7, and x:factor(g)8 of `wt_mod` are estimated from cluster "1" of `g` alone.
+      The coefficient x:factor(g)2 of `wt_mod` is estimated from cluster "2" of `g` alone.
+      The coefficient x:factor(g)3 of `wt_mod` is estimated from cluster "3" of `g` alone.
+      The coefficient x:factor(g)4 of `wt_mod` is estimated from cluster "4" of `g` alone.
+      The coefficient x:factor(g)5 of `wt_mod` is estimated from cluster "5" of `g` alone.
+      The coefficient x:factor(g)6 of `wt_mod` is estimated from cluster "6" of `g` alone.
+      The coefficient x:factor(g)7 of `wt_mod` is estimated from cluster "7" of `g` alone.
+      The coefficient x:factor(g)8 of `wt_mod` is estimated from cluster "8" of `g` alone.
       i With each of those clusters left out they have no estimate, so they were held fixed in the standard errors of the other estimates.
 
 # robust standard errors for a dose refuse a curve and a random intercept

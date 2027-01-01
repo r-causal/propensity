@@ -733,7 +733,17 @@ print.ipw_clustered <- function(x, ...) {
   }
 
   within <- x$within_cluster
-  if (!is.null(within)) {
+  if (identical(within$route, "dose")) {
+    cat(paste0(
+      "Within-cluster dose model: ",
+      within$n_clusters_used,
+      " of ",
+      within$n_clusters,
+      " levels of ",
+      within$group,
+      " have two units or more\n"
+    ))
+  } else if (!is.null(within)) {
     cat(paste0(
       "Within-cluster propensity score: ",
       within$n_clusters_used,

@@ -3074,6 +3074,32 @@ ipw_continuous_estimate <- function(
   # `lm()` they already used. The response guard names the response instead.
   check_ipw_ps_response(wt_mod, call = call)
 
+  # Weights built from a dose model with a fixed effect leave the units alone
+  # in their level of it without a weight, so the outcome model weighted by
+  # them has left those units out, or was fit to the data without them, and
+  # the analysis is read over the others. The fit is restricted to them, and
+  # so are `.data` and `.cluster`. Units alone in their level that the
+  # outcome model kept, as weights built from the fitted values keep them,
+  # stay in the fit. The model the user fit is the one the result keeps.
+  dose <- ipw_within_dose_units(wt_mod, outcome_mod, .data, .cluster)
+  wt_used <- dose$fit
+  .data <- dose$data
+  .cluster <- dose$cluster
+
+  # An outcome model read as leaving out the units alone, or paired with the
+  # units of the dose model by a count other than the rows the dose model was
+  # given, is paired in order with those units, so the two fits have to hold
+  # the same units, whether or not `.data` is supplied.
+  if (!is.null(dose$outcome_rows)) {
+    check_model_rows(
+      wt_used,
+      outcome_mod,
+      error_class = "propensity_ipw_rows_mismatch_error",
+      exposure_type = "continuous",
+      call = call
+    )
+  }
+
   # The stacked system carries the propensity score model's own score, so the
   # registry decides what can be here: a class whose coefficients are not the
   # root of any equation it writes, such as a robust fit descending a
@@ -3088,7 +3114,7 @@ ipw_continuous_estimate <- function(
   # the model is read through the registry once for the call. What that saves
   # is more than a lookup for an additive fit, whose entry evaluates the smooth
   # basis its score is checked at and carries it.
-  ps_model <- ipw_continuous_model(wt_mod, call = call)
+  ps_model <- ipw_continuous_model(wt_used, call = call)
   check_ipw_continuous_model(ps_model, call = call)
 
   check_ipw_ps_link_absent(ps_link, "continuous", call = call)
@@ -3109,17 +3135,20 @@ ipw_continuous_estimate <- function(
   # modified propensity score is detected before any estimand parsing.
   wts <- extract_weights(outcome_mod)
   check_ipw_weights(wts, call = call)
+  check_ipw_within_dose_numerator(dose, wts, se_method, call = call)
   check_ipw_stabilizer_coverage(wts, outcome_mod, call = call)
 
   spec <- ipw_spec_continuous(
-    wt_mod,
+    wt_used,
     outcome_mod,
     .data = .data,
     .cluster = .cluster,
     estimand = estimand,
     ps_model = ps_model,
+    alone = dose$n_dropped > 0L,
     call = call
   )
+  within <- ipw_within_dose_record(spec, dose)
 
   # The readings the result declares and the one it records, settled before
   # anything is solved so that a request for a reading the fit does not have is
@@ -3159,17 +3188,16 @@ ipw_continuous_estimate <- function(
   }
 
   if (identical(se_method, "robust")) {
-    return(ipw_record_overlap(
-      ipw_continuous_robust(
-        spec,
-        wt_mod,
-        outcome_mod,
-        conf_level = conf_level,
-        effects = effects,
-        call = call
-      ),
-      spec
-    ))
+    result <- ipw_continuous_robust(
+      spec,
+      wt_mod,
+      outcome_mod,
+      conf_level = conf_level,
+      effects = effects,
+      call = call
+    )
+    result$within_cluster <- within
+    return(ipw_record_overlap(result, spec))
   }
 
   inform_ipw_dose_range_held(spec$tilt)
@@ -3212,6 +3240,16 @@ ipw_continuous_estimate <- function(
   # the random intercept reads the whole covariance.
   ps_vcov <- fit$ps_vcov
   fit$ps_vcov <- ipw_re_drop_helpers(ps_vcov, spec$ps$re)
+
+  # A coefficient the stack read again after a column was left out keeps the
+  # name of the fit's coefficient but means something else, so its variance
+  # is not that coefficient's. It is reported as missing, as the variance of a
+  # coefficient held fixed is.
+  reread <- intersect(spec$ps$reread, rownames(fit$ps_vcov))
+  if (length(reread)) {
+    fit$ps_vcov[reread, ] <- NA_real_
+    fit$ps_vcov[, reread] <- NA_real_
+  }
   components <- ipw_component_models(wt_mod, outcome_mod, fit)
 
   # A dose-basis fit, and a fit with dose-overlap weights, declares the one
@@ -3245,6 +3283,7 @@ ipw_continuous_estimate <- function(
       call = call
     )
   }
+  result$within_cluster <- within
 
   ipw_record_overlap(
     ipw_record_clusters(
