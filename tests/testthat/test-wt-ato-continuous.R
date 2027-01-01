@@ -617,3 +617,47 @@ test_that("an intercept-only dose model gives the in-range units one weight", {
   inside <- w > 0
   expect_equal(w[inside], rep(1, sum(inside)), tolerance = 1e-12)
 })
+
+test_that("fitted means that vary are not read as constant at a large dose offset", {
+  # At an offset of 2^40 the fitted means span less than 1e-12 of their mean,
+  # but more than twice the residual scale. Read as constant, every ratio would
+  # be 1 and the largest weight would be off by 1.33.
+  for (shift in c(0, 2^40)) {
+    dat <- shifted_laplace_data(shift)
+    w <- as.numeric(
+      wt_ato(
+        dat$mu,
+        dat$a,
+        numerator = "integrated",
+        alpha = 0.1,
+        .density = "laplace"
+      )
+    )
+    tilt <- as.numeric(
+      ps_tilt(
+        dat$mu,
+        "ato",
+        .exposure = dat$a,
+        numerator = "integrated",
+        alpha = 0.1,
+        .density = "laplace"
+      )
+    )
+    inside <- w > 0
+    expected <- tilt / max(tilt[inside]) * dat$ratio * inside
+
+    expect_lt(
+      max(abs(w - expected)),
+      1e-10,
+      label = paste("largest error at a shift of", shift)
+    )
+    if (shift == 0) {
+      unshifted <- w
+    }
+  }
+
+  # The grid points are rounded to the spacing of doubles near 2^40, about
+  # 2.4e-4, so the two offsets read slightly different splines. Measured: the
+  # largest difference between them is 1.1e-4.
+  expect_lt(max(abs(w - unshifted)), 1e-3)
+})

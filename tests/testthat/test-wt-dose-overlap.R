@@ -368,6 +368,36 @@ test_that("a unit with no exposure or fitted mean has a missing weight and is no
   )
 })
 
+test_that("fitted means that vary are not read as constant at a large dose offset", {
+  # At an offset of 2^40 the fitted means span less than 1e-12 of their mean,
+  # but more than twice the residual scale. Read as constant, every ratio would
+  # be 1 and every weight 0.5.
+  for (shift in c(0, 2^40)) {
+    dat <- shifted_laplace_data(shift)
+    w <- as.numeric(
+      wt_dose_overlap(
+        dat$mu,
+        dat$a,
+        numerator = "integrated",
+        .density = "laplace"
+      )
+    )
+
+    expect_lt(
+      max(abs(w - dat$ratio / (1 + dat$ratio))),
+      1e-10,
+      label = paste("largest error at a shift of", shift)
+    )
+    if (shift == 0) {
+      unshifted <- w
+    }
+  }
+
+  # The grid points are rounded to the spacing of doubles near 2^40, so the two
+  # offsets read slightly different splines.
+  expect_lt(max(abs(w - unshifted)), 1e-3)
+})
+
 # ---- 10.2.5: a kernel density -------------------------------------------------
 
 test_that("wt_dose_overlap() accepts the kernel density that wt_ato() refuses", {

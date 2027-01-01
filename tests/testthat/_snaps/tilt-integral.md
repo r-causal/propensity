@@ -134,7 +134,7 @@
       Error:
       ! The overlap tilt does not exist without trimming for this exposure.
       x With `numerator` = "integrated" the package cannot tell whether the integral over every dose is finite.
-      i The integrated marginal density is an average of the conditional densities, so the integral is finite in every sample whether or not it is finite in the population.
+      i The integrated marginal density is an average of the conditional densities. For the normal, t, and Laplace families that makes the integral finite in every sample, whether or not it is finite in the population. A density that is zero on part of the line can make it infinite.
       i Use `alpha` greater than 0, such as the default 0.01. The trimming level is part of the estimand.
 
 # tilt_dose_range() refuses a range of zero width

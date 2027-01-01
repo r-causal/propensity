@@ -394,6 +394,36 @@ hand_integrated_marginal <- function(a, mu, s, exact = FALSE) {
   stats::spline(grid, on_grid, xout = a, method = "fmm")$y
 }
 
+# Doses and fitted means a long way from zero, with the Laplace density ratio
+# under the integrated numerator built by hand. The fitted means span about 0.39
+# against a residual scale near 0.15, so they vary by a great deal relative to
+# that scale, but by less than 1e-12 of their mean once `shift` is 2^40. Every
+# mean and every residual is a multiple of 1 / 512, and the shift is a power of
+# two, so each difference between two of them is exact at either offset. The
+# ratio is the average of the conditional densities on a grid of 50 points from
+# the smallest dose to the largest, interpolated at each dose by the `"fmm"`
+# spline, over the conditional density at the unit's own mean.
+shifted_laplace_data <- function(shift = 0) {
+  withr::with_seed(12, {
+    mu <- seq(-100, 99) / 512
+    a <- mu + sample((-10:10) / 32, 200, replace = TRUE)
+  })
+  mu <- mu + shift
+  a <- a + shift
+
+  s <- mean(abs(a - mu))
+  laplace <- function(z) exp(-abs(z) / s) / (2 * s)
+  grid <- seq(min(a), max(a), length.out = 50)
+  average <- stats::spline(
+    grid,
+    rowMeans(laplace(outer(grid, mu, "-"))),
+    xout = a,
+    method = "fmm"
+  )$y
+
+  list(mu = mu, a = a, ratio = average / laplace(a - mu))
+}
+
 # The density at the `alpha` and `1 - alpha` quantiles of `a` that the quantile
 # rows of the stack read: the difference quotient of type-7 empirical quantiles
 # at the Hall and Sheather bandwidth, written out from the formula. The
