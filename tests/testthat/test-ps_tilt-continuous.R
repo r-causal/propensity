@@ -941,6 +941,19 @@ test_that("one unit with an exposure and a fitted mean is refused for its missin
   )
 })
 
+test_that("a named or vector integrated numerator gives a dose model the tilt of the string", {
+  dat <- offset_intercept_data(1.7e9, 100)
+  for (estimand in c("ato", "dose_overlap")) {
+    tilt <- function(numerator) {
+      ps_tilt(dat$fit, estimand, numerator = numerator, .density = "laplace")
+    }
+    plain <- tilt("integrated")
+
+    expect_identical(tilt(c(method = "integrated")), plain, label = estimand)
+    expect_identical(tilt(c("integrated", "marginal")), plain, label = estimand)
+  }
+})
+
 test_that("the existing refusals of a continuous exposure reach ps_tilt()", {
   dat <- tilt_dose_data()
   a_inf <- dat$a

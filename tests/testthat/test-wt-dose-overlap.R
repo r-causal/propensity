@@ -392,6 +392,17 @@ test_that("an intercept-only dose model far from zero gives every unit a weight 
   }
 })
 
+test_that("a named or vector integrated numerator gives a dose model the weights of the string", {
+  dat <- offset_intercept_data(1.7e9, 100)
+  weigh <- function(numerator) {
+    wt_dose_overlap(dat$fit, numerator = numerator, .density = "laplace")
+  }
+  plain <- weigh("integrated")
+
+  expect_identical(weigh(c(method = "integrated")), plain)
+  expect_identical(weigh(c("integrated", "marginal")), plain)
+})
+
 test_that("fitted means that vary are not read as constant at a large dose offset", {
   # At an offset of 2^40 the fitted means span less than 1e-12 of their mean,
   # but more than twice the residual scale. Read as constant, every ratio would
