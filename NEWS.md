@@ -243,6 +243,13 @@
   the effective sample size, and `glance()` gains `ess`. Weights for the
   `"dose_overlap"` estimand with no density record are refused.
 
+* `ipw()` accepts `.cluster` with either type of overlap weight for a dose.
+  As for any continuous exposure, it computes delete-one-cluster standard
+  errors and t intervals with G - 1 degrees of freedom. The G clusters include
+  any whose doses all lie outside the dose range, and the units of such a
+  cluster enter the estimates of the propensity score model and of the
+  limits of the range.
+
 * `wt_ato()` for a continuous exposure, the `"ato"` tilt of `ps_tilt()`, and
   `ipw()` with either type of overlap weight for a dose support
   `numerator = "integrated"`. The marginal density is the average of the

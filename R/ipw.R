@@ -1585,6 +1585,16 @@
 #' depend on where the range ends, and the standard errors leave that
 #' dependence out.
 #'
+#' With `.cluster`, every unit the propensity score model was fit to enters
+#' the estimates of the limits, as it enters that model's own. The \eqn{G}
+#' clusters include any whose doses all lie outside the dose range. Units in
+#' such a cluster have weight 0 in the outcome model, but leaving the cluster
+#' out can change both the propensity score model's estimates and the limits.
+#' If every dose below the lower limit is in one cluster, the change in that
+#' limit when the cluster is left out is the first-order change in the sample
+#' quantile given above, and the limit is not flagged as resting on that one
+#' cluster.
+#'
 #' A limit is held fixed when the two sample quantiles the difference quotient
 #' is taken between, one on each side of the limit, are the same dose. That
 #' happens when doses are rounded or heaped and one value fills the whole
