@@ -287,6 +287,65 @@ test_that("the quantile rows move the standard error where overlap is moderate",
   )
 })
 
+# ---- coverage -------------------------------------------------------------------
+
+# The share of 300 data sets of `scenario`, 100 clusters of 10, in which the 95%
+# interval for the slope of `y ~ a` under overlap weights covers 0.6. The
+# tilt is symmetric in x1, so the curve of the overlap population is a line of
+# slope 0.6 in the paper's outcome model. The seeds are the first 300 of the
+# 1,000 the design measured on its hand-built stack.
+#
+# The clusters are supplied as a vector, without `.data`: `ipw()` checks the
+# rows of `.data` by rebuilding the outcome model's fitted values to 1e-10,
+# and `lm()` computes the fitted value of a unit whose weight is near 1e-13
+# less exactly than that, which moderate overlap produces.
+tilt_coverage <- function(scenario) {
+  covered <- vapply(
+    5000 + seq_len(300),
+    function(seed) {
+      fits <- tilt_fits(tilt_stack_data(seed, scenario))
+      result <- ipw(fits$dm, fits$om, .cluster = fits$data$g)
+      estimates <- result$estimates
+      estimates$ci.lower[[1]] <= 0.6 && 0.6 <= estimates$ci.upper[[1]]
+    },
+    logical(1)
+  )
+  mean(covered)
+}
+
+# This is a smoke test. With 300 data sets a method that covers 0.90 passes the
+# first band about one time in eight, and a few percent in the standard error,
+# which is what the quantile rows contribute, would go unseen. The tests of the
+# standard error against refits, of the quantile rows, and of the density in
+# them carry those.
+test_that("the interval for the slope covers 0.6 under good overlap", {
+  skip_on_cran()
+  # Measured on the hand-built stack: 0.955 over 1,000 data sets. The binomial
+  # standard error at 300 is 0.012, so the band is 2.9 below and 2.1 above.
+  coverage <- tilt_coverage("good")
+  expect_gte(coverage, 0.92)
+  expect_lte(coverage, 0.98)
+})
+
+test_that("the interval for the slope covers 0.6 when a third of the dose is explained", {
+  skip_on_cran()
+  # Measured on the hand-built stack: 0.946 over 1,000 data sets.
+  coverage <- tilt_coverage("r35")
+  expect_gte(coverage, 0.91)
+  expect_lte(coverage, 0.975)
+})
+
+test_that("the interval for the slope undercovers no more than measured under moderate overlap", {
+  skip_on_cran()
+  # Measured on the hand-built stack: 0.921 over 1,000 data sets, binomial
+  # standard error 0.016 at 300. This cell records the undercoverage the
+  # documentation states: the assertion is that the build is no worse than the
+  # design measured.
+  coverage <- tilt_coverage("moderate")
+  expect_gte(coverage, 0.87)
+  expect_lte(coverage, 0.96)
+})
+
 # ---- the density in the quantile rows ------------------------------------------
 
 test_that("the density at the quantiles is the Hall and Sheather difference quotient", {

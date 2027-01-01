@@ -522,3 +522,136 @@ dose_overlap_refit_jackknife <- function(data) {
   n_g <- length(clusters)
   sqrt((n_g - 1) / n_g * sum((slopes - mean(slopes))^2))
 }
+
+# ---- the paper's targets -------------------------------------------------------
+
+# The doses at which the paper's simulation compares each estimator with its
+# target.
+paper_doses <- c(-2, 0, 2)
+
+# The paper's targets (`targets()` of `scripts/sim_cow_full.py`) in one of its
+# three homoscedastic scenarios, with the true densities and the true quantiles
+# of the exposure: `mu_h`, the dose-response curve of the population the
+# covariate overlap tilt targets, and `mu_J`, the curve of the bounded joint
+# tilt, each at `paper_doses`.
+#
+# The script averages over 150,000 draws of the covariates. Here each average is
+# an integral over one number instead, with no Monte Carlo error. Both tilts
+# read the covariates only through the true conditional mean `m = x' coef`,
+# which is normal with standard deviation `b`, and given `m` the covariate `x_j`
+# is normal with mean `coef_j m / b^2` and variance `1 - coef_j^2 / b^2`. So for
+# an average `E_w` under a tilt `w(m)`,
+#
+#   E_w[x_j]   = coef_j E_w[m] / b^2,
+#   E_w[x_j^2] = 1 - coef_j^2 / b^2 + coef_j^2 E_w[m^2] / b^4,
+#
+# and the paper's outcome has the mean
+#
+#   mu_w(a) = 1 + 0.6 a + 0.4 a E_w[x_1] + E_w[x_2] - 0.3 E_w[x_3^2].
+#
+# The integrals over `m` use the composite five-point Gauss-Legendre rule on
+# `m_panels` panels from -10 b to 10 b, and the log of the covariate overlap
+# tilt at each node is the closed form where it exists and `ref_log_integral()`
+# on `panels` panels otherwise. The result is cached, since the slow tests read
+# it several times.
+paper_targets <- function(name, alpha = 0.01, m_panels = 200, panels = 2^12) {
+  key <- paste(name, alpha, m_panels, panels)
+  if (!is.null(paper_target_cache[[key]])) {
+    return(paper_target_cache[[key]])
+  }
+
+  model <- paper_model(name)
+  b <- model$b
+  s <- model$sigma
+  tau <- model$tau
+  dose_range <- stats::qnorm(c(alpha, 1 - alpha), 0, tau)
+
+  edges <- seq(-10 * b, 10 * b, length.out = m_panels + 1)
+  mid <- (edges[-1] + edges[-(m_panels + 1)]) / 2
+  half_width <- (edges[2] - edges[1]) / 2
+  m <- as.vector(outer(gauss_legendre_5$x * half_width, mid, "+"))
+  log_base <- stats::dnorm(m, 0, b, log = TRUE) +
+    log(rep(gauss_legendre_5$w * half_width, times = m_panels))
+
+  # The averages of `m` and `m^2` under the tilt whose log is `log_tilt`.
+  tilt_moments <- function(log_tilt) {
+    terms <- log_tilt + log_base
+    p <- exp(terms - max(terms))
+    p <- p / sum(p)
+    c(sum(p * m), sum(p * m^2))
+  }
+
+  # The curve of the paper's outcome in a population with those moments.
+  curve <- function(a, moments) {
+    e_x <- model$coef * moments[[1]] / b^2
+    e_x2 <- 1 - model$coef^2 / b^2 + model$coef^2 * moments[[2]] / b^4
+    1 + 0.6 * a + 0.4 * a * e_x[[1]] + e_x[[2]] - 0.3 * e_x2[[3]]
+  }
+
+  log_i <- if (tau^2 < 2 * s^2) {
+    closed_log_integral_normal(m, s, 0, tau, dose_range[1], dose_range[2])
+  } else {
+    vapply(
+      m,
+      function(mu_i) {
+        ref_log_integral(
+          normal_log_integrand(mu_i, s, 0, tau),
+          dose_range[1],
+          dose_range[2],
+          panels = panels
+        )
+      },
+      numeric(1)
+    )
+  }
+  tilt <- tilt_moments(-log_i)
+
+  # The joint tilt at dose `a` is `f(a) plogis(log f(a | m) - log f(a))`, and
+  # `f(a)` does not depend on `m`.
+  mu_j <- vapply(
+    paper_doses,
+    function(a) {
+      log_joint <- stats::plogis(
+        stats::dnorm(a, m, s, log = TRUE) - stats::dnorm(a, 0, tau, log = TRUE),
+        log.p = TRUE
+      )
+      curve(a, tilt_moments(log_joint))
+    },
+    numeric(1)
+  )
+
+  out <- list(
+    mu_h = curve(paper_doses, tilt),
+    mu_j = mu_j,
+    tilt_moments = tilt,
+    model = model,
+    dose_range = dose_range
+  )
+  paper_target_cache[[key]] <- out
+  out
+}
+
+paper_target_cache <- new.env(parent = emptyenv())
+
+# The root mean squared errors of the paper's table for the covariate overlap
+# tilt (`ato`) and the bounded joint tilt (`dose_overlap`) at `paper_doses`,
+# from 300 replicates of 2,000 units.
+paper_rmse <- list(
+  good = list(
+    ato = c(0.088, 0.045, 0.081),
+    dose_overlap = c(0.078, 0.047, 0.082)
+  ),
+  moderate = list(
+    ato = c(0.363, 0.064, 0.228),
+    dose_overlap = c(0.088, 0.058, 0.074)
+  ),
+  poor = list(dose_overlap = c(0.104, 0.072, 0.082))
+)
+
+# The paper's estimator of a curve at the dose `a0`: the local-linear
+# regression of `y` on `a` with a Gaussian kernel of bandwidth 0.7, each unit
+# weighted by its weight times its kernel weight (`loclin()` of the script).
+paper_local_linear <- function(a0, a, y, w, bandwidth = 0.7) {
+  k <- w * exp(-0.5 * ((a - a0) / bandwidth)^2)
+  stats::lm.wfit(cbind(1, a - a0), y, k)$coefficients[[1]]
+}
