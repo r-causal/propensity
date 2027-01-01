@@ -361,17 +361,20 @@ nothing else. \code{\link[causalgenerics:as_marginal]{causalgenerics::as_margina
 afterwards, and the accessors take an \code{effects} argument of their own for a
 single call.
 
-One kind of fit has a single reading rather than two. A continuous exposure
-entering \code{outcome_mod} through more than one design column, such as a
-\code{poly()} or spline dose response, has no coefficient that is the effect of
-the exposure, because a curve has a different slope at every dose. Such a
-result records the conditional reading and says so once. \code{ipw()} refuses
-\code{effects = "marginal"} itself with an error of class
+Two kinds of fit have a single reading rather than two. A continuous
+exposure entering \code{outcome_mod} through more than one design column, such
+as a \code{poly()} or spline dose response, has no coefficient that is the
+effect of the exposure, because a curve has a different slope at every
+dose. A fit with \code{"dose_overlap"} weights has none either, even with a
+single dose coefficient, because the population those weights target
+changes with the dose. \code{ipw()} records the conditional reading for such a
+fit and, unless \code{effects} is named, reports it once in a message. It
+refuses \code{effects = "marginal"} itself with an error of class
 \code{propensity_ipw_effects_error}, and the result declares the conditional
 reading as the only one it supports, so the accessors refuse it from the
 result class with an error of class
-\code{causalgenerics_unsupported_reading_marginal}. See the continuous exposure
-section below.
+\code{causalgenerics_unsupported_reading_marginal}. See \strong{Effect measures}
+below.
 
 The covariance the conditional reading reports is the outcome block of the
 jointly estimated sandwich, which every route that stacks estimating
@@ -396,8 +399,8 @@ and its \code{as.data.frame()} method are documented at
 \code{\link[causalgenerics:new_ipw]{causalgenerics::new_ipw()}}. propensity's methods fill every component;
 three of them take propensity-specific values:
 \describe{
-\item{\code{estimand}}{One of \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"}, or
-\code{"entropy"}.}
+\item{\code{estimand}}{One of \code{"ate"}, \code{"att"}, \code{"atu"}, \code{"atm"}, \code{"ato"},
+\code{"entropy"}, or \code{"dose_overlap"}.}
 \item{\code{se_method}}{One of \code{"mestimation"}, \code{"linearization"}, or
 \code{"robust"}.}
 \item{\code{fit}}{The fitted M-estimator object when \code{se_method} is
@@ -534,45 +537,58 @@ every class the stacked system has no score for, are refused, as are weights
 built with a \code{"kernel"} density, which have no closed-form standard error.
 See \strong{Continuous
 propensity score models} in \code{\link[=ipw]{ipw()}} for what each refusal says, what to do
-about it, and what the additive route conditions on. The only supported
-estimand is \code{"ate"}.
+about it, and what the additive route conditions on. The supported
+estimands are \code{"ate"}, \code{"ato"} for overlap weights built with \code{\link[=wt_ato]{wt_ato()}},
+and \code{"dose_overlap"} for weights built with \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}; see
+\strong{Effect measures} in \code{\link[=ipw]{ipw()}} for what each reports.
 
-Standard errors are computed by M-estimation; neither the linearization
-method nor the robust diagnostic is available for continuous exposures. The
-package offers no resampling method,
+Standard errors are computed by M-estimation by default. The linearization
+method is not available for a continuous exposure. The robust diagnostic is
+available with \code{"ate"} and \code{"ato"} weights when the exposure enters the
+outcome model through one term. It reports only the marginal reading, so it
+is refused for a dose-response curve and for a fit with \code{"dose_overlap"}
+weights, since both have only the conditional reading. The package offers no resampling method,
 so a fit the stacked system cannot write has no standard error here, and the
 refusal points at a bootstrap of the whole pipeline written by hand. See
 \strong{Continuous propensity score models} in \code{\link[=ipw]{ipw()}}.
 
 Every term of the marginal structural model that reads the exposure must read
 the exposure and nothing else, and the reported effects are the coefficients
-those terms contribute, labeled \code{"log(or)"} for a logit-link outcome and
-\code{"log(rr)"} for a log-link one. A model with one
-exposure coefficient keeps the eight-column contract with no contrast column
-and labels its row \code{"slope"} at an identity link; a dose-response curve such
-as \code{y ~ A + I(A^2)} reports one row per coefficient under \code{"coef"}, gaining a
-contrast column that names them.
+those terms contribute. With \code{"ate"} or \code{"ato"} weights they are labeled
+\code{"log(or)"} for a logit-link outcome and \code{"log(rr)"} for a log-link one. A
+model with one exposure coefficient keeps the eight-column contract with no
+contrast column and labels its row \code{"slope"} at an identity link; a
+dose-response curve such as \code{y ~ A + I(A^2)} reports one row per coefficient
+under \code{"coef"}, gaining a contrast column that names them. With
+\code{"dose_overlap"} weights every exposure coefficient is labeled \code{"coef"} at
+every link, and the contrast column names it even when there is only one.
+These labels and the contrast column are those of \code{result$estimates}. In
+the conditional table returned by \code{\link[generics:tidy]{generics::tidy()}}, each coefficient is
+named in the \code{term} column instead.
 
-A curve is also the one shape of fit that has a single reading. An exposure
+Two kinds of fit have a single reading. One is a curve: an exposure
 entering the outcome model through more than one design column, whether
 written as \code{y ~ A + I(A^2)} or as a basis such as \code{poly(A, 2)},
 \code{splines::ns(A, 3)}, or \code{splines::bs(A, 3)}, has no coefficient that is the
 effect of the exposure, because the dose response has a different slope at
-every dose. \code{ipw()} records the conditional reading for such a fit and
-reports it once as a message. Asking \code{ipw()} itself for
-\code{effects = "marginal"} is refused with an error of class
+every dose. The other is a fit with \code{"dose_overlap"} weights, even one with
+a single dose coefficient, because the population those weights target
+changes with the dose, so no coefficient is the effect of the dose in one
+population. \code{ipw()} records the conditional reading for either fit and,
+unless \code{effects} is named, reports it once as a message. Asking \code{ipw()}
+itself for \code{effects = "marginal"} is refused with an error of class
 \code{propensity_ipw_effects_error}; the result declares the conditional reading
 as the only one it supports, so \code{\link[causalgenerics:as_marginal]{causalgenerics::as_marginal()}},
 \code{\link[stats:coef]{stats::coef()}}, \code{\link[stats:vcov]{stats::vcov()}}, \code{\link[stats:confint]{stats::confint()}}, \code{\link[generics:tidy]{generics::tidy()}},
 and \code{as.data.frame()} refuse it from the result class instead, with an error
-of class \code{causalgenerics_unsupported_reading_marginal}. Marginalizing the
-curve over the observed doses is a separate estimand that this package does
-not compute; use the \pkg{marginaleffects} package on the conditional
-result: \code{avg_slopes()} for slopes, \code{avg_comparisons()} for contrasts, and
-\code{avg_predictions()} for causal dose-response functions. A basis
-term reading a covariate rather than the exposure is a covariate term however
-many columns it expands to, so it contributes no row and leaves the reading
-marginal.
+of class \code{causalgenerics_unsupported_reading_marginal}. For a curve fit with
+\code{"ate"} or \code{"ato"} weights, marginalizing it over the observed doses is a
+separate estimand that this package does not compute; use the
+\pkg{marginaleffects} package on the conditional result: \code{avg_slopes()} for
+slopes, \code{avg_comparisons()} for contrasts, and \code{avg_predictions()} for
+causal dose-response functions. A basis term reading a covariate rather than
+the exposure is a covariate term however many columns it expands to, so it
+contributes no row and leaves the reading marginal.
 
 A model frame records the term rather than the variables inside it, so the
 frame of a fit whose exposure enters through \code{poly()} or a spline holds no
@@ -734,13 +750,15 @@ way a categorical one names each of its several, so the two tables are read
 alike.
 
 For a continuous exposure, \code{ipw()} reports the exposure coefficients of the
-weighted marginal structural outcome model. A model with one exposure
-coefficient reports one row and no \code{contrast} column, and a dose-response
-curve such as \code{y ~ A + I(A^2)} reports one row per coefficient, with the
-\code{contrast} column naming the coefficient each row belongs to.
+weighted marginal structural outcome model. With \code{"ate"} or \code{"ato"} weights,
+a model with one exposure coefficient reports one row and no \code{contrast}
+column, and a dose-response curve such as \code{y ~ A + I(A^2)} reports one row
+per coefficient, with the \code{contrast} column naming the coefficient each row
+belongs to. With \code{"dose_overlap"} weights, described below, the \code{contrast}
+column is there even for a single coefficient.
 
-The \code{effect} label names the scale: \code{log(or)} for a logit link and \code{log(rr)}
-for a log link, since a coefficient there is a log odds ratio or a log risk
+With \code{"ate"} or \code{"ato"} weights, the \code{effect} label names the scale: \code{log(or)}
+for a logit link and \code{log(rr)} for a log link, since a coefficient there is a log odds ratio or a log risk
 ratio per unit of whatever column it multiplies. At an identity link the word
 depends on what the row claims. A model with one exposure coefficient reports
 \code{slope}, because that coefficient is the slope of the dose response
@@ -776,15 +794,19 @@ slope, mixes the effect of the dose with the change in population between
 the two doses, so no coefficient of it is the effect of a unit of dose in
 one population. Even where the outcome depends on the dose linearly, the
 weighted means at the doses need not lie on a line, so a spline or
-polynomial of the dose is the better model for them. Every exposure coefficient is reported under \code{coef}, at every
-link and however many there are, with the \code{contrast} column naming the
+polynomial of the dose is the better model for them. In \code{result$estimates},
+every exposure coefficient is reported under the \code{effect} label \code{coef}, at
+every link and however many there are, with the \code{contrast} column naming the
 coefficient; none is labeled \code{slope}, \code{log(or)}, or \code{log(rr)}, since each of
 those claims an effect per unit of dose.
 
-Such a fit has the conditional reading only, as a dose-basis fit does. The
-result declares that one reading, so the marginal reading is refused
-wherever it is asked for, and \code{effects = "marginal"} errors with class
-\code{propensity_ipw_effects_error}. The reading is announced once when \code{effects}
+Such a fit has the conditional reading only, as a dose-basis fit does, and
+that holds for a single dose coefficient as much as for a curve. The
+conditional table \code{\link[=tidy.ipw]{tidy()}} returns is the outcome model's
+coefficient table: each coefficient is named in its \code{term} column, and it
+has no \code{effect} or \code{contrast} column. The result declares that one reading, so
+the marginal reading is refused wherever it is asked for, and
+\code{effects = "marginal"} errors with class \code{propensity_ipw_effects_error}. The reading is announced once when \code{effects}
 is not named. The result's \code{overlap} element records the number of analyzed
 units (\code{n}) and their effective sample size (\code{ess}). \code{print()} adds two
 lines under the estimand, one saying that the target population changes
@@ -1968,8 +1990,11 @@ layout of an \code{"ate"} fit with no parameter added. Weights for the
 error with class \code{propensity_ipw_estimand_error}, and so do weights built
 with a numerator other than the marginal one. In the same simulations, 95\%
 intervals for the slope of a linear marginal structural model fit with these
-weights covered 95\% to 96\% of the time at every degree of overlap tried. The
-weights are at most 1, and their effective sample size was about 830 of
+weights covered 95\% to 96\% of the time at every degree of overlap tried.
+The figures above are coverage of a known slope. These are coverage of the
+estimator's mean over the simulated data sets, because the slope these
+weights target has no closed form there. The weights are at
+most 1, and their effective sample size was about 830 of
 1,000 units where overlap was moderate.
 }
 

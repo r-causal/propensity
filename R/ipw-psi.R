@@ -49,10 +49,9 @@ ipw_inv_link <- function(link, call = rlang::caller_env()) {
 
 # ---- weight registry --------------------------------------------------------
 
-# Every estimand `ipw()` knows a weight for. Which of them a particular fit
-# supports is narrower and depends on the exposure type, which `ipw_weight_fn()`
-# resolves below; this is the set an estimand has to belong to before that
-# question is worth asking, and `check_estimand()` reads it for that.
+# The six estimands of a binary or categorical exposure. A continuous exposure
+# takes its own set, below, and `check_ipw_exposure_estimand()` holds a fit to
+# the set of its exposure type.
 ipw_estimands <- c("ate", "att", "atu", "atm", "ato", "entropy")
 
 # The estimands of a continuous exposure, one of which, `"dose_overlap"`, has
@@ -66,6 +65,26 @@ ipw_weight_fn <- function(
   exposure_type,
   estimand,
   components = NULL,
+  call = rlang::caller_env()
+) {
+  check_ipw_exposure_estimand(exposure_type, estimand, call = call)
+
+  switch(
+    exposure_type,
+    binary = ipw_binary_weight_fn(estimand),
+    categorical = ipw_categorical_weight_fn(estimand),
+    continuous = ipw_continuous_weight_fn(estimand, call = call),
+    joint_models = ipw_joint_models_weight_fn(estimand, components, call = call)
+  )
+}
+
+# Refuse an estimand the exposure type has no weight for. The registry asks
+# this before it builds a weight, and a route that writes no weight of its own
+# asks it before advising another standard error method, so that the advice is
+# never to use a method that would refuse the estimand for the same exposure.
+check_ipw_exposure_estimand <- function(
+  exposure_type,
+  estimand,
   call = rlang::caller_env()
 ) {
   supported <- switch(
@@ -94,13 +113,7 @@ ipw_weight_fn <- function(
     )
   }
 
-  switch(
-    exposure_type,
-    binary = ipw_binary_weight_fn(estimand),
-    categorical = ipw_categorical_weight_fn(estimand),
-    continuous = ipw_continuous_weight_fn(estimand, call = call),
-    joint_models = ipw_joint_models_weight_fn(estimand, components, call = call)
-  )
+  invisible(TRUE)
 }
 
 # Binary weight registry. `ps` is the vector of propensity scores e_i,

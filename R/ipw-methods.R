@@ -125,45 +125,58 @@ ipw.multinom <- function(
 #' built with a `"kernel"` density, which have no closed-form standard error.
 #' See **Continuous
 #' propensity score models** in [ipw()] for what each refusal says, what to do
-#' about it, and what the additive route conditions on. The only supported
-#' estimand is `"ate"`.
+#' about it, and what the additive route conditions on. The supported
+#' estimands are `"ate"`, `"ato"` for overlap weights built with [wt_ato()],
+#' and `"dose_overlap"` for weights built with [wt_dose_overlap()]; see
+#' **Effect measures** in [ipw()] for what each reports.
 #'
-#' Standard errors are computed by M-estimation; neither the linearization
-#' method nor the robust diagnostic is available for continuous exposures. The
-#' package offers no resampling method,
+#' Standard errors are computed by M-estimation by default. The linearization
+#' method is not available for a continuous exposure. The robust diagnostic is
+#' available with `"ate"` and `"ato"` weights when the exposure enters the
+#' outcome model through one term. It reports only the marginal reading, so it
+#' is refused for a dose-response curve and for a fit with `"dose_overlap"`
+#' weights, since both have only the conditional reading. The package offers no resampling method,
 #' so a fit the stacked system cannot write has no standard error here, and the
 #' refusal points at a bootstrap of the whole pipeline written by hand. See
 #' **Continuous propensity score models** in [ipw()].
 #'
 #' Every term of the marginal structural model that reads the exposure must read
 #' the exposure and nothing else, and the reported effects are the coefficients
-#' those terms contribute, labeled `"log(or)"` for a logit-link outcome and
-#' `"log(rr)"` for a log-link one. A model with one
-#' exposure coefficient keeps the eight-column contract with no contrast column
-#' and labels its row `"slope"` at an identity link; a dose-response curve such
-#' as `y ~ A + I(A^2)` reports one row per coefficient under `"coef"`, gaining a
-#' contrast column that names them.
+#' those terms contribute. With `"ate"` or `"ato"` weights they are labeled
+#' `"log(or)"` for a logit-link outcome and `"log(rr)"` for a log-link one. A
+#' model with one exposure coefficient keeps the eight-column contract with no
+#' contrast column and labels its row `"slope"` at an identity link; a
+#' dose-response curve such as `y ~ A + I(A^2)` reports one row per coefficient
+#' under `"coef"`, gaining a contrast column that names them. With
+#' `"dose_overlap"` weights every exposure coefficient is labeled `"coef"` at
+#' every link, and the contrast column names it even when there is only one.
+#' These labels and the contrast column are those of `result$estimates`. In
+#' the conditional table returned by [generics::tidy()], each coefficient is
+#' named in the `term` column instead.
 #'
-#' A curve is also the one shape of fit that has a single reading. An exposure
+#' Two kinds of fit have a single reading. One is a curve: an exposure
 #' entering the outcome model through more than one design column, whether
 #' written as `y ~ A + I(A^2)` or as a basis such as `poly(A, 2)`,
 #' `splines::ns(A, 3)`, or `splines::bs(A, 3)`, has no coefficient that is the
 #' effect of the exposure, because the dose response has a different slope at
-#' every dose. `ipw()` records the conditional reading for such a fit and
-#' reports it once as a message. Asking `ipw()` itself for
-#' `effects = "marginal"` is refused with an error of class
+#' every dose. The other is a fit with `"dose_overlap"` weights, even one with
+#' a single dose coefficient, because the population those weights target
+#' changes with the dose, so no coefficient is the effect of the dose in one
+#' population. `ipw()` records the conditional reading for either fit and,
+#' unless `effects` is named, reports it once as a message. Asking `ipw()`
+#' itself for `effects = "marginal"` is refused with an error of class
 #' `propensity_ipw_effects_error`; the result declares the conditional reading
 #' as the only one it supports, so [causalgenerics::as_marginal()],
 #' [stats::coef()], [stats::vcov()], [stats::confint()], [generics::tidy()],
 #' and `as.data.frame()` refuse it from the result class instead, with an error
-#' of class `causalgenerics_unsupported_reading_marginal`. Marginalizing the
-#' curve over the observed doses is a separate estimand that this package does
-#' not compute; use the \pkg{marginaleffects} package on the conditional
-#' result: `avg_slopes()` for slopes, `avg_comparisons()` for contrasts, and
-#' `avg_predictions()` for causal dose-response functions. A basis
-#' term reading a covariate rather than the exposure is a covariate term however
-#' many columns it expands to, so it contributes no row and leaves the reading
-#' marginal.
+#' of class `causalgenerics_unsupported_reading_marginal`. For a curve fit with
+#' `"ate"` or `"ato"` weights, marginalizing it over the observed doses is a
+#' separate estimand that this package does not compute; use the
+#' \pkg{marginaleffects} package on the conditional result: `avg_slopes()` for
+#' slopes, `avg_comparisons()` for contrasts, and `avg_predictions()` for
+#' causal dose-response functions. A basis term reading a covariate rather than
+#' the exposure is a covariate term however many columns it expands to, so it
+#' contributes no row and leaves the reading marginal.
 #'
 #' A model frame records the term rather than the variables inside it, so the
 #' frame of a fit whose exposure enters through `poly()` or a spline holds no

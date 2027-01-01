@@ -179,3 +179,21 @@
       ! `ipw()` does not support the "dose_overlap" estimand for "binary" exposures.
       i Supported estimands for "binary" exposures: "ate", "att", "atu", "atm", "ato", and "entropy".
 
+# a binary exposure refuses dose_overlap for every standard error method
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the "dose_overlap" estimand for "binary" exposures.
+      i Supported estimands for "binary" exposures: "ate", "att", "atu", "atm", "ato", and "entropy".
+
+---
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the "dose_overlap" estimand for "binary" exposures.
+      i Supported estimands for "binary" exposures: "ate", "att", "atu", "atm", "ato", and "entropy".
+

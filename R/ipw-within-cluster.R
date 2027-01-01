@@ -235,6 +235,9 @@ ipw_within_robust <- function(
   )
 
   estimand <- check_estimand(wts, estimand, call = call)
+  # An estimand no method takes for a binary exposure is refused as that, so
+  # that the advice below never names a method that refuses it too.
+  check_ipw_exposure_estimand("binary", estimand, call = call)
   if (!estimand %in% c("ate", "att", "ato", "atm")) {
     abort(
       c(

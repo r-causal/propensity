@@ -269,17 +269,20 @@
 #'   afterwards, and the accessors take an `effects` argument of their own for a
 #'   single call.
 #'
-#'   One kind of fit has a single reading rather than two. A continuous exposure
-#'   entering `outcome_mod` through more than one design column, such as a
-#'   `poly()` or spline dose response, has no coefficient that is the effect of
-#'   the exposure, because a curve has a different slope at every dose. Such a
-#'   result records the conditional reading and says so once. `ipw()` refuses
-#'   `effects = "marginal"` itself with an error of class
+#'   Two kinds of fit have a single reading rather than two. A continuous
+#'   exposure entering `outcome_mod` through more than one design column, such
+#'   as a `poly()` or spline dose response, has no coefficient that is the
+#'   effect of the exposure, because a curve has a different slope at every
+#'   dose. A fit with `"dose_overlap"` weights has none either, even with a
+#'   single dose coefficient, because the population those weights target
+#'   changes with the dose. `ipw()` records the conditional reading for such a
+#'   fit and, unless `effects` is named, reports it once in a message. It
+#'   refuses `effects = "marginal"` itself with an error of class
 #'   `propensity_ipw_effects_error`, and the result declares the conditional
 #'   reading as the only one it supports, so the accessors refuse it from the
 #'   result class with an error of class
-#'   `causalgenerics_unsupported_reading_marginal`. See the continuous exposure
-#'   section below.
+#'   `causalgenerics_unsupported_reading_marginal`. See **Effect measures**
+#'   below.
 #'
 #'   The covariance the conditional reading reports is the outcome block of the
 #'   jointly estimated sandwich, which every route that stacks estimating
@@ -384,13 +387,15 @@
 #' alike.
 #'
 #' For a continuous exposure, `ipw()` reports the exposure coefficients of the
-#' weighted marginal structural outcome model. A model with one exposure
-#' coefficient reports one row and no `contrast` column, and a dose-response
-#' curve such as `y ~ A + I(A^2)` reports one row per coefficient, with the
-#' `contrast` column naming the coefficient each row belongs to.
+#' weighted marginal structural outcome model. With `"ate"` or `"ato"` weights,
+#' a model with one exposure coefficient reports one row and no `contrast`
+#' column, and a dose-response curve such as `y ~ A + I(A^2)` reports one row
+#' per coefficient, with the `contrast` column naming the coefficient each row
+#' belongs to. With `"dose_overlap"` weights, described below, the `contrast`
+#' column is there even for a single coefficient.
 #'
-#' The `effect` label names the scale: `log(or)` for a logit link and `log(rr)`
-#' for a log link, since a coefficient there is a log odds ratio or a log risk
+#' With `"ate"` or `"ato"` weights, the `effect` label names the scale: `log(or)`
+#' for a logit link and `log(rr)` for a log link, since a coefficient there is a log odds ratio or a log risk
 #' ratio per unit of whatever column it multiplies. At an identity link the word
 #' depends on what the row claims. A model with one exposure coefficient reports
 #' `slope`, because that coefficient is the slope of the dose response
@@ -426,15 +431,19 @@
 #' the two doses, so no coefficient of it is the effect of a unit of dose in
 #' one population. Even where the outcome depends on the dose linearly, the
 #' weighted means at the doses need not lie on a line, so a spline or
-#' polynomial of the dose is the better model for them. Every exposure coefficient is reported under `coef`, at every
-#' link and however many there are, with the `contrast` column naming the
+#' polynomial of the dose is the better model for them. In `result$estimates`,
+#' every exposure coefficient is reported under the `effect` label `coef`, at
+#' every link and however many there are, with the `contrast` column naming the
 #' coefficient; none is labeled `slope`, `log(or)`, or `log(rr)`, since each of
 #' those claims an effect per unit of dose.
 #'
-#' Such a fit has the conditional reading only, as a dose-basis fit does. The
-#' result declares that one reading, so the marginal reading is refused
-#' wherever it is asked for, and `effects = "marginal"` errors with class
-#' `propensity_ipw_effects_error`. The reading is announced once when `effects`
+#' Such a fit has the conditional reading only, as a dose-basis fit does, and
+#' that holds for a single dose coefficient as much as for a curve. The
+#' conditional table [`tidy()`][tidy.ipw()] returns is the outcome model's
+#' coefficient table: each coefficient is named in its `term` column, and it
+#' has no `effect` or `contrast` column. The result declares that one reading, so
+#' the marginal reading is refused wherever it is asked for, and
+#' `effects = "marginal"` errors with class `propensity_ipw_effects_error`. The reading is announced once when `effects`
 #' is not named. The result's `overlap` element records the number of analyzed
 #' units (`n`) and their effective sample size (`ess`). `print()` adds two
 #' lines under the estimand, one saying that the target population changes
@@ -1605,8 +1614,11 @@
 #' error with class `propensity_ipw_estimand_error`, and so do weights built
 #' with a numerator other than the marginal one. In the same simulations, 95%
 #' intervals for the slope of a linear marginal structural model fit with these
-#' weights covered 95% to 96% of the time at every degree of overlap tried. The
-#' weights are at most 1, and their effective sample size was about 830 of
+#' weights covered 95% to 96% of the time at every degree of overlap tried.
+#' The figures above are coverage of a known slope. These are coverage of the
+#' estimator's mean over the simulated data sets, because the slope these
+#' weights target has no closed form there. The weights are at
+#' most 1, and their effective sample size was about 830 of
 #' 1,000 units where overlap was moderate.
 #'
 #' ## Standard errors by linearization
@@ -2209,8 +2221,8 @@
 #'   [causalgenerics::new_ipw()]. propensity's methods fill every component;
 #'   three of them take propensity-specific values:
 #' \describe{
-#'   \item{`estimand`}{One of `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`, or
-#'     `"entropy"`.}
+#'   \item{`estimand`}{One of `"ate"`, `"att"`, `"atu"`, `"atm"`, `"ato"`,
+#'     `"entropy"`, or `"dose_overlap"`.}
 #'   \item{`se_method`}{One of `"mestimation"`, `"linearization"`, or
 #'     `"robust"`.}
 #'   \item{`fit`}{The fitted M-estimator object when `se_method` is
@@ -2792,6 +2804,10 @@ ipw.glm <- function(
   # route with the propensity correction dropped and it reports the same means,
   # so it accepts the estimands this route accepts and no others. That leaves
   # one set of requirements to learn rather than two.
+  #
+  # An estimand no method takes for a binary exposure is refused as that first,
+  # since the advice below would send the caller to a method that refuses it.
+  check_ipw_exposure_estimand("binary", estimand)
   if (!estimand %in% c("ate", "att", "ato", "atm")) {
     abort(
       c(
@@ -6440,7 +6456,15 @@ check_estimand <- function(wts, estimand, call = rlang::caller_env()) {
   # had different lengths. An estimand read off the weights was checked against
   # nothing whatever, since `psw()` records the estimand it is given, so the same
   # base R report came back from a hand-built `psw()`.
+  #
+  # The value is returned bare, whichever source it came from. Every weight,
+  # tilt, and refusal downstream selects on `identical()`, which reads a name or
+  # any other attribute as well as the string, so a named `"dose_overlap"`
+  # passed the membership here and then matched none of them, and the fit fell
+  # through to the ate weights and reported an ate slope under the
+  # dose-overlap label.
   check_estimand_known(estimand, from_weights = FALSE, call = call)
+  estimand <- bare_estimand(estimand)
 
   if (is_causal_wt(wts)) {
     estimand_from_weights <- estimand(wts)
@@ -6449,6 +6473,7 @@ check_estimand <- function(wts, estimand, call = rlang::caller_env()) {
   }
 
   check_estimand_known(estimand_from_weights, from_weights = TRUE, call = call)
+  estimand_from_weights <- bare_estimand(estimand_from_weights)
 
   if (!is.null(estimand_from_weights) && !is.null(estimand)) {
     same_estimand <- identical(estimand_from_weights, estimand)
@@ -6482,6 +6507,15 @@ check_estimand <- function(wts, estimand, call = rlang::caller_env()) {
   } else {
     return(estimand)
   }
+}
+
+# A single string without its attributes. Anything else is returned as it
+# came, for the membership check to report.
+bare_estimand <- function(estimand) {
+  if (is.character(estimand) && length(estimand) == 1L) {
+    attributes(estimand) <- NULL
+  }
+  estimand
 }
 
 # Membership in the set of estimands `ipw()` knows a weight for, reported

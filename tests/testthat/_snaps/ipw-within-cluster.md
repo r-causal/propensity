@@ -41,3 +41,12 @@
       Clustered standard errors: 26 clusters, CR1 correction; intervals and p-values use t(25)
       Within-cluster propensity score: 26 of 30 clusters of g have treated and untreated units
 
+# the robust diagnostic on a within_logit fit refuses dose_overlap for the exposure
+
+    Code
+      expr
+    Condition <propensity_ipw_estimand_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support the "dose_overlap" estimand for "binary" exposures.
+      i Supported estimands for "binary" exposures: "ate", "att", "atu", "atm", "ato", and "entropy".
+
