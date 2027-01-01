@@ -2893,6 +2893,85 @@ test_that("ps_refit() refits a multinomial fit trimmed through the model route",
   )
 })
 
+test_that("ps_refit() follows the order of a releveled exposure", {
+  skip_if_not_installed("nnet")
+
+  fit <- trim_categorical_fit()
+  exposure <- relevel(trim_model_data$trt, "c")
+  trimmed <- ps_trim(fit, .exposure = exposure, lower = 0.15)
+  meta <- ps_trim_meta(trimmed)
+  kept <- trim_model_data[meta$keep_idx, ]
+  by_hand <- nnet::multinom(trt ~ x1 + x2, data = kept, trace = FALSE)
+  expected <- predict(by_hand, newdata = kept, type = "probs")
+  refitted <- ps_refit(trimmed, fit, .data = trim_model_data)
+
+  expect_identical(colnames(refitted), levels(exposure))
+  expect_equal(
+    unname(vctrs::vec_data(refitted)[meta$keep_idx, ]),
+    unname(expected[, levels(exposure)])
+  )
+  expect_gt(length(meta$trimmed_idx), 0)
+  expect_true(all(is.na(refitted[meta$trimmed_idx, ])))
+})
+
+test_that("ps_refit() matches prefixed columns to a releveled exposure", {
+  skip_if_not_installed("nnet")
+
+  fit <- trim_categorical_fit()
+  scores <- fitted(fit)
+  colnames(scores) <- paste0(".pred_", colnames(scores))
+  exposure <- relevel(trim_model_data$trt, "c")
+  trimmed <- ps_trim(scores, .exposure = exposure, lower = 0.15)
+  keep <- ps_trim_meta(trimmed)$keep_idx
+  kept <- trim_model_data[keep, ]
+  by_hand <- nnet::multinom(trt ~ x1 + x2, data = kept, trace = FALSE)
+  expected <- predict(by_hand, newdata = kept, type = "probs")
+  refitted <- ps_refit(trimmed, fit, .data = trim_model_data)
+
+  expect_identical(colnames(refitted), paste0(".pred_", levels(exposure)))
+  expect_equal(
+    unname(vctrs::vec_data(refitted)[keep, ]),
+    unname(expected[, levels(exposure)])
+  )
+})
+
+test_that("ps_refit() keeps the order of columns it cannot match by name", {
+  probs <- rbind(c(0.2, 0.3, 0.5), c(0.3, 0.3, 0.4))
+  expect_identical(match_refit_columns(probs, c("c", "a", "b")), probs)
+
+  colnames(probs) <- c("a", "b", "c")
+  expect_identical(match_refit_columns(probs, NULL), probs)
+  expect_identical(match_refit_columns(probs, c("c", "a", "d")), probs)
+})
+
+test_that("ps_refit() matches levels that themselves begin with `.pred_`", {
+  probs <- rbind(c(.pred_a = 0.2, .pred_b = 0.3, .pred_c = 0.5))
+  levels <- c(".pred_c", ".pred_a", ".pred_b")
+  expected <- probs[, c(3, 1, 2), drop = FALSE]
+
+  expect_identical(match_refit_columns(probs, levels), expected)
+  expect_identical(
+    match_refit_columns(probs, paste0(".pred_", levels)),
+    expected
+  )
+})
+
+test_that("ps_refit() matches trimmed columns that only partly carry a prefix", {
+  skip_if_not_installed("nnet")
+
+  fit <- trim_categorical_fit()
+  exposure <- relevel(trim_model_data$trt, "c")
+  scores <- fitted(fit)
+  plain <- ps_trim(scores, .exposure = exposure, lower = 0.15)
+  colnames(scores)[[2]] <- paste0(".pred_", colnames(scores)[[2]])
+  mixed <- ps_trim(scores, .exposure = exposure, lower = 0.15)
+
+  expect_equal(
+    unname(vctrs::vec_data(ps_refit(mixed, fit, .data = trim_model_data))),
+    unname(vctrs::vec_data(ps_refit(plain, fit, .data = trim_model_data)))
+  )
+})
+
 test_that("ps_refit() refits a two-level multinomial fit on the binary path", {
   skip_if_not_installed("nnet")
 

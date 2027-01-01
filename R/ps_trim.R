@@ -2937,9 +2937,16 @@ ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
       )
       # Ensure it's a matrix
       if (!is.matrix(pred_probs)) {
-        pred_probs <- matrix(pred_probs, nrow = 1)
+        pred_probs <- matrix(
+          pred_probs,
+          nrow = 1,
+          dimnames = list(NULL, names(pred_probs))
+        )
       }
-      new_ps[meta$keep_idx, ] <- pred_probs
+      new_ps[meta$keep_idx, ] <- match_refit_columns(
+        pred_probs,
+        colnames(new_ps)
+      )
     } else {
       # Generic prediction
       new_ps[meta$keep_idx, ] <- stats::predict(
@@ -2970,6 +2977,24 @@ ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
     x = new_ps,
     ps_trim_meta = meta
   )
+}
+
+# Trimming puts named columns in the order of the exposure's levels, and the
+# refit predicts them in the order of its own, so each column is found by the
+# level it names. The refit names bare levels, so a `.pred_` prefix can only
+# be on the trimmed side. It comes off only when the names do not match as they
+# arrive, and from any column that has it, as when the matrix was trimmed.
+# Columns whose names do not answer keep the order they came in.
+match_refit_columns <- function(probs, column_names) {
+  refit_levels <- colnames(probs)
+  if (!setequal(column_names, refit_levels)) {
+    column_names <- sub("^\\.pred_", "", column_names)
+  }
+  if (is.null(refit_levels) || !setequal(column_names, refit_levels)) {
+    return(probs)
+  }
+
+  probs[, match(column_names, refit_levels), drop = FALSE]
 }
 
 # The arguments a caller passes to `ps_refit()` for `update()`, evaluated
