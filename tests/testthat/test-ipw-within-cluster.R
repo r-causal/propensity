@@ -578,11 +578,6 @@ within_dose_hand <- function(
   )
 }
 
-# The units of the clusters of one unit in `sim_within_dose()` data.
-within_dose_alone <- function(dat) {
-  dat$g %in% names(which(table(dat$g) == 1L))
-}
-
 # Compares the estimates of two results of `ipw()`: the estimates to within
 # rounding, and the standard errors to within the precision of the
 # differences the delete-one variance is read from.

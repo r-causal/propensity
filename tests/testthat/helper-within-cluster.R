@@ -208,6 +208,29 @@ sim_within_dose <- function(
   })
 }
 
+# The units of the clusters of one unit in `sim_within_dose()` data.
+within_dose_alone <- function(dat) {
+  dat$g %in% names(which(table(dat$g) == 1L))
+}
+
+# `sim_within_dose()` data with three clusters of one unit, whose doses are far
+# outside those of the other units, so that reading any of the three into the
+# dose range, a moment, or a scale moves it a long way.
+sim_within_dose_far <- function() {
+  dat <- sim_within_dose(singles = 3)
+  dat$a[within_dose_alone(dat)] <- c(-20, 15, 20)
+  dat
+}
+
+# The dose models that hold a fixed effect per cluster as an ordinary factor,
+# `a ~ x + factor(g)` fit to `dat`.
+within_dose_models <- function(dat) {
+  list(
+    lm = stats::lm(a ~ x + factor(g), data = dat),
+    glm = stats::glm(a ~ x + factor(g), data = dat, family = stats::gaussian())
+  )
+}
+
 # The stacked system of the within-cluster dose model with the cluster
 # dummies profiled out, and a weighted outcome model `out_formula`, written
 # out unit by unit with no code of the package's, over the units `dat` holds:
@@ -303,6 +326,132 @@ within_dose_hand_stack <- function(
       if (stabilize) c("mu_a", "sigma2_a"),
       colnames(X_out)
     )
+  )
+}
+
+# The stacked system of the within-cluster dose model with the overlap weights
+# `estimand` in place of the density ratio, written out with no code of the
+# package's over the units `dat` holds, those of clusters of two units or more.
+# The dose model is `a ~ x` within the clusters `g` and the outcome model is
+# `y ~ a`. The parameters are those of `within_dose_hand_stack()`, with the two
+# limits of the dose range between the moments and the outcome model for
+# `"ato"`. With `integrated`, the average of the units' conditional densities
+# takes the place of the marginal one, and there are no moments.
+#
+# A unit's fitted mean is its dose less its within-cluster residual. The tilt
+# is integrated over the range with that mean held fixed while the dose moves,
+# the units in the range and the scale of the weights are held at their
+# full-sample values, and the limits have linearized quantile rows. Every
+# parameter has a closed form, so the root is computed directly. `inside` holds
+# the units in the range where given.
+#
+# Returns the root, `contributions(theta)` with one row per cluster, the units
+# in the range, and the names of the parameters.
+within_dose_tilt_stack <- function(
+  dat,
+  estimand = c("ato", "dose_overlap"),
+  integrated = FALSE,
+  alpha = 0.01,
+  inside = NULL
+) {
+  estimand <- rlang::arg_match(estimand)
+  ato <- identical(estimand, "ato")
+  a <- dat$a
+  y <- dat$y
+  group <- as.character(dat$g)
+  cluster <- match(group, unique(group))
+  xc <- dat$x - stats::ave(dat$x, group)
+  ac <- a - stats::ave(a, group)
+
+  names <- c(
+    "x",
+    "sigma2_d",
+    if (!integrated) c("mu_a", "sigma2_a"),
+    if (ato) c("q_lo", "q_hi"),
+    "(Intercept)",
+    "a"
+  )
+  at <- function(theta, name) theta[[match(name, names)]]
+
+  q <- stats::quantile(a, c(alpha, 1 - alpha), type = 7, names = FALSE)
+  if (is.null(inside)) {
+    inside <- a >= q[1] & a <= q[2]
+  }
+  density_q <- hand_quantile_density(a, alpha)
+
+  log_h <- function(theta) {
+    tilt_stack_log_h(
+      a - (ac - xc * at(theta, "x")),
+      sqrt(at(theta, "sigma2_d")),
+      at(theta, "q_lo"),
+      at(theta, "q_hi"),
+      if (!integrated) at(theta, "mu_a"),
+      if (!integrated) sqrt(at(theta, "sigma2_a")),
+      integrated = integrated
+    )
+  }
+  weights <- function(theta, log_h_max) {
+    r <- ac - xc * at(theta, "x")
+    s <- sqrt(at(theta, "sigma2_d"))
+    f_a <- if (integrated) {
+      hand_integrated_marginal(a, a - r, s)
+    } else {
+      stats::dnorm(a, at(theta, "mu_a"), sqrt(at(theta, "sigma2_a")))
+    }
+    f_cond <- stats::dnorm(r, 0, s)
+    if (ato) {
+      inside * exp(log_h(theta) - log_h_max) * f_a / f_cond
+    } else {
+      f_a / (f_cond + f_a)
+    }
+  }
+
+  beta <- sum(xc * ac) / sum(xc^2)
+  theta <- c(
+    beta,
+    mean((ac - xc * beta)^2),
+    if (!integrated) c(mean(a), mean((a - mean(a))^2)),
+    if (ato) q
+  )
+  log_h_max <- if (ato) max(log_h(theta)[inside])
+  w <- weights(theta, log_h_max)
+  theta <- c(theta, unname(stats::coef(stats::lm(y ~ a, weights = w))))
+
+  unit_rows <- function(theta) {
+    r <- ac - xc * at(theta, "x")
+    residual <- y - at(theta, "(Intercept)") - at(theta, "a") * a
+    wr <- weights(theta, log_h_max) * residual
+    moments <- if (!integrated) {
+      da <- a - at(theta, "mu_a")
+      cbind(da, da^2 - at(theta, "sigma2_a"))
+    }
+    limits <- if (ato) {
+      cbind(
+        mean(a <= q[1]) -
+          (a <= q[1]) -
+          density_q[1] * (at(theta, "q_lo") - q[1]),
+        mean(a <= q[2]) -
+          (a <= q[2]) -
+          density_q[2] * (at(theta, "q_hi") - q[2])
+      )
+    }
+    cbind(
+      xc * r,
+      r^2 - at(theta, "sigma2_d"),
+      moments,
+      limits,
+      wr,
+      wr * a
+    )
+  }
+
+  list(
+    theta = theta,
+    contributions = function(theta) {
+      rowsum(unit_rows(theta), cluster, reorder = TRUE)
+    },
+    inside = inside,
+    names = names
   )
 }
 

@@ -15,6 +15,15 @@
       i Treating `.exposure` as continuous
       Overlap tilt for every dose of `.exposure`, with no trimming.
 
+# a unit alone in its cluster has a missing tilt and moves no other unit's
+
+    Code
+      invisible(ps_tilt(models$lm, "dose_overlap", .exposure = dat$a))
+    Message
+      i Treating `.exposure` as continuous
+      3 units are fit exactly by the dose model, because they are alone in their level of `factor(g)`.
+      i Their tilts are missing, as their weights would be.
+
 # an exposure that is binary or categorical is refused with a numeric score
 
     Code

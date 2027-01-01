@@ -672,6 +672,52 @@ test_that("a unit with no fitted mean has a missing tilt and is not counted", {
 
 # ---- refusals ----------------------------------------------------------------
 
+test_that("a unit alone in its cluster has a missing tilt and moves no other unit's", {
+  dat <- sim_within_dose_far()
+  alone <- within_dose_alone(dat)
+  models <- within_dose_models(dat)
+  rest <- within_dose_models(droplevels(dat[!alone, ]))$lm
+
+  # The dose model fits such a unit exactly whatever its dose, so it has no
+  # score, as in the weights the tilt is the numerator of. The tilts of the
+  # other units are those from the data without it.
+  for (estimand in c("ate", "ato", "dose_overlap")) {
+    for (numerator in c("marginal", "integrated")) {
+      for (model in names(models)) {
+        label <- paste(estimand, numerator, model)
+        tilt <- ps_tilt(models[[model]], estimand, numerator = numerator)
+        expect_identical(is.na(tilt), alone, label = label)
+        expect_equal(
+          tilt[!alone],
+          ps_tilt(rest, estimand, numerator = numerator),
+          tolerance = 1e-10,
+          label = label
+        )
+      }
+    }
+  }
+  expect_equal(
+    ps_tilt(models$lm, "dose_overlap", .at = 0.5)[!alone],
+    ps_tilt(rest, "dose_overlap", .at = 0.5),
+    tolerance = 1e-10
+  )
+
+  # Over the conditional density, the tilt is the weight.
+  a <- dat$a[!alone]
+  mu <- unname(stats::fitted(models$lm))[!alone]
+  f_cond <- stats::dnorm(a, mu, sqrt(mean((a - mu)^2)))
+  expect_equal(
+    ps_tilt(models$lm, "dose_overlap")[!alone] / f_cond,
+    as.double(wt_dose_overlap(models$lm))[!alone],
+    tolerance = 1e-10
+  )
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_snapshot(
+    invisible(ps_tilt(models$lm, "dose_overlap", .exposure = dat$a))
+  )
+})
+
 test_that("an exposure that is binary or categorical is refused with a numeric score", {
   ps <- withr::with_seed(5, stats::runif(200, 0.2, 0.8))
   z <- withr::with_seed(6, stats::rbinom(200, 1, ps))

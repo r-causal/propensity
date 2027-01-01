@@ -216,3 +216,29 @@
       x A fit with these weights has only the conditional reading, and `se_method = "robust"` reports only the marginal one.
       i Use `se_method = "mestimation"`.
 
+# print() names the levels used and the dose range of a within-cluster overlap fit
+
+    Code
+      print(result)
+    Output
+      Inverse Probability Weight Estimator
+      Estimand: ATO 
+      Overlap population, doses from -2.37 to 2.28 (alpha = 0.01); effective sample size 88 of 146 units in the range
+      Effects: conditional (outcome model) 
+      
+      Weight Estimator:
+        Call: stats::lm(formula = a ~ x + factor(g), data = dat) 
+      
+      Outcome Model:
+        Call: stats::lm(formula = y ~ a, data = dat, weights = w) 
+      
+      Conditional estimates (outcome model):
+                   Estimate Std. Error t value  Pr(>|t|)    
+      (Intercept) -0.040116   0.199461 -0.2011 0.8420088    
+      a            0.728492   0.179593  4.0564 0.0003432 ***
+      ---
+      Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+      
+      Clustered standard errors: 30 clusters, delete-one-cluster (CR3) variance; intervals and p-values use t(29)
+      Within-cluster dose model: 30 of 33 levels of factor(g) have two units or more
+

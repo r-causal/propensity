@@ -1832,3 +1832,201 @@ test_that("robust standard errors are refused for both overlap weights of a rand
   expect_s3_class(err, "propensity_method_error")
   expect_snapshot(robust(), error = TRUE, cnd_class = TRUE)
 })
+
+# ---- a within-cluster dose model ------------------------------------------------
+
+# With a fixed effect per cluster in the dose model and `.cluster` holding
+# those clusters, `ipw()` profiles the dummies out of the stack. A unit alone
+# in its cluster is fit exactly, has no weight, and is left out.
+
+# The dose model `a ~ x + factor(g)` of `dat`, the overlap weights `estimand`
+# built from it, and the outcome model `y ~ a` weighted by them.
+within_tilt_fits <- function(dat, estimand, numerator = "marginal") {
+  builder <- list(ato = wt_ato, dose_overlap = wt_dose_overlap)[[estimand]]
+  dm <- stats::lm(a ~ x + factor(g), data = dat)
+  dat$w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    builder(dm, numerator = numerator)
+  )
+  om <- stats::lm(y ~ a, data = dat, weights = w)
+  list(dm = dm, om = om, data = dat, w = dat$w)
+}
+
+# `ipw()` on those fits, clustered on `g`.
+within_tilt_ipw <- function(fits, ...) {
+  ipw(
+    fits$dm,
+    fits$om,
+    .data = fits$data,
+    .cluster = g,
+    effects = "conditional",
+    ...
+  )
+}
+
+test_that("a within-cluster dose model rebuilds and fits both overlap weights", {
+  skip_on_cran()
+  dat <- sim_within_dose_far()
+  alone <- within_dose_alone(dat)
+  used <- droplevels(dat[!alone, ])
+
+  for (estimand in c("ato", "dose_overlap")) {
+    for (numerator in c("marginal", "integrated")) {
+      label <- paste(estimand, numerator)
+      fits <- within_tilt_fits(dat, estimand, numerator)
+
+      # The stack holds the 150 units with a score, and rebuilds the weight the
+      # weight function gave each of them.
+      left <- ipw_within_dose_units(fits$dm, fits$om, fits$data, rlang::quo(g))
+      spec <- ipw_spec_continuous(
+        left$fit,
+        fits$om,
+        .data = left$data,
+        .cluster = left$cluster
+      )
+      layout <- ipw_theta_layout(spec)
+      rebuilt <- as.double(ipw_weights_at_init(spec, layout))
+      expect_length(rebuilt, 150L)
+      expect_same_weights(rebuilt, as.double(fits$w)[!alone], 1e-10)
+
+      result <- within_tilt_ipw(fits)
+      expect_identical(result$estimand, estimand, label = label)
+      expect_identical(df.residual(result), 29L, label = label)
+      expect_identical(result$within_cluster$n_clusters, 33L, label = label)
+      expect_identical(
+        result$within_cluster$n_clusters_used,
+        30L,
+        label = label
+      )
+      expect_identical(
+        result$within_cluster$n_units_dropped,
+        3L,
+        label = label
+      )
+
+      # The root and the delete-one-cluster standard errors are those of the
+      # stack written out by hand over those units.
+      hand <- within_dose_tilt_stack(
+        used,
+        estimand,
+        integrated = identical(numerator, "integrated")
+      )
+      reference <- hand_jackknife(hand$contributions, hand$theta)
+      expect_equal(
+        unname(result$fit@theta),
+        hand$theta,
+        tolerance = 1e-8,
+        label = label
+      )
+      expect_equal(
+        unname(sqrt(diag(result$fit@variance))),
+        reference$se,
+        tolerance = 1e-6,
+        label = label
+      )
+
+      # So are those of a fit to the data without the three units.
+      without <- within_tilt_ipw(within_tilt_fits(used, estimand, numerator))
+      expect_equal(
+        result$estimates$estimate,
+        without$estimates$estimate,
+        tolerance = 1e-8,
+        label = label
+      )
+      expect_equal(
+        result$estimates$std.err,
+        without$estimates$std.err,
+        tolerance = 1e-6,
+        label = label
+      )
+    }
+  }
+})
+
+test_that("a unit alone in its cluster is in no part of the dose range ipw() reads", {
+  skip_on_cran()
+  dat <- sim_within_dose_far()
+  alone <- within_dose_alone(dat)
+  a <- dat$a[!alone]
+  fits <- within_tilt_fits(dat, "ato")
+  result <- within_tilt_ipw(fits)
+
+  range <- stats::quantile(a, c(0.01, 0.99), type = 7, names = FALSE)
+  limits <- unname(result$fit@theta[c("q_lo", "q_hi")])
+  expect_equal(limits, range, tolerance = 1e-12)
+  # 2 * ceiling(149 * 0.01) of the 150 units with a score are outside it. The
+  # three without one, at doses of -20, 15, and 20, are not counted.
+  expect_identical(result$overlap$n_outside, 4L)
+
+  # The shares and the densities of the quantile rows are read over the same
+  # units.
+  f <- hand_quantile_density(a, 0.01)
+  g <- droplevels(dat$g[!alone])
+  for (k in 1:2) {
+    expect_equal(
+      theta_se(result, c("q_lo", "q_hi")[[k]]),
+      hand_quantile_se(a, g, range[k], f[k]),
+      tolerance = 1e-6
+    )
+  }
+})
+
+test_that("the within-cluster overlap slope agrees with a delete-one-cluster refit", {
+  skip_on_cran()
+  # For `"ato"` each refit holds the units in the range at the full sample's,
+  # as the variance does, and moves everything else, the limits included.
+  # Measured over seeds 5101 to 5108, the standard error is from -1.0% to 1.6%
+  # of that refit's for `"ato"`, and 1.5% at this one.
+  dat <- sim_within_dose()
+  for (estimand in c("ato", "dose_overlap")) {
+    result <- within_tilt_ipw(within_tilt_fits(dat, estimand))
+    dat$inside <- within_dose_tilt_stack(dat, estimand)$inside
+    refit <- brute_jackknife(dat, dat$g, function(d, j) {
+      hand <- within_dose_tilt_stack(d, estimand, inside = d$inside)
+      hand$theta[[match("a", hand$names)]]
+    })
+    expect_equal(
+      result$estimates$std.err,
+      refit$se,
+      tolerance = 0.03,
+      label = estimand
+    )
+  }
+})
+
+test_that("print() names the levels used and the dose range of a within-cluster overlap fit", {
+  skip_on_cran()
+  result <- within_tilt_ipw(within_tilt_fits(sim_within_dose_far(), "ato"))
+  expect_snapshot(print(result))
+})
+
+test_that("robust standard errors of a within-cluster dose model run for ato and not for dose_overlap", {
+  skip_on_cran()
+  dat <- sim_within_dose_far()
+  alone <- within_dose_alone(dat)
+
+  # The weights are read as known, as for an `"ate"` fit of the same model.
+  fits <- within_tilt_fits(dat, "ato")
+  result <- within_tilt_ipw(fits, se_method = "robust")
+  used <- fits$data[!alone, ]
+  V <- hand_robust_jackknife(
+    stats::lm(y ~ a, data = used, weights = w),
+    droplevels(used$g)
+  )
+  expect_equal(
+    result$estimates$std.err,
+    sqrt(V[["a", "a"]]),
+    tolerance = 1e-8
+  )
+  expect_identical(result$within_cluster$n_units_dropped, 3L)
+  expect_identical(result$overlap$n_outside, 4L)
+
+  err <- expect_error(
+    within_tilt_ipw(
+      within_tilt_fits(dat, "dose_overlap"),
+      se_method = "robust"
+    ),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_s3_class(err, "propensity_method_error")
+})

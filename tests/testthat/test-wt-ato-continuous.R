@@ -378,6 +378,57 @@ test_that("a unit with no exposure or fitted mean has a missing weight and is no
 
 # ---- 10.3.11: binary and categorical weights are unchanged -------------------
 
+test_that("a unit alone in its cluster has a missing weight and is in neither the range nor the moments", {
+  dat <- sim_within_dose_far()
+  alone <- within_dose_alone(dat)
+  models <- within_dose_models(dat)
+  rest <- within_dose_models(droplevels(dat[!alone, ]))$lm
+
+  # The dose model fits such a unit exactly whatever its dose, so it has no
+  # score. The weights of the other units, and all that is recorded with them,
+  # are those from the data without it.
+  for (numerator in c("marginal", "integrated")) {
+    reference <- wt_ato(rest, numerator = numerator)
+    for (model in names(models)) {
+      label <- paste(numerator, model)
+      w <- wt_ato(models[[model]], numerator = numerator)
+      expect_identical(is.na(as.double(w)), alone, label = label)
+      expect_equal(
+        as.double(w)[!alone],
+        as.double(reference),
+        tolerance = 1e-10,
+        label = label
+      )
+      meta <- density_meta(w)
+      expected <- density_meta(reference)
+      expect_identical(meta$dose_range, expected$dose_range, label = label)
+      expect_identical(meta$n_outside, expected$n_outside, label = label)
+      expect_equal(
+        meta$log_tilt_max,
+        expected$log_tilt_max,
+        tolerance = 1e-10,
+        label = label
+      )
+    }
+  }
+
+  # By hand, from the fitted means of the 150 units that have a score.
+  a <- dat$a[!alone]
+  hand <- hand_ato_normal(a, unname(stats::fitted(models$lm))[!alone])
+  w <- wt_ato(models$lm)
+  expect_equal(as.double(w)[!alone], hand$weights, tolerance = 1e-10)
+  expect_identical(density_meta(w)$dose_range, hand$dose_range)
+  expect_identical(density_meta(w)$n_outside, 4L)
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_message(
+    wt_ato(models$lm, .exposure = dat$a, alpha = 0.01),
+    "3 units are fit exactly",
+    class = "propensity_wt_within_dropped_message"
+  ) |>
+    suppressMessages()
+})
+
 test_that("binary and categorical overlap weights equal the stored ones", {
   fixture <- readRDS(test_path("fixtures", "ato-binary-categorical.rds"))
   binary <- fixture$binary
