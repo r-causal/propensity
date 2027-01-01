@@ -1074,14 +1074,22 @@ continuous_grid_n <- 50L
 # Even that coefficient is too large far enough from zero: at an offset of 2^40
 # it reads fitted means that span 0.39 against a residual scale of 0.15 as one
 # number. `offset = FALSE` drops the second floor, so the spread is read against
-# the scale alone. Fitted means within `sqrt(.Machine$double.eps)` of the scale
-# of one another put the conditional log densities at any one dose within that
-# fraction of the family's score of one another: within 1.5e-8 for the Laplace
-# family, a little more for the normal family in its tails. Reading the ratio
-# as one then changes it by far less than the 50-point grid and spline that
-# would read it otherwise, whose error is about 1e-5. Fitted means of an
-# intercept-only model that differ by more than that, because their offset is
-# large, go through the grid and return ratios within its error of one.
+# the scale alone. For the normal, t, and Laplace families, fitted means within
+# `sqrt(.Machine$double.eps)` of the scale of one another put the conditional
+# log densities at any one dose within that fraction of the family's score of
+# one another: within 1.5e-8 for the Laplace family, a little more for the t
+# family, and a little more again for the normal family in its tails. Reading
+# the ratio as one then changes it by far less than the 50-point grid and
+# spline that would read it otherwise, whose error is about 1e-5. A density
+# function carries no such bound: if it jumps, a shift of the mean far smaller
+# than that can move a dose across the jump and change its density by any
+# amount, and the scale term then reads means that matter as one.
+#
+# The fitted values of an intercept-only model far from zero can differ by more
+# than the scale term allows. The model methods of the overlap weights read
+# such a model's means as its intercept, in `integrated_dose_means()`, so they
+# reach this as one number. Fitted means passed as a vector carry no model to
+# read, and there they go through the grid.
 is_constant <- function(x, scale, offset = TRUE) {
   floor <- sqrt(.Machine$double.eps) * scale
   if (offset) {

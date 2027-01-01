@@ -1703,6 +1703,11 @@ ipw_continuous_inputs <- function(
   #
   # A model with a random intercept is analyzed over every row it was fit to,
   # so its average runs over the analyzed rows.
+  #
+  # The design of an intercept-only fit is a column of ones, so every mean read
+  # here is the intercept through the link, exactly: the number the weight
+  # functions read from such a model in `integrated_dose_means()`, and the
+  # ratio is one in both.
   ps_fns <- ipw_continuous_spec_fns(spec)
   mu <- if (is.null(re)) ps_fns$mean(spec$ps$X, alpha) else re$fitted(alpha)
   mu_avg <- if (!identical(spec$numerator, "integrated")) {

@@ -776,6 +776,12 @@ tilt_from_dose_model <- function(
   }
 
   mu <- extract_model_propensity(model, "continuous", call = call)
+  mu <- integrated_dose_means(
+    model,
+    mu,
+    numerator = continuous_args$numerator,
+    exposure_type = "continuous"
+  )
 
   tilt_continuous(
     mu,

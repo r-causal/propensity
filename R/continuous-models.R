@@ -96,6 +96,54 @@ extract_continuous_ps.gam <- function(model, call = rlang::caller_env()) {
   extract_continuous_ps.glm(model, call = call)
 }
 
+# The fitted means the overlap weights of a dose read under the integrated
+# numerator. A dose model that estimates an intercept and nothing else, with no
+# offset, has one conditional mean for every unit, and the means are read as
+# that one number: the intercept, through the inverse link where the model has
+# one. Every other model, every other numerator, and every exposure that is not
+# a dose keeps `mu`.
+#
+# `fitted()` does not report that one number. An `lm()` reaches its fitted
+# values through a QR decomposition, and far from zero their last bits differ:
+# at a dose near 1.7e9 with a spread of 100 they span about 2e-7 of the
+# residual scale. That is more than `is_constant()` reads as one number once
+# its floor for a large offset is gone, and the overlap weights drop that floor
+# so that means which genuinely vary are never read as one. Read from the
+# model instead, an intercept-only fit is constant by construction, whatever
+# its offset, and its ratio is one exactly. `ipw()` reads the mean from the
+# model's design, a column of ones times the intercept, so it reaches the same
+# number for every unit and the same ratio.
+#
+# A model whose mean is constant for another reason, such as a covariate that
+# takes one value, is read from `mu` as any other model is.
+integrated_dose_means <- function(model, mu, numerator, exposure_type) {
+  if (
+    !identical(numerator, "integrated") ||
+      !identical(exposure_type, "continuous")
+  ) {
+    return(mu)
+  }
+
+  coefs <- stats::coef(model)
+  offset <- model[["offset"]]
+  intercept_only <- length(coefs) == 1L &&
+    !is.na(coefs[[1]]) &&
+    identical(attr(model[["terms"]], "intercept"), 1L) &&
+    (is.null(offset) || all(offset == 0))
+  if (!intercept_only) {
+    return(mu)
+  }
+
+  family <- model[["family"]]
+  value <- unname(coefs[[1]])
+  if (is.list(family) && is.function(family$linkinv)) {
+    value <- family$linkinv(value)
+  }
+
+  mu[!is.na(mu)] <- value
+  mu
+}
+
 # The families whose fitted values are a conditional mean with one spread for
 # every observation. A model fit by least squares carries no family and is one
 # of them. `quasi()` is one when its variance is constant, which is the

@@ -2804,6 +2804,13 @@ wt_ato.glm <- function(
     call = call
   )
 
+  args$propensity <- integrated_dose_means(
+    .propensity,
+    args$propensity,
+    numerator = numerator,
+    exposure_type = args$exposure_type
+  )
+
   # Call the numeric method
   wt_ato.numeric(
     .propensity = args$propensity,
@@ -2852,6 +2859,13 @@ wt_ato.lm <- function(
     .untreated = .untreated,
     fn_name = "wt_ato",
     call = call
+  )
+
+  args$propensity <- integrated_dose_means(
+    .propensity,
+    args$propensity,
+    numerator = numerator,
+    exposure_type = args$exposure_type
   )
 
   # Call the numeric method
@@ -3492,6 +3506,13 @@ wt_dose_overlap.lm <- function(
     .untreated = NULL,
     fn_name = "wt_dose_overlap",
     call = call
+  )
+
+  args$propensity <- integrated_dose_means(
+    .propensity,
+    args$propensity,
+    numerator = numerator,
+    exposure_type = args$exposure_type
   )
 
   wt_dose_overlap.numeric(
