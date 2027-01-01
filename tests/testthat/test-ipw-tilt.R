@@ -1476,3 +1476,289 @@ test_that("robust standard errors are available for integrated overlap weights",
     tolerance = 1e-8
   )
 })
+
+# ---- clusters -------------------------------------------------------------------
+
+# Overlap fits of a dose take the delete-one-cluster variance every continuous
+# exposure does, so the tests here are about what the overlap weights add to
+# it: units with weight 0 outside the dose range, whose clusters still count,
+# and the two limits of the range, which the rule for a cluster that alone
+# identifies a coefficient must not flag.
+
+test_that("overlap fits use t(G - 1) with clusters and the standard normal without", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+  fit_sets <- list(
+    ato = tilt_fits(data),
+    dose_overlap = dose_overlap_fits(data)
+  )
+
+  for (estimand in names(fit_sets)) {
+    fits <- fit_sets[[estimand]]
+    clustered <- tilt_ipw(fits, effects = "conditional")
+    unclustered <- tilt_ipw(fits, clustered = FALSE, effects = "conditional")
+    expect_identical(clustered$estimand, estimand)
+    expect_identical(df.residual(clustered), 99L, label = estimand)
+
+    for (case in list(
+      list(result = clustered, q = stats::qt(0.975, 99), p = function(z) {
+        2 * stats::pt(-abs(z), 99)
+      }),
+      list(result = unclustered, q = stats::qnorm(0.975), p = function(z) {
+        2 * stats::pnorm(-abs(z))
+      })
+    )) {
+      est <- case$result$estimates
+      expect_equal(
+        est$ci.upper,
+        est$estimate + case$q * est$std.err,
+        tolerance = 1e-12,
+        label = estimand
+      )
+      expect_equal(
+        est$ci.lower,
+        est$estimate - case$q * est$std.err,
+        tolerance = 1e-12,
+        label = estimand
+      )
+      expect_equal(
+        est$p.value,
+        case$p(est$estimate / est$std.err),
+        tolerance = 1e-10,
+        label = estimand
+      )
+    }
+  }
+})
+
+test_that("a cluster of units outside the dose range keeps its dose model and quantile rows", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+  fits <- tilt_fits(data)
+  w <- as.double(fits$w)
+  outside <- w == 0
+  expect_identical(sum(outside), 20L)
+
+  # Every unit outside the range, below it or above it, is moved into a
+  # cluster of its own, and no other cluster is emptied by that.
+  fits$data$g <- ifelse(outside, 0L, fits$data$g)
+  expect_identical(length(unique(fits$data$g)), 101L)
+  result <- tilt_ipw(fits)
+  expect_identical(df.residual(result), 100L)
+
+  # At the estimate, the units of that cluster have outcome rows of exactly
+  # zero, since their weight is 0, and rows of the dose model and of both
+  # limits that are not.
+  spec <- ipw_spec_continuous(fits$dm, fits$om, .data = fits$data)
+  layout <- ipw_theta_layout(spec)
+  psi <- build_ipw_psi(spec, layout)(unname(result$fit@theta))
+  sums <- rowSums(psi[, outside, drop = FALSE])
+  expect_true(all(psi[layout$idx$out, outside] == 0))
+  expect_true(all(abs(sums[layout$idx$ps]) > 0))
+  expect_length(layout$idx$tilt, 2L)
+  expect_true(all(abs(sums[layout$idx$tilt]) > 0))
+
+  # The limits' standard errors are the ones their quantile rows imply over
+  # the 101 clusters, the one outside the range included. Without it they
+  # would differ.
+  range <- density_meta(fits$w)$dose_range
+  f <- hand_quantile_density(data$a, 0.01)
+  for (k in 1:2) {
+    label <- c("q_lo", "q_hi")[[k]]
+    expected <- hand_quantile_se(data$a, fits$data$g, range[k], f[k])
+    expect_equal(theta_se(result, label), expected, tolerance = 1e-6)
+    without <- hand_quantile_se(
+      data$a[!outside],
+      fits$data$g[!outside],
+      range[k],
+      f[k]
+    )
+    expect_gt(abs(expected / without - 1), 0.01)
+  }
+})
+
+test_that("a level of the outcome model held by one cluster in the range has a missing standard error", {
+  skip_on_cran()
+  # As for a continuous ate fit, a coefficient that one cluster alone
+  # identifies has no delete-one estimate. Here the level `lev` is held by
+  # every in-range unit of cluster 7 and by the units outside the range in
+  # other clusters, whose weight is 0, so cluster 7 alone identifies it.
+  data <- tilt_stack_data(1, "good")
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- withr::with_options(list(propensity.quiet = TRUE), wt_ato(dm))
+  outside <- as.double(data$w) == 0
+  expect_false(all(outside[data$g == 7]))
+  expect_true(any(outside[data$g != 7]))
+  data$lev <- as.numeric(data$g == 7 | outside)
+  data$y <- data$y + data$lev
+  om <- stats::lm(y ~ a + x1 + lev, data = data, weights = w)
+  fit <- function(...) ipw(dm, om, .data = data, .cluster = g, ...)
+
+  marginal <- jk_conditions(fit())
+  expect_identical(
+    marginal$classes,
+    "propensity_ipw_jackknife_singular_message"
+  )
+  expect_true(all(is.finite(marginal$value$estimates$std.err)))
+
+  conditional <- jk_conditions(fit(effects = "conditional"))
+  expect_identical(
+    conditional$classes,
+    "propensity_ipw_jackknife_unidentified_warning"
+  )
+  table <- tidy(conditional$value, conf.int = TRUE)
+  row <- table$term == "lev"
+  expect_true(is.finite(table$estimate[row]))
+  for (column in c(
+    "std.error",
+    "statistic",
+    "p.value",
+    "conf.low",
+    "conf.high"
+  )) {
+    expect_true(is.na(table[[column]][row]), label = column)
+    expect_true(all(is.finite(table[[column]][!row])), label = column)
+  }
+  expect_equal(
+    table$std.error[table$term == "a"],
+    marginal$value$estimates$std.err,
+    tolerance = 1e-10
+  )
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_snapshot(invisible(fit(effects = "conditional")))
+})
+
+test_that("a level held by one cluster in the range has a missing standard error with dose-overlap weights", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_dose_overlap(dm)
+  )
+  data$lev <- as.numeric(data$g == 7)
+  data$y <- data$y + data$lev
+  om <- stats::lm(y ~ a + x1 + lev, data = data, weights = w)
+
+  seen <- jk_conditions(
+    ipw(dm, om, .data = data, .cluster = g, effects = "conditional")
+  )
+  expect_identical(
+    seen$classes,
+    "propensity_ipw_jackknife_unidentified_warning"
+  )
+  table <- tidy(seen$value)
+  expect_true(is.na(table$std.error[table$term == "lev"]))
+  expect_true(all(is.finite(table$std.error[table$term != "lev"])))
+})
+
+test_that("a cluster that alone holds every unit below the dose range flags nothing", {
+  skip_on_cran()
+  # Deleting such a cluster moves the lower limit up by the first-order change
+  # of the sample quantile, and the limit's row keeps a factor of
+  # `1 - n_j / n` in that cluster's step, far from the rule's threshold.
+  data <- tilt_stack_data(1, "good")
+  fits <- tilt_fits(data)
+  range <- density_meta(fits$w)$dose_range
+  below <- data$a < range[1]
+  expect_identical(sum(below), 10L)
+  fits$data$g <- ifelse(below, 0L, fits$data$g)
+
+  for (effects in c("marginal", "conditional")) {
+    seen <- jk_conditions(tilt_ipw(fits, effects = effects))
+    expect_identical(seen$classes, character(), label = effects)
+    se <- sqrt(diag(seen$value$fit@variance))
+    expect_true(all(is.finite(se) & se > 0), label = effects)
+  }
+
+  captured <- jk_capture(tilt_ipw(fits))
+  accepted <- captured$values[[length(captured$values)]]
+  expect_length(accepted$flagged, length(captured$result$fit@theta))
+  expect_false(any(accepted$flagged))
+  expect_length(accepted$singular, 0L)
+})
+
+# ---- a random-intercept dose model --------------------------------------------
+
+# The weights of a random-intercept dose model are rebuilt through the same
+# registry function as those of any other dose model, from the fitted means and
+# the scale its stack carries.
+
+test_that("a random-intercept dose model rebuilds and fits both overlap weights", {
+  skip_on_cran()
+  skip_if_not_installed("mgcv")
+  dat <- sim_re_dose(11, n_clusters = 30, sizes = 10, tau = 0.5)
+  fit <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  builders <- list(ato = wt_ato, dose_overlap = wt_dose_overlap)
+
+  for (estimand in names(builders)) {
+    dat$w <- withr::with_options(
+      list(propensity.quiet = TRUE),
+      builders[[estimand]](fit)
+    )
+    om <- stats::lm(y ~ dose, data = dat, weights = w)
+
+    # Without `.cluster` the stack clusters on the groups, which it says
+    # unless it is told to be quiet.
+    seed <- withr::with_options(
+      list(propensity.quiet = TRUE),
+      tilt_seed(list(dm = fit, om = om), .data = dat)
+    )
+    expect_same_weights(seed$weights, as.double(dat$w), 1e-10)
+
+    result <- re_ipw(
+      fit,
+      om,
+      .data = dat,
+      .cluster = g,
+      effects = "conditional"
+    )
+    expect_identical(result$estimand, estimand)
+    expect_identical(df.residual(result), 29L)
+    expect_true(all(is.finite(result$estimates$std.err)))
+    expect_true(all(result$estimates$std.err > 0))
+    expect_true("re_var" %in% names(result$fit@theta))
+
+    if (identical(estimand, "ato")) {
+      # The limits are seeded at the recorded range, and their linear rows
+      # leave them there up to rounding.
+      range <- density_meta(dat$w)$dose_range
+      expect_identical(unname(seed$layout$init[seed$layout$idx$tilt]), range)
+      expect_equal(
+        unname(result$fit@theta[c("q_lo", "q_hi")]),
+        range,
+        tolerance = 1e-12
+      )
+      # The range is read over every unit, all of which have a fitted mean:
+      # 2 * ceiling(299 * 0.01) of the 300 are outside it.
+      expect_identical(result$overlap$n_outside, 6L)
+    }
+  }
+})
+
+test_that("robust standard errors are refused for both overlap weights of a random-intercept dose model", {
+  skip_on_cran()
+  skip_if_not_installed("mgcv")
+  dat <- sim_re_dose(11, n_clusters = 30, sizes = 10, tau = 0.5)
+  fit <- mgcv::gam(dose ~ x + s(g, bs = "re"), data = dat, method = "REML")
+  robust <- function() {
+    om <- stats::lm(y ~ dose, data = dat, weights = w)
+    re_ipw(fit, om, .data = dat, .cluster = g, se_method = "robust")
+  }
+
+  dat$w <- withr::with_options(list(propensity.quiet = TRUE), wt_ato(fit))
+  expect_error(robust(), class = "propensity_method_error")
+  expect_snapshot(robust(), error = TRUE, cnd_class = TRUE)
+
+  dat$w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_dose_overlap(fit)
+  )
+  err <- expect_error(
+    robust(),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_s3_class(err, "propensity_method_error")
+  expect_snapshot(robust(), error = TRUE, cnd_class = TRUE)
+})

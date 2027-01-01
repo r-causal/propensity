@@ -187,3 +187,32 @@
       ! `ipw()` does not support the "dose_overlap" estimand for "binary" exposures.
       i Supported estimands for "binary" exposures: "ate", "att", "atu", "atm", "ato", and "entropy".
 
+# a level of the outcome model held by one cluster in the range has a missing standard error
+
+    Code
+      invisible(fit(effects = "conditional"))
+    Condition
+      Warning in `ipw()`:
+      `ipw()` cannot compute a standard error for lev.
+      x It is estimated from cluster "7" of `g` alone, and a cluster-robust standard error cannot be estimated from one cluster.
+      i The estimate is reported with a missing standard error and interval. The other estimates are not affected.
+
+# robust standard errors are refused for both overlap weights of a random-intercept dose model
+
+    Code
+      robust()
+    Condition <propensity_method_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "robust" standard errors for a continuous exposure modeled with a random intercept.
+      i Use `se_method = "mestimation"`.
+
+---
+
+    Code
+      robust()
+    Condition <propensity_ipw_se_method_unavailable_error>
+      Error in `ipw()`:
+      ! `ipw()` does not support "robust" standard errors for "dose_overlap" weights.
+      x A fit with these weights has only the conditional reading, and `se_method = "robust"` reports only the marginal one.
+      i Use `se_method = "mestimation"`.
+
