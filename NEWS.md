@@ -245,10 +245,10 @@
 
 * `ipw()` accepts `.cluster` with either type of overlap weight for a dose.
   As for any continuous exposure, it computes delete-one-cluster standard
-  errors and t intervals with G - 1 degrees of freedom. The G clusters include
-  any whose doses all lie outside the dose range, and the units of such a
-  cluster enter the estimates of the propensity score model and of the
-  limits of the range.
+  errors and t intervals with G - 1 degrees of freedom. With `"ato"` weights,
+  the G clusters include any whose doses all lie outside the dose range, and
+  the units of such a cluster enter the estimates of the propensity score
+  model and of the limits of the range.
 
 * `wt_ato()` for a continuous exposure, the `"ato"` tilt of `ps_tilt()`, and
   `ipw()` with either type of overlap weight for a dose support

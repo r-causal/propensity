@@ -1585,8 +1585,9 @@
 #' depend on where the range ends, and the standard errors leave that
 #' dependence out.
 #'
-#' With `.cluster`, every unit the propensity score model was fit to enters
-#' the estimates of the limits, as it enters that model's own. The \eqn{G}
+#' With `.cluster`, every analyzed unit enters the estimates of the limits,
+#' whatever its weight, as it enters the propensity score model's estimates.
+#' The \eqn{G}
 #' clusters include any whose doses all lie outside the dose range. Units in
 #' such a cluster have weight 0 in the outcome model, but leaving the cluster
 #' out can change both the propensity score model's estimates and the limits.
