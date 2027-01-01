@@ -138,6 +138,13 @@
   `ps_refit()` reads, and combining an inverted trim with one that is not
   inverted falls back to numeric with a warning.
 
+* `ps_refit()` now matches the probabilities a refit `nnet::multinom()` model
+  predicts to the columns of a trimmed matrix by level name. It previously
+  filled the columns by position, so trimming with an `.exposure` whose levels
+  were in another order than the model's gave the levels that moved each
+  other's probabilities. Results are unchanged when the trimmed columns are
+  already in the order the refit model predicts.
+
 * A `ps_trim` or `ps_trunc` vector now drops the positions in its record
   without a warning whenever an operation through vctrs changes its length, as
   a `psw` already did. A grouped `dplyr::mutate()` or `dplyr::summarise()`
