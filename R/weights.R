@@ -603,11 +603,15 @@
 #' exposure and a fitted mean. The integral reads the exact average at each
 #' point the quadrature uses, and for the Laplace family the integral is exact.
 #' The weight reads the interpolated average at each unit's own dose, from the
-#' grid and cubic spline `wt_ate()` uses. An average of conditional densities
-#' makes the integral over every dose finite in every sample whether or not it
-#' is finite in the population, so `alpha = 0` is refused with it, with an
-#' error of class `propensity_tilt_divergent_error`. Any `.sigma` is refused
-#' with it, as in `wt_ate()`.
+#' grid and cubic spline `wt_ate()` uses. With the normal, t, and Laplace
+#' families, an average of conditional densities makes the integral over every
+#' dose finite in every sample, whether or not it is finite in the population.
+#' A density function that is zero on part of the line, such as a uniform
+#' density, can leave that integral infinite. Either way, the sample cannot
+#' show whether the population's integral is finite, so `alpha = 0` is refused
+#' with the integrated numerator, with an error of class
+#' `propensity_tilt_divergent_error`. Any `.sigma` is refused with it, as in
+#' `wt_ate()`.
 #'
 #' A dose model trimmed with [ps_trim()] is refused, refit or not, with an
 #' error of class `propensity_tilt_modified_error`: the trim kept units by their
@@ -3038,7 +3042,10 @@ ato_continuous <- function(
 # average exactly at each of its nodes, and the ratio at a unit's own dose reads
 # it off `grid` and the spline, as `wt_ate()` does. Fitted means that do not
 # vary leave every conditional density equal to the average, and the ratio is
-# one exactly, as it is there.
+# one exactly, as it is there. Whether they vary is read against `sigma` alone,
+# with no floor for a large offset, as `is_constant()` explains: far from zero
+# that floor reads means that differ by more than `sigma` as one, while the
+# tilt still reads their distinct conditional densities.
 ato_continuous_log_parts <- function(
   exposure,
   mu,
@@ -3065,7 +3072,7 @@ ato_continuous_log_parts <- function(
   log_marginal <- if (is.null(mu_avg)) {
     density_log_eval(density, (exposure - mu_a) / sigma_a, call = call) -
       log(sigma_a)
-  } else if (is_constant(mu_avg, scale = sigma)) {
+  } else if (is_constant(mu_avg, scale = sigma, offset = FALSE)) {
     log_cond
   } else {
     log(continuous_numerator_integrated(
@@ -3629,7 +3636,9 @@ dose_overlap_marginal_weights <- function(
 # ratio `wt_ate()` reads, passed through `s / (1 + s)`. `grid` and `mu_avg` are
 # those of `continuous_integrated_ratio()`, and left alone they are the
 # weighted units' own. `wt_dose_overlap()` builds its weights with this and
-# `ipw()` rebuilds them with it, so the two compute one weight.
+# `ipw()` rebuilds them with it, so the two compute one weight. Whether the
+# fitted means vary is read against `sigma` alone, as it is for the overlap
+# weights of `wt_ato()`.
 dose_overlap_integrated_weights <- function(
   exposure,
   mu,
@@ -3647,6 +3656,7 @@ dose_overlap_integrated_weights <- function(
     numerator = "integrated",
     grid = grid,
     mu_avg = mu_avg,
+    offset = FALSE,
     call = call
   )
 

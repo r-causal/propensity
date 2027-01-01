@@ -1222,11 +1222,15 @@ weight is the average of the conditional densities of the units with an
 exposure and a fitted mean. The integral reads the exact average at each
 point the quadrature uses, and for the Laplace family the integral is exact.
 The weight reads the interpolated average at each unit's own dose, from the
-grid and cubic spline \code{wt_ate()} uses. An average of conditional densities
-makes the integral over every dose finite in every sample whether or not it
-is finite in the population, so \code{alpha = 0} is refused with it, with an
-error of class \code{propensity_tilt_divergent_error}. Any \code{.sigma} is refused
-with it, as in \code{wt_ate()}.
+grid and cubic spline \code{wt_ate()} uses. With the normal, t, and Laplace
+families, an average of conditional densities makes the integral over every
+dose finite in every sample, whether or not it is finite in the population.
+A density function that is zero on part of the line, such as a uniform
+density, can leave that integral infinite. Either way, the sample cannot
+show whether the population's integral is finite, so \code{alpha = 0} is refused
+with the integrated numerator, with an error of class
+\code{propensity_tilt_divergent_error}. Any \code{.sigma} is refused with it, as in
+\code{wt_ate()}.
 
 A dose model trimmed with \code{\link[=ps_trim]{ps_trim()}} is refused, refit or not, with an
 error of class \code{propensity_tilt_modified_error}: the trim kept units by their

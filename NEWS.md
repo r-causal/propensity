@@ -244,13 +244,15 @@
   `"dose_overlap"` estimand with no density record are refused.
 
 * `wt_ato()` for a continuous exposure, the `"ato"` tilt of `ps_tilt()`, and
-  `ipw()` with either overlap weights for a dose support
+  `ipw()` with either type of overlap weight for a dose support
   `numerator = "integrated"`. The marginal density is the average of the
   conditional densities: the tilt integral reads that average exactly at each
   of its points, exactly for the Laplace family, and the weight reads it at
   each unit's own dose from the grid and cubic spline `wt_ate()` uses. It is
-  refused with `alpha = 0`, since the integral is then finite in every sample,
-  and with any `.sigma`, as in `wt_ate()`.
+  refused with `alpha = 0`, since the sample cannot show whether the integral
+  over every dose is finite in the population: for the normal, t, and Laplace
+  families, the average makes that integral finite in every sample. It is also
+  refused with any `.sigma`, as in `wt_ate()`.
 
 * The check that the coefficients of an `mgcv::gam()` dose model solve its
   penalized score reads each element against the root mean squares of its

@@ -308,8 +308,11 @@ check_tilt_density <- function(density, call = rlang::caller_env()) {
 #   conditional scale.
 # - A density function: its tails are unknown.
 # - The integrated numerator: the marginal is a finite mixture of the
-#   conditionals, so the integral is finite in every sample whether or not it
-#   is finite in the population.
+#   conditionals. For the normal, t, and Laplace families the integral is then
+#   finite in every sample whether or not it is finite in the population. A
+#   density function that is zero on part of the line, such as a uniform one,
+#   can make it infinite in the sample too. Neither tells the population's
+#   integral, so the case is refused whatever the family.
 check_tilt_divergence <- function(
   density,
   numerator,
@@ -331,8 +334,10 @@ check_tilt_divergence <- function(
         x = "With {.arg numerator} = {.val integrated} the package cannot tell
              whether the integral over every dose is finite.",
         i = "The integrated marginal density is an average of the conditional
-             densities, so the integral is finite in every sample whether or
-             not it is finite in the population.",
+             densities. For the normal, t, and Laplace families that makes the
+             integral finite in every sample, whether or not it is finite in
+             the population. A density that is zero on part of the line can
+             make it infinite.",
         i = remedy
       ),
       error_class = "propensity_tilt_divergent_error",

@@ -975,7 +975,8 @@ check_sigma_method <- function(.sigma, density, call = rlang::caller_env()) {
 # conditional means it averages the density of, and are the weighted units' own
 # when they are not supplied. `mu_n` and `sigma_n` are the conditional mean and
 # the residual spread of the numerator model, which stand where `mu_a` and
-# `sigma_a` stand for the marginal density.
+# `sigma_a` stand for the marginal density. `offset` is that of
+# `continuous_integrated_ratio()`.
 continuous_density_ratio <- function(
   exposure,
   mu,
@@ -989,6 +990,7 @@ continuous_density_ratio <- function(
   score = NULL,
   grid = NULL,
   mu_avg = NULL,
+  offset = TRUE,
   call = rlang::caller_env()
 ) {
   numerator <- rlang::arg_match(numerator, error_call = call)
@@ -1001,6 +1003,7 @@ continuous_density_ratio <- function(
       density = density,
       grid = grid,
       mu_avg = mu_avg,
+      offset = offset,
       call = call
     ))
   }
@@ -1067,8 +1070,24 @@ continuous_grid_n <- 50L
 # the coefficient the scale term uses, fitted means that differ by a unit or
 # two at that offset read as one number, and a model that conditions on a
 # covariate silently returns a weight of one for every unit.
-is_constant <- function(x, scale) {
-  diff(range(x)) <= max(sqrt(.Machine$double.eps) * scale, 1e-12 * abs(mean(x)))
+#
+# Even that coefficient is too large far enough from zero: at an offset of 2^40
+# it reads fitted means that span 0.39 against a residual scale of 0.15 as one
+# number. `offset = FALSE` drops the second floor, so the spread is read against
+# the scale alone. Fitted means within `sqrt(.Machine$double.eps)` of the scale
+# of one another put the conditional log densities at any one dose within that
+# fraction of the family's score of one another: within 1.5e-8 for the Laplace
+# family, a little more for the normal family in its tails. Reading the ratio
+# as one then changes it by far less than the 50-point grid and spline that
+# would read it otherwise, whose error is about 1e-5. Fitted means of an
+# intercept-only model that differ by more than that, because their offset is
+# large, go through the grid and return ratios within its error of one.
+is_constant <- function(x, scale, offset = TRUE) {
+  floor <- sqrt(.Machine$double.eps) * scale
+  if (offset) {
+    floor <- max(floor, 1e-12 * abs(mean(x)))
+  }
+  diff(range(x)) <= floor
 }
 
 # The density ratio under an integrated numerator, which is the conditional
@@ -1092,6 +1111,7 @@ continuous_integrated_ratio <- function(
   density,
   grid = NULL,
   mu_avg = NULL,
+  offset = TRUE,
   call = rlang::caller_env()
 ) {
   z <- (exposure - mu) / sigma
@@ -1123,7 +1143,11 @@ continuous_integrated_ratio <- function(
   # ones the numerator is a density of. They cover the weighted units' own
   # wherever the two differ, so means constant over them are constant over those
   # units too and the ratio is one there for the reason above.
-  if (length(mu) == 0 || is_constant(mu_avg, scale = sigma)) {
+  #
+  # `offset` is passed to `is_constant()`. The overlap weights of a dose set it
+  # to FALSE, so that fitted means that vary by more than a negligible share of
+  # the residual scale are never read as one, however far from zero they are.
+  if (length(mu) == 0 || is_constant(mu_avg, scale = sigma, offset = offset)) {
     wt[present] <- 1
     return(wt)
   }
