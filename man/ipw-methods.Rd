@@ -339,9 +339,9 @@ and rejects them. See \strong{Continuous propensity score models} below.
 For a binary exposure, \code{"linearization"} and \code{"robust"} support only an
 outcome model of the exposure alone, fit with an intercept; a
 covariate-adjusted outcome model requires \code{"mestimation"}. For a continuous
-exposure, \code{"robust"} accepts the outcome models \code{"mestimation"} accepts,
-except one in which the exposure enters through more than one term. For a
-binary or categorical exposure, every
+exposure with \code{"ate"} or \code{"ato"} weights, \code{"robust"} accepts the outcome
+models \code{"mestimation"} accepts, except those with more than one exposure
+coefficient. For a binary or categorical exposure, every
 method requires an outcome model that can represent a baseline, so a
 numeric no-intercept coding such as \code{y ~ z - 1} errors on any of them. The
 standard errors of the conditional reading described under \code{effects}
@@ -544,12 +544,12 @@ and \code{"dose_overlap"} for weights built with \code{\link[=wt_dose_overlap]{w
 
 Standard errors are computed by M-estimation by default. The linearization
 method is not available for a continuous exposure. The robust diagnostic is
-available with \code{"ate"} and \code{"ato"} weights when the exposure enters the
-outcome model through one term. It reports only the marginal reading, so it
-is refused for a dose-response curve and for a fit with \code{"dose_overlap"}
-weights, since both have only the conditional reading. The package offers no resampling method,
-so a fit the stacked system cannot write has no standard error here, and the
-refusal points at a bootstrap of the whole pipeline written by hand. See
+available with \code{"ate"} and \code{"ato"} weights when the outcome model has one
+exposure coefficient. It reports only the marginal reading, so it is refused
+for a dose-response curve and for a fit with \code{"dose_overlap"} weights, since
+both have only the conditional reading. The package offers no resampling
+method, so a fit the stacked system cannot write has no standard error here,
+and the refusal points at a bootstrap of the whole pipeline written by hand. See
 \strong{Continuous propensity score models} in \code{\link[=ipw]{ipw()}}.
 
 Every term of the marginal structural model that reads the exposure must read
@@ -588,7 +588,8 @@ separate estimand that this package does not compute; use the
 slopes, \code{avg_comparisons()} for contrasts, and \code{avg_predictions()} for
 causal dose-response functions. A basis term reading a covariate rather than
 the exposure is a covariate term however many columns it expands to, so it
-contributes no row and leaves the reading marginal.
+adds no exposure rows to \code{result$estimates} and does not change which
+readings are available.
 
 A model frame records the term rather than the variables inside it, so the
 frame of a fit whose exposure enters through \code{poly()} or a spline holds no

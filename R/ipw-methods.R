@@ -132,12 +132,12 @@ ipw.multinom <- function(
 #'
 #' Standard errors are computed by M-estimation by default. The linearization
 #' method is not available for a continuous exposure. The robust diagnostic is
-#' available with `"ate"` and `"ato"` weights when the exposure enters the
-#' outcome model through one term. It reports only the marginal reading, so it
-#' is refused for a dose-response curve and for a fit with `"dose_overlap"`
-#' weights, since both have only the conditional reading. The package offers no resampling method,
-#' so a fit the stacked system cannot write has no standard error here, and the
-#' refusal points at a bootstrap of the whole pipeline written by hand. See
+#' available with `"ate"` and `"ato"` weights when the outcome model has one
+#' exposure coefficient. It reports only the marginal reading, so it is refused
+#' for a dose-response curve and for a fit with `"dose_overlap"` weights, since
+#' both have only the conditional reading. The package offers no resampling
+#' method, so a fit the stacked system cannot write has no standard error here,
+#' and the refusal points at a bootstrap of the whole pipeline written by hand. See
 #' **Continuous propensity score models** in [ipw()].
 #'
 #' Every term of the marginal structural model that reads the exposure must read
@@ -176,7 +176,8 @@ ipw.multinom <- function(
 #' slopes, `avg_comparisons()` for contrasts, and `avg_predictions()` for
 #' causal dose-response functions. A basis term reading a covariate rather than
 #' the exposure is a covariate term however many columns it expands to, so it
-#' contributes no row and leaves the reading marginal.
+#' adds no exposure rows to `result$estimates` and does not change which
+#' readings are available.
 #'
 #' A model frame records the term rather than the variables inside it, so the
 #' frame of a fit whose exposure enters through `poly()` or a spline holds no

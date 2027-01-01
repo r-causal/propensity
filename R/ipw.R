@@ -248,9 +248,9 @@
 #'   For a binary exposure, `"linearization"` and `"robust"` support only an
 #'   outcome model of the exposure alone, fit with an intercept; a
 #'   covariate-adjusted outcome model requires `"mestimation"`. For a continuous
-#'   exposure, `"robust"` accepts the outcome models `"mestimation"` accepts,
-#'   except one in which the exposure enters through more than one term. For a
-#'   binary or categorical exposure, every
+#'   exposure with `"ate"` or `"ato"` weights, `"robust"` accepts the outcome
+#'   models `"mestimation"` accepts, except those with more than one exposure
+#'   coefficient. For a binary or categorical exposure, every
 #'   method requires an outcome model that can represent a baseline, so a
 #'   numeric no-intercept coding such as `y ~ z - 1` errors on any of them. The
 #'   standard errors of the conditional reading described under `effects`
