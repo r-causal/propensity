@@ -686,18 +686,52 @@ within_dose_alone_rows <- function(model) {
   list(alone = alone, labels = singles$labels)
 }
 
-# Says how many units of a dose model the weight functions give no weight,
-# because each is alone in its level of a fixed effect.
-inform_within_dose_alone <- function(n, labels) {
+# The conditional means `mu` of a dose `model`, one per unit, with those of the
+# units alone in their level of a fixed effect made missing. A unit alone in
+# its level, such as a cluster of one unit in `lm(a ~ x + factor(g))`, is fit
+# exactly, so its residual is zero whatever its dose and the conditional
+# density says nothing about it. It has no score, and with none it is left out
+# of the moments and the range of the exposure, as a unit the model dropped is.
+# `what` is what the means are read for.
+drop_within_dose_alone <- function(
+  model,
+  mu,
+  .exposure,
+  what = c("weights", "tilt")
+) {
+  what <- rlang::arg_match(what)
+  singles <- within_dose_alone_rows(model)
+  alone <- singles$alone
+  if (
+    any(alone) &&
+      length(alone) == length(mu) &&
+      length(alone) == length(.exposure)
+  ) {
+    mu[alone] <- NA
+    inform_within_dose_alone(sum(alone), singles$labels, what = what)
+  }
+  mu
+}
+
+# Says how many units of a dose model the weight functions give no weight, or
+# `ps_tilt()` no tilt, because each is alone in its level of a fixed effect.
+inform_within_dose_alone <- function(n, labels, what = c("weights", "tilt")) {
+  what <- rlang::arg_match(what)
   if (be_quiet()) {
     return(invisible(FALSE))
+  }
+  consequence <- if (identical(what, "tilt")) {
+    "{cli::qty(n)}{?Its tilt is/Their tilts are} missing, as {?its weight/\\
+    their weights} would be."
+  } else {
+    "{cli::qty(n)}{?Its weight is/Their weights are} missing, so an \\
+    outcome model weighted by them leaves {?it/them} out."
   }
   inform(
     c(
       "{n} unit{?s} {?is/are} fit exactly by the dose model, because \\
       {?it is/they are} alone in {?its/their} level of {.code {labels}}.",
-      i = "{cli::qty(n)}{?Its weight is/Their weights are} missing, so an \\
-      outcome model weighted by them leaves {?it/them} out."
+      i = consequence
     ),
     message_class = "propensity_wt_within_dropped_message"
   )

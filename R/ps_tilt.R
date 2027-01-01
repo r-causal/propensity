@@ -776,6 +776,7 @@ tilt_from_dose_model <- function(
   }
 
   mu <- extract_model_propensity(model, "continuous", call = call)
+  mu <- drop_within_dose_alone(model, mu, exposure, what = "tilt")
   # Read as `tilt_continuous()` reads it, before the means are chosen by it.
   numerator <- continuous_args$numerator
   numerator <- rlang::arg_match(
