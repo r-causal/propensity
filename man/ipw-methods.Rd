@@ -752,11 +752,13 @@ to that population's dose response over the range, so a single dose
 coefficient at the identity link is the change in the mean outcome per unit
 of dose, in the overlap population, for doses in the range. A prediction
 from the outcome model at a dose outside the range is an extrapolation. The
-result records the trimming share \code{alpha}, the dose range, the number of
-analyzed units outside it, and the effective sample size of the units inside
-it, \eqn{(\sum w)^2 / \sum w^2}. \code{print()} gives them in a line under the
-estimand, and \code{\link[=glance.ipw]{glance()}} adds the columns \code{alpha},
-\code{dose_lower}, \code{dose_upper}, and \code{ess}.
+result's \code{overlap} element records the trimming share \code{alpha}, the dose
+range, the number of analyzed units outside the range (\code{n_outside}), the
+number inside it (\code{n_inside}), and the effective sample size of the units
+inside it, \eqn{(\sum w)^2 / \sum w^2} (\code{ess}). \code{print()} gives the range,
+\code{alpha}, and the effective sample size out of the number of units inside the
+range in a line under the estimand, and \code{\link[=glance.ipw]{glance()}} adds the
+columns \code{alpha}, \code{dose_lower}, \code{dose_upper}, and \code{ess}.
 
 Every term of the marginal structural model that reads the exposure must read
 the exposure and nothing else. The requirement is on what a term reads rather
@@ -1869,13 +1871,22 @@ when \code{alpha} is above zero the stacked system carries them as two
 parameters, \code{q_lo} and \code{q_hi}, reported as parameters of the dose range of
 the weights. The equation a sample quantile solves is a step function, which
 a finite difference cannot differentiate, so each limit's row is its
-first-order form: the share of doses at or below the recorded limit,
-less its mean, less the density of the dose at the limit times the limit's
-distance from the recorded value. The density is a difference quotient of
-sample quantiles of the dose over the propensity score model's rows, at the
-Hall and Sheather bandwidth, computed once and held fixed. It reads no
-model, because the working density of the dose can be far from the true one
-in the tails, which is where the limits are. The limits enter the weights
+first-order form. For unit \eqn{i}, with \eqn{\hat q} the recorded limit,
+\eqn{\hat p} the share of the analyzed doses at or below it, and
+\eqn{\hat f} the density of the dose there, the row is
+\deqn{\hat p - 1\{A_i \le \hat q\} - \hat f (q - \hat q),}
+which sums to zero over the analyzed units at \eqn{q = \hat q}. Deleting
+cluster \eqn{j}, of \eqn{n_j} of the \eqn{n} units, moves the limit by
+\eqn{-\sum_{i \in j} (\hat p - 1\{A_i \le \hat q\}) / ((n - n_j) \hat f)},
+the first-order change in the sample quantile when those units are removed.
+The density is a difference quotient of sample quantiles
+of the dose over the propensity score model's rows, at the Hall and Sheather
+bandwidth, computed once and held fixed. It reads no model, because the
+working density of the dose can be far from the true one in the tails,
+which is where the limits are. An \code{alpha} so small that the interval of
+probabilities the quotient is read over is narrower than double precision
+can represent errors with class \code{propensity_tilt_alpha_error}; use
+\code{alpha = 0} instead. The limits enter the weights
 through the bounds of the tilt's integral, which move smoothly with them,
 and the integral is computed by one rule for every unit and every step, the
 one chosen at the fitted values.
@@ -1889,12 +1900,17 @@ and the propensity score model is right. When either fails, the coefficients
 depend on where the range ends, and the standard errors leave that
 dependence out.
 
-A limit that many units share, as happens when doses are rounded or heaped,
-has an infinite difference quotient: the sample quantile does not move when
-a cluster is left out. Such a limit is held at its recorded value, with a
-standard error of 0, and a message of class
-\code{propensity_ipw_dose_range_held_message} says so. Its sampling variation is
-then left out of the standard errors of the other parameters.
+A limit is held fixed when the two sample quantiles the difference quotient
+is taken between, one on each side of the limit, are the same dose. That
+happens when doses are rounded or heaped and one value fills the whole
+interval of probabilities around the limit. The quotient is then infinite,
+and the limit is held at its recorded value, with a standard error of 0,
+and a message of class \code{propensity_ipw_dose_range_held_message} says so. Its
+sampling variation is then left out of the standard errors of the other
+parameters. A limit that is merely a value several units share is not held
+when the two quantiles differ, so with rounded doses one limit can be held
+and the other not. Holding a limit is also an approximation: deleting a
+whole cluster can still move the sample quantile off the shared value.
 
 Each evaluation of the stacked equations computes the tilt's integral for
 every unit, so a fit with overlap weights takes noticeably longer than the

@@ -3100,7 +3100,7 @@ ipw_spec_continuous <- function(
     ipw_continuous_tilt_spec(
       ratio,
       exposure,
-      ipw_continuous_fit_response(ps_mod, ps_fit_exposure),
+      ipw_continuous_fit_response(ps_mod, ps_fit_exposure, exposure),
       call = call
     )
   }
@@ -3286,7 +3286,7 @@ ipw_continuous_tilt_spec <- function(
   if (all(is.finite(dose_range))) {
     below <- t(outer(exposure, dose_range, "<="))
     p <- rowMeans(below)
-    fhat <- tilt_quantile_density(fit_exposure, ratio$alpha)
+    fhat <- tilt_quantile_density(fit_exposure, ratio$alpha, call = call)
     held <- is.infinite(fhat)
     centered <- p - below
     centered[held, ] <- 0
@@ -3302,22 +3302,40 @@ ipw_continuous_tilt_spec <- function(
   tilt
 }
 
-# The exposure the dose model was fit to, over its own rows, as the response it
-# recorded where it kept one. The density at the quantiles reads whether doses
-# are tied, which the fitted values plus the residuals need not say exactly. A
-# record that is missing, or that does not agree with that sum, is not read.
-ipw_continuous_fit_response <- function(ps_mod, fallback) {
+# The exposure the dose model was fit to, over its own rows, read exactly where
+# it can be. The density at the quantiles reads whether doses are tied, which
+# the fitted values plus the residuals, `fallback`, need not say exactly. So it
+# reads, in order:
+#
+# - the response the model recorded, in `y` or in its model frame;
+# - the exposure `ipw()` extracted, where it covers the model's rows in their
+#   order, as it does when `.data` holds the rows the model was fit to, or when
+#   the model keeps no frame and the exposure is read from where it was fit;
+# - `fallback`, which is over the model's rows whatever rows are analyzed.
+#
+# A candidate is read only when it has one value for each of the model's rows
+# and agrees with `fallback` to rounding. An exposure over a subset of the rows
+# never does, so a subset analysis reads the density over the whole fit.
+ipw_continuous_fit_response <- function(ps_mod, fallback, exposure = NULL) {
+  agrees <- function(candidate) {
+    candidate <- suppressWarnings(as.double(candidate))
+    length(candidate) == length(fallback) &&
+      !anyNA(candidate) &&
+      all(abs(candidate - fallback) <= 1e-8 * pmax(1, abs(fallback)))
+  }
+
   response <- ps_mod[["y"]]
   if (is.null(response) && is.data.frame(ps_mod[["model"]])) {
     response <- stats::model.response(ps_mod[["model"]])
   }
 
-  response <- suppressWarnings(as.double(response))
-  agrees <- length(response) == length(fallback) &&
-    !anyNA(response) &&
-    all(abs(response - fallback) <= 1e-8 * pmax(1, abs(fallback)))
-
-  if (agrees) response else fallback
+  if (agrees(response)) {
+    as.double(response)
+  } else if (agrees(exposure)) {
+    as.double(exposure)
+  } else {
+    fallback
+  }
 }
 
 # The rows a single-treatment continuous fit reports, which is one per exposure

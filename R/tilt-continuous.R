@@ -166,37 +166,56 @@ tilt_dose_range <- function(exposure, alpha, call = rlang::caller_env()) {
 #
 #   d = n^(-1/3) qnorm(0.975)^(2/3) (1.5 dnorm(z)^2 / (2 z^2 + 1))^(1/3),
 #
-# with z = qnorm(p), read over [max(p - d, 0), min(p + d, 1)]. No working model
-# enters it: the working marginal density can be far from the true one in the
-# tail, and a kernel estimate overstates a density that is convex there. `d`
-# has no units, so rescaling the dose rescales the density exactly.
+# with z = qnorm(alpha), read over [max(p - d, 0), min(p + d, 1)] at each of
+# p = alpha and p = 1 - alpha. No working model enters it: the working marginal
+# density can be far from the true one in the tail, and a kernel estimate
+# overstates a density that is convex there. `d` has no units, so rescaling the
+# dose rescales the density exactly.
+#
+# The bandwidth is the same at both quantiles, since `dnorm(z)` and `z^2` are
+# even in `z`, and it is computed once from `alpha`. Computed from `1 - alpha`
+# it would be wrong for an `alpha` so small that `1 - alpha` rounds to 1, where
+# `qnorm()` is infinite. For a smaller `alpha` still, `d` is below the spacing
+# of doubles near 1, and `1 - alpha - d` rounds to 1 as well: the upper interval
+# then has no width and there is no quotient to take, which is refused.
 #
 # Where both ends of the interval are the same dose, which heaped doses give,
 # the quotient is infinite: the empirical quantile does not move when units are
 # removed. `ipw()` holds such a limit fixed.
-tilt_quantile_density <- function(exposure, alpha) {
+tilt_quantile_density <- function(
+  exposure,
+  alpha,
+  call = rlang::caller_env()
+) {
   exposure <- exposure[!is.na(exposure)]
   n <- length(exposure)
+  z <- stats::qnorm(alpha)
+  d <- n^(-1 / 3) *
+    stats::qnorm(0.975)^(2 / 3) *
+    (1.5 * stats::dnorm(z)^2 / (2 * z^2 + 1))^(1 / 3)
 
-  vapply(
-    c(alpha, 1 - alpha),
-    function(p) {
-      z <- stats::qnorm(p)
-      d <- n^(-1 / 3) *
-        stats::qnorm(0.975)^(2 / 3) *
-        (1.5 * stats::dnorm(z)^2 / (2 * z^2 + 1))^(1 / 3)
-      lower <- max(p - d, 0)
-      upper <- min(p + d, 1)
-      q <- stats::quantile(
-        exposure,
-        c(lower, upper),
-        type = 7,
-        names = FALSE
-      )
-      (upper - lower) / (q[2] - q[1])
-    },
-    numeric(1)
-  )
+  p <- c(alpha, 1 - alpha)
+  lower <- pmax(p - d, 0)
+  upper <- pmin(p + d, 1)
+  if (any(upper <= lower)) {
+    abort(
+      c(
+        "{.fun ipw} can't estimate the density of the exposure at the limits \
+        of the dose range for {.code alpha = {alpha}}.",
+        x = "The density is read over an interval of probabilities around \
+        each limit, and at this {.arg alpha} and {n} unit{?s} the interval is \
+        too narrow to be represented in double precision.",
+        i = "Use {.code alpha = 0} to keep every dose, or a larger \
+        {.arg alpha}."
+      ),
+      error_class = "propensity_tilt_alpha_error",
+      call = call
+    )
+  }
+
+  q_lower <- stats::quantile(exposure, lower, type = 7, names = FALSE)
+  q_upper <- stats::quantile(exposure, upper, type = 7, names = FALSE)
+  (upper - lower) / (q_upper - q_lower)
 }
 
 check_tilt_alpha <- function(alpha, call = rlang::caller_env()) {

@@ -224,11 +224,13 @@
   `se_method = "mestimation"` and `"robust"`. It reads the dose range and the
   tilt's scale from the weights' record, carries the two limits of the range
   as estimated quantiles in the stacked system with the units in the range
-  held fixed, and holds a limit that many units share at its value with a
-  message. It reports the fit as it reports an `"ate"` fit; `print()` adds the
-  dose range and the effective sample size of the units inside it, and
+  held fixed. A limit is held at its value, with a message, when one dose
+  fills the interval the density at that limit is read over, as rounded doses
+  can give. It reports the fit as it reports an `"ate"` fit; `print()` adds
+  the dose range and the effective sample size of the units inside it, and
   `glance()` gains `alpha`, `dose_lower`, `dose_upper`, and `ess`. Overlap
-  weights with no record of their range are refused.
+  weights with no record of their range are refused, and so is an `alpha` too
+  small for the density at the limits to be computed in double precision.
 
 * The check that the coefficients of an `mgcv::gam()` dose model solve its
   penalized score reads each element against the root mean squares of its
