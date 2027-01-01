@@ -830,3 +830,405 @@ test_that("overlap weights ipw() cannot rebuild are refused as other weights are
   expect_error(ipw(dm, om3), class = "propensity_ipw_estimand_error")
   expect_propensity_error(ipw(dm, om3))
 })
+
+# ---- dose-overlap weights ------------------------------------------------------
+#
+# The weights are `w_i = f(A_i) / (f(A_i | x_i) + f(A_i))`, with no integral,
+# no dose range, and no parameter of their own, so the stacked system is the
+# one a continuous `"ate"` fit builds with the weights rebuilt by `plogis()`.
+# The population they weight to changes with the dose, so the fit has the
+# conditional reading alone and no coefficient is reported as an effect.
+
+# The dose model of the hand-built stack, dose-overlap weights built from it,
+# and a marginal structural model of the outcome on the dose.
+dose_overlap_fits <- function(
+  data,
+  .density = "normal",
+  formula = y ~ a,
+  numerator = "marginal",
+  family = NULL
+) {
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  data$w <- withr::with_options(
+    list(propensity.quiet = TRUE),
+    wt_dose_overlap(dm, .density = .density, numerator = numerator)
+  )
+  om <- if (is.null(family)) {
+    stats::lm(formula, data = data, weights = w)
+  } else {
+    stats::glm(
+      formula,
+      data = data,
+      weights = w,
+      family = family,
+      control = stats::glm.control(epsilon = 1e-14, maxit = 200)
+    )
+  }
+
+  list(dm = dm, om = om, data = data, w = data$w)
+}
+
+# A refusal of the marginal reading by the result class, asserted by its
+# classes, since the words are causalgenerics'.
+expect_marginal_refused <- function(expr) {
+  err <- expect_error(
+    expr,
+    class = "causalgenerics_unsupported_reading_marginal"
+  )
+  expect_s3_class(err, "causalgenerics_unsupported_reading")
+  invisible(err)
+}
+
+test_that("the weights ipw() rebuilds at the seed are the weights wt_dose_overlap() gave", {
+  # Both sides are one computation on the log scale, so what is left is
+  # rounding in the exposure the dose model's fit carries.
+  cases <- list(
+    list(scenario = "good", density = "normal"),
+    list(scenario = "moderate", density = "normal"),
+    list(scenario = "moderate", density = dens_t(5)),
+    list(scenario = "moderate", density = "laplace")
+  )
+
+  for (case in cases) {
+    fits <- dose_overlap_fits(
+      tilt_stack_data(1, case$scenario),
+      .density = case$density
+    )
+    seed <- tilt_seed(fits)
+
+    expect_same_weights(seed$weights, as.double(fits$w), 1e-10)
+    expect_false(anyNA(seed$psi))
+    expect_lt(max(abs(rowSums(seed$psi))) / ncol(seed$psi), 1e-10)
+  }
+})
+
+test_that("a dose-overlap fit has the layout of an ate fit", {
+  fits <- dose_overlap_fits(tilt_stack_data(1, "good"))
+  seed <- tilt_seed(fits)
+
+  expect_named(
+    seed$layout$idx,
+    c("ps", "stab", "out", "mu", "contrast", "by_mu", "by_contrast")
+  )
+  expect_false(any(c("q_lo", "q_hi") %in% names(seed$layout$init)))
+  expect_null(seed$spec$tilt)
+})
+
+test_that("the registry rebuilds dose-overlap weights with plogis()", {
+  data <- tilt_stack_data(1, "moderate")
+  mu <- data$x1 + data$x2
+  extras <- list(
+    sigma2_d = 1.3,
+    mu_a = 0.2,
+    sigma2_a = 4,
+    density = dens_normal(),
+    numerator = "marginal"
+  )
+  got <- ipw_weight_fn("continuous", "dose_overlap")(mu, data$a, extras)
+  expected <- 1 /
+    (1 +
+      stats::dnorm(data$a, mu, sqrt(1.3)) / stats::dnorm(data$a, 0.2, 2))
+  expect_equal(got, expected, tolerance = 1e-12)
+
+  expect_error(
+    ipw_weight_fn("binary", "dose_overlap"),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_error(
+    ipw_weight_fn("categorical", "dose_overlap"),
+    class = "propensity_ipw_estimand_error"
+  )
+})
+
+test_that("a dose-overlap fit reports every exposure coefficient as coef", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+
+  # One dose coefficient at the identity link.
+  fits <- dose_overlap_fits(data)
+  result <- tilt_ipw(fits)
+  expect_identical(result$estimand, "dose_overlap")
+  expect_identical(result$estimates$effect, "coef")
+  expect_identical(result$estimates$contrast, "a")
+  expect_identical(result$effects, "conditional")
+  expect_identical(result$readings, "conditional")
+  expect_equal(
+    result$estimates$estimate,
+    unname(stats::coef(fits$om)[["a"]]),
+    tolerance = 1e-8
+  )
+  expect_true(all(is.finite(result$estimates$std.err)))
+
+  # The estimand named in the call is the one the weights record.
+  named <- tilt_ipw(fits, estimand = "dose_overlap")
+  expect_identical(named$estimates$std.err, result$estimates$std.err)
+
+  # A curve.
+  spline <- tilt_ipw(
+    dose_overlap_fits(data, formula = y ~ splines::ns(a, df = 3))
+  )
+  expect_identical(spline$estimates$effect, rep("coef", 3))
+  expect_identical(
+    spline$estimates$contrast,
+    paste0("splines::ns(a, df = 3)", 1:3)
+  )
+
+  # The logit link, where an ate fit reports log(or).
+  data$yb <- withr::with_seed(
+    4,
+    stats::rbinom(nrow(data), 1, stats::plogis(0.3 * data$a + 0.5 * data$x2))
+  )
+  logit <- tilt_ipw(
+    dose_overlap_fits(data, formula = yb ~ a, family = stats::quasibinomial())
+  )
+  expect_identical(logit$estimates$effect, "coef")
+  expect_identical(logit$estimates$contrast, "a")
+})
+
+test_that("a dose-overlap fit announces the reading it reports", {
+  skip_on_cran()
+  fits <- dose_overlap_fits(tilt_stack_data(1, "good"))
+
+  withr::with_options(
+    list(propensity.quiet = FALSE),
+    expect_snapshot(result <- tilt_ipw(fits))
+  )
+
+  # Naming the reading silences it.
+  withr::with_options(
+    list(propensity.quiet = FALSE),
+    expect_no_message(tilt_ipw(fits, effects = "conditional"))
+  )
+})
+
+test_that("a dose-overlap fit refuses the marginal reading", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+
+  # The estimand's own text, whether the dose enters through one term or
+  # several: for `y ~ a` the dose basis's text would be false.
+  linear <- dose_overlap_fits(data)
+  expect_error(
+    tilt_ipw(linear, effects = "marginal"),
+    class = "propensity_ipw_effects_error"
+  )
+  expect_propensity_error(tilt_ipw(linear, effects = "marginal"))
+
+  spline <- dose_overlap_fits(data, formula = y ~ splines::ns(a, df = 3))
+  expect_error(
+    tilt_ipw(spline, effects = "marginal"),
+    class = "propensity_ipw_effects_error"
+  )
+  expect_propensity_error(tilt_ipw(spline, effects = "marginal"))
+
+  # Every other door into the marginal reading is refused by the result.
+  result <- tilt_ipw(linear)
+  expect_marginal_refused(causalgenerics::as_marginal(result))
+  expect_marginal_refused(coef(result, effects = "marginal"))
+  expect_marginal_refused(vcov(result, effects = "marginal"))
+  expect_marginal_refused(confint(result, effects = "marginal"))
+  expect_marginal_refused(tidy(result, effects = "marginal"))
+})
+
+test_that("print() says the target population changes with the dose", {
+  skip_on_cran()
+  fits <- dose_overlap_fits(tilt_stack_data(1, "good"))
+  result <- tilt_ipw(fits)
+  printed <- utils::capture.output(print(result))
+  w <- as.double(fits$w)
+  ess <- sum(w)^2 / sum(w^2)
+
+  curve <- paste(
+    "Dose-overlap curve: the target population changes with the dose, so",
+    "differences between doses are not effects of the dose alone."
+  )
+  at <- match(curve, printed)
+  expect_false(is.na(at))
+  expect_match(printed[at - 1L], "^Estimand:")
+  expect_identical(
+    printed[at + 1L],
+    paste0(
+      "Effective sample size ",
+      format(round(ess), big.mark = ","),
+      " of ",
+      format(length(w), big.mark = ","),
+      " units"
+    )
+  )
+  expect_false(any(grepl("Overlap population", printed)))
+  expect_true(any(grepl("^Clustered standard errors", printed)))
+
+  expect_s3_class(result, "ipw_overlap")
+  expect_identical(result$overlap$n, length(w))
+  expect_equal(result$overlap$ess, ess, tolerance = 1e-12)
+  expect_null(result$overlap$alpha)
+
+  glanced <- glance(result)
+  expect_named(
+    glanced,
+    c("estimand", "nobs", "df.residual", "n_clusters", "ess")
+  )
+  expect_identical(glanced$ess, result$overlap$ess)
+})
+
+test_that("robust standard errors are refused for dose-overlap weights", {
+  skip_on_cran()
+  data <- tilt_stack_data(1, "good")
+
+  # The estimand is checked first, so a curve gets this text and not the
+  # dose basis's.
+  for (formula in list(y ~ a, y ~ splines::ns(a, df = 3))) {
+    fits <- dose_overlap_fits(data, formula = formula)
+    err <- expect_error(
+      tilt_ipw(fits, se_method = "robust"),
+      class = "propensity_ipw_se_method_unavailable_error"
+    )
+    expect_s3_class(err, "propensity_method_error")
+    expect_propensity_error(tilt_ipw(fits, se_method = "robust"))
+  }
+})
+
+test_that("dose-overlap weights ipw() cannot rebuild are refused", {
+  data <- tilt_stack_data(1, "good")
+  dm <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  quietly <- function(code) {
+    withr::with_options(list(propensity.quiet = TRUE), code)
+  }
+  w <- quietly(wt_dose_overlap(dm))
+
+  # No record of how they were built.
+  data$hand <- psw(as.double(w), "dose_overlap")
+  hand <- stats::lm(y ~ a, data = data, weights = hand)
+  expect_error(ipw(dm, hand), class = "propensity_ipw_estimand_error")
+  expect_propensity_error(ipw(dm, hand))
+
+  data$plain <- as.double(w)
+  plain <- stats::lm(y ~ a, data = data, weights = plain)
+  expect_error(
+    ipw(dm, plain, estimand = "dose_overlap"),
+    class = "propensity_ipw_estimand_error"
+  )
+
+  # The integrated numerator.
+  data$w0 <- quietly(wt_dose_overlap(dm, numerator = "integrated"))
+  om0 <- stats::lm(y ~ a, data = data, weights = w0)
+  expect_error(ipw(dm, om0), class = "propensity_ipw_estimand_error")
+  expect_propensity_error(ipw(dm, om0))
+
+  # A spread for each unit.
+  data$w1 <- quietly(wt_dose_overlap(dm, .sigma = rep(1.4, nrow(data))))
+  om1 <- stats::lm(y ~ a, data = data, weights = w1)
+  expect_error(ipw(dm, om1), class = "propensity_ipw_sigma_error")
+
+  # Weights bounded with wt_trunc().
+  data$w2 <- wt_trunc(w, method = "wt", upper = 0.5)
+  om2 <- stats::lm(y ~ a, data = data, weights = w2)
+  expect_error(ipw(dm, om2), class = "propensity_ipw_wt_truncated_error")
+
+  # A product with censoring weights.
+  uncensored <- withr::with_seed(2, stats::runif(nrow(data)) > 0.1)
+  cens <- wt_cens(
+    stats::glm(uncensored ~ x1, family = stats::binomial(), data = data)
+  )
+  data$w3 <- suppressWarnings(w * cens)
+  om3 <- stats::lm(y ~ a, data = data, weights = w3)
+  expect_error(ipw(dm, om3), class = "propensity_ipw_estimand_error")
+
+  # A kernel density.
+  data$w4 <- quietly(wt_dose_overlap(dm, .density = "kernel"))
+  om4 <- stats::lm(y ~ a, data = data, weights = w4)
+  err <- expect_error(
+    ipw(dm, om4),
+    class = "propensity_ipw_se_method_unavailable_error"
+  )
+  expect_s3_class(err, "propensity_method_error")
+})
+
+test_that("a binary exposure does not take the dose_overlap estimand", {
+  data <- tilt_stack_data(1, "good")
+  data$z <- as.integer(data$a > 0)
+  pm <- stats::glm(z ~ x1 + x2, data = data, family = stats::binomial())
+  data$w <- as.double(wt_ate(pm))
+  om <- stats::lm(y ~ z, data = data, weights = w)
+
+  expect_error(
+    ipw(pm, om, estimand = "dose_overlap"),
+    class = "propensity_ipw_estimand_error"
+  )
+  expect_propensity_error(ipw(pm, om, estimand = "dose_overlap"))
+})
+
+test_that("the standard error of a dose-overlap slope agrees with a delete-one-cluster refit", {
+  skip_on_cran()
+  # The weights are bounded and smooth in every parameter, so the one-step
+  # delete-one-cluster variance is close to a refit of everything without
+  # each cluster. Measured over seeds 1 to 3: 1.0001 to 1.0004 in good overlap
+  # and 1.0003 to 1.0008 in moderate overlap.
+  bounds <- list(good = 0.01, moderate = 0.01)
+  for (scenario in names(bounds)) {
+    for (seed in 1:2) {
+      data <- tilt_stack_data(seed, scenario)
+      result <- tilt_ipw(dose_overlap_fits(data))
+      ratio <- slope_se(result) / dose_overlap_refit_jackknife(data)
+      expect_lte(
+        abs(ratio - 1),
+        bounds[[scenario]],
+        label = paste(scenario, "seed", seed)
+      )
+    }
+  }
+})
+
+test_that("a dose-overlap fit does not depend on the units of the dose", {
+  skip_on_cran()
+  # The tolerances of the continuous ate fit's test of units, whose measured
+  # changes were 5.5e-8 on the direct solve and 4.3e-5 on the balanced one.
+  # A dose in millionths is not fit on the stacked solves for an ate fit
+  # either, and "robust" is refused for these weights, so only a dose in
+  # thousands is checked.
+  fit_at <- function(data, scale, path) {
+    data$a <- data$a * scale
+    fits <- dose_overlap_fits(data)
+    switch(
+      path,
+      balanced = jk_capture(tilt_ipw(fits)),
+      direct = jk_capture(tilt_ipw_direct(fits))
+    )
+  }
+  tolerances <- c(balanced = 5e-4, direct = 1e-6)
+  accepted <- function(captured) {
+    captured$values[[length(captured$values)]]
+  }
+
+  for (scenario in c("good", "moderate")) {
+    data <- tilt_stack_data(1, scenario)
+    for (path in names(tolerances)) {
+      label <- paste(scenario, path)
+      base <- fit_at(data, 1, path)
+      scaled <- fit_at(data, 1e3, path)
+
+      expect_equal(
+        scaled$result$estimates$estimate * 1e3,
+        base$result$estimates$estimate,
+        tolerance = 1e-9,
+        label = label
+      )
+      expect_equal(
+        scaled$result$estimates$std.err * 1e3,
+        base$result$estimates$std.err,
+        tolerance = tolerances[[path]],
+        label = label
+      )
+      expect_identical(
+        accepted(scaled)$flagged,
+        accepted(base)$flagged,
+        label = label
+      )
+      expect_identical(
+        accepted(scaled)$singular,
+        accepted(base)$singular,
+        label = label
+      )
+    }
+  }
+})

@@ -359,3 +359,40 @@ hand_quantile_se <- function(a, g, q, f) {
   n_g <- length(n_j)
   sqrt((n_g - 1) / n_g * sum(moved^2))
 }
+
+# ---- dose-overlap weights ------------------------------------------------------
+
+# The slope of `y ~ a` under dose-overlap weights for the normal family,
+# written out from the formula with no code shared with the package: the dose
+# model `a ~ x1 + ... + x5`, the pooled conditional scale, the marginal
+# moments, and the weight `f(A) / (f(A | x) + f(A))`, taken on the log scale.
+dose_overlap_stack_fit <- function(data) {
+  fit <- stats::lm(a ~ x1 + x2 + x3 + x4 + x5, data = data)
+  mu <- unname(stats::fitted(fit))
+  s <- sqrt(mean(stats::residuals(fit)^2))
+  mu_a <- mean(data$a)
+  sigma_a <- sqrt(mean((data$a - mu_a)^2))
+  w <- stats::plogis(
+    stats::dnorm(data$a, mu_a, sigma_a, log = TRUE) -
+      stats::dnorm(data$a, mu, s, log = TRUE)
+  )
+  # The weighted least squares fit is written against the columns, so that a
+  # column of `data` named like a local variable is never read in its place.
+  slope <- stats::lm.wfit(cbind(1, data$a), data$y, w)$coefficients[[2]]
+
+  list(slope = slope, weights = w)
+}
+
+# The brute-force delete-one-cluster jackknife of that slope, refitting
+# everything without each cluster of `g` in turn.
+dose_overlap_refit_jackknife <- function(data) {
+  clusters <- sort(unique(data$g))
+  slopes <- vapply(
+    clusters,
+    function(j) dose_overlap_stack_fit(data[data$g != j, ])$slope,
+    numeric(1)
+  )
+
+  n_g <- length(clusters)
+  sqrt((n_g - 1) / n_g * sum((slopes - mean(slopes))^2))
+}
