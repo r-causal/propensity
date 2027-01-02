@@ -666,11 +666,12 @@ rows_data_reads_as_fit <- function(mod, data) {
 # coefficients give from it, must match the fit's own row by row. The
 # predictions are compared on the scale of the linear predictor, against the
 # sum of the sizes of the terms each one adds up, which is the scale the
-# rounding in any one of those terms is on. `.data` is the
-# frame already restricted to the rows the fits used, and `outcome` the response
-# evaluated from it. A fit with an aliased coefficient has no prediction to
-# compare and is left to the check that refuses it; so is a fit that cannot be
-# predicted from `.data` at all, which the rebuilds report on their own terms.
+# rounding in any one of those terms is on. The fit's own predictions come from
+# `outcome_fit_predictions()`. `.data` is the frame already restricted to the
+# rows the fits used, and `outcome` the response evaluated from it. A fit with
+# an aliased coefficient has no prediction to compare and is left to the check
+# that refuses it; so is a fit that cannot be predicted from `.data` at all,
+# which the rebuilds report on their own terms.
 check_outcome_data_rows <- function(
   outcome_mod,
   .data,
@@ -681,8 +682,6 @@ check_outcome_data_rows <- function(
   fitted_response <- stats::model.response(stats::model.frame(outcome_mod))
 
   rebuilt <- NULL
-  fitted_link <- NULL
-  term_scale <- NULL
   if (
     !anyNA(stats::coef(outcome_mod)) &&
       rows_data_reads_as_fit(outcome_mod, .data)
@@ -696,26 +695,7 @@ check_outcome_data_rows <- function(
       error = function(e) NULL
     )
   }
-  if (!is.null(rebuilt)) {
-    fitted_link <- as.vector(
-      if (inherits(outcome_mod, "glm")) {
-        outcome_mod$linear.predictors
-      } else {
-        outcome_mod$fitted.values
-      }
-    )
-    term_scale <- tryCatch(
-      {
-        terms_size <- as.vector(
-          abs(stats::model.matrix(outcome_mod)) %*%
-            abs(stats::coef(outcome_mod))
-        )
-        offset <- stats::model.offset(stats::model.frame(outcome_mod))
-        if (is.null(offset)) terms_size else terms_size + abs(offset)
-      },
-      error = function(e) NULL
-    )
-  }
+  fit <- if (!is.null(rebuilt)) outcome_fit_predictions(outcome_mod)
 
   checks <- list(
     list(
@@ -725,7 +705,7 @@ check_outcome_data_rows <- function(
     ),
     list(
       differs = if (!is.null(rebuilt)) {
-        rows_values_differ(rebuilt, fitted_link, scale = term_scale)
+        rows_values_differ(rebuilt, fit$link, scale = fit$scale) | fit$stale
       },
       what = "the predictions of {.arg outcome_mod} rebuilt from it differ \\
       from the fitted values"
@@ -757,6 +737,74 @@ check_outcome_data_rows <- function(
   }
 
   invisible(TRUE)
+}
+
+# The predictions of a fitted outcome model over its own rows, on the scale of
+# the linear predictor, as `link`, with the sum of the sizes of the terms each
+# one adds up, as `scale`, and the rows whose stored fitted value is not that
+# prediction, as `stale`.
+#
+# `glm()` computes its linear predictors from the design and the coefficients.
+# `lm()` does not. It works a residual out on the scale of the square root of
+# the unit's weight, divides by that root, and stores the response less the
+# result as the fitted value. In the first rows it fits, as many as its rank,
+# the residual carries rounding on the scale of the whole weighted response,
+# less any offset, so dividing by the root of a tiny weight leaves a fitted
+# value that is wrong in its leading digits. The rows after those carry rounding
+# in proportion to the root of their own weight. So the predictions of an `lm()`
+# are computed here from its design, which is as exact for a tiny weight as for
+# any other.
+#
+# The design is the fit's own where the fit keeps its model frame. Where it
+# keeps none, the frame is built again from data that may have changed since,
+# and the stored fitted values are the record of the rows that were fit. They
+# are compared with the predictions, with the rounding described above allowed
+# for, so a row that changed is found unless it is one of the first rows with a
+# weight too small for its fitted value to say anything.
+outcome_fit_predictions <- function(outcome_mod) {
+  glm <- inherits(outcome_mod, "glm")
+  stored <- as.vector(
+    if (glm) outcome_mod$linear.predictors else outcome_mod$fitted.values
+  )
+  design <- tryCatch(
+    {
+      X <- stats::model.matrix(outcome_mod)
+      offset <- stats::model.offset(stats::model.frame(outcome_mod))
+      if (is.null(offset)) {
+        offset <- 0
+      }
+      coefs <- stats::coef(outcome_mod)
+      list(
+        link = as.vector(X %*% coefs) + offset,
+        offset = offset,
+        scale = as.vector(abs(X) %*% abs(coefs)) + abs(offset)
+      )
+    },
+    error = function(e) NULL
+  )
+  stale <- rep(FALSE, length(stored))
+  if (glm || length(design$link) != length(stored)) {
+    return(list(link = stored, scale = design$scale, stale = stale))
+  }
+
+  if (is.null(outcome_mod[["model"]])) {
+    # The comparison allows 1e-10 of the scale, and the rounding in the
+    # weighted residuals is well below 1e-12 of the weighted response less its
+    # offset.
+    rounding <- rep(0, length(stored))
+    w <- outcome_mod$weights
+    if (!is.null(w)) {
+      first <- utils::head(which(w > 0), outcome_mod$rank)
+      response <- stored + as.vector(outcome_mod$residuals) - design$offset
+      rounding[first] <- 1e-2 * sqrt(sum(w * response^2) / w[first])
+    }
+    stale <- rows_values_differ(
+      design$link,
+      stored,
+      scale = pmax(design$scale, rounding)
+    )
+  }
+  list(link = design$link, scale = design$scale, stale = stale)
 }
 
 # The rows in which a column differs from another, unless the two are one
