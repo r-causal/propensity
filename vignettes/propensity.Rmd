@@ -434,7 +434,8 @@ propensity has two kinds of overlap weights for a dose:
   observed doses, with `alpha = 0.01` by default, and units outside it get a
   weight of 0. A difference between two doses describes that one population.
 - `wt_dose_overlap()` gives weights that are at most 1, with no dose range, but
-  the population they target is different at every dose.
+  the population they target is different at every dose, and they adjust for the
+  covariates only in part.
 
 To compare them, we'll simulate 1,000 units in which the dose model explains
 about a third of the variance of the dose:
@@ -485,21 +486,27 @@ round(t(sapply(dose_wts, weight_summary)), 3)
 
 The `wt_ate()` weights are the most uneven, and the `wt_dose_overlap()` weights
 are the most even. The evenness comes at a cost, which you can see in the
-weighted correlations of the dose with the covariates:
+correlations of the dose with the covariates, without weights and with each set:
 
 ```{r dose-overlap-balance}
 dose_cor <- function(wts) {
   cols <- dose_dat[c("a", "x1", "x2", "x3")]
   cov.wt(cols, wt = as.numeric(wts), cor = TRUE)$cor["a", -1]
 }
-round(t(sapply(dose_wts, dose_cor)), 2)
+correlations <- t(sapply(cbind(unweighted = 1, dose_wts), dose_cor))
+round(correlations, 2)
+```
+
+```{r dose-overlap-balance-kept, include = FALSE}
+cor_kept <- mean(correlations["w_dose", ] / correlations["unweighted", ])
 ```
 
 With `wt_ate()` and `wt_ato()` weights, the dose is close to uncorrelated with
-each covariate, as it should be. With `wt_dose_overlap()` weights it is still
-correlated with them. That imbalance is there by design, because the weighted
-population changes with the dose, and it is not a fault in the weights or the
-dose model. A balance table for these weights will show the same thing.
+each covariate, as it should be. With `wt_dose_overlap()` weights, about
+`r round(100 * cor_kept)`% of each unweighted correlation remains. That imbalance is there by design, because these
+weights adjust for the covariates only in part, and it is not a fault in the
+weights or the dose model. A balance table for these weights will show the same
+thing.
 
 Next, fit the same curve, a natural spline of the dose, with each set of
 overlap weights, and pass each fit to `ipw()`. `.data` is supplied because the
@@ -517,14 +524,16 @@ fit_ato
 
 No one coefficient of a spline describes the curve, so plot the fitted mean at
 each dose. Its standard error comes from `vcov()` of the `ipw()` result, which
-accounts for the estimation of the dose model and the weights:
+accounts for the estimation of the dose model and the weights. The thin gray
+line is the same spline fit without weights, for comparison:
 
 ```{r dose-overlap-plot, fig.width = 7, fig.height = 4.5}
 #| fig.alt: >
-#|   Two fitted dose-response curves with pointwise 95% bands, over doses from
-#|   about -2.7 to 3. The curves are close between doses of -1 and 1. Above that,
-#|   the wt_ato() curve levels off near 1.8 with a wide band, and the
-#|   wt_dose_overlap() curve rises to about 3.3 with a narrower band.
+#|   Two weighted dose-response curves with pointwise 95% bands, and a thin gray
+#|   unweighted curve, over doses from about -2.7 to 3. The three curves are
+#|   close near a dose of 0. Above that, the wt_ato() curve levels off near 1.8
+#|   with a wide band, the wt_dose_overlap() curve rises to about 3.3 with a
+#|   narrower band, and the unweighted curve rises to about 4.
 dose_range <- density_meta(dose_dat$w_ato)$dose_range
 grid <- data.frame(a = seq(dose_range[1], dose_range[2], length.out = 100))
 
@@ -545,14 +554,17 @@ curves <- list(
 )
 colors <- c("#257de0", "#f47230")
 
+msm_unweighted <- lm(y ~ splines::ns(a, df = 3), data = dose_dat)
+unweighted <- predict(msm_unweighted, newdata = grid)
+
 old_par <- par(mar = c(4, 4, 1, 9), las = 1)
 plot(
   range(grid$a),
-  range(unlist(curves)),
+  range(unlist(curves), unweighted),
   type = "n",
   bty = "l",
   xlab = "Dose",
-  ylab = "Weighted mean outcome"
+  ylab = "Mean outcome"
 )
 for (i in seq_along(curves)) {
   curve_i <- curves[[i]]
@@ -563,6 +575,8 @@ for (i in seq_along(curves)) {
     border = NA
   )
 }
+lines(grid$a, unweighted, col = "gray50", lwd = 1)
+mtext("unweighted", side = 4, line = 0.5, at = tail(unweighted, 1))
 for (i in seq_along(curves)) {
   lines(grid$a, curves[[i]]$estimate, col = colors[i], lwd = 2, lty = i)
   mtext(
@@ -575,21 +589,36 @@ for (i in seq_along(curves)) {
 par(old_par)
 ```
 
-The bands are pointwise 95% intervals. From a dose of about -1 to about 1, the
-two curves are close, so the curve there does not depend much on which weights
-you choose. At higher doses they separate: near 3, the top of the range, the
-`wt_dose_overlap()` curve is about 1.6 higher. With good overlap the two kinds
-of weights target nearly the same population, so a large gap like that one means
-the dose-response relationship rests on regions of the dose and the covariates
-with little support. Two things contribute to the gap here:
+```{r dose-overlap-kept, include = FALSE}
+curve_gap <- curves[["wt_dose_overlap()"]]$estimate - curves[["wt_ato()"]]$estimate
+kept <- range((curve_gap / (unweighted - curves[["wt_ato()"]]$estimate))[grid$a >= 1])
+dose_slope <- function(wts) {
+  coef(lm(y ~ a, data = dose_dat, weights = as.numeric(wts)))[["a"]]
+}
+dose_slopes <- sapply(cbind(unweighted = 1, dose_wts), dose_slope)
+```
 
-- The populations differ. Units with high values of `x1` and `x2` are more
-  likely to have a high dose, and at high doses the `wt_dose_overlap()` weights
-  describe more of those units than the `wt_ato()` weights do. We simulated a
-  higher outcome for units with a high `x2`, and a larger effect of the dose for
-  units with a high `x1`. So the `wt_dose_overlap()` curve does not show the
-  effect of the dose alone: a difference between two doses, or a slope, mixes
-  the effect of the dose with the change in population between them.
+The bands are pointwise 95% intervals. Near a dose of 0, which is about the
+average, the three curves are close, because the units who received such a dose
+have about the same average covariates as the whole sample. At higher doses the
+curves separate: near 3, the top of the range, the `wt_dose_overlap()` curve is
+about `r round(tail(curve_gap, 1), 1)` higher than the `wt_ato()` curve. Two
+things contribute to that gap:
+
+- The `wt_dose_overlap()` weights adjust for the covariates only in part. At
+  each dose, the population they describe is between the whole sample and the
+  units who received that dose. Units with high values of `x1` and `x2` are more
+  likely to have a high dose, and we simulated a higher outcome for units with a
+  high `x2` and a larger effect of the dose for units with a high `x1`. So this
+  curve is between the `wt_ato()` curve and the unweighted one: at doses of 1
+  and above, it keeps `r round(100 * kept[1])`% to
+  `r round(100 * kept[2])`% of the difference between them. The slope of a
+  straight line fit is `r round(dose_slopes[["unweighted"]], 2)` with no
+  weights, `r round(dose_slopes[["w_dose"]], 2)` with `wt_dose_overlap()`
+  weights, and `r round(dose_slopes[["w_ato"]], 2)` with `wt_ato()` weights,
+  and the average effect we simulated is 0.6. A difference between two doses on
+  the `wt_dose_overlap()` curve, or a slope, mixes the effect of the dose with
+  the change in population between them.
 - The `wt_ato()` curve is imprecise at high doses. It describes the same
   population at every dose, but only a few units there carry most of the weight,
   so the band is wide. The covariates are symmetric around 0 in this simulation,
@@ -597,19 +626,25 @@ with little support. Two things contribute to the gap here:
   slope of 0.6. The fitted curve levels off above a dose of about 1.5 because of
   sampling error.
 
-Report both curves rather than choosing the one with the narrower interval.
+Report both curves rather than choosing the one with the narrower interval. A
+gap between them is expected when the covariates that predict the dose also
+predict the outcome, so it is not by itself a sign of poor overlap. When the
+covariates predict little of the dose, the `wt_dose_overlap()` curve is usually
+about halfway between the other two, and it is closer to the unweighted curve
+when they predict more.
 
 What is known about these intervals comes from simulations of the slope of a
 straight line, not of a spline, so nothing has been measured for the pointwise
 bands in the plot. With `wt_ato()` weights at this degree of overlap, 95%
-intervals for the slope covered it about 93% to 94% of the time. The standard
+intervals for the slope covered it about 94% to 95% of the time. The standard
 error tends to be too small, and more so when the dose model explains more of
 the dose, and a larger sample with the same overlap does not fix that. The
 standard errors are less accurate when the weight is concentrated in fewer
-units, so compare the effective sample size that `ipw()` prints with the number
-of units beside it: here `r round(fit_ato$overlap$ess)` of `r fit_ato$overlap$n_inside`.
+units, so to judge overlap, compare the effective sample size that `ipw()`
+prints for the `wt_ato()` fit with the number of units beside it: here
+`r round(fit_ato$overlap$ess)` of `r fit_ato$overlap$n_inside`.
 
-With `wt_dose_overlap()` weights, 95% to 96% of the intervals for the slope
+With `wt_dose_overlap()` weights, about 95% of the intervals for the slope
 covered the average estimate across the simulated data sets, at every degree of
 overlap tried. That average stands in for the true slope, which has no closed
 form for these weights. See **Continuous propensity score models** in `?ipw` for
