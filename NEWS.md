@@ -193,7 +193,9 @@
   gains a gaussian branch. Each call reports the dose range and the effective
   sample size of the units inside it. The weights record `alpha`, the dose
   range, and the number of units outside it in `density_meta()`, and their
-  printed type shows `alpha`.
+  printed type shows `alpha`. The help page and `vignette("propensity")`
+  describe the weights and what simulations show about their intervals from
+  `ipw()`.
 
 * New `wt_dose_overlap()` gives a continuous exposure bounded overlap weights,
   with the estimand `"dose_overlap"`: each unit's weight is the marginal
@@ -221,16 +223,17 @@
   refused, since those tilts read none.
 
 * `ipw()` accepts `wt_ato()` weights for a continuous exposure, under
-  `se_method = "mestimation"` and `"robust"`. It reads the dose range and the
-  tilt's scale from the weights' record, carries the two limits of the range
-  as estimated quantiles in the stacked system with the units in the range
-  held fixed. A limit is held at its value, with a message, when one dose
-  fills the interval the density at that limit is read over, as rounded doses
-  can give. It reports the fit as it reports an `"ate"` fit; `print()` adds
-  the dose range and the effective sample size of the units inside it, and
-  `glance()` gains `alpha`, `dose_lower`, `dose_upper`, and `ess`. Overlap
-  weights with no record of their range are refused, and so is an `alpha` too
-  small for the density at the limits to be computed in double precision.
+  `se_method = "mestimation"` and `"robust"`. The standard errors account for
+  the two limits of the dose range, which are estimated quantiles, and hold the
+  set of units in the range fixed. A limit is held at its value, with a message,
+  when many units share one dose there, as with rounded doses. The fit is
+  reported as an `"ate"` fit is; `print()` adds the dose range and the effective
+  sample size of the units inside it, and `glance()` gains `alpha`,
+  `dose_lower`, `dose_upper`, and `ess`. Overlap weights with no record of their
+  range are refused, and so is an `alpha` too small for the density at the
+  limits to be computed in double precision. In simulations the standard error
+  tended to be too small when few units carried the weight, and 95% intervals
+  covered about 92% to 94% of the time; see `?ipw`.
 
 * `ipw()` accepts `wt_dose_overlap()` weights for a continuous exposure under
   `se_method = "mestimation"`, rebuilding them from their density record with

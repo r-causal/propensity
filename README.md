@@ -135,8 +135,8 @@ ipw(ps_dose, msm)
 #>   Call: lm(formula = y_dose ~ a, data = dat, weights = wts_dose) 
 #> 
 #> Marginal estimates:
-#>       estimate std.err      z ci.lower ci.upper conf.level   p.value    
-#> slope  0.62419 0.14291 4.3679   0.3441  0.90428       0.95 1.255e-05 ***
+#>       estimate std.err      z ci.lower ci.upper conf.level  p.value
+#> slope  0.62419 0.19897 3.1372  0.23422   1.0142       0.95 0.001706 **
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 ```
@@ -154,12 +154,14 @@ Each weight function targets a different population:
 | **ATM**     | Evenly matchable population | `wt_atm()`                     |
 | **Entropy** | Entropy-tilted population   | `wt_entropy()`                 |
 
-ATO and ATM weights are bounded by construction, making them a good
-alternative when ATE weights are highly variable.
+For binary and categorical exposures, ATO and ATM weights are bounded by
+construction, making them a good alternative when ATE weights are highly
+variable.
 
-Only `wt_ate()` and the censoring weights of `wt_cens()` accept a
-continuous exposure; the other estimands in the table are defined for
-binary and categorical exposures.
+For a continuous exposure, use `wt_ate()`, `wt_ato()`, `wt_cens()` for
+censoring weights, or `wt_dose_overlap()`, whose bounded weights
+describe a population that differs at every dose. The other estimands in
+the table are defined for binary and categorical exposures.
 
 ## Learn more
 

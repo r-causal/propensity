@@ -117,9 +117,9 @@ Each weight function targets a different population:
 | **ATM** | Evenly matchable population | `wt_atm()` |
 | **Entropy** | Entropy-tilted population | `wt_entropy()` |
 
-ATO and ATM weights are bounded by construction, making them a good alternative when ATE weights are highly variable.
+For binary and categorical exposures, ATO and ATM weights are bounded by construction, making them a good alternative when ATE weights are highly variable.
 
-Only `wt_ate()` and the censoring weights of `wt_cens()` accept a continuous exposure; the other estimands in the table are defined for binary and categorical exposures.
+For a continuous exposure, use `wt_ate()`, `wt_ato()`, `wt_cens()` for censoring weights, or `wt_dose_overlap()`, whose bounded weights describe a population that differs at every dose. The other estimands in the table are defined for binary and categorical exposures.
 
 ## Learn more
 
