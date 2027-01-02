@@ -155,7 +155,9 @@
 #' describes only the units it keeps.
 #' `wt_trunc()` applies to weights from any density family, and so does
 #' `"density"`; `"resid"` accepts the normal, t, and Laplace families only.
-#' [ipw()] refuses the weights from either tool.
+#' [ipw()] refuses the weights from either tool. A third choice is to weight to
+#' an overlap population with [wt_ato()] or [wt_dose_overlap()], whose weights
+#' [ipw()] accepts.
 #'
 #' A simulation study run for this package (samples of 1000, 1000
 #' replications, a correctly specified mean for the dose) found that which

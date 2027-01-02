@@ -11,9 +11,10 @@ Calculate propensity score weights for a variety of causal estimands, handle
 extreme propensity scores and weights through trimming and truncation,
 recalibrate estimated treatment probabilities, and estimate causal effects
 with inverse probability weighting. The package supports binary,
-categorical, and continuous exposures. For a continuous exposure, \code{\link[=wt_ate]{wt_ate()}}
-and \code{\link[=wt_cens]{wt_cens()}} build weights from estimated densities of the exposure; see
-\code{\link[=dens_normal]{dens_normal()}} for the density families available.
+categorical, and continuous exposures. For a continuous exposure, \code{\link[=wt_ate]{wt_ate()}},
+\code{\link[=wt_ato]{wt_ato()}}, \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}, and \code{\link[=wt_cens]{wt_cens()}} build weights from estimated
+densities of the exposure; see \code{\link[=dens_normal]{dens_normal()}} for the density families
+available.
 }
 \section{Weight functions}{
 
@@ -25,7 +26,10 @@ density-ratio weights for a continuous exposure
 \item \code{\link[=wt_atu]{wt_atu()}}: Average treatment effect on the untreated (ATU) weights
 (\code{wt_atc()} is an alias)
 \item \code{\link[=wt_atm]{wt_atm()}}: Average treatment effect for the evenly matchable (ATM) weights
-\item \code{\link[=wt_ato]{wt_ato()}}: Average treatment effect for the overlap population (ATO) weights
+\item \code{\link[=wt_ato]{wt_ato()}}: Average treatment effect for the overlap population (ATO)
+weights, including overlap weights for a continuous exposure
+\item \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}: Bounded overlap weights for a continuous exposure,
+for a population that differs at every dose
 \item \code{\link[=wt_entropy]{wt_entropy()}}: Entropy weights for the entropy-tilted population
 \item \code{\link[=wt_cens]{wt_cens()}}: Censoring weights, for a binary or continuous variable
 \item \code{\link[=wt_trunc]{wt_trunc()}}: Truncate extreme weights after they are calculated

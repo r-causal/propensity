@@ -186,7 +186,9 @@ as \code{"adaptive"} does, leaves the estimand alone in the limit. A trim
 describes only the units it keeps.
 \code{wt_trunc()} applies to weights from any density family, and so does
 \code{"density"}; \code{"resid"} accepts the normal, t, and Laplace families only.
-\code{\link[=ipw]{ipw()}} refuses the weights from either tool.
+\code{\link[=ipw]{ipw()}} refuses the weights from either tool. A third choice is to weight to
+an overlap population with \code{\link[=wt_ato]{wt_ato()}} or \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}, whose weights
+\code{\link[=ipw]{ipw()}} accepts.
 
 A simulation study run for this package (samples of 1000, 1000
 replications, a correctly specified mean for the dose) found that which

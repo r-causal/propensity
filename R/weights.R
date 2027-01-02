@@ -262,7 +262,10 @@
 #' overlap. You can address them by:
 #'
 #' - Choosing an overlap-focused estimand (`wt_ato()`, `wt_atm()`,
-#'   `wt_entropy()`), which down-weight units in regions of poor overlap.
+#'   `wt_entropy()`), which down-weight units in regions of poor overlap. For a
+#'   continuous exposure, `wt_ato()` does the same, and the weights of
+#'   `wt_dose_overlap()` are at most 1, though the population they describe
+#'   changes with the dose.
 #' - Trimming ([ps_trim()]) or truncating ([ps_trunc()]) propensity scores
 #'   before computing weights.
 #' - Calibrating weights with [ps_calibrate()].
@@ -540,18 +543,34 @@
 #' fitted mean and the residual scale for the conditional density, and at the
 #' exposure's mean and scale for the marginal one.
 #'
-#' The tilt is the continuous counterpart of the overlap tilt for a categorical
-#' exposure (Li and Li, 2019), \eqn{(\sum_k 1/e_k)^{-1}}, read over finer and
-#' finer bins of the dose range. In the weighted population the covariates have
-#' the same distribution at every dose, so the exposure is independent of them.
+#' When the density model is right, the covariates have the same distribution at
+#' every dose in the range in the weighted population, so the exposure is
+#' independent of them. A difference between two doses then describes one
+#' population, weighted toward units for whom every dose in the range is
+#' plausible given their covariates.
+#'
+#' If the dose range is cut into bins that hold equal shares of the doses, the
+#' overlap tilt for a categorical exposure (Li and Li, 2019),
+#' \eqn{(\sum_k 1/e_k)^{-1}}, approaches this tilt, up to a constant factor, as
+#' the bins get finer. No other tilt that depends only on the covariates gives
+#' weights of this form a larger effective sample size in large samples. When
+#' the variance of the outcome is the same at every dose and every value of the
+#' covariates, that makes the contribution of the outcome's variance to a
+#' weighted mean as small as it can be.
+#'
 #' The tilt has no units, so it does not change when the exposure is rescaled.
-#' The tilt is at most one over the squared share of the dose range under the
-#' fitted marginal density. When the marginal family fits the doses, that share
+#' It is at most one over the squared share of the fitted marginal density that
+#' the dose range covers. When the marginal family fits the doses, that share
 #' is close to \eqn{1 - 2\alpha}, so the tilt is at most about
 #' \eqn{1 / (1 - 2\alpha)^2}. When the family fits poorly, for example with
 #' skewed doses or a few extreme ones, the tilt can be far above that. A
 #' unit whose conditional density is zero on part of the dose range has a tilt
 #' of zero: it has no chance of some doses in the range, and no weight.
+#'
+#' The weight itself has no such bound, unlike the overlap weight for a binary
+#' exposure. A unit whose dose is unusual given its covariates can still get a
+#' large weight, so check the effective sample size in the message described
+#' below.
 #'
 #' The dose range and `alpha`:
 #'
@@ -560,20 +579,23 @@
 #'   or not the marginal model is right. A dose that is rounded or heaped puts
 #'   ties at the quantiles, and fewer units are then outside the range.
 #' * A unit outside the range has a weight of exactly 0, which [wt_trunc()]
-#'   leaves alone. With the indicator, the weights have a finite variance for
-#'   every model and every degree of overlap. Without it, the tilt would be
-#'   integrated over every dose, and under the normal family the weights would
-#'   have no finite variance in exactly the cases where trimming was needed.
-#'   The fitted curve also describes only the doses in the range.
+#'   leaves alone. With those units left out, the weights have a finite variance
+#'   at every degree of overlap when the density model is right. If units
+#'   outside the range had weights above 0, the weights under the normal family
+#'   would have no finite variance once the dose model explained half or more of
+#'   the exposure's variance. A finite variance of the weights does not by
+#'   itself make an interval valid; see **Continuous propensity score models**
+#'   in [ipw()] for what simulations show. The fitted curve also describes only
+#'   the doses in the range.
 #' * `alpha = 0` integrates over every dose. That integral is finite under the
 #'   normal family only while the marginal variance of the exposure is below
-#'   twice every unit's conditional variance, that is, while the dose model
-#'   explains less than half of the exposure's variance; under the Laplace
-#'   family only while the marginal scale is below twice every unit's
-#'   conditional scale; and under Student's t always. For a density written as
-#'   a function the package cannot tell. Where the integral is not known to be
-#'   finite, `alpha = 0` is refused with an error of class
-#'   `propensity_tilt_divergent_error`.
+#'   twice every unit's conditional variance, which with one conditional
+#'   variance for every unit means that the dose model explains less than half
+#'   of the exposure's variance; under the Laplace family only while the
+#'   marginal scale is below twice every unit's conditional scale; and under
+#'   Student's t always. For a density written as a function the package cannot
+#'   tell. Where the integral is not known to be finite, `alpha = 0` is refused
+#'   with an error of class `propensity_tilt_divergent_error`.
 #' * A range of no width, which a constant or nearly constant exposure gives,
 #'   and a range that no unit's dose lies inside, which an `alpha` close to 0.5
 #'   can give with few units, are refused with an error of class
@@ -662,20 +684,27 @@
 #' These weights are not overlap weights for one population, and the estimate
 #' they give needs care:
 #'
-#' * The population they target is different at every dose. Among the units at
-#'   dose \eqn{a}, each value of the covariates is weighted by about the
-#'   smaller of its conditional density at \eqn{a} and the marginal density at
-#'   \eqn{a}, so the mix of covariates shifts as the dose does.
-#' * So a difference between two doses, or a slope, mixes the effect of the
-#'   dose with the change in population between them.
-#' * The exposure and the covariates are not independent in the weighted
-#'   sample, by design. A weighted correlation or a balance table that is right
-#'   for `wt_ate()` or `wt_ato()` weights will report imbalance here that is not
-#'   a fault.
-#' * They are the stable choice when overlap is poor. Report the curve under
-#'   these weights together with the one under `wt_ato()` weights: a large gap
-#'   between the two means the dose-response relationship rests on regions of
-#'   the exposure and the covariates with little support.
+#' * The population they target is different at every dose. At dose \eqn{a},
+#'   a value \eqn{x} of the covariates counts in proportion to its share of the
+#'   study population times
+#'   \eqn{f_{A|X}(a \mid x) f_A(a) / (f_{A|X}(a \mid x) + f_A(a))}. That
+#'   factor is at most the smaller of the two densities and at least half of
+#'   it, so the mix of covariates changes with the dose.
+#' * A difference between two doses, or a slope, therefore mixes the effect of
+#'   the dose with the change in population between them.
+#' * The exposure and the covariates are still associated in the weighted
+#'   sample whenever the covariates predict the exposure. A weighted
+#'   correlation or a balance table for these weights will then report
+#'   imbalance. That imbalance is there by design and is not a fault in the
+#'   weights or the dose model.
+#' * When overlap is poor, these weights are spread over more of the units than
+#'   `wt_ato()` weights are. Fit the same curve with both and report both. With
+#'   good overlap the two kinds of weights target nearly the same population, so
+#'   apart from sampling error, a large gap between the two curves means the
+#'   dose-response relationship rests on regions of the exposure and the
+#'   covariates with little support. [ipw()] computes intervals for both, and
+#'   **Continuous propensity score models** there says what simulations show
+#'   about them.
 #'
 #' A dose model trimmed with [ps_trim()] is refused, refit or not, with an
 #' error of class `propensity_tilt_modified_error`: the weight would need the

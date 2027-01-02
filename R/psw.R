@@ -444,9 +444,6 @@ stabilization_score <- function(wt) {
 #'   range. The tilt is reported relative to it, so the largest tilt in the
 #'   range is 1.
 #'
-#' For these weights `numerator` is `"marginal"`, the marginal density in the
-#' weight being part of the tilt rather than a numerator that stabilizes it.
-#'
 #' Weights that carry a density record print it under their values, as the
 #' lines `format()` renders: the density family, the numerator, and the scale,
 #' followed by the formula of the model supplied to `stabilize` when a model

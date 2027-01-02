@@ -6,9 +6,10 @@
 #' extreme propensity scores and weights through trimming and truncation,
 #' recalibrate estimated treatment probabilities, and estimate causal effects
 #' with inverse probability weighting. The package supports binary,
-#' categorical, and continuous exposures. For a continuous exposure, [wt_ate()]
-#' and [wt_cens()] build weights from estimated densities of the exposure; see
-#' [dens_normal()] for the density families available.
+#' categorical, and continuous exposures. For a continuous exposure, [wt_ate()],
+#' [wt_ato()], [wt_dose_overlap()], and [wt_cens()] build weights from estimated
+#' densities of the exposure; see [dens_normal()] for the density families
+#' available.
 #'
 #' @section Weight functions:
 #' Calculate propensity score weights for different causal estimands:
@@ -18,7 +19,10 @@
 #' * [wt_atu()]: Average treatment effect on the untreated (ATU) weights
 #'   (`wt_atc()` is an alias)
 #' * [wt_atm()]: Average treatment effect for the evenly matchable (ATM) weights
-#' * [wt_ato()]: Average treatment effect for the overlap population (ATO) weights
+#' * [wt_ato()]: Average treatment effect for the overlap population (ATO)
+#'   weights, including overlap weights for a continuous exposure
+#' * [wt_dose_overlap()]: Bounded overlap weights for a continuous exposure,
+#'   for a population that differs at every dose
 #' * [wt_entropy()]: Entropy weights for the entropy-tilted population
 #' * [wt_cens()]: Censoring weights, for a binary or continuous variable
 #' * [wt_trunc()]: Truncate extreme weights after they are calculated

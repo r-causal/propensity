@@ -235,13 +235,10 @@
 #'   supports a binary exposure and a continuous one. For a continuous
 #'   exposure it is available with `"ate"` and `"ato"` weights and not with
 #'   `"dose_overlap"` weights, whose fit has only the conditional reading;
-#'   those error with class `propensity_ipw_se_method_unavailable_error`.
-#'   `"robust"` is also not available when the propensity score model of a
-#'   continuous exposure has a random effect for clusters, such as
-#'   `s(g, bs = "re")`. A categorical exposure supports sandwich standard errors
-#'   for every fit it accepts. The same holds for a binary exposure, except when
-#'   `ipw()` cannot reconstruct the penalized score of a binomial [mgcv::gam()]
-#'   fit; see
+#'   those error with class `propensity_ipw_se_method_unavailable_error`. A
+#'   categorical exposure supports sandwich standard errors for every fit it
+#'   accepts. The same holds for a binary exposure, except when `ipw()` cannot
+#'   reconstruct the penalized score of a binomial [mgcv::gam()] fit; see
 #'   **Additive propensity score models for a binary exposure** below. For a
 #'   continuous exposure, `ipw()` computes no sandwich standard error for
 #'   weights built with a `"kernel"` density, or for a [MASS::rlm()] or
@@ -397,15 +394,15 @@
 #' belongs to. With `"dose_overlap"` weights, described below, the `contrast`
 #' column is there even for a single coefficient.
 #'
-#' With `"ate"` or `"ato"` weights, the `effect` label names the scale: `log(or)`
-#' for a logit link and `log(rr)` for a log link, since a coefficient there is a log odds ratio or a log risk
-#' ratio per unit of whatever column it multiplies. At an identity link the word
-#' depends on what the row claims. A model with one exposure coefficient reports
-#' `slope`, because that coefficient is the slope of the dose response
-#' everywhere. A model with several reports `coef`, because a curve has a
-#' different slope at every dose and no one of its coefficients is that slope;
-#' the row says which coefficient it is and leaves the dose response to be built
-#' downstream from `coef()` and `vcov()`.
+#' With `"ate"` or `"ato"` weights, the `effect` label names the scale:
+#' `log(or)` for a logit link and `log(rr)` for a log link, since a coefficient
+#' there is a log odds ratio or a log risk ratio per unit of whatever column it
+#' multiplies. At an identity link the word depends on what the row claims. A
+#' model with one exposure coefficient reports `slope`, because that coefficient
+#' is the slope of the dose response everywhere. A model with several reports
+#' `coef`, because a curve has a different slope at every dose and no one of its
+#' coefficients is that slope; the row says which coefficient it is and leaves
+#' the dose response to be built downstream from `coef()` and `vcov()`.
 #'
 #' Overlap weights for a dose, built with [wt_ato()], are reported in the same
 #' way. In the population they weight to, the dose is independent of the
@@ -425,20 +422,23 @@
 #' columns `alpha`, `dose_lower`, `dose_upper`, and `ess`.
 #'
 #' Dose-overlap weights, built with [wt_dose_overlap()], are reported
-#' differently. Among the units at dose \eqn{a} they weight to a covariate
-#' distribution that depends on \eqn{a}, so the population they target changes
-#' with the dose. The weighted mean outcome at each dose is the mean in that
-#' dose's own population, and the marginal structural model is fit to the curve
-#' those means trace. A difference between two doses on that curve, or its
-#' slope, mixes the effect of the dose with the change in population between
-#' the two doses, so no coefficient of it is the effect of a unit of dose in
-#' one population. Even where the outcome depends on the dose linearly, the
-#' weighted means at the doses need not lie on a line, so a spline or
-#' polynomial of the dose is the better model for them. In `result$estimates`,
-#' every exposure coefficient is reported under the `effect` label `coef`, at
-#' every link and however many there are, with the `contrast` column naming the
-#' coefficient; none is labeled `slope`, `log(or)`, or `log(rr)`, since each of
-#' those claims an effect per unit of dose.
+#' differently. The population these weights target is different at every dose:
+#' among the units at dose \eqn{a}, the covariates are weighted to a
+#' distribution that depends on \eqn{a}. The weighted mean outcome at each dose
+#' is the mean in that dose's own population, and the marginal structural model
+#' is fit to the curve those means trace. A difference between two doses on that
+#' curve, or its slope, mixes the effect of the dose with the change in
+#' population between the two doses, so no coefficient of it is the effect of a
+#' unit of dose in one population. The covariates are also still associated
+#' with the dose in the weighted sample, so a weighted correlation or a balance
+#' table for these weights will report imbalance; it is there by design and is
+#' not a fault. Even where the outcome depends on the dose linearly, the
+#' weighted means at the doses need not lie on a line, so consider a spline or
+#' a polynomial of the dose, with `se_method = "mestimation"`. In
+#' `result$estimates`, every exposure coefficient is reported under the `effect`
+#' label `coef`, at every link and however many there are, with the `contrast`
+#' column naming the coefficient; none is labeled `slope`, `log(or)`, or
+#' `log(rr)`, since each of those claims an effect per unit of dose.
 #'
 #' Such a fit has the conditional reading only, as a dose-basis fit does, and
 #' that holds for a single dose coefficient as much as for a curve. The
@@ -446,12 +446,13 @@
 #' coefficient table: each coefficient is named in its `term` column, and it
 #' has no `effect` or `contrast` column. The result declares that one reading, so
 #' the marginal reading is refused wherever it is asked for, and
-#' `effects = "marginal"` errors with class `propensity_ipw_effects_error`. The reading is announced once when `effects`
-#' is not named. The result's `overlap` element records the number of analyzed
-#' units (`n`) and their effective sample size (`ess`). `print()` adds two
-#' lines under the estimand, one saying that the target population changes
-#' with the dose and one giving the effective sample size out of the number of
-#' units, and [`glance()`][glance.ipw()] adds the column `ess`.
+#' `effects = "marginal"` errors with class `propensity_ipw_effects_error`. The
+#' reading is announced once when `effects` is not named. The result's `overlap`
+#' element records the number of analyzed units (`n`) and their effective sample
+#' size (`ess`). `print()` adds two lines under the estimand, one saying that
+#' the target population changes with the dose and one giving the effective
+#' sample size out of the number of units, and [`glance()`][glance.ipw()] adds
+#' the column `ess`.
 #'
 #' Every term of the marginal structural model that reads the exposure must read
 #' the exposure and nothing else. The requirement is on what a term reads rather
@@ -1571,10 +1572,10 @@
 #' which is where the limits are. An `alpha` so small that the interval of
 #' probabilities the quotient is read over is narrower than double precision
 #' can represent errors with class `propensity_tilt_alpha_error`; use
-#' `alpha = 0` instead. The limits enter the weights
-#' through the bounds of the tilt's integral, which move smoothly with them,
-#' and the integral is computed by one rule for every unit and every step, the
-#' one chosen at the fitted values.
+#' `alpha = 0` instead. The limits enter the weights through the bounds of the
+#' tilt's integral, which move smoothly with them, and the integral is computed
+#' by one rule for every unit and every step, the one chosen at the fitted
+#' values.
 #'
 #' Which units are in the range is fixed at the recorded range and does not
 #' move with the limits, since a unit crossing a limit is a jump the delete-one
@@ -1587,10 +1588,10 @@
 #'
 #' With `.cluster`, every analyzed unit enters the estimates of the limits,
 #' whatever its weight, as it enters the propensity score model's estimates.
-#' The \eqn{G}
-#' clusters include any whose doses all lie outside the dose range. Units in
-#' such a cluster have weight 0 in the outcome model, but leaving the cluster
-#' out can change both the propensity score model's estimates and the limits.
+#' The \eqn{G} clusters include any whose doses all lie outside the dose range.
+#' Units in such a cluster have weight 0 in the outcome model, but leaving the
+#' cluster out can change both the propensity score model's estimates and the
+#' limits.
 #' If every dose below the lower limit is in one cluster, the change in that
 #' limit when the cluster is left out is the first-order change in the sample
 #' quantile given above, and the limit is not flagged as resting on that one
@@ -1609,20 +1610,29 @@
 #' whole cluster can still move the sample quantile off the shared value.
 #'
 #' Each evaluation of the stacked equations computes the tilt's integral for
-#' every unit, so a fit with overlap weights takes noticeably longer than the
+#' every unit, so a fit with [wt_ato()] weights takes noticeably longer than the
 #' same fit with `"ate"` weights, more so for a large sample.
 #'
-#' What is known about the interval comes from simulation. For the slope of a
-#' linear marginal structural model, the interval is at its nominal level when
-#' the propensity score model explains up to about a third of the dose's
-#' variance. Beyond that it is too narrow, covering about 92% to 94% of the
-#' time at a nominal 95%, and a larger sample does not repair it: what matters
-#' is the share of the units in the range that carry the weight, which is why
-#' the printed result gives their effective sample size beside their number.
-#' That figure is the one to look at. A finite second moment of the weights,
-#' which overlap weights have, does not by itself give a valid interval when
-#' few units carry the weight. `se_method = "robust"` covered within a point
-#' of the default and is no remedy.
+#' What is known about the interval with [wt_ato()] weights comes from
+#' simulations of the slope of a linear marginal structural model, in samples
+#' of 1,000 units and 4,000 units with normal doses. At every degree of overlap
+#' tried, from a propensity score model that explained 18% of the dose's
+#' variance to one that explained 77%, a 95% interval covered the slope about
+#' 92% to 94% of the time. The standard error tends to be too small, and more
+#' so as overlap gets worse. In the typical data set it was 10% to 16% below
+#' the actual spread of the estimates when the propensity score model explained
+#' about half of the dose's variance or less, and 23% to 40% below it when the
+#' model explained about two thirds or more; in a few data sets it was far too
+#' large. A larger sample with the same overlap did not fix this. The standard
+#' errors were less accurate where the weight was concentrated in fewer units,
+#' so check the effective sample size in the printed result against the number
+#' of units beside it. The simulations do not support a cutoff for that figure.
+#' Overlap weights have a finite variance, but that is not enough for a valid
+#' interval when few units carry the weight. `se_method = "robust"` gave
+#' coverage within about a point and a half of the default and is not a remedy.
+#' Coverage was not measured for the pointwise intervals of a spline or
+#' polynomial curve, nor for overlap so poor that only a handful of units carry
+#' the weight.
 #'
 #' Dose-overlap weights, built with [wt_dose_overlap()], are rebuilt from the
 #' density record they carry. They read the conditional and marginal densities
@@ -1631,14 +1641,14 @@
 #' `"dose_overlap"` estimand with no density record, such as any written with
 #' [psw()] by hand or numeric weights passed with `estimand = "dose_overlap"`,
 #' error with class `propensity_ipw_estimand_error`. Weights built with the
-#' marginal or the integrated numerator are rebuilt. In the same simulations, 95%
-#' intervals for the slope of a linear marginal structural model fit with these
-#' weights covered 95% to 96% of the time at every degree of overlap tried.
-#' The figures above are coverage of a known slope. These are coverage of the
-#' estimator's mean over the simulated data sets, because the slope these
-#' weights target has no closed form there. The weights are at
-#' most 1, and their effective sample size was about 830 of
-#' 1,000 units where overlap was moderate.
+#' marginal or the integrated numerator are rebuilt. In the same kind of
+#' simulation, a 95% interval for the slope of a linear marginal structural
+#' model fit with these weights covered 95% to 96% of the time at every degree
+#' of overlap tried. That is coverage of the average estimate over the simulated
+#' data sets rather than of a known slope, because the slope these weights
+#' target has no closed form there. The weights are at most 1, and their
+#' effective sample size was about 830 of 1,000 units when the propensity score
+#' model explained about three quarters of the dose's variance.
 #'
 #' ## Standard errors by linearization
 #'
@@ -3365,9 +3375,10 @@ ipw_record_overlap <- function(result, spec) {
 #' in it. Printing a result fit with them writes what [print()][base::print]
 #' writes for any [ipw()] result, with one line under the estimand that names
 #' the dose range, the share `alpha` of the doses trimmed from each end, and
-#' the effective sample size of the units in the range. The interval is too
-#' narrow when few units carry the weight, so that figure is the one to check.
-#' See **Continuous propensity score models** in [ipw()].
+#' the effective sample size of the units in the range. The standard error
+#' tends to be too small when few units carry the weight, so check that figure
+#' against the number of units beside it. See **Continuous propensity score
+#' models** in [ipw()].
 #'
 #' A result fit with dose-overlap weights from [wt_dose_overlap()] prints two
 #' lines under the estimand instead: one saying that the target population

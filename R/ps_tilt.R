@@ -66,9 +66,8 @@
 #' `exposure_type = "auto"`, `ps_tilt()` detects that type as the weight
 #' functions do, which reads a dose with fewer distinct values than a fifth of
 #' its length as categorical; such a dose needs `exposure_type = "continuous"`.
-#' An exposure detected as binary or
-#' categorical is refused with an error of class
-#' `propensity_tilt_exposure_error`, since those tilts read no exposure. A
+#' An exposure detected as binary or categorical is refused with an error of
+#' class `propensity_tilt_exposure_error`, since those tilts read no exposure. A
 #' model's exposure is read off its response unless `.exposure` supplies it.
 #'
 #' With \eqn{f(a \mid x)} the conditional density of the dose and \eqn{f(a)} its
@@ -91,21 +90,25 @@
 #' of the covariates alone, so it carries no indicator of the range: a unit
 #' whose own dose falls outside the range keeps its tilt. The tilt can be far
 #' smaller than the smallest positive double, so it is returned relative to its
-#' largest value in the
-#' sample, and the largest tilt is exactly 1. A weighted mean does not depend
-#' on that scale. A kernel density is refused as [wt_ato()] refuses it, and
-#' `numerator = "integrated"` reads the marginal density inside the integral as
-#' [wt_ato()] does, as the exact average of the conditional densities.
+#' largest value in the sample, and the largest tilt is exactly 1. A weighted
+#' mean does not depend on that scale. A kernel density is refused, as in
+#' [wt_ato()], and with `numerator = "integrated"` the marginal density inside
+#' the integral is the exact average of the conditional densities.
 #'
 #' The `"dose_overlap"` tilt is read at each unit's own dose, or, with
 #' `.at = a0`, at the dose `a0` for every unit. The population it describes is
-#' different at each dose, so a g-computation estimate of the mean outcome at
+#' different at every dose, so a g-computation estimate of the mean outcome at
 #' `a0` is standardized by the tilt at `a0`, and a difference between two such
-#' means mixes the effect of the dose with the change in population between
-#' the two doses. With a kernel density, `.at` reads each unit's conditional
-#' density at `a0`, and for most units the standardized distance from its fitted
-#' mean to `a0` is not one of the residuals the kernel was fit on. Under `numerator = "integrated"`, the marginal density at `a0` is
-#' the average of the conditional densities there, taken exactly.
+#' means, or a slope, mixes the effect of the dose with the change in population
+#' between the two doses. Under the [wt_dose_overlap()] weights the covariates
+#' are still associated with the dose, so a weighted correlation or a balance
+#' table will report imbalance that is there by design and is not a fault.
+#'
+#' With a kernel density, `.at` reads each unit's conditional density at `a0`,
+#' and for most units the standardized distance from its fitted mean to `a0` is
+#' not one of the residuals the kernel was fit on. Under
+#' `numerator = "integrated"`, the marginal density at `a0` is the average of
+#' the conditional densities there, taken exactly.
 #'
 #' Each tilt is the numerator of the weight of its estimand. For `"ate"` and
 #' `"dose_overlap"` the weight is the tilt divided by the conditional density of
@@ -310,9 +313,11 @@
 #' m0 <- predict(outcome_model, transform(doses, dose = 0))
 #' weighted.mean(m1, h) - weighted.mean(m0, h)
 #'
-#' # the joint tilt describes a different population at each dose, so the
-#' # mean outcome at a dose is standardized by the tilt at that dose
+#' # the "dose_overlap" tilt describes a different population at every dose, so
+#' # the mean outcome at a dose is standardized by the tilt at that dose, and
+#' # the difference between these two means is not an effect of the dose alone
 #' weighted.mean(m1, ps_tilt(dose_model, "dose_overlap", .at = 1))
+#' weighted.mean(m0, ps_tilt(dose_model, "dose_overlap", .at = 0))
 #'
 #' # a weight is the tilt over the conditional density of the received dose
 #' sigma <- sqrt(mean(residuals(dose_model)^2))
