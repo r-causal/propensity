@@ -446,6 +446,21 @@ test_that("the .data row check reads the values a fit without a model frame stor
   expect_no_error(check())
   dat$v[[50]] <- dat$v[[50]] + 0.01
   expect_error(check(), class = "propensity_ipw_data_mismatch_error")
+
+  # An offset is taken out of the response before the fit, so the rounding is
+  # on the scale of what is left, which can be far larger than the response.
+  dat <- tiny_weight_data(1L, 14)
+  dat$off <- 1e6 + dat$v
+  w <- c(1e-16, rep(1, nrow(dat) - 1))
+  outcome_mod <- lm(
+    y ~ a + v + offset(off),
+    data = dat,
+    weights = w,
+    model = FALSE
+  )
+  expect_no_error(check())
+  dat$v[[100]] <- dat$v[[100]] + 0.01
+  expect_error(check(), class = "propensity_ipw_data_mismatch_error")
 })
 
 # ---- variables coded another way in each fit --------------------------------
