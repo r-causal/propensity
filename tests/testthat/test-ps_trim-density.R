@@ -500,6 +500,93 @@ test_that("ps_trim() leaves a unit with a missing mean or dose out of a density 
 
 # The record names all ten fields whichever method made it, holding `NULL` for
 # the bound the method does not read, as `list()` keeps a `NULL` entry by name.
+test_that("ps_trim() gives a unit alone in its cluster no value and no weight", {
+  dat <- sim_within_dose_far()
+  alone <- within_dose_alone(dat)
+  used <- droplevels(dat[!alone, ])
+  rest <- within_dose_models(used)$lm
+
+  # The dose model fits such a unit exactly whatever its dose, so its
+  # conditional density is the largest any unit has and a trim would keep it.
+  # It has none to read, as in the weights, and the other units are trimmed as
+  # they are from the data without it.
+  for (method in c("density", "resid")) {
+    cut <- if (method == "density") list(lower = 0.05) else list(upper = 1.5)
+    trim <- function(model, ...) {
+      rlang::inject(ps_trim(model, method = method, !!!cut, ...))
+    }
+    reference <- trim(rest)
+    expected <- ps_trim_meta(reference)
+    expect_gt(length(expected$trimmed_idx), 0)
+    for (name in c("lm", "glm")) {
+      label <- paste(method, name)
+      model <- within_dose_models(dat)[[name]]
+      trimmed <- trim(model)
+      meta <- ps_trim_meta(trimmed)
+      expect_true(all(is.na(as.numeric(trimmed)[alone])), label = label)
+      expect_equal(
+        as.numeric(trimmed)[!alone],
+        as.numeric(reference),
+        tolerance = 1e-10,
+        label = label
+      )
+      expect_equal(meta$sigma, expected$sigma, tolerance = 1e-10, label = label)
+      expect_equal(
+        meta$threshold,
+        expected$threshold,
+        tolerance = 1e-10,
+        label = label
+      )
+      expect_identical(
+        meta$keep_idx,
+        which(!alone)[expected$keep_idx],
+        label = label
+      )
+      expect_identical(
+        meta$trimmed_idx,
+        which(!alone)[expected$trimmed_idx],
+        label = label
+      )
+      expect_identical(meta$n_obs, nrow(dat), label = label)
+
+      # So neither path gives such a unit a weight, and the trimmed one gives
+      # the others the weights they have without it.
+      weights <- suppressWarnings(
+        wt_ate(trimmed, dat$a, exposure_type = "continuous"),
+        classes = "propensity_no_refit_warning"
+      )
+      expect_true(all(is.na(as.double(weights)[alone])), label = label)
+      expect_true(all(is.na(as.double(wt_ate(model))[alone])), label = label)
+      expect_equal(
+        as.double(weights)[!alone],
+        as.double(suppressWarnings(
+          wt_ate(reference, used$a, exposure_type = "continuous"),
+          classes = "propensity_no_refit_warning"
+        )),
+        tolerance = 1e-10,
+        label = label
+      )
+    }
+  }
+
+  # A model that pads what it predicts has such a unit in its padded place.
+  holed <- dat
+  holed$x[[2]] <- NA
+  padded <- stats::lm(
+    a ~ x + factor(g),
+    data = holed,
+    na.action = stats::na.exclude
+  )
+  trimmed <- ps_trim(padded, method = "resid", upper = 10)
+  expect_identical(which(is.na(as.numeric(trimmed))), c(2L, which(alone)))
+
+  withr::local_options(propensity.quiet = FALSE)
+  model <- within_dose_models(dat)$lm
+  expect_snapshot(
+    invisible(ps_trim(model, method = "density", .exposure = dat$a))
+  )
+})
+
 test_that("the density trim record carries the fields that describe the cut", {
   dat <- sim_dose_trim()
   fit <- lm(a ~ x1 + x2, data = dat)

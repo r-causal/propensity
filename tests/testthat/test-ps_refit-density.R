@@ -326,6 +326,80 @@ test_that("ps_refit() reads a density trim's spread over the rows the refit anal
   )
 })
 
+test_that("ps_refit() leaves out a unit alone in its cluster, before or after the trim", {
+  # Most clusters have two units, so a trim leaves some with one, which the
+  # refit model fits exactly. Three more have one unit from the start.
+  dat <- sim_within_dose(sizes = c(2, 2, 3), n_clusters = 40, singles = 3)
+  lone <- within_dose_alone(dat)
+  for (name in c("lm", "glm")) {
+    model <- within_dose_models(dat)[[name]]
+    trimmed <- ps_trim(model, method = "density", lower = 0.2)
+    kept <- ps_trim_meta(trimmed)$keep_idx
+    sizes <- table(dat$g[kept])
+    left_alone <- kept[dat$g[kept] %in% names(sizes)[sizes == 1]]
+    expect_gt(length(left_alone), 1)
+    expect_false(any(which(lone) %in% kept))
+
+    # By hand: the units that are still beside another unit of their cluster.
+    used <- setdiff(kept, left_alone)
+    hand <- stats::lm(a ~ x + factor(g), data = dat[used, ])
+    sigma <- sqrt(mean(stats::residuals(hand)^2))
+
+    for (data in list(NULL, dat)) {
+      refit <- ps_refit(trimmed, model, .data = data)
+      meta <- ps_trim_meta(refit)
+      expect_identical(which(!is.na(as.numeric(refit))), used, label = name)
+      expect_equal(
+        as.numeric(refit)[used],
+        unname(stats::fitted(hand)),
+        tolerance = 1e-10,
+        label = name
+      )
+      expect_equal(meta$sigma, sigma, tolerance = 1e-10, label = name)
+      expect_identical(meta$keep_idx, used, label = name)
+      expect_identical(
+        meta$trimmed_idx,
+        ps_trim_meta(trimmed)$trimmed_idx,
+        label = name
+      )
+
+      # The trimmed doses are far apart beside their residuals, which
+      # `wt_ate()` says in both calls.
+      weights <- suppressMessages(
+        wt_ate(refit, dat$a, exposure_type = "continuous"),
+        classes = "propensity_density_variance_message"
+      )
+      expect_identical(which(!is.na(as.double(weights))), used, label = name)
+      expect_equal(
+        as.double(weights)[used],
+        as.double(suppressMessages(
+          wt_ate(hand),
+          classes = "propensity_density_variance_message"
+        )),
+        tolerance = 1e-10,
+        label = name
+      )
+    }
+  }
+
+  # A refit that reads fewer rows than were retained places the units by their
+  # rows. The unit left out here comes before a unit left alone, in a cluster
+  # that keeps two others.
+  dat$row <- seq_len(nrow(dat))
+  out <- kept[dat$g[kept] %in% names(sizes)[sizes == 3]][[1]]
+  expect_lt(out, max(left_alone))
+  refit <- ps_refit(trimmed, model, .data = dat, subset = row != out)
+  expect_identical(which(!is.na(as.numeric(refit))), used)
+
+  # A model that keeps no frame is refit with one, which the rule is read from.
+  frameless <- stats::lm(a ~ x + factor(g), data = dat, model = FALSE)
+  refit <- ps_refit(trimmed, frameless)
+  expect_identical(which(!is.na(as.numeric(refit))), used)
+
+  withr::local_options(propensity.quiet = FALSE)
+  expect_snapshot(invisible(ps_refit(trimmed, model)))
+})
+
 test_that("ps_refit() evaluates a subset expression against a density trim's retained rows", {
   dat <- sim_dose_trim()
   fit <- lm(a ~ x1 + x2, data = dat)

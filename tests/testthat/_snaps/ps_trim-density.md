@@ -1,3 +1,11 @@
+# ps_trim() gives a unit alone in its cluster no value and no weight
+
+    Code
+      invisible(ps_trim(model, method = "density", .exposure = dat$a))
+    Message
+      3 units are fit exactly by the dose model, because they are alone in their level of `factor(g)`.
+      i Their values are missing, as their weights would be, and they are neither kept nor trimmed.
+
 # ps_trim() refuses an upper bound on a density floor
 
     Code

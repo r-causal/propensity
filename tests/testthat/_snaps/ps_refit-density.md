@@ -1,3 +1,11 @@
+# ps_refit() leaves out a unit alone in its cluster, before or after the trim
+
+    Code
+      invisible(ps_refit(trimmed, model))
+    Message
+      5 units are fit exactly by the dose model, because they are alone in their level of `factor(g)`.
+      i Their values are missing, as their weights would be, and they are neither kept nor trimmed.
+
 # ps_refit() refuses a model of level probabilities for a density trim
 
     Code
