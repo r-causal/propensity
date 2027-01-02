@@ -108,7 +108,10 @@ model is a model of the conditional mean of the dose, such as an `lm()`.
 The conditional density of the dose given the covariates, evaluated at
 the observed dose, is the generalized propensity score. By default,
 `wt_ate()` builds stabilized weights by dividing the marginal density at
-each observed dose by its generalized propensity score:
+each observed dose by its generalized propensity score. For a continuous
+exposure, `ipw()` reports delete-one standard errors, which are based on
+how much the estimates would change if each unit were left out in turn,
+so one unit with a large weight can make them much larger.
 
 ``` r
 # A dose, and an outcome that depends on it
