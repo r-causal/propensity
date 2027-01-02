@@ -404,10 +404,10 @@
 #' - Any other exposure term gives one row per coefficient, with the coefficient
 #'   named in the `contrast` column. That holds for a dose-response curve in
 #'   several columns, such as `y ~ A + I(A^2)`, and for a single column that
-#'   is not a straight line, such as `y ~ I(A^2)` or `y ~ log(A)`. At an identity
-#'   link the `effect` is `coef`. A curve has a different slope at every dose,
-#'   so no one of its coefficients is that slope, and the dose response can be
-#'   built from `coef()` and `vcov()`.
+#'   is not a straight line, such as `y ~ I(A^2)` or `y ~ log(A)`. At an
+#'   identity link the `effect` is `coef`. A curve has a different slope at
+#'   every dose, so no one of its coefficients is that slope, and the dose
+#'   response can be built from `coef()` and `vcov()`.
 #'
 #' At a logit link the `effect` is `log(or)` and at a log link it is `log(rr)`,
 #' whatever the column is, since a coefficient there is a log odds ratio or a

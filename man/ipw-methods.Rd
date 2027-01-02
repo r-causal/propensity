@@ -773,10 +773,10 @@ exposure, a dose that is shifted or scaled in the formula is labeled
 \item Any other exposure term gives one row per coefficient, with the coefficient
 named in the \code{contrast} column. That holds for a dose-response curve in
 several columns, such as \code{y ~ A + I(A^2)}, and for a single column that
-is not a straight line, such as \code{y ~ I(A^2)} or \code{y ~ log(A)}. At an identity
-link the \code{effect} is \code{coef}. A curve has a different slope at every dose,
-so no one of its coefficients is that slope, and the dose response can be
-built from \code{coef()} and \code{vcov()}.
+is not a straight line, such as \code{y ~ I(A^2)} or \code{y ~ log(A)}. At an
+identity link the \code{effect} is \code{coef}. A curve has a different slope at
+every dose, so no one of its coefficients is that slope, and the dose
+response can be built from \code{coef()} and \code{vcov()}.
 }
 
 At a logit link the \code{effect} is \code{log(or)} and at a log link it is \code{log(rr)},

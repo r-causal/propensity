@@ -3601,9 +3601,9 @@ evaluate_unseen <- function(expr) {
       rm(".Random.seed", envir = session)
     }
   })
-  utils::capture.output(
+  utils::capture.output({
     value <- suppressWarnings(suppressMessages(expr))
-  )
+  })
   value
 }
 
