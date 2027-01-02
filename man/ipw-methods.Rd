@@ -795,16 +795,27 @@ is the mean in that dose's own population, and the marginal structural model
 is fit to the curve those means trace. A difference between two doses on that
 curve, or its slope, mixes the effect of the dose with the change in
 population between the two doses, so no coefficient of it is the effect of a
-unit of dose in one population. The covariates are also still associated
-with the dose in the weighted sample, so a weighted correlation or a balance
-table for these weights will report imbalance; it is there by design and is
-not a fault. Even where the outcome depends on the dose linearly, the
-weighted means at the doses need not lie on a line, so consider a spline or
-a polynomial of the dose, with \code{se_method = "mestimation"}. In
-\code{result$estimates}, every exposure coefficient is reported under the \code{effect}
-label \code{coef}, at every link and however many there are, with the \code{contrast}
-column naming the coefficient; none is labeled \code{slope}, \code{log(or)}, or
-\code{log(rr)}, since each of those claims an effect per unit of dose.
+unit of dose in one population. The covariates are also still associated with
+the dose in the weighted sample, so a weighted correlation or a balance table
+for these weights will report imbalance; it is there by design and is not a
+fault.
+
+Dose-overlap weights adjust for the covariates only in part. The population
+at each dose is between the study population and the units who received that
+dose, so the curve is usually between the curve fit with \code{\link[=wt_ato]{wt_ato()}} weights
+and the unweighted curve: about halfway when the covariates predict little of
+the dose, and closer to the unweighted curve when they predict more. A gap
+between the two weighted curves is expected when the covariates that predict
+the dose also predict the outcome, so it is not by itself a sign of poor
+overlap.
+
+Even where the outcome depends on the dose linearly, the weighted means at
+the doses need not lie on a line, so consider a spline or a polynomial of the
+dose, with \code{se_method = "mestimation"}. In \code{result$estimates}, every exposure
+coefficient is reported under the \code{effect} label \code{coef}, at every link and
+however many there are, with the \code{contrast} column naming the coefficient;
+none is labeled \code{slope}, \code{log(or)}, or \code{log(rr)}, since each of those claims
+an effect per unit of dose.
 
 Such a fit has the conditional reading only, as a dose-basis fit does, and
 that holds for a single dose coefficient as much as for a curve. The
@@ -1993,25 +2004,25 @@ every unit, so a fit with \code{\link[=wt_ato]{wt_ato()}} weights takes noticeab
 same fit with \code{"ate"} weights, more so for a large sample.
 
 What is known about the interval with \code{\link[=wt_ato]{wt_ato()}} weights comes from
-simulations of the slope of a linear marginal structural model, in samples
-of 1,000 units and 4,000 units with normal doses. At every degree of overlap
-tried, from a propensity score model that explained 18\% of the dose's
-variance to one that explained 77\%, a 95\% interval covered the slope about
-92\% to 94\% of the time. The standard error tends to be too small, and more
-so as overlap gets worse. In the typical data set it was 10\% to 16\% below
-the actual spread of the estimates when the propensity score model explained
-about half of the dose's variance or less, and 23\% to 40\% below it when the
-model explained about two thirds or more; in a few data sets it was far too
-large. A larger sample with the same overlap did not fix this. The standard
-errors were less accurate where the weight was concentrated in fewer units,
-so check the effective sample size in the printed result against the number
-of units beside it. The simulations do not support a cutoff for that figure.
-Overlap weights have a finite variance, but that is not enough for a valid
-interval when few units carry the weight. \code{se_method = "robust"} gave
-coverage within about a point and a half of the default and is not a remedy.
-Coverage was not measured for the pointwise intervals of a spline or
-polynomial curve, nor for overlap so poor that only a handful of units carry
-the weight.
+simulations of the slope of a linear marginal structural model, in samples of
+1,000 units and 4,000 units with normal doses. When the propensity score
+model explained up to about a third of the dose's variance, a 95\% interval
+covered the slope about 95\% of the time. When it explained between half and
+about three quarters, the most tried, coverage was 92\% to 94\%. The standard
+error tends to be too small, and more so as overlap gets worse. In the
+typical data set it was 6\% to 10\% below the actual spread of the estimates
+when the propensity score model explained up to about a third of the dose's
+variance, 16\% below at a half, and 25\% to 40\% below at about two thirds or
+more; in a few data sets it was far too large. A larger sample with the same
+overlap did not fix this. The standard errors were less accurate where the
+weight was concentrated in fewer units, so check the effective sample size in
+the printed result against the number of units beside it. The simulations do
+not support a cutoff for that figure. Overlap weights have a finite variance,
+but that is not enough for a valid interval when few units carry the weight.
+\code{se_method = "robust"} gave coverage within about a point and a half of the
+default and is not a remedy. Coverage was not measured for the pointwise
+intervals of a spline or polynomial curve, nor for overlap so poor that only
+a handful of units carry the weight.
 
 Dose-overlap weights, built with \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}, are rebuilt from the
 density record they carry. They read the conditional and marginal densities
@@ -2022,8 +2033,8 @@ layout of an \code{"ate"} fit with no parameter added. Weights for the
 error with class \code{propensity_ipw_estimand_error}. Weights built with the
 marginal or the integrated numerator are rebuilt. In the same kind of
 simulation, a 95\% interval for the slope of a linear marginal structural
-model fit with these weights covered 95\% to 96\% of the time at every degree
-of overlap tried. That is coverage of the average estimate over the simulated
+model fit with these weights covered about 95\% of the time at every degree of
+overlap tried. That is coverage of the average estimate over the simulated
 data sets rather than of a known slope, because the slope these weights
 target has no closed form there. The weights are at most 1, and their
 effective sample size was about 830 of 1,000 units when the propensity score

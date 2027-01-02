@@ -175,9 +175,15 @@ The \code{"dose_overlap"} tilt is read at each unit's own dose, or, with
 different at every dose, so a g-computation estimate of the mean outcome at
 \code{a0} is standardized by the tilt at \code{a0}, and a difference between two such
 means, or a slope, mixes the effect of the dose with the change in population
-between the two doses. Under the \code{\link[=wt_dose_overlap]{wt_dose_overlap()}} weights the covariates
-are still associated with the dose, so a weighted correlation or a balance
-table will report imbalance that is there by design and is not a fault.
+between the two doses. The tilt also adjusts for the covariates only in part.
+The population at a dose is between the study population and the units who
+received that dose: about halfway when the covariates predict little of the
+dose, and closer to the units who received it when they predict more. A curve
+of these means is therefore usually between the curve for the \code{"ato"} tilt
+and the unadjusted curve. Under the \code{\link[=wt_dose_overlap]{wt_dose_overlap()}} weights the
+covariates are still associated with the dose, so a weighted correlation or a
+balance table will report imbalance that is there by design and is not a
+fault.
 
 With a kernel density, \code{.at} reads each unit's conditional density at \code{a0},
 and for most units the standardized distance from its fitted mean to \code{a0} is

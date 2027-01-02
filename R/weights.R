@@ -551,12 +551,12 @@
 #'
 #' If the dose range is cut into bins that hold equal shares of the doses, the
 #' overlap tilt for a categorical exposure (Li and Li, 2019),
-#' \eqn{(\sum_k 1/e_k)^{-1}}, approaches this tilt, up to a constant factor, as
-#' the bins get finer. No other tilt that depends only on the covariates gives
-#' weights of this form a larger effective sample size in large samples. When
-#' the variance of the outcome is the same at every dose and every value of the
-#' covariates, that makes the contribution of the outcome's variance to a
-#' weighted mean as small as it can be.
+#' \eqn{(\sum_k 1/e_k)^{-1}}, where \eqn{e_k} is the probability, given the
+#' covariates, that the dose is in bin \eqn{k}, approaches this tilt as the bins
+#' get finer, up to a factor that is the same for every unit. When the density
+#' model is right, no other tilt that depends only on the covariates gives
+#' weights of this form, over the same dose range, a larger effective sample
+#' size in large samples.
 #'
 #' The tilt has no units, so it does not change when the exposure is rescaled.
 #' It is at most one over the squared share of the fitted marginal density that
@@ -581,12 +581,12 @@
 #' * A unit outside the range has a weight of exactly 0, which [wt_trunc()]
 #'   leaves alone. With those units left out, the weights have a finite variance
 #'   at every degree of overlap when the density model is right. If units
-#'   outside the range had weights above 0, the weights under the normal family
-#'   would have no finite variance once the dose model explained half or more of
-#'   the exposure's variance. A finite variance of the weights does not by
-#'   itself make an interval valid; see **Continuous propensity score models**
-#'   in [ipw()] for what simulations show. The fitted curve also describes only
-#'   the doses in the range.
+#'   outside the range kept the weight the formula gives them, the weights under
+#'   the normal family would have no finite variance once the dose model
+#'   explained half or more of the exposure's variance. A finite variance of the
+#'   weights does not by itself make an interval valid; see
+#'   **Continuous propensity score models** in [ipw()] for what simulations
+#'   show. The fitted curve also describes only the doses in the range.
 #' * `alpha = 0` integrates over every dose. That integral is finite under the
 #'   normal family only while the marginal variance of the exposure is below
 #'   twice every unit's conditional variance, which with one conditional
@@ -635,12 +635,11 @@
 #' `propensity_tilt_divergent_error`. Any `.sigma` is refused with it, as in
 #' `wt_ate()`.
 #'
-#' A dose model trimmed with [ps_trim()] is refused, refit or not, with an
-#' error of class `propensity_tilt_modified_error`: the trim kept units by their
-#' own dose, so among them the conditional density is cut off on part of the
-#' range. Truncated and calibrated scores are refused for a continuous exposure
-#' as they are for `wt_ate()`. [wt_joint()] refuses overlap weights as a
-#' component.
+#' A dose model trimmed with [ps_trim()] is refused, refit or not. The trim kept
+#' units by their own dose, so among them the conditional density is cut off on
+#' part of the range. The error has class `propensity_tilt_modified_error`.
+#' Truncated and calibrated scores are refused for a continuous exposure as they
+#' are for `wt_ate()`. [wt_joint()] refuses overlap weights as a component.
 #'
 #' Each call reports the dose range, the number of units outside it, and the
 #' effective sample size of the units inside it, \eqn{(\sum w)^2 / \sum w^2},
@@ -697,21 +696,31 @@
 #'   correlation or a balance table for these weights will then report
 #'   imbalance. That imbalance is there by design and is not a fault in the
 #'   weights or the dose model.
+#' * These weights adjust for the covariates only in part. At each dose, the
+#'   population they describe is between the study population and the units who
+#'   received that dose: about halfway when the covariates predict little of the
+#'   dose, and closer to the units who received it when they predict more. The
+#'   curve fit with these weights is therefore usually between the curve fit
+#'   with `wt_ato()` weights and the unweighted curve, and part of the
+#'   confounding is left in it. In the simulated example in
+#'   `vignette("propensity")`, where the dose model explains about a third of
+#'   the dose's variance, it keeps about two thirds of the difference between
+#'   those two curves.
 #' * When overlap is poor, these weights are spread over more of the units than
-#'   `wt_ato()` weights are. Fit the same curve with both and report both. With
-#'   good overlap the two kinds of weights target nearly the same population, so
-#'   apart from sampling error, a large gap between the two curves means the
-#'   dose-response relationship rests on regions of the exposure and the
-#'   covariates with little support. [ipw()] computes intervals for both, and
+#'   `wt_ato()` weights are. Fit the same curve with both and report both. A gap
+#'   between the two curves is expected when the covariates that predict the
+#'   dose also predict the outcome, at any degree of overlap, so it is not by
+#'   itself a sign of poor overlap. To judge overlap, check the effective sample
+#'   size that `wt_ato()` reports. [ipw()] computes intervals for both, and
 #'   **Continuous propensity score models** there says what simulations show
 #'   about them.
 #'
-#' A dose model trimmed with [ps_trim()] is refused, refit or not, with an
-#' error of class `propensity_tilt_modified_error`: the weight would need the
-#' densities the trim cut off, which it does not estimate. Truncated and
-#' calibrated scores are refused as they are for `wt_ate()`, and [wt_joint()]
-#' refuses these weights as a component. An exposure or a fitted mean missing
-#' for every unit, or no unit with both, is refused with an error of class
+#' A dose model trimmed with [ps_trim()] is refused, refit or not. The weight
+#' needs densities the trim cut off, which are not estimated. The error has
+#' class `propensity_tilt_modified_error`. Truncated and calibrated scores are
+#' refused as they are for `wt_ate()`, and [wt_joint()] refuses these weights as
+#' a component. An exposure or a fitted mean missing for every unit, or no unit
+#' with both, is refused with an error of class
 #' `propensity_tilt_exposure_error`. A binary or categorical exposure, named or
 #' detected, is refused with an error of class
 #' `causalgenerics_unsupported_exposure_type`, and a binomial model of the
