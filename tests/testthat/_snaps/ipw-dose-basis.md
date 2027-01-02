@@ -31,6 +31,27 @@
       i The outcome model may have transformations in the formula, and a model frame records the term rather than the variables inside it.
       i Please specify `.data`
 
+# a transformed dose prints, tidies, and pools under its coefficient's name
+
+    Code
+      print(res)
+    Output
+      Inverse Probability Weight Estimator
+      Estimand: ATE 
+      Effects: marginal (population-averaged) 
+      
+      Weight Estimator:
+        Call: lm(formula = stats::reformulate(ps_rhs, response = "e"), data = dat) 
+      
+      Outcome Model:
+        Call: lm(formula = fmla, data = dat, weights = wts) 
+      
+      Marginal estimates:
+                  estimate  std.err      z ci.lower ci.upper conf.level   p.value    
+      coef I(e^2) 0.283819 0.047792 5.9386  0.19015  0.37749       0.95 2.874e-09 ***
+      ---
+      Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
 # the mixed-term refusal names the term and the way out
 
     Code
