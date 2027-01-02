@@ -324,10 +324,11 @@
 
 * For a continuous exposure at an identity link, `ipw()` labels an exposure
   coefficient `slope` only when the outcome model has one exposure column and
-  it is the dose or the dose times a constant, as in `y ~ a` or `y ~ I(a / 10)`.
-  Any other exposure coefficient is labeled `coef`, including the only one in
-  `y ~ I(a^2)` or `y ~ log(a)`. A single transformed column is named in the
-  `contrast` column at every link.
+  that column is a straight line in the dose, as in `y ~ a`, `y ~ I(a / 10)`,
+  `y ~ I(a - 5)`, or `y ~ scale(a)`. The slope is per unit of that column, so
+  for `scale(a)` it is per standard deviation. Any other exposure coefficient is
+  labeled `coef`, including the only one in `y ~ I(a^2)` or `y ~ log(a)`. A
+  curve in one column is named in the `contrast` column at every link.
 
 * `ipw()` supports a binomial `mgcv::gam()` propensity score model of a
   binary exposure for every estimand and standard error method the binary route

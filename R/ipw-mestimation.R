@@ -3260,6 +3260,7 @@ ipw_spec_continuous <- function(
         out_link,
         slope = ipw_reports_dose_slope(
           outcome_mod,
+          out_X,
           term_labels[reads_exposure],
           exposure_cols,
           exposure_name,
@@ -3448,18 +3449,18 @@ ipw_continuous_fit_response <- function(ps_mod, fallback, exposure = NULL) {
 # The rows a single-treatment continuous fit reports, which is one per exposure
 # coefficient.
 #
-# An exposure entering through one column that is the dose, or the dose times a
-# constant, has a coefficient that is the slope of the dose response everywhere,
-# per unit of that column. The row says so and names nothing further: a contrast
-# column repeating one value down a one-row table would read as a contrast that
-# was named. `slope` is whether the design has that one column, as
-# `ipw_reports_dose_slope()` reads it. No other exposure coefficient is the
-# slope, since a curve has a different slope at every dose, whether the curve is
-# written in several columns or in one, such as `I(a^2)` or `log(a)`. Each of
-# those rows is named after the coefficient it reports, and the scale word steps
-# back to `coef`. A log odds ratio or a log risk ratio per unit of a column is
-# one whatever the column is, so those words stay and the name says which
-# column it is.
+# An exposure entering through one column that is a straight line in the dose,
+# which is the dose itself, shifted, or scaled, has a coefficient that is the
+# slope of the dose response everywhere, per unit of that column. The row says
+# so and names nothing further: a contrast column repeating one value down a
+# one-row table would read as a contrast that was named. `slope` is whether the
+# design has that one column, as `ipw_reports_dose_slope()` reads it. No other
+# exposure coefficient is the slope, since a curve has a different slope at
+# every dose, whether the curve is written in several columns or in one, such as
+# `I(a^2)` or `log(a)`. Each of those rows is named after the coefficient it
+# reports, and the scale word steps back to `coef`. A log odds ratio or a log
+# risk ratio per unit of a column is one whatever the column is, so those words
+# stay and the name says which column it is.
 #
 # Dose-overlap weights target a population that changes with the dose, so no
 # coefficient of the curve they fit is an effect of the dose in one population,
@@ -3494,21 +3495,23 @@ ipw_continuous_coefficient_rows <- function(
   )
 }
 
-# Whether the exposure enters the outcome model through one column that is the
-# dose, or the dose times a constant, as `a`, `I(a / 10)`, and `I(-a)` are.
-# `term` is the label of the one term that reads the exposure and `dose` the
-# exposure.
+# Whether the exposure enters the outcome model through one column that is a
+# straight line in the dose, as `a`, `I(a / 10)`, `I(a - 5)`, and `scale(a)`
+# are. `out_X` is the outcome model's design, `term` the label of the one term
+# that reads the exposure, and `dose` the exposure over the rows of the design.
 #
-# The term is evaluated over doses it is given here rather than read from the
-# column of the design, because a column over few distinct doses can't tell a
-# transformation from the dose: at doses of -1, 0, and 1, `I(a^3)` is `a`. The
-# doses given span the observed range and are unevenly spaced, so that a
-# function of their ranks is not proportional to them either. A term fit with
-# parameters read from the data, such as `scale(a)` or a spline, is evaluated
-# at the parameters it was fit with. A term that can't be evaluated alone is
-# not taken for the dose.
+# Two things have to be a straight line. One is the column of the design over
+# the observed doses, which a term that changes one observed dose alone is not.
+# The other is the term over doses it is given here, because a column over few
+# distinct doses can't tell a curve from a line: at doses of -1, 0, and 1,
+# `I(a^3)` is `a`. Those doses span the observed range and are unevenly spaced,
+# so that a function of their ranks is not a line over them either. A term fit
+# with parameters read from the data, such as `scale(a)` or a spline, is
+# evaluated at the parameters it was fit with. A term that can't be evaluated
+# alone is not taken for a line. The dose on its own needs neither check.
 ipw_reports_dose_slope <- function(
   outcome_mod,
+  out_X,
   term,
   exposure_cols,
   exposure_name,
@@ -3519,6 +3522,10 @@ ipw_reports_dose_slope <- function(
   }
   if (is.symbol(str2lang(term))) {
     return(TRUE)
+  }
+  dose <- as.double(dose)
+  if (!is_line_in_dose(out_X[, exposure_cols], dose)) {
+    return(FALSE)
   }
 
   model_terms <- stats::terms(outcome_mod)
@@ -3531,29 +3538,73 @@ ipw_reports_dose_slope <- function(
     return(FALSE)
   }
 
-  limits <- range(as.double(dose), na.rm = TRUE)
+  limits <- range(dose)
   doses <- limits[[1]] + diff(limits) * seq(0, 1, length.out = 50)^2
   values <- tryCatch(
-    suppressWarnings(rows_as_column(eval(
+    evaluate_unseen(rows_as_column(eval(
       expressions[[variable + 1L]],
       stats::setNames(list(doses), exposure_name),
       environment(model_terms)
     ))),
     error = function(e) NULL
   )
+  is_line_in_dose(values, doses)
+}
+
+# Whether `values` are a straight line in `dose` that is not flat: every one is
+# on the line through the values at the lowest and the highest dose.
+#
+# Both are put on a scale from 0 to 1 first, so that a departure is read against
+# the rise of the line. Read against the size of the values, a large constant
+# would hide a curve, as it would in `I(a^2 + 1e9)`. The departure allowed is
+# 1e-10 of the rise, plus the rounding of values and doses that are large beside
+# their own range, as those of `I(a + 1e9)` or a dose in calendar years are.
+# Shifting or scaling a dose rounds it by about one unit of
+# `.Machine$double.eps` at their size, and four are allowed. Where four units
+# come to more than a millionth of the range, the values can't show whether they
+# are a line, and are not taken for one.
+is_line_in_dose <- function(values, dose) {
   if (
     !is.numeric(values) ||
-      length(values) != length(doses) ||
-      !all(is.finite(values))
+      length(values) != length(dose) ||
+      !all(is.finite(values), is.finite(dose))
   ) {
     return(FALSE)
   }
 
-  largest <- which.max(abs(doses))
-  constant <- as.double(values)[[largest]] / doses[[largest]]
-  is.finite(constant) &&
-    constant != 0 &&
-    !any(rows_values_differ(as.double(values), constant * doses))
+  values <- as.double(values)
+  low <- which.min(dose)
+  high <- which.max(dose)
+  rise <- values[[high]] - values[[low]]
+  span <- dose[[high]] - dose[[low]]
+  rounding <- 4 *
+    .Machine$double.eps *
+    (max(abs(values)) / abs(rise) + max(abs(dose)) / span)
+  if (!isTRUE(rounding <= 1e-6)) {
+    return(FALSE)
+  }
+
+  departure <- (values - values[[low]]) / rise - (dose - dose[[low]]) / span
+  all(abs(departure) <= 1e-10 + rounding)
+}
+
+# The value of `expr`, with nothing else it does left for the user to see: its
+# messages, warnings, and printed output are dropped, and the random number
+# state is put back to what it was.
+evaluate_unseen <- function(expr) {
+  session <- globalenv()
+  seed <- session[[".Random.seed"]]
+  on.exit({
+    if (!is.null(seed)) {
+      session[[".Random.seed"]] <- seed
+    } else if (!is.null(session[[".Random.seed"]])) {
+      rm(".Random.seed", envir = session)
+    }
+  })
+  utils::capture.output(
+    value <- suppressWarnings(suppressMessages(expr))
+  )
+  value
 }
 
 # The marginal structural model refusals a coefficient-shaped surface makes. A
@@ -6274,7 +6325,7 @@ abort_ipw_no_variance <- function(spec, call = rlang::caller_env()) {
 #
 # At an identity link the word depends on what the row claims, which is the
 # caller's to know: `diff` where the row is a contrast of two treatment levels,
-# `slope` where it is a per-unit change in a dose or in a multiple of it, and
+# `slope` where it is a per-unit change in a dose, shifted or scaled or not, and
 # `coef` where the row is named after its own coefficient and claims nothing
 # further. The three are kept apart because `diff` and `slope` each carry an
 # evaluated-at claim, and reusing one of them for a basis coefficient would make
