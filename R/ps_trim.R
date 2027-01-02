@@ -1534,14 +1534,15 @@ ps_trim_dose <- function(
   mu <- as.numeric(extract_continuous_ps(model, call = call)$mu)
   exposure <- extract_exposure_from_model(model, .exposure)
   check_dose_trim_exposure(exposure, length(mu), call = call)
+  mu <- drop_within_dose_alone(model, mu, exposure, what = "trim")
 
   n <- length(mu)
   sigma <- continuous_sigma(exposure, mu, .sigma, density, call = call)
   z <- (exposure - mu) / sigma
   f <- density_eval_present(density, z, call = call) / sigma
 
-  # A unit with a missing mean or dose has no density to place against the
-  # floor, so it takes no part in working the floor out and no part in the
+  # A unit with a missing mean or dose, or alone in its level of a fixed effect
+  # and so fit exactly, has no density to place against the floor, so it takes no part in working the floor out and no part in the
   # record, as a missing score takes none in a trim of scores.
   observed <- !is.na(f)
 
@@ -2942,6 +2943,16 @@ ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
   if (!"subset" %in% names(refit_args)) {
     refit_args <- c(refit_args, list(subset = NULL))
   }
+  # The units a refit dose model leaves alone in their level of a fixed effect
+  # are read from its model frame, which can't be built again once this function
+  # has returned its data, so a `model = FALSE` in the original call is dropped.
+  if (
+    density_record &&
+      "model" %in% names(stats::getCall(model)) &&
+      !"model" %in% names(refit_args)
+  ) {
+    refit_args <- c(refit_args, list(model = NULL))
+  }
   refit_call <- rlang::inject(
     stats::update(model, data = data_sub, !!!refit_args, evaluate = FALSE)
   )
@@ -3283,6 +3294,13 @@ refit_call_function <- function(refit_call, model) {
 # theirs whatever the residuals would estimate, and is kept. The threshold
 # describes the cut that was made, so it is left as recorded even where the
 # refit model puts a retained unit's density below it.
+#
+# Trimming the other units of a cluster leaves the last one alone in its level
+# of a fixed effect, and the refit model then fits it exactly whatever its dose.
+# It has no density, no part in the spread, and no weight, as `ps_trim()` gives
+# none to a unit that is alone from the start, and it leaves the record of the
+# kept units. The refit model may have read fewer rows than were retained, so
+# such a unit is placed by its row name.
 refit_dose_trim <- function(meta, refit_model, data_sub, n_obs) {
   keep_idx <- meta$keep_idx
   new_mu <- rep(NA_real_, n_obs)
@@ -3292,11 +3310,25 @@ refit_dose_trim <- function(meta, refit_model, data_sub, n_obs) {
     type = "response"
   )
 
+  singles <- within_dose_singletons(refit_model)
+  alone <- singles$alone
+  if (any(alone)) {
+    rows <- row.names(stats::model.frame(refit_model))[alone]
+    dropped <- keep_idx[match(rows, row.names(data_sub))]
+    new_mu[dropped] <- NA_real_
+    meta$keep_idx <- setdiff(keep_idx, dropped)
+    inform_within_dose_alone(sum(alone), singles$labels, what = "trim")
+  }
+
   # The spread is read from the refit model's own residuals, which cover
   # exactly the rows it analyzed. A `subset` or a covariate missing on a kept
   # row leaves fewer of those than there are kept rows.
   if (!identical(meta$sigma_kind, "supplied")) {
     residuals <- unname(stats::residuals(refit_model, type = "response"))
+    if (any(alone)) {
+      padded <- stats::naresid(refit_model$na.action, alone)
+      residuals[padded %in% TRUE] <- NA_real_
+    }
     meta$sigma <- density_scale_estimate(
       residuals[!is.na(residuals)],
       meta$density
