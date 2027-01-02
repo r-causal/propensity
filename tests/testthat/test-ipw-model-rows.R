@@ -311,6 +311,158 @@ test_that("the .data row check reads predictions to the scale of their terms", {
   )
 })
 
+# Data whose dose in `rows` sits on the line the dose model fits and far from
+# every other dose, so that the stabilized weight of each of those units is the
+# density of a far tail over the density at its mean: about 1e-16 at a dose of
+# 14 and 1e-25 or less at 20. `v` is a covariate the outcome model alone reads.
+tiny_weight_data <- function(rows, far) {
+  withr::local_seed(3)
+  n <- 400
+  x1 <- rnorm(n)
+  x1[rows] <- far
+  a <- 0.5 * x1 + rnorm(n)
+  a[rows] <- far
+  v <- rnorm(n)
+  data.frame(x1, a, v, y = 1 + 0.5 * a + 0.8 * x1 + v + rnorm(n))
+}
+
+tiny_weight_fits <- function(dat, ...) {
+  ps_mod <- lm(a ~ x1, data = dat)
+  w <- suppressMessages(
+    wt_ate(ps_mod),
+    classes = "propensity_density_variance_message"
+  )
+  list(
+    ps_mod = ps_mod,
+    outcome_mod = lm(y ~ a + v, data = dat, weights = w, ...),
+    w = as.double(w)
+  )
+}
+
+test_that("ipw() accepts the .data a model was fit to whatever the size of a weight", {
+  # `lm()` works out a residual on the scale of the square root of the weight
+  # and divides by it, so the fitted value it stores for a unit with a tiny
+  # weight in one of its first rows is off by far more than rounding.
+  for (far in c(14, 20)) {
+    for (rows in list(1L, 2L, 1:2, 50L)) {
+      label <- paste("dose", far, "in row", paste(rows, collapse = " and "))
+      dat <- tiny_weight_data(rows, far)
+      fits <- tiny_weight_fits(dat)
+      expect_true(all(fits$w[rows] < 1e-14), label = label)
+
+      with_data <- ipw(fits$ps_mod, fits$outcome_mod, .data = dat)
+      without <- ipw(fits$ps_mod, fits$outcome_mod)
+      expect_equal(with_data$estimates, without$estimates, label = label)
+    }
+  }
+
+  # The premise: the value stored for the first row is not its prediction.
+  dat <- tiny_weight_data(1L, 20)
+  outcome_mod <- tiny_weight_fits(dat)$outcome_mod
+  predicted <- drop(stats::model.matrix(outcome_mod) %*% coef(outcome_mod))
+  expect_gt(abs(outcome_mod$fitted.values[[1]] - predicted[[1]]), 1e-7)
+
+  # A fit that keeps no model frame has one built again from the data.
+  frameless <- tiny_weight_fits(dat, model = FALSE)
+  expect_s3_class(
+    ipw(frameless$ps_mod, frameless$outcome_mod, .data = dat),
+    "ipw"
+  )
+})
+
+test_that("ipw() refuses a wrong .data whatever the size of a weight", {
+  for (far in c(14, 20)) {
+    for (row in c(1L, 2L, 50L)) {
+      dat <- tiny_weight_data(row, far)
+      fits <- tiny_weight_fits(dat)
+      refused <- function(data, class, what) {
+        expect_error(
+          ipw(fits$ps_mod, fits$outcome_mod, .data = data),
+          class = class,
+          label = paste(what, "with dose", far, "in row", row)
+        )
+      }
+
+      # One value of the unit with the tiny weight: a covariate the weights do
+      # not read, the dose, and the outcome.
+      for (column in c("v", "a", "y")) {
+        wrong <- dat
+        wrong[[column]][[row]] <- wrong[[column]][[row]] + 0.01
+        refused(wrong, "propensity_ipw_data_mismatch_error", column)
+      }
+
+      # The same covariate of a unit with an ordinary weight.
+      wrong <- dat
+      wrong$v[[100]] <- wrong$v[[100]] + 0.01
+      refused(wrong, "propensity_ipw_data_mismatch_error", "another row")
+
+      # The rows in another order, which moves the weights as well, and the
+      # covariate alone in another order, which does not.
+      refused(
+        shuffled_rows(dat),
+        "propensity_ipw_weights_mismatch_error",
+        "shuffled rows"
+      )
+      wrong <- dat
+      wrong$v <- rev(wrong$v)
+      refused(wrong, "propensity_ipw_data_mismatch_error", "a reversed column")
+
+      refused(dat[-row, ], "propensity_ipw_data_error", "a row too few")
+      refused(dat[c(1:400, row), ], "propensity_ipw_data_error", "a row more")
+    }
+  }
+})
+
+test_that("the .data row check reads the values a fit without a model frame stored", {
+  # The frame of such a fit is built again from data that may have changed
+  # since, so its predictions are held against the fitted values the fit keeps,
+  # as far as the weight of each unit lets them be read.
+  dat <- tiny_weight_data(1L, 14)
+  original <- dat
+  w <- tiny_weight_fits(dat)$w
+  outcome_mod <- lm(y ~ a + v, data = dat, weights = w, model = FALSE)
+  check <- function() {
+    check_outcome_data_rows(
+      outcome_mod,
+      dat,
+      dat$y,
+      error_class = "propensity_ipw_data_mismatch_error"
+    )
+  }
+  expect_no_error(check())
+
+  dat$v[[100]] <- dat$v[[100]] + 0.01
+  expect_error(check(), class = "propensity_ipw_data_mismatch_error")
+
+  dat <- original
+  dat$v <- rev(dat$v)
+  expect_error(check(), class = "propensity_ipw_data_mismatch_error")
+
+  # Only the first rows, one for each coefficient, are stored with that
+  # rounding, so a tiny weight hides nothing in any other row.
+  dat <- tiny_weight_data(50L, 20)
+  w <- tiny_weight_fits(dat)$w
+  outcome_mod <- lm(y ~ a + v, data = dat, weights = w, model = FALSE)
+  expect_no_error(check())
+  dat$v[[50]] <- dat$v[[50]] + 0.01
+  expect_error(check(), class = "propensity_ipw_data_mismatch_error")
+
+  # An offset is taken out of the response before the fit, so the rounding is
+  # on the scale of what is left, which can be far larger than the response.
+  dat <- tiny_weight_data(1L, 14)
+  dat$off <- 1e6 + dat$v
+  w <- c(1e-16, rep(1, nrow(dat) - 1))
+  outcome_mod <- lm(
+    y ~ a + v + offset(off),
+    data = dat,
+    weights = w,
+    model = FALSE
+  )
+  expect_no_error(check())
+  dat$v[[100]] <- dat$v[[100]] + 0.01
+  expect_error(check(), class = "propensity_ipw_data_mismatch_error")
+})
+
 # ---- variables coded another way in each fit --------------------------------
 
 model_rows_coding_data <- function(n = 600) {
