@@ -785,22 +785,31 @@ test_that("a basis term reading a covariate is admitted as a covariate", {
 # ---- one column of the dose -----------------------------------------------------
 
 # A single exposure coefficient is the slope of the dose response everywhere
-# only where its column is the dose, or the dose times a constant.
-single_slopes <- c("e", "I(e)", "I(e / 10)", "I(-2 * e)", "I(per_ten(e))")
+# only where its column is a straight line in the dose: the dose itself,
+# shifted, or scaled.
+single_slopes <- c(
+  "e",
+  "I(e)",
+  "I(e / 10)",
+  "I(-2 * e)",
+  "I(per_ten(e))",
+  "I(e - 1)",
+  "I(1 - e)",
+  "scale(e)",
+  "splines::ns(e, 1)",
+  "splines::bs(e, df = 1, degree = 1)",
+  "poly(e, 1)"
+)
 single_coefs <- c(
   "I(e^2)",
   "log(e + 10)",
   "I(e > 0)",
   "I(abs(e))",
-  "I(e - 1)",
-  "scale(e)",
-  "I(rank(e))",
-  "splines::ns(e, 1)",
-  "splines::bs(e, df = 1, degree = 1)",
-  "poly(e, 1)"
+  "I(pmax(e, 0))",
+  "I(rank(e))"
 )
 
-test_that("a single exposure coefficient is a slope only where its column is the dose times a constant", {
+test_that("a single exposure coefficient is a slope only where its column is a straight line in the dose", {
   dat <- sim_dose_basis(n = 300)
   per_ten <- function(x) x / 10
   fit <- function(rhs, ...) {
@@ -854,6 +863,16 @@ test_that("a single exposure coefficient is a slope only where its column is the
     10 * fit("e")$estimates[c("estimate", "std.err")],
     tolerance = 1e-6
   )
+  expect_equal(
+    fit("I(e - 1)")$estimates[c("estimate", "std.err")],
+    fit("e")$estimates[c("estimate", "std.err")],
+    tolerance = 1e-6
+  )
+  expect_equal(
+    fit("scale(e)")$estimates[c("estimate", "std.err")],
+    sd(dat$e) * fit("e")$estimates[c("estimate", "std.err")],
+    tolerance = 1e-6
+  )
 
   # The robust route names its row the same way.
   robust <- function(rhs) fit(rhs, se_method = "robust")$estimates
@@ -884,8 +903,123 @@ test_that("few distinct doses do not pass a transformed dose off as the dose", {
   three <- sample(-1:1, n, replace = TRUE)
   expect_identical(label(three, "e"), "slope")
   expect_identical(label(three, "I(e / 10)"), "slope")
+  expect_identical(label(three, "I(e - 1)"), "slope")
   expect_identical(label(three, "I(e^3)"), "coef")
   expect_identical(label(three + 1, "I(pmin(e, 1))"), "coef")
+
+  # A term that changes one of the doses alone is the dose at every other one.
+  whole <- sample(0:10, n, replace = TRUE)
+  expect_identical(label(whole, "I(e - 5)"), "slope")
+  expect_identical(label(whole, "I(e * (e != 3))"), "coef")
+  expect_identical(label(whole, "I(e + 5 * (e == 3))"), "coef")
+})
+
+test_that("a straight line in the dose is told from a curve whatever the size of the numbers", {
+  withr::local_seed(8303)
+  n <- 300
+  # `glm()` keeps a column that is nearly constant beside its size, which
+  # `lm()` drops.
+  reports_slope <- function(e, term) {
+    dat <- data.frame(e, y = as.vector(scale(e)) + rnorm(n))
+    outcome_mod <- glm(
+      stats::as.formula(paste("y ~", term), env = environment()),
+      data = dat
+    )
+    expect_false(anyNA(coef(outcome_mod)), label = term)
+    ipw_reports_dose_slope(
+      outcome_mod,
+      model.matrix(outcome_mod),
+      attr(terms(outcome_mod), "term.labels"),
+      2L,
+      "e",
+      e
+    )
+  }
+  lines <- c(
+    "I(e - 5)",
+    "I(e / 7)",
+    "scale(e)",
+    "poly(e, 1)",
+    "splines::ns(e, 1)",
+    "I(e * 1e-12)",
+    "I(e * 1e+12)"
+  )
+  shifts <- c("I(e + 1e+06)", "I(e + 1e+09)")
+  curves <- c(
+    "I(e^2)",
+    "log(e)",
+    "I(1e+09 + e^2)",
+    "I(e + 1e-06 * sin(e))",
+    "I(e + 1e+09 + 0.001 * sin(e))"
+  )
+  doses <- list(
+    ordinary = abs(rnorm(n, 5)),
+    years = sample(1990:2024, n, replace = TRUE)
+  )
+  for (name in names(doses)) {
+    for (term in c(lines, shifts)) {
+      expect_true(
+        reports_slope(doses[[name]], term),
+        label = paste(term, "over", name, "doses")
+      )
+    }
+    for (term in curves) {
+      expect_false(
+        reports_slope(doses[[name]], term),
+        label = paste(term, "over", name, "doses")
+      )
+    }
+  }
+
+  # Doses with a large mean and a small spread, tiny doses, and huge ones.
+  doses <- list(
+    close = 2020 + rnorm(n, sd = 0.01),
+    tiny = 1e-9 * abs(rnorm(n, 5)),
+    huge = 1e12 * abs(rnorm(n, 5))
+  )
+  for (name in names(doses)) {
+    for (term in lines) {
+      expect_true(
+        reports_slope(doses[[name]], term),
+        label = paste(term, "over", name, "doses")
+      )
+    }
+    for (term in c("I(e^2)", "log(e)")) {
+      expect_false(
+        reports_slope(doses[[name]], term),
+        label = paste(term, "over", name, "doses")
+      )
+    }
+  }
+
+  # A change at one observed dose, between the doses the term is evaluated at.
+  skips <- function(x) ifelse(x > 4.0001 & x < 4.0101, 0, x)
+  e <- c(4.005, rnorm(n - 1, 4))
+  expect_false(reports_slope(e, "skips(e)"))
+})
+
+test_that("reading whether a term is a straight line leaves no trace", {
+  dat <- sim_dose_basis(n = 300)
+  # A term that does more than return its value, except over the rows of the
+  # fit, where the fit itself evaluates it.
+  loud <- function(x) {
+    if (length(x) != nrow(dat)) {
+      message("a message")
+      warning("a warning")
+      print("some output")
+      stats::runif(1)
+    }
+    x / 10
+  }
+  ps_mod <- lm(e ~ x1 + x2, data = dat)
+  w <- quiet_dose_wt(wt_ate(ps_mod))
+  outcome_mod <- lm(y ~ loud(e), data = dat, weights = w)
+
+  withr::local_seed(1)
+  before <- get(".Random.seed", envir = globalenv())
+  expect_silent(res <- ipw(ps_mod, outcome_mod, .data = dat))
+  expect_identical(res$estimates$effect, "slope")
+  expect_identical(get(".Random.seed", envir = globalenv()), before)
 })
 
 test_that("a transformed dose at a logit or log link names the column its row is about", {
@@ -908,6 +1042,8 @@ test_that("a transformed dose at a logit or log link names the column its row is
     expect_identical(row("e")$effect, labels[[link]])
     expect_null(row("e")[["contrast"]])
     expect_null(row("I(e / 10)")[["contrast"]])
+    expect_identical(row("I(e - 1)")$effect, labels[[link]])
+    expect_null(row("I(e - 1)")[["contrast"]])
     expect_identical(row("I(tanh(e))")$effect, labels[[link]])
     expect_identical(row("I(tanh(e))")$contrast, "I(tanh(e))")
   }
