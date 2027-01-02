@@ -721,8 +721,8 @@
 #' refused as they are for `wt_ate()`, and [wt_joint()] refuses these weights as
 #' a component. An exposure or a fitted mean missing for every unit, or no unit
 #' with both, is refused with an error of class
-#' `propensity_tilt_exposure_error`. A binary or categorical exposure, named or
-#' detected, is refused with an error of class
+#' `propensity_tilt_exposure_error`. A binary or categorical exposure, whether
+#' named in `exposure_type` or detected, is refused with an error of class
 #' `causalgenerics_unsupported_exposure_type`, and a binomial model of the
 #' exposure with one of class `propensity_method_error`, before its exposure is
 #' read.
