@@ -3300,8 +3300,32 @@ refit_call_function <- function(refit_call, model) {
 # It has no density, no part in the spread, and no weight, as `ps_trim()` gives
 # none to a unit that is alone from the start, and it leaves the record of the
 # kept units. The refit model may have read fewer rows than were retained, so
-# such a unit is placed by its row name.
-refit_dose_trim <- function(meta, refit_model, data_sub, n_obs) {
+# such a unit is placed by its row name. Where every unit the refit model read
+# is alone, there is nothing left to read a spread or a density from, and the
+# refit is refused.
+refit_dose_trim <- function(
+  meta,
+  refit_model,
+  data_sub,
+  n_obs,
+  call = rlang::caller_env()
+) {
+  singles <- within_dose_singletons(refit_model)
+  alone <- singles$alone
+  if (length(alone) > 0 && all(alone)) {
+    abort(
+      c(
+        "No retained units are left to refit on.",
+        x = "The refit model fits every unit it reads exactly, because each \
+        is alone in its level of {.code {singles$labels}}, and a unit that is \
+        fit exactly has no conditional density.",
+        i = "Trim fewer units, so that some levels keep two or more."
+      ),
+      error_class = "propensity_no_data_error",
+      call = call
+    )
+  }
+
   keep_idx <- meta$keep_idx
   new_mu <- rep(NA_real_, n_obs)
   new_mu[keep_idx] <- stats::predict(
@@ -3310,8 +3334,6 @@ refit_dose_trim <- function(meta, refit_model, data_sub, n_obs) {
     type = "response"
   )
 
-  singles <- within_dose_singletons(refit_model)
-  alone <- singles$alone
   if (any(alone)) {
     rows <- row.names(stats::model.frame(refit_model))[alone]
     dropped <- keep_idx[match(rows, row.names(data_sub))]
