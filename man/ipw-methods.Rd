@@ -561,9 +561,10 @@ those terms contribute. With \code{"ate"} or \code{"ato"} weights they are label
 model with one exposure coefficient whose column is a straight line in the
 dose, such as \code{A}, \code{I(A / 10)}, or \code{scale(A)}, keeps the eight-column
 contract with no contrast column and labels its row \code{"slope"} at an identity
-link, per unit of that column. A dose-response curve, in several columns such
-as \code{y ~ A + I(A^2)} or in one such as \code{y ~ I(A^2)}, reports one row per
-coefficient under \code{"coef"}, gaining a contrast column that names them. With
+link, per unit of that column. A dose-response curve such as
+\code{y ~ A + I(A^2)}, or a single column that is not a straight line such as
+\code{y ~ I(A^2)}, reports one row per coefficient, labeled \code{"coef"} at an
+identity link, gaining a contrast column that names them. With
 \code{"dose_overlap"} weights every exposure coefficient is labeled \code{"coef"} at
 every link, and the contrast column names it even when there is only one.
 These labels and the contrast column are those of \code{result$estimates}. In
@@ -771,11 +772,11 @@ exposure, a dose that is shifted or scaled in the formula is labeled
 \strong{Joint exposures} below.
 \item Any other exposure term gives one row per coefficient, with the coefficient
 named in the \code{contrast} column. That holds for a dose-response curve in
-several columns, such as \code{y ~ A + I(A^2)}, and for a curve in one column,
-such as \code{y ~ I(A^2)} or \code{y ~ log(A)}. At an identity link the \code{effect} is
-\code{coef}. A curve has a different slope at every dose, so no one of its
-coefficients is that slope, and the dose response can be built from
-\code{coef()} and \code{vcov()}.
+several columns, such as \code{y ~ A + I(A^2)}, and for a single column that
+is not a straight line, such as \code{y ~ I(A^2)} or \code{y ~ log(A)}. At an identity
+link the \code{effect} is \code{coef}. A curve has a different slope at every dose,
+so no one of its coefficients is that slope, and the dose response can be
+built from \code{coef()} and \code{vcov()}.
 }
 
 At a logit link the \code{effect} is \code{log(or)} and at a log link it is \code{log(rr)},
@@ -1239,13 +1240,13 @@ The dose column is read the same way, against the dose the treatment models
 were fit to. A dose transformed in the outcome model's own formula, as
 \code{I(e / 10)} or \code{scale(e)}, leaves that column alone and is no longer a bare
 term, so the fit reports the coefficient surface. At an identity link its
-coefficient is then labeled \code{coef}, though a fit with a single treatment
-labels it \code{slope}. A dose rescaled or recentered in the data after the
-treatment models were fit is refused on this surface instead: the models have
-to agree on what the variable is, and the weights the outcome model carries
-were built for the dose those models hold. Working on a rescaled dose is
-supported either by rescaling it before every model is fit or by writing the
-transformation into the outcome formula.
+coefficient is then labeled \code{coef}, though a fit with a single treatment and
+\code{"ate"} or \code{"ato"} weights labels it \code{slope}. A dose rescaled or recentered
+in the data after the treatment models were fit is refused on this surface
+instead: the models have to agree on what the variable is, and the weights
+the outcome model carries were built for the dose those models hold. Working
+on a rescaled dose is supported either by rescaling it before every model is
+fit or by writing the transformation into the outcome formula.
 Neither refusal reaches the coefficient surface, which reports whatever
 columns the model holds and names each row after its own column: a bare-term
 model on a rescaled dose fit without an intercept, \code{y ~ a * e - 1}, reports

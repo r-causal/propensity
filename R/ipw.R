@@ -403,11 +403,11 @@
 #'   **Joint exposures** below.
 #' - Any other exposure term gives one row per coefficient, with the coefficient
 #'   named in the `contrast` column. That holds for a dose-response curve in
-#'   several columns, such as `y ~ A + I(A^2)`, and for a curve in one column,
-#'   such as `y ~ I(A^2)` or `y ~ log(A)`. At an identity link the `effect` is
-#'   `coef`. A curve has a different slope at every dose, so no one of its
-#'   coefficients is that slope, and the dose response can be built from
-#'   `coef()` and `vcov()`.
+#'   several columns, such as `y ~ A + I(A^2)`, and for a single column that
+#'   is not a straight line, such as `y ~ I(A^2)` or `y ~ log(A)`. At an identity
+#'   link the `effect` is `coef`. A curve has a different slope at every dose,
+#'   so no one of its coefficients is that slope, and the dose response can be
+#'   built from `coef()` and `vcov()`.
 #'
 #' At a logit link the `effect` is `log(or)` and at a log link it is `log(rr)`,
 #' whatever the column is, since a coefficient there is a log odds ratio or a
@@ -867,13 +867,13 @@
 #' were fit to. A dose transformed in the outcome model's own formula, as
 #' `I(e / 10)` or `scale(e)`, leaves that column alone and is no longer a bare
 #' term, so the fit reports the coefficient surface. At an identity link its
-#' coefficient is then labeled `coef`, though a fit with a single treatment
-#' labels it `slope`. A dose rescaled or recentered in the data after the
-#' treatment models were fit is refused on this surface instead: the models have
-#' to agree on what the variable is, and the weights the outcome model carries
-#' were built for the dose those models hold. Working on a rescaled dose is
-#' supported either by rescaling it before every model is fit or by writing the
-#' transformation into the outcome formula.
+#' coefficient is then labeled `coef`, though a fit with a single treatment and
+#' `"ate"` or `"ato"` weights labels it `slope`. A dose rescaled or recentered
+#' in the data after the treatment models were fit is refused on this surface
+#' instead: the models have to agree on what the variable is, and the weights
+#' the outcome model carries were built for the dose those models hold. Working
+#' on a rescaled dose is supported either by rescaling it before every model is
+#' fit or by writing the transformation into the outcome formula.
 #' Neither refusal reaches the coefficient surface, which reports whatever
 #' columns the model holds and names each row after its own column: a bare-term
 #' model on a rescaled dose fit without an intercept, `y ~ a * e - 1`, reports
