@@ -109,9 +109,9 @@ The conditional density of the dose given the covariates, evaluated at
 the observed dose, is the generalized propensity score. By default,
 `wt_ate()` builds stabilized weights by dividing the marginal density at
 each observed dose by its generalized propensity score. For a continuous
-exposure, `ipw()` reports delete-one standard errors, which are based on
-how much the estimates would change if each unit were left out in turn,
-so one unit with a large weight can make them much larger.
+exposure, `ipw()` reports delete-one standard errors, which measure how
+much the estimates change when each unit is left out in turn, so they
+are large when one unit carries much of the weight.
 
 ``` r
 # A dose, and an outcome that depends on it
@@ -163,8 +163,9 @@ variable.
 
 For a continuous exposure, use `wt_ate()`, `wt_ato()`, `wt_cens()` for
 censoring weights, or `wt_dose_overlap()`, whose bounded weights
-describe a population that differs at every dose. The other estimands in
-the table are defined for binary and categorical exposures.
+describe a population that differs at every dose and adjust for the
+covariates only in part. The other estimands in the table are defined
+for binary and categorical exposures.
 
 ## Learn more
 

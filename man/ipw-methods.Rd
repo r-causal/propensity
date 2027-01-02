@@ -2006,13 +2006,14 @@ same fit with \code{"ate"} weights, more so for a large sample.
 What is known about the interval with \code{\link[=wt_ato]{wt_ato()}} weights comes from
 simulations of the slope of a linear marginal structural model, in samples of
 1,000 units and 4,000 units with normal doses. When the propensity score
-model explained up to about a third of the dose's variance, a 95\% interval
-covered the slope about 95\% of the time. When it explained between half and
-about three quarters, the most tried, coverage was 92\% to 94\%. The standard
-error tends to be too small, and more so as overlap gets worse. In the
-typical data set it was 6\% to 10\% below the actual spread of the estimates
-when the propensity score model explained up to about a third of the dose's
-variance, 16\% below at a half, and 25\% to 40\% below at about two thirds or
+model explained between about a fifth, the least tried, and about a third of
+the dose's variance, a 95\% interval covered the slope about 95\% of the time.
+When it explained between half and about three quarters, the most tried,
+coverage was 92\% to 94\%. The standard error tends to be too small, and more
+so as overlap gets worse. In the typical data set it was 6\% to 10\% below the
+actual spread of the estimates when the propensity score model explained
+between about a fifth and about a third of the dose's variance, 16\% below at
+a half, and 25\% to 40\% below at about two thirds or
 more; in a few data sets it was far too large. A larger sample with the same
 overlap did not fix this. The standard errors were less accurate where the
 weight was concentrated in fewer units, so check the effective sample size in

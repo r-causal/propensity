@@ -234,9 +234,9 @@
   weights with no record of their range are refused, and so is an `alpha` too
   small for the density at the limits to be computed in double precision. In
   simulations, 95% intervals covered about 95% of the time when the dose model
-  explained up to about a third of the dose's variance and 92% to 94% when it
-  explained half or more, and the standard error tended to be too small when few
-  units carried the weight; see `?ipw`.
+  explained between about a fifth and about a third of the dose's variance and
+  92% to 94% when it explained half or more, and the standard error tended to be
+  too small when few units carried the weight; see `?ipw`.
 
 * `ipw()` accepts `wt_dose_overlap()` weights for a continuous exposure under
   `se_method = "mestimation"`, rebuilding them from their density record with

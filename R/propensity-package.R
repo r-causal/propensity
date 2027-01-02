@@ -22,7 +22,8 @@
 #' * [wt_ato()]: Average treatment effect for the overlap population (ATO)
 #'   weights, including overlap weights for a continuous exposure
 #' * [wt_dose_overlap()]: Bounded overlap weights for a continuous exposure,
-#'   for a population that differs at every dose
+#'   for a population that differs at every dose, which adjust for the
+#'   covariates only in part
 #' * [wt_entropy()]: Entropy weights for the entropy-tilted population
 #' * [wt_cens()]: Censoring weights, for a binary or continuous variable
 #' * [wt_trunc()]: Truncate extreme weights after they are calculated

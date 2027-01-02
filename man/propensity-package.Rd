@@ -29,7 +29,8 @@ density-ratio weights for a continuous exposure
 \item \code{\link[=wt_ato]{wt_ato()}}: Average treatment effect for the overlap population (ATO)
 weights, including overlap weights for a continuous exposure
 \item \code{\link[=wt_dose_overlap]{wt_dose_overlap()}}: Bounded overlap weights for a continuous exposure,
-for a population that differs at every dose
+for a population that differs at every dose, which adjust for the
+covariates only in part
 \item \code{\link[=wt_entropy]{wt_entropy()}}: Entropy weights for the entropy-tilted population
 \item \code{\link[=wt_cens]{wt_cens()}}: Censoring weights, for a binary or continuous variable
 \item \code{\link[=wt_trunc]{wt_trunc()}}: Truncate extreme weights after they are calculated

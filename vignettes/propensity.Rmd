@@ -503,10 +503,10 @@ cor_kept <- mean(correlations["w_dose", ] / correlations["unweighted", ])
 
 With `wt_ate()` and `wt_ato()` weights, the dose is close to uncorrelated with
 each covariate, as it should be. With `wt_dose_overlap()` weights, about
-`r round(100 * cor_kept)`% of each unweighted correlation remains. That imbalance is there by design, because these
-weights adjust for the covariates only in part, and it is not a fault in the
-weights or the dose model. A balance table for these weights will show the same
-thing.
+`r round(100 * cor_kept)`% of each unweighted correlation remains. That
+imbalance is there by design, because these weights adjust for the covariates
+only in part, and it is not a fault in the weights or the dose model. A balance
+table for these weights will show the same thing.
 
 Next, fit the same curve, a natural spline of the dose, with each set of
 overlap weights, and pass each fit to `ipw()`. `.data` is supplied because the
