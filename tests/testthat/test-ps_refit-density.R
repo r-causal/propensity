@@ -400,6 +400,39 @@ test_that("ps_refit() leaves out a unit alone in its cluster, before or after th
   expect_snapshot(invisible(ps_refit(trimmed, model)))
 })
 
+test_that("ps_refit() refuses a dose model whose every retained unit is alone in its cluster", {
+  # The record is that of a trim which kept one unit of each cluster, so the
+  # refit model fits every unit it reads exactly.
+  dat <- sim_within_dose(sizes = 2, n_clusters = 6)
+  model <- stats::lm(a ~ factor(g), data = dat)
+  first <- !duplicated(dat$g)
+  one_each <- function(...) {
+    trimmed <- ps_trim(model, method = "density", lower = 0.1, ...)
+    meta <- ps_trim_meta(trimmed)
+    meta$keep_idx <- which(first)
+    meta$trimmed_idx <- which(!first)
+    attr(trimmed, "ps_trim_meta") <- meta
+    trimmed
+  }
+
+  trimmed <- one_each()
+  withr::with_options(
+    list(propensity.quiet = FALSE),
+    expect_propensity_error(ps_refit(trimmed, model))
+  )
+  for (data in list(NULL, dat)) {
+    expect_error(
+      ps_refit(trimmed, model, .data = data),
+      class = "propensity_no_data_error"
+    )
+  }
+  # A scale of the caller's gives such a unit no more of a density.
+  expect_error(
+    ps_refit(one_each(.sigma = 1), model),
+    class = "propensity_no_data_error"
+  )
+})
+
 test_that("ps_refit() evaluates a subset expression against a density trim's retained rows", {
   dat <- sim_dose_trim()
   fit <- lm(a ~ x1 + x2, data = dat)
