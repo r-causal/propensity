@@ -388,38 +388,50 @@
 #'
 #' For a continuous exposure, `ipw()` reports the exposure coefficients of the
 #' weighted marginal structural outcome model. With `"ate"` or `"ato"` weights,
-#' a model with one exposure coefficient reports one row and no `contrast`
-#' column, and a dose-response curve such as `y ~ A + I(A^2)` reports one row
-#' per coefficient, with the `contrast` column naming the coefficient each row
-#' belongs to. With `"dose_overlap"` weights, described below, the `contrast`
-#' column is there even for a single coefficient.
+#' how a row is named depends on the column its coefficient multiplies:
 #'
-#' With `"ate"` or `"ato"` weights, the `effect` label names the scale:
-#' `log(or)` for a logit link and `log(rr)` for a log link, since a coefficient
-#' there is a log odds ratio or a log risk ratio per unit of whatever column it
-#' multiplies. At an identity link the word depends on what the row claims. A
-#' model with one exposure coefficient reports `slope`, because that coefficient
-#' is the slope of the dose response everywhere. A model with several reports
-#' `coef`, because a curve has a different slope at every dose and no one of its
-#' coefficients is that slope; the row says which coefficient it is and leaves
-#' the dose response to be built downstream from `coef()` and `vcov()`.
+#' - An exposure that enters through one column that is a straight line in the
+#'   dose gives one row and no `contrast` column. The column can be the dose
+#'   itself, as in `y ~ A`, or the dose shifted or scaled, as in
+#'   `y ~ I(A - 5)`, `y ~ I(A / 10)`, or `y ~ scale(A)`. At an identity link its
+#'   `effect` is `slope`, because the coefficient is the slope of the dose
+#'   response everywhere. It is a slope per unit of that column: for `I(A / 10)`
+#'   it is the change in the mean outcome for ten units of `A`, and for
+#'   `scale(A)` it is the change for one standard deviation of `A`. With a joint
+#'   exposure, a dose that is shifted or scaled in the formula is labeled
+#'   `coef`, and only the dose itself can be labeled `slope`; see
+#'   **Joint exposures** below.
+#' - Any other exposure term gives one row per coefficient, with the coefficient
+#'   named in the `contrast` column. That holds for a dose-response curve in
+#'   several columns, such as `y ~ A + I(A^2)`, and for a single column that
+#'   is not a straight line, such as `y ~ I(A^2)` or `y ~ log(A)`. At an
+#'   identity link the `effect` is `coef`. A curve has a different slope at
+#'   every dose, so no one of its coefficients is that slope, and the dose
+#'   response can be built from `coef()` and `vcov()`.
+#'
+#' At a logit link the `effect` is `log(or)` and at a log link it is `log(rr)`,
+#' whatever the column is, since a coefficient there is a log odds ratio or a
+#' log risk ratio per unit of the column it multiplies. With `"dose_overlap"`
+#' weights, described below, every exposure coefficient is labeled `coef` and
+#' named in the `contrast` column, even a single coefficient of the dose itself.
 #'
 #' Overlap weights for a dose, built with [wt_ato()], are reported in the same
 #' way. In the population they weight to, the dose is independent of the
 #' covariates, the covariates are tilted toward the units every dose in the
 #' range is plausible for, and the dose has its marginal distribution cut to
 #' the range. The coefficients are those of the marginal structural model fit
-#' to that population's dose response over the range, so a single dose
-#' coefficient at the identity link is the change in the mean outcome per unit
-#' of dose, in the overlap population, for doses in the range. A prediction
-#' from the outcome model at a dose outside the range is an extrapolation. The
-#' result's `overlap` element records the trimming share `alpha`, the dose
-#' range, the number of analyzed units outside the range (`n_outside`), the
-#' number inside it (`n_inside`), and the effective sample size of the units
-#' inside it, \eqn{(\sum w)^2 / \sum w^2} (`ess`). `print()` gives the range,
-#' `alpha`, and the effective sample size out of the number of units inside the
-#' range in a line under the estimand, and [`glance()`][glance.ipw()] adds the
-#' columns `alpha`, `dose_lower`, `dose_upper`, and `ess`.
+#' to that population's dose response over the range, so at the identity link
+#' the coefficient of the dose itself in `y ~ A` is the change in the mean
+#' outcome per unit of dose, in the overlap population, for doses in the range.
+#' A prediction from the outcome model at a dose outside the range is an
+#' extrapolation. The result's `overlap` element records the trimming share
+#' `alpha`, the dose range, the number of analyzed units outside the range
+#' (`n_outside`), the number inside it (`n_inside`), and the effective sample
+#' size of the units inside it, \eqn{(\sum w)^2 / \sum w^2} (`ess`). `print()`
+#' gives the range, `alpha`, and the effective sample size out of the number of
+#' units inside the range in a line under the estimand, and
+#' [`glance()`][glance.ipw()] adds the columns `alpha`, `dose_lower`,
+#' `dose_upper`, and `ess`.
 #'
 #' Dose-overlap weights, built with [wt_dose_overlap()], are reported
 #' differently. The population these weights target is different at every dose:
@@ -449,7 +461,7 @@
 #' coefficient is reported under the `effect` label `coef`, at every link and
 #' however many there are, with the `contrast` column naming the coefficient;
 #' none is labeled `slope`, `log(or)`, or `log(rr)`, since each of those claims
-#' an effect per unit of dose.
+#' an effect in one population.
 #'
 #' Such a fit has the conditional reading only, as a dose-basis fit does, and
 #' that holds for a single dose coefficient as much as for a curve. The
@@ -854,12 +866,14 @@
 #' The dose column is read the same way, against the dose the treatment models
 #' were fit to. A dose transformed in the outcome model's own formula, as
 #' `I(e / 10)` or `scale(e)`, leaves that column alone and is no longer a bare
-#' term, so the fit reports the coefficient surface. A dose rescaled or
-#' recentered in the data after the treatment models were fit is refused on this
-#' surface instead: the models have to agree on what the variable is, and the
-#' weights the outcome model carries were built for the dose those models hold.
-#' Working on a rescaled dose is supported either by rescaling it before every
-#' model is fit or by writing the transformation into the outcome formula.
+#' term, so the fit reports the coefficient surface. At an identity link its
+#' coefficient is then labeled `coef`, though a fit with a single treatment and
+#' `"ate"` or `"ato"` weights labels it `slope`. A dose rescaled or recentered
+#' in the data after the treatment models were fit is refused on this surface
+#' instead: the models have to agree on what the variable is, and the weights
+#' the outcome model carries were built for the dose those models hold. Working
+#' on a rescaled dose is supported either by rescaling it before every model is
+#' fit or by writing the transformation into the outcome formula.
 #' Neither refusal reaches the coefficient surface, which reports whatever
 #' columns the model holds and names each row after its own column: a bare-term
 #' model on a rescaled dose fit without an intercept, `y ~ a * e - 1`, reports

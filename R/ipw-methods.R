@@ -146,10 +146,13 @@ ipw.multinom <- function(
 #' the exposure and nothing else, and the reported effects are the coefficients
 #' those terms contribute. With `"ate"` or `"ato"` weights they are labeled
 #' `"log(or)"` for a logit-link outcome and `"log(rr)"` for a log-link one. A
-#' model with one exposure coefficient keeps the eight-column contract with no
-#' contrast column and labels its row `"slope"` at an identity link; a
-#' dose-response curve such as `y ~ A + I(A^2)` reports one row per coefficient
-#' under `"coef"`, gaining a contrast column that names them. With
+#' model with one exposure coefficient whose column is a straight line in the
+#' dose, such as `A`, `I(A / 10)`, or `scale(A)`, keeps the eight-column
+#' contract with no contrast column and labels its row `"slope"` at an identity
+#' link, per unit of that column. A dose-response curve such as
+#' `y ~ A + I(A^2)`, or a single column that is not a straight line such as
+#' `y ~ I(A^2)`, reports one row per coefficient, labeled `"coef"` at an
+#' identity link, gaining a contrast column that names them. With
 #' `"dose_overlap"` weights every exposure coefficient is labeled `"coef"` at
 #' every link, and the contrast column names it even when there is only one.
 #' These labels and the contrast column are those of `result$estimates`. In

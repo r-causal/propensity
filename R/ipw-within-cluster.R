@@ -697,7 +697,7 @@ drop_within_dose_alone <- function(
   model,
   mu,
   .exposure,
-  what = c("weights", "tilt")
+  what = c("weights", "tilt", "trim")
 ) {
   what <- rlang::arg_match(what)
   singles <- within_dose_alone_rows(model)
@@ -713,20 +713,28 @@ drop_within_dose_alone <- function(
   mu
 }
 
-# Says how many units of a dose model the weight functions give no weight, or
-# `ps_tilt()` no tilt, because each is alone in its level of a fixed effect.
-inform_within_dose_alone <- function(n, labels, what = c("weights", "tilt")) {
+# Says how many units of a dose model the weight functions give no weight,
+# `ps_tilt()` no tilt, or `ps_trim()` and `ps_refit()` no value, because each is
+# alone in its level of a fixed effect.
+inform_within_dose_alone <- function(
+  n,
+  labels,
+  what = c("weights", "tilt", "trim")
+) {
   what <- rlang::arg_match(what)
   if (be_quiet()) {
     return(invisible(FALSE))
   }
-  consequence <- if (identical(what, "tilt")) {
-    "{cli::qty(n)}{?Its tilt is/Their tilts are} missing, as {?its weight/\\
-    their weights} would be."
-  } else {
-    "{cli::qty(n)}{?Its weight is/Their weights are} missing, so an \\
-    outcome model weighted by them leaves {?it/them} out."
-  }
+  consequence <- switch(
+    what,
+    weights = "{cli::qty(n)}{?Its weight is/Their weights are} missing, so an \\
+    outcome model weighted by them leaves {?it/them} out.",
+    tilt = "{cli::qty(n)}{?Its tilt is/Their tilts are} missing, as {?its \\
+    weight/their weights} would be.",
+    trim = "{cli::qty(n)}{?Its value is/Their values are} missing, as {?its \\
+    weight/their weights} would be, and {?it is/they are} neither kept nor \\
+    trimmed."
+  )
   inform(
     c(
       "{n} unit{?s} {?is/are} fit exactly by the dose model, because \\

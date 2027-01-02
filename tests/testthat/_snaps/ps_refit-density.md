@@ -1,3 +1,21 @@
+# ps_refit() leaves out a unit alone in its cluster, before or after the trim
+
+    Code
+      invisible(ps_refit(trimmed, model))
+    Message
+      5 units are fit exactly by the dose model, because they are alone in their level of `factor(g)`.
+      i Their values are missing, as their weights would be, and they are neither kept nor trimmed.
+
+# ps_refit() refuses a dose model whose every retained unit is alone in its cluster
+
+    Code
+      expr
+    Condition <propensity_no_data_error>
+      Error in `ps_refit()`:
+      ! No retained units are left to refit on.
+      x The refit model fits every unit it reads exactly, because each is alone in its level of `factor(g)`, and a unit that is fit exactly has no conditional density.
+      i Trim fewer units, so that some levels keep two or more.
+
 # ps_refit() refuses a model of level probabilities for a density trim
 
     Code
