@@ -763,11 +763,12 @@ check_outcome_data_rows <- function(
 # `lm()` does not. It works a residual out on the scale of the square root of
 # the unit's weight, divides by that root, and stores the response less the
 # result as the fitted value. In the first rows it fits, as many as its rank,
-# the residual carries rounding on the scale of the whole weighted response, so
-# dividing by the root of a tiny weight leaves a fitted value that is wrong in
-# its leading digits. The rows after those carry rounding in proportion to the
-# root of their own weight. So the predictions of an `lm()` are computed here
-# from its design, which is as exact for a tiny weight as for any other.
+# the residual carries rounding on the scale of the whole weighted response,
+# less any offset, so dividing by the root of a tiny weight leaves a fitted
+# value that is wrong in its leading digits. The rows after those carry rounding
+# in proportion to the root of their own weight. So the predictions of an `lm()`
+# are computed here from its design, which is as exact for a tiny weight as for
+# any other.
 #
 # The design is the fit's own where the fit keeps its model frame. Where it
 # keeps none, the frame is built again from data that may have changed since,
@@ -790,6 +791,7 @@ outcome_fit_predictions <- function(outcome_mod) {
       coefs <- stats::coef(outcome_mod)
       list(
         link = as.vector(X %*% coefs) + offset,
+        offset = offset,
         scale = as.vector(abs(X) %*% abs(coefs)) + abs(offset)
       )
     },
@@ -802,12 +804,13 @@ outcome_fit_predictions <- function(outcome_mod) {
 
   if (is.null(outcome_mod[["model"]])) {
     # The comparison allows 1e-10 of the scale, and the rounding in the
-    # weighted residuals is well below 1e-12 of the weighted response.
+    # weighted residuals is well below 1e-12 of the weighted response less its
+    # offset.
     rounding <- rep(0, length(stored))
     w <- outcome_mod$weights
     if (!is.null(w)) {
       first <- utils::head(which(w > 0), outcome_mod$rank)
-      response <- stored + as.vector(outcome_mod$residuals)
+      response <- stored + as.vector(outcome_mod$residuals) - design$offset
       rounding[first] <- 1e-2 * sqrt(sum(w * response^2) / w[first])
     }
     stale <- rows_values_differ(
