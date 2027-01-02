@@ -561,12 +561,14 @@ Every term of the marginal structural model that reads the exposure must read
 the exposure and nothing else, and the reported effects are the coefficients
 those terms contribute. With \code{"ate"} or \code{"ato"} weights they are labeled
 \code{"log(or)"} for a logit-link outcome and \code{"log(rr)"} for a log-link one. A
-model with one exposure coefficient keeps the eight-column contract with no
-contrast column and labels its row \code{"slope"} at an identity link; a
-dose-response curve such as \code{y ~ A + I(A^2)} reports one row per coefficient
-under \code{"coef"}, gaining a contrast column that names them. With
-\code{"dose_overlap"} weights every exposure coefficient is labeled \code{"coef"} at
-every link, and the contrast column names it even when there is only one.
+model with one exposure coefficient whose column is the dose, or the dose
+times a constant, keeps the eight-column contract with no contrast column and
+labels its row \code{"slope"} at an identity link. A dose-response curve such as
+\code{y ~ A + I(A^2)}, or a single transformed column such as \code{y ~ I(A^2)},
+reports one row per coefficient under \code{"coef"}, gaining a contrast column
+that names them. With \code{"dose_overlap"} weights every exposure coefficient is
+labeled \code{"coef"} at every link, and the contrast column names it even when
+there is only one.
 These labels and the contrast column are those of \code{result$estimates}. In
 the conditional table returned by \code{\link[generics:tidy]{generics::tidy()}}, each coefficient is
 named in the \code{term} column instead.
@@ -757,31 +759,40 @@ alike.
 
 For a continuous exposure, \code{ipw()} reports the exposure coefficients of the
 weighted marginal structural outcome model. With \code{"ate"} or \code{"ato"} weights,
-a model with one exposure coefficient reports one row and no \code{contrast}
-column, and a dose-response curve such as \code{y ~ A + I(A^2)} reports one row
-per coefficient, with the \code{contrast} column naming the coefficient each row
-belongs to. With \code{"dose_overlap"} weights, described below, the \code{contrast}
-column is there even for a single coefficient.
+how a row is named depends on the column its coefficient multiplies:
+\itemize{
+\item An exposure that enters through one column, as the dose itself or the dose
+times a constant, as in \code{y ~ A} or \code{y ~ I(A / 10)}, gives one row and no
+\code{contrast} column. At an identity link its \code{effect} is \code{slope}, because the
+coefficient is the slope of the dose response everywhere. It is a slope per
+unit of that column, so the slope for \code{I(A / 10)} is the change in the mean
+outcome for ten units of \code{A}.
+\item Any other exposure term gives one row per coefficient, with the coefficient
+named in the \code{contrast} column. That holds for a dose-response curve in
+several columns, such as \code{y ~ A + I(A^2)}, and for a single transformed
+column, such as \code{y ~ I(A^2)}, \code{y ~ log(A)}, or a one-column spline. At an
+identity link the \code{effect} is \code{coef}. A curve has a different slope at
+every dose, so no one of its coefficients is that slope, and the dose
+response can be built from \code{coef()} and \code{vcov()}. A shifted dose, such as
+\code{I(A - 5)} or \code{scale(A)}, is labeled \code{coef} too.
+}
 
-With \code{"ate"} or \code{"ato"} weights, the \code{effect} label names the scale: \code{log(or)}
-for a logit link and \code{log(rr)} for a log link, since a coefficient there is a log odds ratio or a log risk
-ratio per unit of whatever column it multiplies. At an identity link the word
-depends on what the row claims. A model with one exposure coefficient reports
-\code{slope}, because that coefficient is the slope of the dose response
-everywhere. A model with several reports \code{coef}, because a curve has a
-different slope at every dose and no one of its coefficients is that slope;
-the row says which coefficient it is and leaves the dose response to be built
-downstream from \code{coef()} and \code{vcov()}.
+At a logit link the \code{effect} is \code{log(or)} and at a log link it is \code{log(rr)},
+whatever the column is, since a coefficient there is a log odds ratio or a
+log risk ratio per unit of the column it multiplies. With \code{"dose_overlap"}
+weights, described below, every exposure coefficient is labeled \code{coef} and
+named in the \code{contrast} column, even a single coefficient of the dose itself.
 
 Overlap weights for a dose, built with \code{\link[=wt_ato]{wt_ato()}}, are reported in the same
 way. In the population they weight to, the dose is independent of the
 covariates, the covariates are tilted toward the units every dose in the
 range is plausible for, and the dose has its marginal distribution cut to
 the range. The coefficients are those of the marginal structural model fit
-to that population's dose response over the range, so a single dose
-coefficient at the identity link is the change in the mean outcome per unit
-of dose, in the overlap population, for doses in the range. A prediction
-from the outcome model at a dose outside the range is an extrapolation. The
+to that population's dose response over the range, so at the identity link
+the coefficient of the dose itself in \code{y ~ A} is the change in the mean
+outcome per unit of dose, in the overlap population, for doses in the range.
+A prediction from the outcome model at a dose outside the range is an
+extrapolation. The
 result's \code{overlap} element records the trimming share \code{alpha}, the dose
 range, the number of analyzed units outside the range (\code{n_outside}), the
 number inside it (\code{n_inside}), and the effective sample size of the units

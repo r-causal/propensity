@@ -391,31 +391,39 @@
 #'
 #' For a continuous exposure, `ipw()` reports the exposure coefficients of the
 #' weighted marginal structural outcome model. With `"ate"` or `"ato"` weights,
-#' a model with one exposure coefficient reports one row and no `contrast`
-#' column, and a dose-response curve such as `y ~ A + I(A^2)` reports one row
-#' per coefficient, with the `contrast` column naming the coefficient each row
-#' belongs to. With `"dose_overlap"` weights, described below, the `contrast`
-#' column is there even for a single coefficient.
+#' how a row is named depends on the column its coefficient multiplies:
 #'
-#' With `"ate"` or `"ato"` weights, the `effect` label names the scale: `log(or)`
-#' for a logit link and `log(rr)` for a log link, since a coefficient there is a log odds ratio or a log risk
-#' ratio per unit of whatever column it multiplies. At an identity link the word
-#' depends on what the row claims. A model with one exposure coefficient reports
-#' `slope`, because that coefficient is the slope of the dose response
-#' everywhere. A model with several reports `coef`, because a curve has a
-#' different slope at every dose and no one of its coefficients is that slope;
-#' the row says which coefficient it is and leaves the dose response to be built
-#' downstream from `coef()` and `vcov()`.
+#' - An exposure that enters through one column, as the dose itself or the dose
+#'   times a constant, as in `y ~ A` or `y ~ I(A / 10)`, gives one row and no
+#'   `contrast` column. At an identity link its `effect` is `slope`, because the
+#'   coefficient is the slope of the dose response everywhere. It is a slope per
+#'   unit of that column, so the slope for `I(A / 10)` is the change in the mean
+#'   outcome for ten units of `A`.
+#' - Any other exposure term gives one row per coefficient, with the coefficient
+#'   named in the `contrast` column. That holds for a dose-response curve in
+#'   several columns, such as `y ~ A + I(A^2)`, and for a single transformed
+#'   column, such as `y ~ I(A^2)`, `y ~ log(A)`, or a one-column spline. At an
+#'   identity link the `effect` is `coef`. A curve has a different slope at
+#'   every dose, so no one of its coefficients is that slope, and the dose
+#'   response can be built from `coef()` and `vcov()`. A shifted dose, such as
+#'   `I(A - 5)` or `scale(A)`, is labeled `coef` too.
+#'
+#' At a logit link the `effect` is `log(or)` and at a log link it is `log(rr)`,
+#' whatever the column is, since a coefficient there is a log odds ratio or a
+#' log risk ratio per unit of the column it multiplies. With `"dose_overlap"`
+#' weights, described below, every exposure coefficient is labeled `coef` and
+#' named in the `contrast` column, even a single coefficient of the dose itself.
 #'
 #' Overlap weights for a dose, built with [wt_ato()], are reported in the same
 #' way. In the population they weight to, the dose is independent of the
 #' covariates, the covariates are tilted toward the units every dose in the
 #' range is plausible for, and the dose has its marginal distribution cut to
 #' the range. The coefficients are those of the marginal structural model fit
-#' to that population's dose response over the range, so a single dose
-#' coefficient at the identity link is the change in the mean outcome per unit
-#' of dose, in the overlap population, for doses in the range. A prediction
-#' from the outcome model at a dose outside the range is an extrapolation. The
+#' to that population's dose response over the range, so at the identity link
+#' the coefficient of the dose itself in `y ~ A` is the change in the mean
+#' outcome per unit of dose, in the overlap population, for doses in the range.
+#' A prediction from the outcome model at a dose outside the range is an
+#' extrapolation. The
 #' result's `overlap` element records the trimming share `alpha`, the dose
 #' range, the number of analyzed units outside the range (`n_outside`), the
 #' number inside it (`n_inside`), and the effective sample size of the units

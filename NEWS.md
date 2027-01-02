@@ -316,6 +316,13 @@
   the `"atu"` and `"entropy"` estimands. A numerator model passed to
   `stabilize` is estimated in the stacked system.
 
+* For a continuous exposure at an identity link, `ipw()` labels an exposure
+  coefficient `slope` only when the outcome model has one exposure column and
+  it is the dose or the dose times a constant, as in `y ~ a` or `y ~ I(a / 10)`.
+  Any other exposure coefficient is labeled `coef`, including the only one in
+  `y ~ I(a^2)` or `y ~ log(a)`. A single transformed column is named in the
+  `contrast` column at every link.
+
 * `ipw()` supports a binomial `mgcv::gam()` propensity score model of a
   binary exposure for every estimand and standard error method the binary route
   supports, and stacks it at its penalized binomial score.

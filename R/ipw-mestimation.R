@@ -3258,6 +3258,13 @@ ipw_spec_continuous <- function(
         exposure_cols,
         colnames(out_X),
         out_link,
+        slope = ipw_reports_dose_slope(
+          outcome_mod,
+          term_labels[reads_exposure],
+          exposure_cols,
+          exposure_name,
+          exposure
+        ),
         estimand = estimand,
         call = call
       ),
@@ -3441,13 +3448,18 @@ ipw_continuous_fit_response <- function(ps_mod, fallback, exposure = NULL) {
 # The rows a single-treatment continuous fit reports, which is one per exposure
 # coefficient.
 #
-# An exposure entering through one column is the whole of the dose response, so
-# its coefficient is the slope of that response everywhere and the row says so,
-# naming nothing further: a contrast column repeating one value down a one-row
-# table would read as a contrast that was named. An exposure entering through
-# several columns has no such row. No one of those coefficients is the slope,
-# since a curve has a different slope at every dose, so each row is named after
-# the coefficient it reports and the scale word steps back to `coef`.
+# An exposure entering through one column that is the dose, or the dose times a
+# constant, has a coefficient that is the slope of the dose response everywhere,
+# per unit of that column. The row says so and names nothing further: a contrast
+# column repeating one value down a one-row table would read as a contrast that
+# was named. `slope` is whether the design has that one column, as
+# `ipw_reports_dose_slope()` reads it. No other exposure coefficient is the
+# slope, since a curve has a different slope at every dose, whether the curve is
+# written in several columns or in one, such as `I(a^2)` or `log(a)`. Each of
+# those rows is named after the coefficient it reports, and the scale word steps
+# back to `coef`. A log odds ratio or a log risk ratio per unit of a column is
+# one whatever the column is, so those words stay and the name says which
+# column it is.
 #
 # Dose-overlap weights target a population that changes with the dose, so no
 # coefficient of the curve they fit is an effect of the dose in one population,
@@ -3457,6 +3469,7 @@ ipw_continuous_coefficient_rows <- function(
   exposure_cols,
   column_names,
   link,
+  slope,
   estimand = NULL,
   call = rlang::caller_env()
 ) {
@@ -3471,16 +3484,76 @@ ipw_continuous_coefficient_rows <- function(
     ))
   }
 
-  named <- length(exposure_cols) > 1L
-
   ipw_coefficient_rows(
     col = exposure_cols,
     effect = rep(
-      ipw_effect_label(link, if (named) "coef" else "slope", call = call),
+      ipw_effect_label(link, if (slope) "slope" else "coef", call = call),
       length(exposure_cols)
     ),
-    contrast = if (named) column_names[exposure_cols]
+    contrast = if (!slope) column_names[exposure_cols]
   )
+}
+
+# Whether the exposure enters the outcome model through one column that is the
+# dose, or the dose times a constant, as `a`, `I(a / 10)`, and `I(-a)` are.
+# `term` is the label of the one term that reads the exposure and `dose` the
+# exposure.
+#
+# The term is evaluated over doses it is given here rather than read from the
+# column of the design, because a column over few distinct doses can't tell a
+# transformation from the dose: at doses of -1, 0, and 1, `I(a^3)` is `a`. The
+# doses given span the observed range and are unevenly spaced, so that a
+# function of their ranks is not proportional to them either. A term fit with
+# parameters read from the data, such as `scale(a)` or a spline, is evaluated
+# at the parameters it was fit with. A term that can't be evaluated alone is
+# not taken for the dose.
+ipw_reports_dose_slope <- function(
+  outcome_mod,
+  term,
+  exposure_cols,
+  exposure_name,
+  dose
+) {
+  if (length(exposure_cols) != 1L) {
+    return(FALSE)
+  }
+  if (is.symbol(str2lang(term))) {
+    return(TRUE)
+  }
+
+  model_terms <- stats::terms(outcome_mod)
+  variable <- which(attr(model_terms, "factors")[, term] > 0)
+  expressions <- attr(model_terms, "predvars")
+  if (is.null(expressions)) {
+    expressions <- attr(model_terms, "variables")
+  }
+  if (length(variable) != 1L) {
+    return(FALSE)
+  }
+
+  limits <- range(as.double(dose), na.rm = TRUE)
+  doses <- limits[[1]] + diff(limits) * seq(0, 1, length.out = 50)^2
+  values <- tryCatch(
+    suppressWarnings(rows_as_column(eval(
+      expressions[[variable + 1L]],
+      stats::setNames(list(doses), exposure_name),
+      environment(model_terms)
+    ))),
+    error = function(e) NULL
+  )
+  if (
+    !is.numeric(values) ||
+      length(values) != length(doses) ||
+      !all(is.finite(values))
+  ) {
+    return(FALSE)
+  }
+
+  largest <- which.max(abs(doses))
+  constant <- as.double(values)[[largest]] / doses[[largest]]
+  is.finite(constant) &&
+    constant != 0 &&
+    !any(rows_values_differ(as.double(values), constant * doses))
 }
 
 # The marginal structural model refusals a coefficient-shaped surface makes. A
@@ -6201,10 +6274,11 @@ abort_ipw_no_variance <- function(spec, call = rlang::caller_env()) {
 #
 # At an identity link the word depends on what the row claims, which is the
 # caller's to know: `diff` where the row is a contrast of two treatment levels,
-# `slope` where it is a per-unit change in a dose, and `coef` where the row is
-# named after its own coefficient and claims nothing further. The three are kept
-# apart because `diff` and `slope` each carry an evaluated-at claim, and reusing
-# one of them for a basis coefficient would make the same word mean two things.
+# `slope` where it is a per-unit change in a dose or in a multiple of it, and
+# `coef` where the row is named after its own coefficient and claims nothing
+# further. The three are kept apart because `diff` and `slope` each carry an
+# evaluated-at claim, and reusing one of them for a basis coefficient would make
+# the same word mean two things.
 ipw_effect_label <- function(link, identity, call = rlang::caller_env()) {
   switch(
     link,
