@@ -498,8 +498,6 @@ test_that("ps_trim() leaves a unit with a missing mean or dose out of a density 
 
 # ---- the record --------------------------------------------------------------
 
-# The record names all ten fields whichever method made it, holding `NULL` for
-# the bound the method does not read, as `list()` keeps a `NULL` entry by name.
 test_that("ps_trim() gives a unit alone in its cluster no value and no weight", {
   dat <- sim_within_dose_far()
   alone <- within_dose_alone(dat)
@@ -587,6 +585,8 @@ test_that("ps_trim() gives a unit alone in its cluster no value and no weight", 
   )
 })
 
+# The record names all ten fields whichever method made it, holding `NULL` for
+# the bound the method does not read, as `list()` keeps a `NULL` entry by name.
 test_that("the density trim record carries the fields that describe the cut", {
   dat <- sim_dose_trim()
   fit <- lm(a ~ x1 + x2, data = dat)

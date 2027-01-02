@@ -1542,8 +1542,9 @@ ps_trim_dose <- function(
   f <- density_eval_present(density, z, call = call) / sigma
 
   # A unit with a missing mean or dose, or alone in its level of a fixed effect
-  # and so fit exactly, has no density to place against the floor, so it takes no part in working the floor out and no part in the
-  # record, as a missing score takes none in a trim of scores.
+  # and so fit exactly, has no density to place against the floor, so it takes
+  # no part in working the floor out and no part in the record, as a missing
+  # score takes none in a trim of scores.
   observed <- !is.na(f)
 
   if (method == "density") {
@@ -2944,13 +2945,10 @@ ps_refit <- function(trimmed_ps, model, .data = NULL, ...) {
     refit_args <- c(refit_args, list(subset = NULL))
   }
   # The units a refit dose model leaves alone in their level of a fixed effect
-  # are read from its model frame, which can't be built again once this function
-  # has returned its data, so a `model = FALSE` in the original call is dropped.
-  if (
-    density_record &&
-      "model" %in% names(stats::getCall(model)) &&
-      !"model" %in% names(refit_args)
-  ) {
+  # are read from its model frame. A fit that keeps none has it built again in
+  # the environment of its formula, where the retained rows are not found, so a
+  # `model = FALSE` in the original call is dropped.
+  if (density_record && "model" %in% names(stats::getCall(model))) {
     refit_args <- c(refit_args, list(model = NULL))
   }
   refit_call <- rlang::inject(
