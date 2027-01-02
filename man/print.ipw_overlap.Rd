@@ -21,9 +21,10 @@ range, weighted toward those whose covariates are compatible with every dose
 in it. Printing a result fit with them writes what \link[base:print]{print()}
 writes for any \code{\link[=ipw]{ipw()}} result, with one line under the estimand that names
 the dose range, the share \code{alpha} of the doses trimmed from each end, and
-the effective sample size of the units in the range. The interval is too
-narrow when few units carry the weight, so that figure is the one to check.
-See \strong{Continuous propensity score models} in \code{\link[=ipw]{ipw()}}.
+the effective sample size of the units in the range. The standard error
+tends to be too small when few units carry the weight, so check that figure
+against the number of units beside it. See \strong{Continuous propensity score
+models} in \code{\link[=ipw]{ipw()}}.
 }
 \details{
 A result fit with dose-overlap weights from \code{\link[=wt_dose_overlap]{wt_dose_overlap()}} prints two

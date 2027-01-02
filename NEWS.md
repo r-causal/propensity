@@ -193,7 +193,9 @@
   gains a gaussian branch. Each call reports the dose range and the effective
   sample size of the units inside it. The weights record `alpha`, the dose
   range, and the number of units outside it in `density_meta()`, and their
-  printed type shows `alpha`.
+  printed type shows `alpha`. The help page and `vignette("propensity")`
+  describe the weights and what simulations show about their intervals from
+  `ipw()`.
 
 * New `wt_dose_overlap()` gives a continuous exposure bounded overlap weights,
   with the estimand `"dose_overlap"`: each unit's weight is the marginal
@@ -201,36 +203,40 @@
   there, so it lies between 0 and 1 and needs no dose range. Every density
   family works, a kernel included, and so do both numerators. The population
   these weights describe differs at every dose, so a difference between doses
-  mixes the effect with the change in population, and a balance table will
-  report imbalance that is not a fault. It takes fitted means, a data frame, an
-  `lm()` or gaussian `glm()` dose model, and refuses trimmed, truncated, and
-  calibrated scores.
+  mixes the effect with the change in population. They adjust for the covariates
+  only in part, so a balance table will report imbalance that is not a fault,
+  and the fitted curve is usually between the curve under `wt_ato()` weights and
+  the unweighted one. It takes fitted means, a data frame, an `lm()` or gaussian
+  `glm()` dose model, and refuses trimmed, truncated, and calibrated scores.
 
 * `ps_tilt()` gives the tilts of a continuous exposure: `"ate"`, the constant
-  1; `"ato"`, the covariate overlap tilt of `wt_ato()`, relative to its largest
-  value in the sample; and `"dose_overlap"`, the bounded joint tilt of
-  `wt_dose_overlap()`, at each unit's own dose or, with `.at`, at one dose for
-  every unit, which standardizes a g-computation estimate at that dose. It
-  takes an `lm()`, gaussian `glm()`, `MASS::rlm()`, or gaussian `mgcv::gam()`
-  dose model, or fitted means with the exposure as `.exposure`, and gains
-  `.exposure`, `.sigma`, `.density`, `exposure_type`, `numerator`, `alpha`, and
-  `.at` after `.focal_level`. The `"ate"` and `"dose_overlap"` tilts divided by
-  the conditional density of the received dose are the weights of their
-  estimands, and the `"ato"` weight also reads the marginal density and the
-  dose range. A binary or categorical exposure passed as `.exposure` is
-  refused, since those tilts read none.
+  1; `"ato"`, the tilt of `wt_ato()` weights, relative to its largest value in
+  the sample; and `"dose_overlap"`, the tilt of `wt_dose_overlap()` weights, at
+  each unit's own dose or, with `.at`, at one dose for every unit, which
+  standardizes a g-computation estimate at that dose. It takes an `lm()`,
+  gaussian `glm()`, `MASS::rlm()`, or gaussian `mgcv::gam()` dose model, or
+  fitted means with the exposure as `.exposure`, and gains `.exposure`,
+  `.sigma`, `.density`, `exposure_type`, `numerator`, `alpha`, and `.at` after
+  `.focal_level`. The `"ate"` and `"dose_overlap"` tilts divided by the
+  conditional density of the received dose are the weights of their estimands,
+  and the `"ato"` weight also reads the marginal density and the dose range. A
+  binary or categorical exposure passed as `.exposure` is refused, since those
+  tilts read none.
 
 * `ipw()` accepts `wt_ato()` weights for a continuous exposure, under
-  `se_method = "mestimation"` and `"robust"`. It reads the dose range and the
-  tilt's scale from the weights' record, carries the two limits of the range
-  as estimated quantiles in the stacked system with the units in the range
-  held fixed. A limit is held at its value, with a message, when one dose
-  fills the interval the density at that limit is read over, as rounded doses
-  can give. It reports the fit as it reports an `"ate"` fit; `print()` adds
-  the dose range and the effective sample size of the units inside it, and
+  `se_method = "mestimation"` and `"robust"`. The standard errors account for
+  the two limits of the dose range, which are estimated quantiles, and hold the
+  set of units in the range fixed. A limit is held at its value, with a message,
+  when the doses around it in the sample are all the same, as can happen with
+  rounded doses. The fit is reported as an `"ate"` fit is; `print()` adds the
+  dose range and the effective sample size of the units inside it, and
   `glance()` gains `alpha`, `dose_lower`, `dose_upper`, and `ess`. Overlap
   weights with no record of their range are refused, and so is an `alpha` too
-  small for the density at the limits to be computed in double precision.
+  small for the density at the limits to be computed in double precision. In
+  simulations, 95% intervals covered about 95% of the time when the dose model
+  explained between about a fifth and about a third of the dose's variance and
+  92% to 94% when it explained half or more, and the standard error tended to be
+  too small when few units carried the weight; see `?ipw`.
 
 * `ipw()` accepts `wt_dose_overlap()` weights for a continuous exposure under
   `se_method = "mestimation"`, rebuilding them from their density record with
