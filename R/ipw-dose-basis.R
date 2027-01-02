@@ -1,6 +1,6 @@
 # A continuous-exposure fit whose outcome model reads the exposure through more
-# than one design column, which is the boundary the reported rows are named by:
-# one column is a slope, several are coefficients of a curve.
+# than one design column, which is the boundary of the readings the fit has:
+# several coefficients have only the conditional reading, and one has both.
 ipw_is_dose_basis <- function(spec) {
   length(spec$coefficients$col) > 1L
 }

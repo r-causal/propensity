@@ -216,6 +216,15 @@
   the `"atu"` and `"entropy"` estimands. A numerator model passed to
   `stabilize` is estimated in the stacked system.
 
+* For a single continuous exposure, `ipw()` labels an exposure coefficient
+  `slope` at an identity link only when the outcome model has one exposure
+  column and that column is a straight line in the dose, as in `y ~ a`,
+  `y ~ I(a / 10)`, `y ~ I(a - 5)`, or `y ~ scale(a)`. The slope is per unit of
+  that column, so for `scale(a)` it is per standard deviation. Any other
+  exposure coefficient is labeled `coef` at that link, including the only one in
+  `y ~ I(a^2)` or `y ~ log(a)`. The `contrast` column names these coefficients
+  at every link.
+
 * `ipw()` gains `effects`, which presents either the marginal causal contrasts
   (the default) or the outcome model's coefficients; `as_marginal()` and
   `as_conditional()` are re-exported to switch between them.

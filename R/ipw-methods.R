@@ -127,11 +127,13 @@ ipw.multinom <- function(
 #' Every term of the marginal structural model that reads the exposure must read
 #' the exposure and nothing else, and the reported effects are the coefficients
 #' those terms contribute, labeled `"log(or)"` for a logit-link outcome and
-#' `"log(rr)"` for a log-link one. A model with one
-#' exposure coefficient reports one row with no `contrast` column
-#' and labels its row `"slope"` at an identity link; a dose-response curve such
-#' as `y ~ A + I(A^2)` reports one row per coefficient under `"coef"`, gaining a
-#' contrast column that names them.
+#' `"log(rr)"` for a log-link one. A model with one exposure coefficient whose
+#' column is a straight line in the dose, such as `A`, `I(A / 10)`, or
+#' `scale(A)`, reports one row with no `contrast` column and labels its row
+#' `"slope"` at an identity link, per unit of that column. A dose-response curve
+#' such as `y ~ A + I(A^2)`, or a single column that is not a straight line such
+#' as `y ~ I(A^2)`, reports one row per coefficient, labeled `"coef"` at an
+#' identity link and named in a `contrast` column at every link.
 #'
 #' A curve is also the one shape of fit that has a single reading. An exposure
 #' entering the outcome model through more than one design column, whether

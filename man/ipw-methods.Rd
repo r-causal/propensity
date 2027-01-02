@@ -470,11 +470,13 @@ refusal points at a bootstrap of the whole pipeline written by hand. See
 Every term of the marginal structural model that reads the exposure must read
 the exposure and nothing else, and the reported effects are the coefficients
 those terms contribute, labeled \code{"log(or)"} for a logit-link outcome and
-\code{"log(rr)"} for a log-link one. A model with one
-exposure coefficient reports one row with no \code{contrast} column
-and labels its row \code{"slope"} at an identity link; a dose-response curve such
-as \code{y ~ A + I(A^2)} reports one row per coefficient under \code{"coef"}, gaining a
-contrast column that names them.
+\code{"log(rr)"} for a log-link one. A model with one exposure coefficient whose
+column is a straight line in the dose, such as \code{A}, \code{I(A / 10)}, or
+\code{scale(A)}, reports one row with no \code{contrast} column and labels its row
+\code{"slope"} at an identity link, per unit of that column. A dose-response curve
+such as \code{y ~ A + I(A^2)}, or a single column that is not a straight line such
+as \code{y ~ I(A^2)}, reports one row per coefficient, labeled \code{"coef"} at an
+identity link and named in a \code{contrast} column at every link.
 
 A curve is also the one shape of fit that has a single reading. An exposure
 entering the outcome model through more than one design column, whether
@@ -606,20 +608,32 @@ way a categorical one names each of its several, so the two tables are read
 alike.
 
 For a continuous exposure, \code{ipw()} reports the exposure coefficients of the
-weighted marginal structural outcome model. A model with one exposure
-coefficient reports one row and no \code{contrast} column, and a dose-response
-curve such as \code{y ~ A + I(A^2)} reports one row per coefficient, with the
-\code{contrast} column naming the coefficient each row belongs to.
+weighted marginal structural outcome model. How a row is named depends on the
+column its coefficient multiplies:
+\itemize{
+\item An exposure that enters through one column that is a straight line in the
+dose gives one row and no \code{contrast} column. The column can be the dose
+itself, as in \code{y ~ A}, or the dose shifted or scaled, as in
+\code{y ~ I(A - 5)}, \code{y ~ I(A / 10)}, or \code{y ~ scale(A)}. At an identity link its
+\code{effect} is \code{slope}, because the coefficient is the slope of the dose
+response everywhere. It is a slope per unit of that column: for \code{I(A / 10)}
+it is the change in the mean outcome for ten units of \code{A}, and for
+\code{scale(A)} it is the change for one standard deviation of \code{A}. With a joint
+exposure, a dose that is shifted or scaled in the formula is labeled \code{coef}
+at an identity link, and only the dose itself can be labeled \code{slope}; see
+\strong{Joint exposures} below.
+\item Any other exposure term gives one row per coefficient, with the coefficient
+named in the \code{contrast} column. That holds for a dose-response curve in
+several columns, such as \code{y ~ A + I(A^2)}, and for a single column that
+is not a straight line, such as \code{y ~ I(A^2)} or \code{y ~ log(A)}. At an
+identity link the \code{effect} is \code{coef}. A curve has a different slope at
+every dose, so no one of its coefficients is that slope, and the dose
+response can be built from \code{coef()} and \code{vcov()}.
+}
 
-The \code{effect} label names the scale: \code{log(or)} for a logit link and \code{log(rr)}
-for a log link, since a coefficient there is a log odds ratio or a log risk
-ratio per unit of whatever column it multiplies. At an identity link the word
-depends on what the row claims. A model with one exposure coefficient reports
-\code{slope}, because that coefficient is the slope of the dose response
-everywhere. A model with several reports \code{coef}, because a curve has a
-different slope at every dose and no one of its coefficients is that slope;
-the row says which coefficient it is and leaves the dose response to be built
-downstream from \code{coef()} and \code{vcov()}.
+At a logit link the \code{effect} is \code{log(or)} and at a log link it is \code{log(rr)},
+whatever the column is, since a coefficient there is a log odds ratio or a
+log risk ratio per unit of the column it multiplies.
 
 Every term of the marginal structural model that reads the exposure must read
 the exposure and nothing else. The requirement is on what a term reads rather
@@ -1014,12 +1028,14 @@ which gives the dose a term of its own and reports on this vocabulary.
 The dose column is read the same way, against the dose the treatment models
 were fit to. A dose transformed in the outcome model's own formula, as
 \code{I(e / 10)} or \code{scale(e)}, leaves that column alone and is no longer a bare
-term, so the fit reports the coefficient surface. A dose rescaled or
-recentered in the data after the treatment models were fit is refused on this
-surface instead: the models have to agree on what the variable is, and the
-weights the outcome model carries were built for the dose those models hold.
-Working on a rescaled dose is supported either by rescaling it before every
-model is fit or by writing the transformation into the outcome formula.
+term, so the fit reports the coefficient surface. At an identity link its
+coefficient is then labeled \code{coef}, though a fit with a single treatment
+labels it \code{slope}. A dose rescaled or recentered in the data after the
+treatment models were fit is refused on this surface instead: the models have
+to agree on what the variable is, and the weights the outcome model carries
+were built for the dose those models hold. Working on a rescaled dose is
+supported either by rescaling it before every model is fit or by writing the
+transformation into the outcome formula.
 Neither refusal reaches the coefficient surface, which reports whatever
 columns the model holds and names each row after its own column: a bare-term
 model on a rescaled dose fit without an intercept, \code{y ~ a * e - 1}, reports
