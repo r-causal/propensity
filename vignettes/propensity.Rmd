@@ -422,6 +422,199 @@ dat$w_bounded <- wts_bounded
 halfmoon::check_ess(dat, .weights = c(w_dose, w_bounded), .exposure = a)
 ```
 
+### Overlap weights for a dose
+
+When a dose model explains a good part of the dose, some combinations of dose
+and covariates are rare, and a few units can carry much of the weight.
+propensity has two kinds of overlap weights for a dose:
+
+- `wt_ato()` weights every dose to the same **overlap population**: units for
+  whom every dose in a range is plausible given their covariates count the
+  most. The range runs from the `alpha` to the `1 - alpha` quantile of the
+  observed doses, with `alpha = 0.01` by default, and units outside it get a
+  weight of 0. A difference between two doses describes that one population.
+- `wt_dose_overlap()` gives weights that are at most 1, with no dose range, but
+  the population they target is different at every dose.
+
+To compare them, we'll simulate 1,000 units in which the dose model explains
+about a third of the variance of the dose:
+
+```{r dose-overlap-data}
+set.seed(2027)
+n_dose <- 1000
+dose_dat <- data.frame(
+  x1 = rnorm(n_dose),
+  x2 = rnorm(n_dose),
+  x3 = rnorm(n_dose)
+)
+dose_dat$a <- with(dose_dat, 0.48 * x1 + 0.48 * x2 + 0.24 * x3 + rnorm(n_dose))
+dose_dat$y <- with(
+  dose_dat,
+  1 + 0.6 * a + 0.4 * a * x1 + x2 - 0.3 * x3^2 + rnorm(n_dose)
+)
+
+dose_mod <- lm(a ~ x1 + x2 + x3, data = dose_dat)
+summary(dose_mod)$r.squared
+```
+
+Both functions take the dose model, as `wt_ate()` does. `wt_ato()` reports the
+dose range it used and the effective sample size of the units inside it:
+
+```{r dose-overlap-weights}
+dose_dat$w_ate <- wt_ate(dose_mod)
+dose_dat$w_ato <- wt_ato(dose_mod, alpha = 0.01)
+dose_dat$w_dose <- wt_dose_overlap(dose_mod)
+```
+
+The choice of `alpha` is part of the estimand, so report it. The next table
+gives the share of the total weight carried by the unit with the largest
+weight, and the effective sample size:
+
+```{r dose-overlap-ess}
+weight_summary <- function(wts) {
+  wts <- as.numeric(wts)
+  c(
+    largest_share = max(wts) / sum(wts),
+    effective_n = sum(wts)^2 / sum(wts^2)
+  )
+}
+
+dose_wts <- dose_dat[c("w_ate", "w_ato", "w_dose")]
+round(t(sapply(dose_wts, weight_summary)), 3)
+```
+
+The `wt_ate()` weights are the most uneven, and the `wt_dose_overlap()` weights
+are the most even. The evenness comes at a cost, which you can see in the
+weighted correlations of the dose with the covariates:
+
+```{r dose-overlap-balance}
+dose_cor <- function(wts) {
+  cols <- dose_dat[c("a", "x1", "x2", "x3")]
+  cov.wt(cols, wt = as.numeric(wts), cor = TRUE)$cor["a", -1]
+}
+round(t(sapply(dose_wts, dose_cor)), 2)
+```
+
+With `wt_ate()` and `wt_ato()` weights, the dose is close to uncorrelated with
+each covariate, as it should be. With `wt_dose_overlap()` weights it is still
+correlated with them. That imbalance is there by design, because the weighted
+population changes with the dose, and it is not a fault in the weights or the
+dose model. A balance table for these weights will show the same thing.
+
+Next, fit the same curve, a natural spline of the dose, with each set of
+overlap weights, and pass each fit to `ipw()`. `.data` is supplied because the
+outcome model holds columns of the spline rather than the dose itself, and
+`effects = "conditional"` asks for the coefficients of the curve:
+
+```{r dose-overlap-ipw}
+msm_ato <- lm(y ~ splines::ns(a, df = 3), data = dose_dat, weights = w_ato)
+msm_dose <- lm(y ~ splines::ns(a, df = 3), data = dose_dat, weights = w_dose)
+
+fit_ato <- ipw(dose_mod, msm_ato, .data = dose_dat, effects = "conditional")
+fit_dose <- ipw(dose_mod, msm_dose, .data = dose_dat, effects = "conditional")
+fit_ato
+```
+
+No one coefficient of a spline describes the curve, so plot the fitted mean at
+each dose. Its standard error comes from `vcov()` of the `ipw()` result, which
+accounts for the estimation of the dose model and the weights:
+
+```{r dose-overlap-plot, fig.width = 7, fig.height = 4.5}
+#| fig.alt: >
+#|   Two fitted dose-response curves with pointwise 95% bands, over doses from
+#|   about -2.7 to 3. The curves are close between doses of -1 and 1. Above that,
+#|   the wt_ato() curve levels off near 1.8 with a wide band, and the
+#|   wt_dose_overlap() curve rises to about 3.3 with a narrower band.
+dose_range <- density_meta(dose_dat$w_ato)$dose_range
+grid <- data.frame(a = seq(dose_range[1], dose_range[2], length.out = 100))
+
+fitted_curve <- function(msm, fit) {
+  basis <- model.matrix(delete.response(terms(msm)), grid)
+  estimate <- drop(basis %*% coef(msm))
+  se <- sqrt(rowSums((basis %*% vcov(fit)) * basis))
+  data.frame(
+    estimate = estimate,
+    lower = estimate - qnorm(0.975) * se,
+    upper = estimate + qnorm(0.975) * se
+  )
+}
+
+curves <- list(
+  "wt_ato()" = fitted_curve(msm_ato, fit_ato),
+  "wt_dose_overlap()" = fitted_curve(msm_dose, fit_dose)
+)
+colors <- c("#257de0", "#f47230")
+
+old_par <- par(mar = c(4, 4, 1, 9), las = 1)
+plot(
+  range(grid$a),
+  range(unlist(curves)),
+  type = "n",
+  bty = "l",
+  xlab = "Dose",
+  ylab = "Weighted mean outcome"
+)
+for (i in seq_along(curves)) {
+  curve_i <- curves[[i]]
+  polygon(
+    c(grid$a, rev(grid$a)),
+    c(curve_i$lower, rev(curve_i$upper)),
+    col = adjustcolor(colors[i], alpha.f = 0.2),
+    border = NA
+  )
+}
+for (i in seq_along(curves)) {
+  lines(grid$a, curves[[i]]$estimate, col = colors[i], lwd = 2, lty = i)
+  mtext(
+    names(curves)[i],
+    side = 4,
+    line = 0.5,
+    at = tail(curves[[i]]$estimate, 1)
+  )
+}
+par(old_par)
+```
+
+The bands are pointwise 95% intervals. From a dose of about -1 to about 1, the
+two curves are close, so the curve there does not depend much on which weights
+you choose. At higher doses they separate: near 3, the top of the range, the
+`wt_dose_overlap()` curve is about 1.6 higher. With good overlap the two kinds
+of weights target nearly the same population, so a large gap like that one means
+the dose-response relationship rests on regions of the dose and the covariates
+with little support. Two things contribute to the gap here:
+
+- The populations differ. Units with high values of `x1` and `x2` are more
+  likely to have a high dose, and at high doses the `wt_dose_overlap()` weights
+  describe more of those units than the `wt_ato()` weights do. We simulated a
+  higher outcome for units with a high `x2`, and a larger effect of the dose for
+  units with a high `x1`. So the `wt_dose_overlap()` curve does not show the
+  effect of the dose alone: a difference between two doses, or a slope, mixes
+  the effect of the dose with the change in population between them.
+- The `wt_ato()` curve is imprecise at high doses. It describes the same
+  population at every dose, but only a few units there carry most of the weight,
+  so the band is wide. The covariates are symmetric around 0 in this simulation,
+  which makes the true curve in the overlap population a straight line with a
+  slope of 0.6. The fitted curve levels off above a dose of about 1.5 because of
+  sampling error.
+
+Report both curves rather than choosing the one with the narrower interval.
+
+What is known about these intervals comes from simulations of the slope of a
+straight line, not of a spline, so nothing has been measured for the pointwise
+bands in the plot. With `wt_ato()` weights at this degree of overlap, 95%
+intervals for the slope covered it about 93% to 94% of the time. The standard
+error tends to be too small, and more so when the dose model explains more of
+the dose, and a larger sample with the same overlap does not fix that. The
+standard errors are less accurate when the weight is concentrated in fewer
+units, so compare the effective sample size that `ipw()` prints with the number
+of units beside it: here `r round(fit_ato$overlap$ess)` of `r fit_ato$overlap$n_inside`.
+
+With `wt_dose_overlap()` weights, 95% to 96% of the intervals for the slope
+covered the average estimate across the simulated data sets, at every degree of
+overlap tried. That average stands in for the true slope, which has no closed
+form for these weights. See **Continuous propensity score models** in `?ipw` for
+the details.
+
 ### Categorical exposures
 
 For multi-level treatments, pass a matrix or data frame of predicted
@@ -696,6 +889,8 @@ The studies cited in this section:
 See the function reference for details:
 
 - `?wt_ate`: Weight calculation for all estimands
+- `?ps_tilt`: The tilting functions behind the weights, for standardizing a
+  g-computation estimate to the same population
 - `?ps_trim`, `?ps_trunc`, `?ps_calibrate`: Trimming, truncating, and
   calibrating propensity scores
 - `?wt_trunc`: Bounding extreme weights, including those of a continuous
