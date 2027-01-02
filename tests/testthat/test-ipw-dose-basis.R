@@ -782,6 +782,155 @@ test_that("a basis term reading a covariate is admitted as a covariate", {
   expect_identical(as.integer(res$fit@n_params), 3L + 1L + 2L + 5L)
 })
 
+# ---- one column of the dose -----------------------------------------------------
+
+# A single exposure coefficient is the slope of the dose response everywhere
+# only where its column is the dose, or the dose times a constant.
+single_slopes <- c("e", "I(e)", "I(e / 10)", "I(-2 * e)", "I(per_ten(e))")
+single_coefs <- c(
+  "I(e^2)",
+  "log(e + 10)",
+  "I(e > 0)",
+  "I(abs(e))",
+  "I(e - 1)",
+  "scale(e)",
+  "I(rank(e))",
+  "splines::ns(e, 1)",
+  "splines::bs(e, df = 1, degree = 1)",
+  "poly(e, 1)"
+)
+
+test_that("a single exposure coefficient is a slope only where its column is the dose times a constant", {
+  dat <- sim_dose_basis(n = 300)
+  per_ten <- function(x) x / 10
+  fit <- function(rhs, ...) {
+    ps_mod <- lm(e ~ x1 + x2, data = dat)
+    w <- quiet_dose_wt(wt_ate(ps_mod))
+    outcome_mod <- lm(
+      stats::as.formula(paste("y ~", rhs), env = environment()),
+      data = dat,
+      weights = w
+    )
+    ipw(ps_mod, outcome_mod, .data = dat, ...)
+  }
+
+  for (covariates in c("", " + x1", " + splines::ns(x1, 3)")) {
+    for (term in single_slopes) {
+      rhs <- paste0(term, covariates)
+      res <- fit(rhs)
+      expect_identical(res$estimates$effect, "slope", label = rhs)
+      expect_null(res$estimates[["contrast"]], label = rhs)
+      expect_identical(names(coef(res)), "slope", label = rhs)
+    }
+    for (term in single_coefs) {
+      rhs <- paste0(term, covariates)
+      res <- fit(rhs)
+      name <- names(coef(res$outcome_mod))[[2]]
+      expect_identical(res$estimates$effect, "coef", label = rhs)
+      expect_identical(res$estimates$contrast, name, label = rhs)
+      expect_identical(names(coef(res)), paste("coef", name), label = rhs)
+      expect_equal(
+        res$estimates$estimate,
+        coef(res$outcome_mod)[[2]],
+        tolerance = 1e-10,
+        label = rhs
+      )
+    }
+  }
+
+  # The reading changes which table is presented and not what a row is called.
+  for (effects in c("marginal", "conditional")) {
+    slope <- fit("I(e / 10) + x1", effects = effects)
+    curve <- fit("I(e^2) + x1", effects = effects)
+    expect_identical(slope$effects, effects)
+    expect_identical(slope$estimates$effect, "slope")
+    expect_identical(curve$estimates$effect, "coef")
+    expect_identical(curve$estimates$contrast, "I(e^2)")
+  }
+
+  # The slope of a rescaled column is per unit of that column.
+  expect_equal(
+    fit("I(e / 10)")$estimates[c("estimate", "std.err")],
+    10 * fit("e")$estimates[c("estimate", "std.err")],
+    tolerance = 1e-6
+  )
+
+  # The robust route names its row the same way.
+  robust <- function(rhs) fit(rhs, se_method = "robust")$estimates
+  expect_identical(robust("I(e / 10)")$effect, "slope")
+  expect_identical(robust("I(e^2)")$effect, "coef")
+  expect_identical(robust("I(e^2)")$contrast, "I(e^2)")
+})
+
+test_that("few distinct doses do not pass a transformed dose off as the dose", {
+  # At doses of -1, 0, and 1 the cube of the dose is the dose, and at 0 and 2
+  # half its square is, so the column of the design can't tell them apart.
+  withr::local_seed(8302)
+  n <- 300
+  x1 <- rnorm(n)
+  label <- function(e, rhs) {
+    dat <- data.frame(x1, e, y = e + x1 + rnorm(n))
+    ps_mod <- lm(e ~ x1, data = dat)
+    w <- quiet_dose_wt(
+      wt_ate(ps_mod, .exposure = e, exposure_type = "continuous")
+    )
+    outcome_mod <- lm(
+      stats::as.formula(paste("y ~", rhs), env = environment()),
+      data = dat,
+      weights = w
+    )
+    ipw(ps_mod, outcome_mod, .data = dat)$estimates$effect
+  }
+  three <- sample(-1:1, n, replace = TRUE)
+  expect_identical(label(three, "e"), "slope")
+  expect_identical(label(three, "I(e / 10)"), "slope")
+  expect_identical(label(three, "I(e^3)"), "coef")
+  expect_identical(label(three + 1, "I(pmin(e, 1))"), "coef")
+})
+
+test_that("a transformed dose at a logit or log link names the column its row is about", {
+  dat <- sim_dose_basis(n = 300)
+  ps_mod <- lm(e ~ x1 + x2, data = dat)
+  w <- quiet_dose_wt(wt_ate(ps_mod))
+  labels <- c(logit = "log(or)", log = "log(rr)")
+  for (link in names(labels)) {
+    row <- function(rhs) {
+      outcome_mod <- glm(
+        stats::as.formula(paste("yb ~", rhs), env = environment()),
+        data = dat,
+        weights = w,
+        family = quasibinomial(link = link),
+        start = c(-1, 0)
+      )
+      ipw(ps_mod, outcome_mod, .data = dat)$estimates
+    }
+    # The word is true of either column, per unit of that column, so it stays.
+    expect_identical(row("e")$effect, labels[[link]])
+    expect_null(row("e")[["contrast"]])
+    expect_null(row("I(e / 10)")[["contrast"]])
+    expect_identical(row("I(tanh(e))")$effect, labels[[link]])
+    expect_identical(row("I(tanh(e))")$contrast, "I(tanh(e))")
+  }
+})
+
+test_that("a transformed dose prints, tidies, and pools under its coefficient's name", {
+  dat <- sim_dose_basis(n = 300)
+  fx <- fit_dose_basis(dat, "I(e^2)")
+  res <- ipw(fx$ps_mod, fx$outcome_mod, .data = dat)
+  expect_snapshot(print(res))
+
+  tidied <- tidy(res)
+  expect_identical(tidied$term, "coef")
+  expect_identical(tidied$contrast, "I(e^2)")
+  expect_identical(
+    tidy(res, effects = "conditional")$term,
+    c("(Intercept)", "I(e^2)")
+  )
+  pooled <- pool_ipw(list(res, res))
+  expect_identical(as.data.frame(pooled)$term, "coef")
+  expect_identical(as.data.frame(pooled)$contrast, "I(e^2)")
+})
+
 test_that("an exposure basis beside a covariate basis reports only its own rows", {
   dat <- sim_dose_basis()
   fx <- fit_dose_basis(dat, "poly(e, 2) + splines::ns(x1, 3)")
